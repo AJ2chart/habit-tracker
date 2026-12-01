@@ -8,6 +8,7 @@ import { EveningMoodCard, MorningMoodCard } from '@/components/today/journal-car
 import { NotesCard } from '@/components/today/notes-card';
 import { NowCard } from '@/components/today/now-card';
 import { RoutineCard } from '@/components/today/routine-card';
+import { RoutineDeferBar } from '@/components/today/routine-defer';
 import { ScheduleCard } from '@/components/today/schedule-card';
 import { SleepCard } from '@/components/today/sleep-card';
 import { Card, IconButton, Muted, Screen, TextButton } from '@/components/ui';
@@ -36,7 +37,25 @@ import {
 } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { addDays, fromKey, isChallengeEnded, mondayOf, morningChecklist, nowHM, parseMorningSettings, sameDayLastYear, suggestTags, todayLayout, type TodayCard, type RecurringRule, type Slot } from '@/logic';
+import {
+  addDays,
+  AUTO_OPEN_SNOOZE_MINUTES,
+  fromKey,
+  isChallengeEnded,
+  isRoutineDone,
+  mondayOf,
+  morningChecklist,
+  nowHM,
+  parseMorningSettings,
+  sameDayLastYear,
+  suggestTags,
+  todayLayout,
+  type RecurringRule,
+  type RoutinePeriod,
+  type Slot,
+  type TodayCard,
+} from '@/logic';
+import { getStatus, skipToday, snooze } from '@/native/auto-open';
 import { loadSettings } from '@/db/settings';
 import { useOnChange } from '@/hooks/use-on-change';
 
@@ -59,10 +78,21 @@ export default function TodayScreen() {
     void loadSettings(db).then(setSettings);
   }, [db, data]);
 
+  /** Routine ouverte automatiquement au déverrouillage (ou depuis sa notification) : mise en avant. */
+  const [focus, setFocus] = useState<RoutinePeriod | null>(null);
+  /** Phrase affichée après « Plus tard » ou « Passer aujourd'hui » */
+  const [deferNote, setDeferNote] = useState<{ period: RoutinePeriod; text: string } | null>(null);
+
   // Jour demandé depuis un autre onglet (Journal) : ?day=YYYY-MM-DD, t = horodatage pour rouvrir le même jour.
-  const params = useLocalSearchParams<{ day?: string; t?: string }>();
-  useOnChange(`${params.day ?? ''}|${params.t ?? ''}`, () => {
+  // Routine demandée par l'ouverture automatique : ?routine=morning|evening (lien envoyé par le module natif).
+  const params = useLocalSearchParams<{ day?: string; t?: string; routine?: string }>();
+  useOnChange(`${params.day ?? ''}|${params.routine ?? ''}|${params.t ?? ''}`, () => {
     if (params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day)) setPicked(params.day);
+    if (params.routine === 'morning' || params.routine === 'evening') {
+      setPicked(null);
+      setFocus(params.routine);
+      setDeferNote(null);
+    }
   });
 
   const day = picked ?? today;
@@ -116,10 +146,44 @@ export default function TodayScreen() {
 
   const tags = suggestTags(data);
   // Après 17 h (ou un autre jour), le soir passe devant ; avant, la journée commence par le matin.
-  const { showEvening, order: cards } = todayLayout(day, today, new Date().getHours(), { eveningFilled: !!data.journal[day], writeEarly });
+  // Une routine ouverte automatiquement passe devant, quelle que soit l'heure.
+  const { showEvening, order: cards } = todayLayout(day, today, new Date().getHours(), { eveningFilled: !!data.journal[day], writeEarly, focus });
+
+  // « Plus tard » / « Passer » : sous la routine mise en avant, ou celle dont la plage est en cours
+  // (fonction activée), tant qu'elle n'est pas faite.
+  const autoStatus = getStatus();
+  const deferFor = (period: RoutinePeriod) =>
+    isToday &&
+    (deferNote?.period === period ||
+      ((focus === period || (autoStatus.enabled && autoStatus.activePeriod === period)) && !isRoutineDone(data, day, period, morning)));
+  const deferBar = (period: RoutinePeriod) =>
+    deferFor(period) ? (
+      <RoutineDeferBar
+        period={period}
+        note={deferNote?.period === period ? deferNote.text : null}
+        onSnooze={() => {
+          const until = snooze(AUTO_OPEN_SNOOZE_MINUTES);
+          setFocus(null);
+          setDeferNote({
+            period,
+            text: until ? `Pas d’ouverture automatique avant ${nowHM(new Date(until))}.` : `Pas d’ouverture automatique pendant ${AUTO_OPEN_SNOOZE_MINUTES} min.`,
+          });
+        }}
+        onSkip={() => {
+          skipToday(period);
+          setFocus(null);
+          setDeferNote({ period, text: 'Passée pour aujourd’hui : plus d’ouverture automatique.' });
+        }}
+      />
+    ) : null;
 
   const cardViews: Record<TodayCard, ReactNode> = {
-    routine: showRoutine ? <RoutineCard items={routine} onToggleHabit={(id, on) => run(() => setHabitChecked(db, day, id, on))} /> : null,
+    routine: showRoutine ? (
+      <>
+        <RoutineCard items={routine} onToggleHabit={(id, on) => run(() => setHabitChecked(db, day, id, on))} />
+        {deferBar('morning')}
+      </>
+    ) : null,
     now: isToday ? (
       <NowCard slots={data.slots[day] ?? []} now={nowHM()} onOpen={(s) => setDetailId(s.id)} onToggle={(s) => run(() => setSlotDone(db, s, true))} />
     ) : null,
@@ -169,7 +233,10 @@ export default function TodayScreen() {
         />
       ) : null,
     evening: showEvening ? (
-      <EveningMoodCard key={day} day={day} entry={data.journal[day]} tags={tags} onSave={(e) => run(() => saveJournal(db, day, e))} />
+      <>
+        <EveningMoodCard key={day} day={day} entry={data.journal[day]} tags={tags} onSave={(e) => run(() => saveJournal(db, day, e))} />
+        {deferBar('evening')}
+      </>
     ) : isToday ? (
       <View style={{ alignItems: 'center' }}>
         <TextButton label="Écrire dans le journal du soir" onPress={() => setWriteEarly(true)} />

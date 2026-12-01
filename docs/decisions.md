@@ -14,6 +14,8 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - Nov. 2026 — Routine du matin configurable (nuit notée, planning du jour validé par un bouton « Valider », humeur du matin, habitudes liées) : entrée courte le matin + entrée du soir, pour comparer l'humeur dans la journée et en dégager les causes probables.
 - Nov. 2026 — Appli renommée **Carnet d'aube** (« Aube » désigne aussi le projet) ; logo : un carnet avec un lever de soleil.
 
+- 1er déc. 2026 — Ouverture automatique d'Aube au déverrouillage pendant les plages des routines (matin 05:00–07:00, soir 21:00–23:00) tant que la routine n'est pas faite ; boutons « Plus tard (15 min) » et « Passer aujourd'hui ». Module natif + service seulement pendant les plages (batterie). Usage perso : conformité Play Store non visée. Pas d'AccessibilityService, ni de superposition dessinée, ni de mode écran d'accueil.
+
 ## Confidentialité
 - Nov. 2026 — Données très sensibles : toute la chaîne (gestion, stockage) doit être protégée. Base chiffrée sur le téléphone dès la V1.
 - Nov. 2026 — Compte, gros chantier confidentialité et déverrouillage biométrique reportés en V2, après la base de l'appli.

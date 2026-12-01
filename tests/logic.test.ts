@@ -385,3 +385,76 @@ t("pluriels en français", () => {
   assert.equal(L.plural(2, "jour"), "2 jours");
   assert.equal(L.plural(12, "créneau", "créneaux"), "12 créneaux");
 });
+
+t("ouverture automatique : plages et routine du jour", () => {
+  const W = L.AUTO_OPEN_WINDOWS;
+  assert.deepEqual(W.morning, { start: "05:00", end: "07:00" });
+  assert.deepEqual(W.evening, { start: "21:00", end: "23:00" });
+  // Début inclus, fin exclue.
+  assert.equal(L.periodAt(W, "04:59"), null);
+  assert.equal(L.periodAt(W, "05:00"), "morning");
+  assert.equal(L.periodAt(W, "06:59"), "morning");
+  assert.equal(L.periodAt(W, "07:00"), null);
+  assert.equal(L.periodAt(W, "21:00"), "evening");
+  assert.equal(L.periodAt(W, "23:00"), null);
+  // Plage qui passe minuit (pour un futur réglage) : la partie après minuit compte pour la veille.
+  const night = { start: "22:00", end: "01:00" };
+  assert.ok(L.inWindow(night, "23:30") && L.inWindow(night, "00:30") && !L.inWindow(night, "01:00"));
+  assert.equal(L.routineDay(night, "2026-12-02", "00:30"), "2026-12-01");
+  assert.equal(L.routineDay(night, "2026-12-01", "23:30"), "2026-12-01");
+  assert.equal(L.routineDay(W.morning, "2026-12-01", "05:30"), "2026-12-01");
+  assert.ok(!L.inWindow({ start: "05:00", end: "05:00" }, "05:00"));
+
+  // Routine remplie.
+  const d = empty();
+  const m = { ...L.DEFAULT_MORNING, enabled: true, steps: ["sleep" as const] };
+  assert.equal(L.isRoutineDone(d, "2026-12-01", "morning", m), false);
+  assert.equal(L.isRoutineDone(d, "2026-12-01", "morning", { ...m, enabled: false }), true, "matin désactivé = rien à ouvrir");
+  d.sleep["2026-12-01"] = { date: "2026-12-01", bed: "23:00", wake: "06:00", quality: null, awakenings: null };
+  assert.equal(L.isRoutineDone(d, "2026-12-01", "morning", m), true);
+  assert.equal(L.isRoutineDone(d, "2026-12-01", "evening", m), false);
+  d.journal["2026-12-01"] = { date: "2026-12-01", mood: null, energy: null, text: "" };
+  assert.equal(L.isRoutineDone(d, "2026-12-01", "evening", m), false, "entrée vide = pas remplie");
+  d.journal["2026-12-01"].mood = 3;
+  assert.equal(L.isRoutineDone(d, "2026-12-01", "evening", m), true);
+});
+
+t("ouverture automatique : décision au déverrouillage", () => {
+  const W = L.AUTO_OPEN_WINDOWS;
+  const at = (hm: string) => new Date(2026, 11, 1, Number(hm.slice(0, 2)), Number(hm.slice(3)));
+  const base: L.AutoOpenState = { enabled: true, done: {}, skipped: {}, snoozedUntil: 0 };
+  const ok = (now: Date): L.UnlockContext => ({ now, inCall: false, appInForeground: false, canDrawOverlays: true });
+  assert.equal(L.shouldAutoOpen(base, W, ok(at("05:30"))), "morning");
+  assert.equal(L.shouldAutoOpen(base, W, ok(at("22:10"))), "evening");
+  assert.equal(L.shouldAutoOpen(base, W, ok(at("12:00"))), null, "hors plage");
+  assert.equal(L.shouldAutoOpen({ ...base, enabled: false }, W, ok(at("05:30"))), null, "désactivé");
+  assert.equal(L.shouldAutoOpen({ ...base, done: { morning: "2026-12-01" } }, W, ok(at("05:30"))), null, "faite");
+  assert.equal(L.shouldAutoOpen({ ...base, done: { morning: "2026-11-30" } }, W, ok(at("05:30"))), "morning", "faite la veille seulement");
+  assert.equal(L.shouldAutoOpen({ ...base, done: { morning: "2026-12-01" } }, W, ok(at("21:30"))), "evening", "le matin fait ne compte pas pour le soir");
+  assert.equal(L.shouldAutoOpen({ ...base, skipped: { evening: "2026-12-01" } }, W, ok(at("21:30"))), null, "passée aujourd'hui");
+  const snooze = at("05:30").getTime() + 15 * 60_000;
+  assert.equal(L.shouldAutoOpen({ ...base, snoozedUntil: snooze }, W, ok(at("05:40"))), null, "plus tard en cours");
+  assert.equal(L.shouldAutoOpen({ ...base, snoozedUntil: snooze }, W, ok(at("05:45"))), "morning", "plus tard terminé");
+  assert.equal(L.watchingPeriod({ ...base, snoozedUntil: snooze }, W, at("05:40")), "morning", "la surveillance continue pendant le plus tard");
+  assert.equal(L.shouldAutoOpen(base, W, { ...ok(at("05:30")), inCall: true }), null, "appel en cours");
+  assert.equal(L.shouldAutoOpen(base, W, { ...ok(at("05:30")), appInForeground: true }), null, "déjà au premier plan");
+  assert.equal(L.shouldAutoOpen(base, W, { ...ok(at("05:30")), canDrawOverlays: false }), null, "permission manquante");
+  assert.equal(L.watchingPeriod({ ...base, done: { evening: "2026-12-01" } }, W, at("21:30")), null, "service arrêté quand c'est fait");
+});
+
+t("ouverture automatique : la routine ouverte passe devant", () => {
+  const o = { eveningFilled: false, writeEarly: false };
+  // Soir ouvert avant 17 h (plage réglée plus tôt, ou toucher la notification) : carte du soir affichée, en premier.
+  const ev = L.todayLayout("2026-12-01", "2026-12-01", 9, { ...o, focus: "evening" });
+  assert.equal(ev.showEvening, true);
+  assert.equal(ev.order[0], "evening");
+  assert.equal(L.todayLayout("2026-12-01", "2026-12-01", 22, { ...o, focus: "evening" }).order[0], "evening");
+  // Matin ouvert l'après-midi : la routine du matin repasse devant.
+  const am = L.todayLayout("2026-12-01", "2026-12-01", 18, { ...o, focus: "morning" });
+  assert.equal(am.order[0], "routine");
+  assert.equal(am.showEvening, false);
+  // Sur un autre jour, la mise en avant ne s'applique pas.
+  assert.equal(L.todayLayout("2026-11-30", "2026-12-01", 9, { ...o, focus: "morning" }).order[0], "now");
+  // Sans mise en avant : comportement inchangé.
+  assert.equal(L.todayLayout("2026-12-01", "2026-12-01", 9, { ...o, focus: null }).order[0], "routine");
+});

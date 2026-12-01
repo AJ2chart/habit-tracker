@@ -1,0 +1,21 @@
+// Module natif local « Ouverture automatique » (relié automatiquement par Expo : dossier modules/).
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.aubeautoopen'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.aubeautoopen"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // Même version qu'expo-notifications : ContextCompat, ServiceCompat, NotificationCompat.
+  implementation 'androidx.core:core:1.17.0'
+}

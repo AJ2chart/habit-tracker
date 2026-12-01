@@ -197,12 +197,21 @@ export type TodayCard = 'routine' | 'now' | 'sleep' | 'morning' | 'habits' | 'sc
  * (et pour un jour passé), le soir passe devant. La carte du soir n'apparaît aujourd'hui qu'à
  * partir de 17 h, sauf si elle est déjà remplie ou demandée ; jamais pour un jour à venir.
  */
-export function todayLayout(day: DayKey, today: DayKey, hour: number, opts: { eveningFilled: boolean; writeEarly: boolean }) {
+export function todayLayout(
+  day: DayKey,
+  today: DayKey,
+  hour: number,
+  opts: { eveningFilled: boolean; writeEarly: boolean; focus?: 'morning' | 'evening' | null },
+) {
   const isToday = day === today;
-  const evening = day < today || (isToday && hour >= 17);
+  // Routine ouverte automatiquement (ou depuis sa notification) : elle passe devant, quelle que soit l'heure.
+  const focus = isToday ? opts.focus ?? null : null;
+  const evening = focus ? focus === 'evening' : day < today || (isToday && hour >= 17);
   const showEvening = day < today || (isToday && (evening || opts.writeEarly || opts.eveningFilled));
   const order: TodayCard[] = evening
-    ? ['now', 'evening', 'habits', 'notes', 'schedule', 'routine', 'sleep', 'morning']
+    ? focus === 'evening'
+      ? ['evening', 'now', 'habits', 'notes', 'schedule', 'routine', 'sleep', 'morning']
+      : ['now', 'evening', 'habits', 'notes', 'schedule', 'routine', 'sleep', 'morning']
     : ['routine', 'sleep', 'morning', 'habits', 'now', 'schedule', 'notes', 'evening'];
   return { evening, showEvening, order };
 }

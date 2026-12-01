@@ -3,6 +3,7 @@ import * as Updates from 'expo-updates';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { AutoOpenCard } from '@/components/settings/auto-open-card';
 import { BackupCard } from '@/components/settings/backup-card';
 import { MorningCard } from '@/components/settings/morning-card';
 import { ReminderCard } from '@/components/settings/reminder-card';
@@ -75,6 +76,8 @@ export default function SettingsScreen() {
       <MorningCard settings={morning} habits={(data?.habits ?? []).filter((h) => !h.archived)} onChange={(m) => void changeMorning(m)} />
 
       <ReminderCard settings={reminder} onChange={(r) => void changeReminder(r)} />
+
+      <AutoOpenCard morning={morning} />
 
       <BackupCard db={db} lastBackup={lastBackup} onDone={() => void reload()} />
 

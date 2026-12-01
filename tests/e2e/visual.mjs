@@ -176,11 +176,15 @@ async function visualPass(browser, data) {
     for (const scheme of SCHEMES) {
       await page.emulateMedia({ colorScheme: scheme });
       for (const [name, route] of Object.entries(ROUTES)) {
-        const times = name === 'aujourdhui' ? { matin: MORNING, soir: EVENING } : { matin: MORNING };
-        for (const [moment, time] of Object.entries(times)) {
+        // Aujourd'hui : matin, soir, et routines ouvertes par l'ouverture automatique (?routine=…, boutons « Plus tard »).
+        const times =
+          name === 'aujourdhui'
+            ? { matin: [MORNING, route], soir: [EVENING, route], 'routine-soir': [MORNING, '/?routine=evening'], 'routine-matin': [EVENING, '/?routine=morning'] }
+            : { matin: [MORNING, route] };
+        for (const [moment, [time, url]] of Object.entries(times)) {
           where.current = `${data} · ${vp} · ${scheme} · ${name}${name === 'aujourdhui' ? ` · ${moment}` : ''}`;
           await page.clock.setFixedTime(new Date(time));
-          await page.goto(`${BASE}${route}`);
+          await page.goto(`${BASE}${url}`);
           await page.waitForLoadState('networkidle');
           await page.waitForTimeout(500);
           await check(page, where.current);
@@ -289,6 +293,37 @@ async function timedPass(browser, slow) {
     await page.waitForTimeout(800);
     if ((await good.first().inputValue()) !== 'Revue tapée vite') report(where.current, 'revue perdue', 'le texte tapé juste avant de changer d’onglet a disparu');
   } else report(where.current, 'champ introuvable', 'champ « Qu’est-ce qui a bien marché ? » absent de Semaine');
+
+  // e) Ouverture automatique : routine du soir mise en avant, « Plus tard » puis « Passer aujourd'hui ».
+  where.current = `interactions ${tag} · ouverture automatique`;
+  await page.goto(`${BASE}/?routine=evening&t=1`);
+  await waitReady(page);
+  const soir = page.getByText('Ce soir', { exact: true }).first();
+  const later = page.getByRole('button', { name: /^Plus tard : ne plus ouvrir Aube/ });
+  if (!(await soir.count())) report(where.current, 'routine absente', 'la carte du soir n’est pas affichée le matin avec ?routine=evening');
+  else if ((await soir.boundingBox()).y > VIEWPORTS.telephone.height) report(where.current, 'routine pas en premier', 'la carte du soir n’est pas visible sans défiler');
+  if (!(await later.count())) report(where.current, 'bouton absent', '« Plus tard (15 min) » absent sous la routine ouverte');
+  else {
+    await later.click();
+    await page.waitForTimeout(400);
+    if (!(await page.getByText(/Pas d’ouverture automatique (avant|pendant)/).count())) report(where.current, 'plus tard sans effet', 'aucune confirmation après « Plus tard »');
+    if (await later.count()) report(where.current, 'bouton resté', '« Plus tard » toujours affiché après le toucher');
+  }
+  await page.goto(`${BASE}/?routine=evening&t=2`);
+  await waitReady(page);
+  const skip = page.getByRole('button', { name: /^Passer aujourd'hui \(/ });
+  if (!(await skip.count())) report(where.current, 'bouton absent', '« Passer aujourd’hui » absent sous la routine ouverte');
+  else {
+    await skip.click();
+    await page.waitForTimeout(400);
+    if (!(await page.getByText('Passée pour aujourd’hui', { exact: false }).count())) report(where.current, 'passer sans effet', 'aucune confirmation après « Passer aujourd’hui »');
+  }
+  // Réglages : la section existe, et sans module natif (web) elle l'explique au lieu de planter.
+  where.current = `interactions ${tag} · réglages ouverture automatique`;
+  await page.getByRole('link', { name: 'Réglages' }).first().click();
+  await page.waitForTimeout(800);
+  if (!(await page.getByText('Ouverture automatique', { exact: true }).count())) report(where.current, 'section absente', 'pas de section « Ouverture automatique » dans Réglages');
+  if (!(await page.getByText(/Disponible dans l’appli installée sur Android/).count())) report(where.current, 'texte absent', 'la version web doit indiquer que la fonction est réservée à Android');
 
   await check(page, `interactions ${tag} · écran final`);
   await context.close();
