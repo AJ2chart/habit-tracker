@@ -163,7 +163,7 @@ export default function TodayScreen() {
         note={deferNote?.period === period ? deferNote.text : null}
         onSnooze={() => {
           const until = snooze(AUTO_OPEN_SNOOZE_MINUTES);
-          setFocus(null);
+          // La routine reste en tête : la phrase de confirmation remplace les boutons.
           setDeferNote({
             period,
             text: until ? `Pas d’ouverture automatique avant ${nowHM(new Date(until))}.` : `Pas d’ouverture automatique pendant ${AUTO_OPEN_SNOOZE_MINUTES} min.`,
@@ -171,7 +171,7 @@ export default function TodayScreen() {
         }}
         onSkip={() => {
           skipToday(period);
-          setFocus(null);
+          // La routine reste en tête : la phrase de confirmation remplace les boutons.
           setDeferNote({ period, text: 'Passée pour aujourd’hui : plus d’ouverture automatique.' });
         }}
       />
