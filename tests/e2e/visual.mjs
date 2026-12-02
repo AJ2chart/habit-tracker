@@ -255,6 +255,14 @@ async function timedPass(browser, slow) {
   where.current = `interactions ${tag} · note du matin puis Terminé`;
   await page.getByRole('button', { name: 'Bien', exact: true }).first().click();
   await page.waitForTimeout(300);
+  // Le champ grandit avec le texte (4 lignes visibles en entier, sans défilement interne), puis revient.
+  const grow = page.getByLabel('Ce qui pourrait me freiner');
+  const h0 = await grow.evaluate((e) => e.clientHeight);
+  await grow.fill('Ligne 1\nLigne 2\nLigne 3\nLigne 4');
+  await page.waitForTimeout(200);
+  const g = await grow.evaluate((e) => ({ h: e.clientHeight, sh: e.scrollHeight }));
+  if (g.h <= h0 || g.sh > g.h + 2) report(where.current, 'champ qui ne grandit pas', `hauteur ${h0} → ${g.h}, contenu ${g.sh}`);
+  await grow.fill('');
   await page.getByLabel('Ma priorité du jour').fill('Note éclair du matin');
   // Dernière question tapée juste avant « Terminé » : elle aussi doit être gardée.
   await page.getByLabel('Une chose pour laquelle je suis reconnaissant').fill('Réponse éclair');

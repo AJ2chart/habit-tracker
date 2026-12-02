@@ -39,7 +39,8 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
       energy: 2,
       note: i % 2 ? `Finir le dossier #fatigue ${i % 7 === 0 ? long.repeat(8) : ''}` : '',
       answers: { obstacle: i % 3 ? `Les réunions ${i % 7 === 0 ? long.repeat(10) + word : ''}` : '', gratitude: i % 4 ? 'Le café du matin' : word, ancienne: 'Réponse à une question supprimée' },
-      priorityKept: i % 2 ? ([2, 1, 0, 2][i % 4] as 0 | 1 | 2) : null,
+      // Tenue, en partie, non tour à tour (un jour sur deux), pour faire apparaître tous les textes de l'analyse.
+      priorityKept: i % 2 ? ([2, 1, 0][((i - 1) / 2) % 3] as 0 | 1 | 2) : null,
     });
     await saveSleep(db, { date: k, bed: '23:15', wake: i % 4 ? '07:00' : '05:10', quality: (i % 5) as Mood, awakenings: i % 4 });
     if (i > 2) for (const h of habits.slice(0, 6)) if ((i + h.name.length) % 2) await setHabitChecked(db, k, h.id, true);

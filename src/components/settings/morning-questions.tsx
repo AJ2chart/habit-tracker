@@ -3,6 +3,7 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button, Muted, TextButton } from '@/components/ui';
 import { Radius } from '@/constants/theme';
+import { useAutoGrow } from '@/hooks/use-auto-grow';
 import { useAutosaveText } from '@/hooks/use-autosave-text';
 import { useTheme } from '@/hooks/use-theme';
 import { MAX_QUESTION_LENGTH, MAX_QUESTIONS, newQuestionId, PRIORITY_QUESTION, type MorningQuestion } from '@/logic';
@@ -13,9 +14,11 @@ function QuestionRow({ q, onRename, onDelete }: { q: MorningQuestion; onRename: 
   const f = useAutosaveText(q.id, q.label, (t) => {
     if (t.trim()) onRename(t.trim());
   });
+  const ref = useAutoGrow(f.text, 44, 160);
   return (
     <View style={styles.row}>
       <TextInput
+        ref={ref}
         value={f.text}
         onChangeText={f.change}
         // Laissé vide : la question garde son ancien libellé.
@@ -87,5 +90,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   fixed: { borderWidth: 1, borderStyle: 'dashed', borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, gap: 2 },
   fixedText: { fontSize: 15 },
-  input: { flex: 1, minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, textAlignVertical: 'top' },
+  input: { flex: 1, minHeight: 44, maxHeight: 160, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, textAlignVertical: 'top' },
 });

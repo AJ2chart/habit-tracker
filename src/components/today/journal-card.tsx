@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button, Card, Chip } from '@/components/ui';
 import { EnergyLabels, MoodColors, MoodLabels, Radius } from '@/constants/theme';
+import { useAutoGrow } from '@/hooks/use-auto-grow';
 import { useAutosaveText } from '@/hooks/use-autosave-text';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -46,11 +47,17 @@ function MoodEnergy({ mood, energy, onChange }: { mood: Mood | null; energy: Ene
   );
 }
 
+const INPUT_MIN = 48;
+/** Environ 12 lignes ; au-delà, le champ défile (le clavier garde la ligne tapée visible). */
+const INPUT_MAX = 280;
+
 /** Champ de texte multiligne qui grandit avec le texte. */
 function NoteInput({ value, onChangeText, onBlur, placeholder, label }: { value: string; onChangeText: (t: string) => void; onBlur: () => void; placeholder: string; label: string }) {
   const c = useTheme();
+  const ref = useAutoGrow(value, INPUT_MIN, INPUT_MAX);
   return (
     <TextInput
+      ref={ref}
       value={value}
       onChangeText={onChangeText}
       onBlur={onBlur}
@@ -328,5 +335,5 @@ const styles = StyleSheet.create({
   question: { gap: 6 },
   review: { gap: 6, borderWidth: 1, borderRadius: Radius.control, padding: 10 },
   reviewText: { fontSize: 15, lineHeight: 20 },
-  input: { minHeight: 48, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, textAlignVertical: 'top' },
+  input: { minHeight: INPUT_MIN, maxHeight: INPUT_MAX, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, textAlignVertical: 'top' },
 });
