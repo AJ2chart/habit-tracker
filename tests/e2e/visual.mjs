@@ -271,7 +271,13 @@ async function timedPass(browser, slow) {
 
   // b2) Le soir : la priorité du matin est rappelée, « En partie » est gardé.
   where.current = `interactions ${tag} · priorité tenue le soir`;
-  await page.getByRole('button', { name: 'Écrire dans le journal du soir' }).click();
+  // Le bouton n'existe que tant que la carte du soir est fermée (elle le reste en changeant d'onglet).
+  const openEvening = async () => {
+    const btn = page.getByRole('button', { name: 'Écrire dans le journal du soir' });
+    if (await btn.count()) await btn.click();
+    await page.waitForTimeout(400);
+  };
+  await openEvening();
   await page.waitForTimeout(400);
   if (!(await page.getByText('Ta priorité de ce matin').count())) report(where.current, 'rappel absent', 'la priorité du matin n’est pas rappelée dans « Ce soir »');
   else {
@@ -287,14 +293,12 @@ async function timedPass(browser, slow) {
       await page.waitForTimeout(800);
     };
     await analyse('dis si ta priorité du matin a été tenue', 'avant le bilan');
-    await page.getByRole('button', { name: 'Écrire dans le journal du soir' }).click();
-    await page.waitForTimeout(400);
+    await openEvening();
     await page.getByRole('button', { name: 'En partie', exact: true }).click();
     await page.waitForTimeout(800);
     await page.reload();
     await waitReady(page);
-    await page.getByRole('button', { name: 'Écrire dans le journal du soir' }).click();
-    await page.waitForTimeout(400);
+    await openEvening();
     if ((await page.getByRole('button', { name: 'En partie', exact: true }).getAttribute('aria-selected')) !== 'true')
       report(where.current, 'bilan perdu', '« En partie » n’est plus sélectionné après rechargement');
     await analyse('0 % de priorités tenues · 1 bilan sur 1 priorité écrite', 'après le bilan');

@@ -145,6 +145,23 @@ export function IconButton({ label, glyph, onPress }: { label: string; glyph: st
   );
 }
 
+let measureCtx: CanvasRenderingContext2D | null = null;
+/**
+ * Web : largeur réelle (en px, à 12 px, en gras pour garder de la marge) du mot le plus long d'un libellé.
+ * Une estimation au nombre de lettres se trompait selon la police (« Moyenne » coupé au petit écran).
+ */
+function longestWordWidth(label: string) {
+  const words = label.split(' ');
+  if (typeof document !== 'undefined') {
+    measureCtx ??= document.createElement('canvas').getContext('2d');
+    if (measureCtx) {
+      measureCtx.font = `600 12px ${getComputedStyle(document.body).fontFamily || 'sans-serif'}`;
+      return Math.max(1, ...words.map((w) => measureCtx!.measureText(w).width));
+    }
+  }
+  return Math.max(...words.map((w) => w.length)) * 12 * 0.62;
+}
+
 export function Chip({
   label,
   selected,
@@ -162,8 +179,7 @@ export function Chip({
   // Le web ne sait pas réduire le texte pour qu'il tienne (adjustsFontSizeToFit) : on calcule la taille
   // d'après la largeur du choix et le mot le plus long, pour que le rendu ressemble à celui du téléphone.
   const [width, setWidth] = useState(0);
-  const longest = Math.max(...label.split(' ').map((w) => w.length));
-  const webSize = Platform.OS === 'web' && width ? Math.max(9, Math.min(12, (width - 10) / (longest * 0.56))) : undefined;
+  const webSize = Platform.OS === 'web' && width ? Math.max(9, Math.min(12, (12 * (width - 10)) / longestWordWidth(label))) : undefined;
   return (
     <Pressable
       accessibilityRole="button"
