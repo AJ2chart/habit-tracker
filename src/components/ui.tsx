@@ -155,7 +155,8 @@ function longestWordWidth(label: string) {
   if (typeof document !== 'undefined') {
     measureCtx ??= document.createElement('canvas').getContext('2d');
     if (measureCtx) {
-      measureCtx.font = `600 12px ${getComputedStyle(document.body).fontFamily || 'sans-serif'}`;
+      // Police des textes de react-native-web (celle de la page, Times, est plus étroite).
+      measureCtx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
       return Math.max(1, ...words.map((w) => measureCtx!.measureText(w).width));
     }
   }
@@ -184,6 +185,8 @@ export function Chip({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
+      // Le web ne transmet pas accessibilityState au navigateur : l'état « choisi » passe par aria-selected.
+      aria-selected={!!selected}
       accessibilityLabel={label}
       onPress={onPress}
       onLayout={Platform.OS === 'web' ? (e) => setWidth(e.nativeEvent.layout.width) : undefined}
