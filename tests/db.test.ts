@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 
-import { addNote, deleteNote, saveJournal, saveMorning, setPlanValidated, updateNote } from "../src/db/actions";
+import { addHabit, addNote, deleteNote, saveJournal, saveMorning, setHabitChecked, setPlanValidated, updateNote } from "../src/db/actions";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
+import { loadSettings, saveSettings } from "../src/db/settings";
 import { loadData } from "../src/db/repo";
 import { DB_VERSION, migrate } from "../src/db/schema";
 
@@ -231,6 +232,42 @@ async function main() {
     await restoreDatabase(again as never, JSON.parse(JSON.stringify(dump6)));
     const m = (await loadData(again as never)).morning["2026-11-20"];
     assert.deepEqual([m.answers, m.priorityKept], [{ obstacle: "Fatigue" }, 0]);
+  });
+
+  await t("réglages enregistrés en même temps (renommer puis ajouter une question vite) : aucun ne se perd", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    await Promise.all([
+      saveSettings(db as never, { morning_questions: '[{"id":"a","label":"Renommée"}]', morning_time: "07:00" }),
+      saveSettings(db as never, { morning_questions: '[{"id":"a","label":"Renommée"},{"id":"b","label":"Ajoutée"}]' }),
+      saveSettings(db as never, { reminder_enabled: "1" }),
+    ]);
+    const s = await loadSettings(db as never);
+    assert.equal(s.morning_questions, '[{"id":"a","label":"Renommée"},{"id":"b","label":"Ajoutée"}]'); // le dernier gagne
+    assert.equal(s.morning_time, "07:00");
+    assert.equal(s.reminder_enabled, "1");
+    // Après une erreur, les suivants passent encore.
+    await assert.rejects(saveSettings(db as never, { x: null as never }));
+    await saveSettings(db as never, { y: "ok" });
+    assert.equal((await loadSettings(db as never)).y, "ok");
+  });
+
+  await t("deux habitudes cochées coup sur coup et réglage changé en même temps : tout est gardé", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    await addHabit(db as never, "Lire", 7);
+    await addHabit(db as never, "Courir", 7);
+    const [a, b] = (await loadData(db as never)).habits;
+    await Promise.all([
+      setHabitChecked(db as never, "2026-11-25", a.id, true),
+      setHabitChecked(db as never, "2026-11-25", b.id, true),
+      saveSettings(db as never, { morning_time: "06:30" }),
+      saveMorning(db as never, "2026-11-25", { note: "Tout garder" }),
+    ]);
+    const data = await loadData(db as never);
+    assert.deepEqual([...data.checks["2026-11-25"]].sort(), [a.id, b.id].sort());
+    assert.equal((await loadSettings(db as never)).morning_time, "06:30");
+    assert.equal(data.morning["2026-11-25"].note, "Tout garder");
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

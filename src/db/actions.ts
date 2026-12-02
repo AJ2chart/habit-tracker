@@ -3,10 +3,11 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { addDays, isChecked, missingOccurrences, parseAnswers, type Data, type DayKey, type Energy, type Goal, type Mood, type PriorityKept, type RecurringRule } from '@/logic';
 
 import { newId } from './repo';
+import { inTransaction, serial } from './serial';
 
 /** Coche ou décoche une habitude ce jour-là ; les créneaux liés suivent. */
 export async function setHabitChecked(db: SQLiteDatabase, date: DayKey, habitId: string, on: boolean) {
-  await db.withTransactionAsync(async () => {
+  await inTransaction(db, async () => {
     if (on) await db.runAsync('INSERT OR IGNORE INTO habit_checks (habit_id, date) VALUES (?, ?)', habitId, date);
     else await db.runAsync('DELETE FROM habit_checks WHERE habit_id = ? AND date = ?', habitId, date);
     await db.runAsync(
@@ -65,7 +66,7 @@ export async function addRule(db: SQLiteDatabase, r: Omit<RecurringRule, 'id'>) 
 export async function ensureOccurrences(db: SQLiteDatabase, data: Data, day: DayKey): Promise<number> {
   const missing = missingOccurrences(day, data.rules, data.slots[day] ?? [], (h) => isChecked(data, day, h), newId);
   if (!missing.length) return 0;
-  await db.withTransactionAsync(async () => {
+  await inTransaction(db, async () => {
     for (const s of missing)
       await db.runAsync(
         'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -129,7 +130,7 @@ async function clearFutureOccurrences(db: SQLiteDatabase, ruleId: string, fromDa
 
 /** Modifie une tâche répétée à partir d'aujourd'hui ; le passé reste tel quel. */
 export async function updateRule(db: SQLiteDatabase, id: string, r: Omit<RecurringRule, 'id' | 'from' | 'until'>, today: DayKey) {
-  await db.withTransactionAsync(async () => {
+  await inTransaction(db, async () => {
     await clearFutureOccurrences(db, id, today);
     await db.runAsync(
       "UPDATE recurring_rules SET title = ?, start_time = ?, end_time = ?, habit_id = ?, type = ?, days = ?, updated_at = datetime('now') WHERE id = ?",
@@ -146,7 +147,7 @@ export async function updateRule(db: SQLiteDatabase, id: string, r: Omit<Recurri
 
 /** Arrête une tâche répétée à partir d'aujourd'hui ; l'historique reste. */
 export async function stopRule(db: SQLiteDatabase, id: string, today: DayKey) {
-  await db.withTransactionAsync(async () => {
+  await inTransaction(db, async () => {
     await clearFutureOccurrences(db, id, today);
     await db.runAsync("UPDATE recurring_rules SET until_date = ?, updated_at = datetime('now') WHERE id = ?", addDays(today, -1), id);
   });
@@ -196,7 +197,7 @@ export async function incrementGoal(db: SQLiteDatabase, id: string) {
 
 /** Archive un objectif et détache ses sous-objectifs. */
 export async function archiveGoal(db: SQLiteDatabase, id: string) {
-  await db.withTransactionAsync(async () => {
+  await inTransaction(db, async () => {
     await db.runAsync("UPDATE goals SET archived = 1, updated_at = datetime('now') WHERE id = ?", id);
     await db.runAsync("UPDATE goals SET parent_id = NULL, updated_at = datetime('now') WHERE parent_id = ?", id);
   });
@@ -249,9 +250,6 @@ export interface MorningPatch {
   priorityKept?: PriorityKept | null;
 }
 
-/** Les écritures du matin passent l'une après l'autre : deux champs enregistrés en même temps ne s'écrasent pas. */
-let morningQueue: Promise<unknown> = Promise.resolve();
-
 /**
  * Enregistre l'entrée du matin : seuls les champs fournis changent (humeur, priorité, une réponse…),
  * pour qu'un champ enregistré n'écrase pas la saisie d'un autre.
@@ -280,9 +278,8 @@ export function saveMorning(db: SQLiteDatabase, date: DayKey, patch: MorningPatc
       has('priorityKept') ? (patch.priorityKept ?? null) : (row?.priority_kept ?? null),
     );
   };
-  const p = morningQueue.then(run, run);
-  morningQueue = p.catch(() => undefined);
-  return p;
+  // File commune : deux champs enregistrés en même temps ne s'écrasent pas.
+  return serial(run);
 }
 
 /** Valide (ou dé-valide) le planning du jour. */

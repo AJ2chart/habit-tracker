@@ -1,5 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { inTransaction } from './serial';
+
 /** Tables sauvegardées, dans l'ordre de restauration. */
 export const BACKUP_TABLES = [
   'habits',
@@ -54,7 +56,7 @@ export async function restoreDatabase(db: SQLiteDatabase, dump: Dump) {
   if (dump.schemaVersion > (current?.user_version ?? 0))
     throw new Error("Cette sauvegarde vient d'une version plus récente de l'appli. Mets l'appli à jour avant de la restaurer.");
 
-  await db.withTransactionAsync(async () => {
+  await inTransaction(db, async () => {
     for (const t of BACKUP_TABLES) {
       const cols = (await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${t})`)).map((c) => c.name);
       if (!cols.length) continue; // table absente de cette base
