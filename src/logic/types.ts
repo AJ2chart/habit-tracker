@@ -91,8 +91,16 @@ export interface MorningEntry {
   date: DayKey;
   mood: Mood | null;
   energy: Energy | null;
+  /** Réponse à « Ma priorité du jour » (anciennement « intention ») */
   note: string;
+  /** Réponses aux autres questions du matin : identifiant de la question → texte */
+  answers: Record<string, string>;
+  /** Priorité tenue, noté le soir */
+  priorityKept: PriorityKept | null;
 }
+
+/** Bilan du soir sur la priorité du matin : 0 = non, 1 = en partie, 2 = tenue. */
+export type PriorityKept = 0 | 1 | 2;
 
 /** Note rapide prise dans la journée (ressenti à chaud), avec son heure. */
 export interface DayNote {

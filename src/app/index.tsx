@@ -134,7 +134,7 @@ export default function TodayScreen() {
           onDelete={() => run(() => deleteSleep(db, day))}
         />
       ) : null,
-    morning: showMorningMood ? <MorningMoodCard key={day} day={day} entry={data.morning[day]} tags={tags} onSave={(e) => run(() => saveMorning(db, day, e))} /> : null,
+    morning: showMorningMood ? <MorningMoodCard key={day} day={day} entry={data.morning[day]} questions={morning.questions} tags={tags} onSave={(e) => run(() => saveMorning(db, day, e))} /> : null,
     schedule: (
       <ScheduleCard
         key={day}
@@ -169,7 +169,15 @@ export default function TodayScreen() {
         />
       ) : null,
     evening: showEvening ? (
-      <EveningMoodCard key={day} day={day} entry={data.journal[day]} tags={tags} onSave={(e) => run(() => saveJournal(db, day, e))} />
+      <EveningMoodCard
+        key={day}
+        day={day}
+        entry={data.journal[day]}
+        tags={tags}
+        onSave={(e) => run(() => saveJournal(db, day, e))}
+        morning={data.morning[day]}
+        onPriorityKept={(v) => run(() => saveMorning(db, day, { priorityKept: v }))}
+      />
     ) : isToday ? (
       <View style={{ alignItems: 'center' }}>
         <TextButton label="Écrire dans le journal du soir" onPress={() => setWriteEarly(true)} />

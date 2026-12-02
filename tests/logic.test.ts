@@ -117,6 +117,98 @@ t("challenges", () => {
   assert.ok(!L.isActiveAt(g, "2026-12-21"));
   assert.equal(L.challengeStep({ ...g, endDate: null }, "2026-12-09"), null);
 });
+t("questions du matin : réglages lus, abîmés, absents", () => {
+  // Absent : questions de départ ; liste vide gardée (toutes supprimées).
+  assert.deepEqual(L.parseMorningSettings({}).questions, L.DEFAULT_QUESTIONS);
+  assert.deepEqual(L.parseQuestions(undefined), L.DEFAULT_QUESTIONS);
+  assert.deepEqual(L.parseQuestions("[]"), []);
+  // Illisible ou pas une liste : questions de départ.
+  for (const bad of ["pas du json", "{}", "null", "42", '"texte"']) assert.deepEqual(L.parseQuestions(bad), L.DEFAULT_QUESTIONS, bad);
+  // Entrées abîmées, vides, en double ou qui reprennent l'identifiant de la priorité : écartées ; libellés nettoyés.
+  const qs = L.parseQuestions(
+    JSON.stringify([
+      { id: "a", label: "  Une  " },
+      { id: "a", label: "doublon" },
+      { id: "priority", label: "pirate" },
+      { id: "b", label: "   " },
+      { id: 3, label: "x" },
+      null,
+      "texte",
+      { id: "c", label: "x".repeat(500) },
+    ]),
+  );
+  assert.deepEqual(qs.map((q) => q.id), ["a", "c"]);
+  assert.equal(qs[0].label, "Une");
+  assert.equal(qs[1].label.length, L.MAX_QUESTION_LENGTH);
+  // 5 au plus (2 de départ + 3 en plus).
+  const many = Array.from({ length: 9 }, (_, i) => ({ id: `q${i}`, label: `Q${i}` }));
+  assert.equal(L.parseQuestions(JSON.stringify(many)).length, L.MAX_QUESTIONS);
+  assert.equal(L.MAX_QUESTIONS, 5);
+  // Aller-retour par la table settings ; renommer garde l'identifiant (donc les réponses).
+  const m = { ...L.DEFAULT_MORNING, questions: [{ id: "obstacle", label: "Ce qui me bloque" }, { id: "q1", label: "Nouvelle" }] };
+  const back = L.parseMorningSettings(L.serializeMorningSettings(m));
+  assert.deepEqual(back.questions, m.questions);
+  assert.deepEqual(back, m);
+  // Nouvel identifiant : jamais un déjà pris, ni celui de la priorité.
+  const id = L.newQuestionId([{ id: "q1", label: "" }], 1);
+  assert.notEqual(id, "q1");
+  assert.ok(!L.DEFAULT_QUESTIONS.some((q) => q.id === L.newQuestionId(L.DEFAULT_QUESTIONS)));
+});
+
+t("réponses du matin : lecture robuste", () => {
+  assert.deepEqual(L.parseAnswers('{"a":"oui","b":"","c":3,"d":null}'), { a: "oui" });
+  for (const bad of [null, undefined, "", "abîmé", "[1,2]", "null", "7"]) assert.deepEqual(L.parseAnswers(bad as string), {}, String(bad));
+});
+
+t("taux de priorités tenues et humeur du soir", () => {
+  const d = empty();
+  const today = "2026-11-30";
+  assert.deepEqual(L.priorityStats(d, today), { set: 0, answered: 0, kept: 0, partial: 0, missed: 0, rate: 0, mood: null });
+  const day = (i: number) => L.addDays(today, -i);
+  // kept : 2 = tenue, 1 = en partie, 0 = non, null = pas de bilan
+  const plan: [string, 0 | 1 | 2 | null, number | null][] = [
+    ["Finir le rapport", 2, 4],
+    ["Sport", 2, 3],
+    ["Appeler maman", 0, 1],
+    ["Ranger", 0, 2],
+    ["Lire", 1, 4],
+    ["Courses", null, 3],
+    ["", 2, 4], // pas de priorité écrite : ignoré même avec un bilan
+    ["   ", null, null], // espaces seulement : pas une priorité
+  ];
+  plan.forEach(([note, kept, mood], i) => {
+    d.morning[day(i)] = { date: day(i), mood: 2, energy: null, note, answers: {}, priorityKept: kept };
+    if (mood != null) d.journal[day(i)] = { date: day(i), mood: mood as 0, energy: null, text: "" };
+  });
+  d.morning[day(40)] = { date: day(40), mood: 2, energy: null, note: "Hors période", answers: {}, priorityKept: 0 };
+  const s = L.priorityStats(d, today);
+  assert.equal(s.set, 6);
+  assert.equal(s.answered, 5);
+  assert.deepEqual([s.kept, s.partial, s.missed], [2, 1, 2]);
+  assert.equal(s.rate, 40);
+  assert.deepEqual(s.mood, { kept: 3.5, missed: 1.5 });
+  // Moins de 2 jours d'un côté : pas de croisement avec l'humeur.
+  delete d.journal[day(3)];
+  assert.equal(L.priorityStats(d, today).mood, null);
+  // Ancienne entrée sans les nouveaux champs (lue avant v6) : pas de plantage.
+  const old = empty();
+  old.morning[today] = { date: today, mood: 2, energy: null, note: "Intention" } as never;
+  assert.equal(L.priorityStats(old, today).set, 1);
+  assert.equal(L.priorityStats(old, today).answered, 0);
+});
+
+t("recherche dans les réponses du matin", () => {
+  const d = empty();
+  d.morning["2026-11-20"] = { date: "2026-11-20", mood: null, energy: null, note: "Dossier urgent", answers: { obstacle: "Les réunions", ancienne: "Réunion supprimée" }, priorityKept: null };
+  const r = L.search(d, "reunion", { obstacle: "Ce qui pourrait me freiner" });
+  assert.equal(r.length, 1);
+  assert.deepEqual(r[0].hits.map((h) => [h.kind, h.label]), [["morning", "Ce qui pourrait me freiner"], ["morning", undefined]]);
+  assert.deepEqual(L.search(d, "dossier")[0].hits.map((h) => [h.kind, h.label]), [["morning", "Ma priorité du jour"]]);
+  // Un jour avec seulement des réponses compte comme noté.
+  d.morning["2026-11-21"] = { date: "2026-11-21", mood: null, energy: null, note: "", answers: { gratitude: "Le soleil" }, priorityKept: null };
+  assert.ok(L.isDayNoted(d, "2026-11-21"));
+});
+
 console.log(`${passed} groupes au total`);
 
 t("sommeil", () => {

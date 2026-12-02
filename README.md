@@ -4,7 +4,7 @@ Appli mobile (Android) de journal, de suivi d'habitudes et d'emploi du temps, av
 
 - **Stack** : Expo SDK 58 (React Native, TypeScript), Expo Router, SQLite chiffrée (SQLCipher), react-native-keyboard-controller.
 - **Code** : `src/app` (écrans), `src/components`, `src/db` (base, chiffrement, actions, sauvegarde), `src/logic` (calculs purs), `src/notifications` (rappels ; versions `.web.ts` sans notifications).
-- **Base** : schéma versionné dans `src/db/schema.ts` (v5 : matin, planning validé, notes rapides). Ne jamais modifier un bloc de migration déjà publié.
+- **Base** : schéma versionné dans `src/db/schema.ts` (v6 : matin avec questions guidées et priorité tenue, planning validé, notes rapides). Ne jamais modifier un bloc de migration déjà publié.
 
 ## Mises à jour et versions
 

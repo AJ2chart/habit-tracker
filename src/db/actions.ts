@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { addDays, isChecked, missingOccurrences, type Data, type DayKey, type Energy, type Goal, type Mood, type RecurringRule } from '@/logic';
+import { addDays, isChecked, missingOccurrences, parseAnswers, type Data, type DayKey, type Energy, type Goal, type Mood, type PriorityKept, type RecurringRule } from '@/logic';
 
 import { newId } from './repo';
 
@@ -239,15 +239,50 @@ export async function deleteSleep(db: SQLiteDatabase, date: DayKey) {
 
 // ——— Matin ———
 
-export async function saveMorning(db: SQLiteDatabase, date: DayKey, e: { mood: Mood | null; energy: Energy | null; note: string }) {
-  await db.runAsync(
-    `INSERT INTO morning_entries (date, mood, energy, note) VALUES (?, ?, ?, ?)
-     ON CONFLICT(date) DO UPDATE SET mood = excluded.mood, energy = excluded.energy, note = excluded.note, updated_at = datetime('now')`,
-    date,
-    e.mood,
-    e.energy,
-    e.note,
-  );
+export interface MorningPatch {
+  mood?: Mood | null;
+  energy?: Energy | null;
+  /** « Ma priorité du jour » */
+  note?: string;
+  /** Réponses à modifier (les autres restent) ; un texte vide efface la réponse */
+  answers?: Record<string, string>;
+  priorityKept?: PriorityKept | null;
+}
+
+/** Les écritures du matin passent l'une après l'autre : deux champs enregistrés en même temps ne s'écrasent pas. */
+let morningQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Enregistre l'entrée du matin : seuls les champs fournis changent (humeur, priorité, une réponse…),
+ * pour qu'un champ enregistré n'écrase pas la saisie d'un autre.
+ */
+export function saveMorning(db: SQLiteDatabase, date: DayKey, patch: MorningPatch): Promise<void> {
+  const run = async () => {
+    const row = await db.getFirstAsync<{ mood: number | null; energy: number | null; note: string; answers: string; priority_kept: number | null }>(
+      'SELECT mood, energy, note, answers, priority_kept FROM morning_entries WHERE date = ?',
+      date,
+    );
+    const answers = parseAnswers(row?.answers);
+    for (const [id, text] of Object.entries(patch.answers ?? {})) {
+      if (text) answers[id] = text;
+      else delete answers[id];
+    }
+    const has = <K extends keyof MorningPatch>(k: K) => Object.prototype.hasOwnProperty.call(patch, k);
+    await db.runAsync(
+      `INSERT INTO morning_entries (date, mood, energy, note, answers, priority_kept) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(date) DO UPDATE SET mood = excluded.mood, energy = excluded.energy, note = excluded.note,
+         answers = excluded.answers, priority_kept = excluded.priority_kept, updated_at = datetime('now')`,
+      date,
+      has('mood') ? (patch.mood ?? null) : (row?.mood ?? null),
+      has('energy') ? (patch.energy ?? null) : (row?.energy ?? null),
+      has('note') ? (patch.note ?? '') : (row?.note ?? ''),
+      JSON.stringify(answers),
+      has('priorityKept') ? (patch.priorityKept ?? null) : (row?.priority_kept ?? null),
+    );
+  };
+  const p = morningQueue.then(run, run);
+  morningQueue = p.catch(() => undefined);
+  return p;
 }
 
 /** Valide (ou dé-valide) le planning du jour. */

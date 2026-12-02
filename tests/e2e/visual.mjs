@@ -255,12 +255,69 @@ async function timedPass(browser, slow) {
   where.current = `interactions ${tag} · note du matin puis Terminé`;
   await page.getByRole('button', { name: 'Bien', exact: true }).first().click();
   await page.waitForTimeout(300);
-  await page.getByLabel('Ce matin : note').fill('Note éclair du matin');
+  await page.getByLabel('Ma priorité du jour').fill('Note éclair du matin');
+  // Dernière question tapée juste avant « Terminé » : elle aussi doit être gardée.
+  await page.getByLabel('Une chose pour laquelle je suis reconnaissant').fill('Réponse éclair');
   await page.getByRole('button', { name: 'Terminé' }).first().click();
   await page.waitForTimeout(1200);
   await page.reload();
   await waitReady(page);
-  if (!(await page.getByText('Note éclair du matin', { exact: false }).count())) report(where.current, 'note perdue', 'la note tapée juste avant « Terminé » a disparu après rechargement');
+  if (!(await page.getByText('Note éclair du matin', { exact: false }).count())) report(where.current, 'note perdue', 'la priorité tapée juste avant « Terminé » a disparu après rechargement');
+  await page.getByRole('button', { name: 'Modifier : ce matin' }).first().click();
+  await page.waitForTimeout(400);
+  if ((await page.getByLabel('Une chose pour laquelle je suis reconnaissant').inputValue()) !== 'Réponse éclair')
+    report(where.current, 'réponse perdue', 'la réponse tapée juste avant « Terminé » a disparu après rechargement');
+  await page.getByRole('button', { name: 'Terminé' }).first().click();
+
+  // b2) Le soir : la priorité du matin est rappelée, « En partie » est gardé.
+  where.current = `interactions ${tag} · priorité tenue le soir`;
+  await page.getByRole('button', { name: 'Écrire dans le journal du soir' }).click();
+  await page.waitForTimeout(400);
+  if (!(await page.getByText('Ta priorité de ce matin').count())) report(where.current, 'rappel absent', 'la priorité du matin n’est pas rappelée dans « Ce soir »');
+  else {
+    // Analyse avant le bilan : explication ; après : taux (textes conditionnels vus au moins une fois).
+    const analyse = async (expected, what) => {
+      await page.getByRole('link', { name: 'Journal' }).first().click();
+      await page.waitForTimeout(800);
+      await page.getByRole('button', { name: 'Analyse', exact: true }).click();
+      await page.waitForTimeout(600);
+      if (!(await page.getByText(expected, { exact: false }).count())) report(where.current, 'analyse de la priorité', `${what} : « ${expected} » absent`);
+      await check(page, `${where.current} · analyse (${what})`);
+      await page.getByRole('link', { name: /Aujourd.hui/ }).first().click();
+      await page.waitForTimeout(800);
+    };
+    await analyse('dis si ta priorité du matin a été tenue', 'avant le bilan');
+    await page.getByRole('button', { name: 'Écrire dans le journal du soir' }).click();
+    await page.waitForTimeout(400);
+    await page.getByRole('button', { name: 'En partie', exact: true }).click();
+    await page.waitForTimeout(800);
+    await page.reload();
+    await waitReady(page);
+    await page.getByRole('button', { name: 'Écrire dans le journal du soir' }).click();
+    await page.waitForTimeout(400);
+    if ((await page.getByRole('button', { name: 'En partie', exact: true }).getAttribute('aria-selected')) !== 'true')
+      report(where.current, 'bilan perdu', '« En partie » n’est plus sélectionné après rechargement');
+    await analyse('0 % de priorités tenues · 1 bilan sur 1 priorité écrite', 'après le bilan');
+  }
+
+  // b3) Réglages : renommer une question garde ses réponses ; en ajouter une la fait apparaître le matin.
+  where.current = `interactions ${tag} · questions dans Réglages`;
+  await page.getByRole('link', { name: 'Réglages' }).first().click();
+  await page.waitForTimeout(800);
+  await page.getByLabel('Renommer la question Une chose pour laquelle je suis reconnaissant').fill('Merci pour');
+  await page.getByLabel('Nouvelle question du matin').fill('Mon défi du jour');
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await page.waitForTimeout(800);
+  await page.getByRole('link', { name: /Aujourd.hui/ }).first().click();
+  await page.waitForTimeout(800);
+  await page.getByRole('button', { name: 'Modifier : ce matin' }).first().click();
+  await page.waitForTimeout(400);
+  const renamed = page.getByLabel('Merci pour', { exact: true });
+  if (!(await renamed.count())) report(where.current, 'question non renommée', '« Merci pour » absent du matin');
+  else if ((await renamed.inputValue()) !== 'Réponse éclair') report(where.current, 'réponses perdues au renommage', `réponse : « ${await renamed.inputValue()} »`);
+  if (!(await page.getByLabel('Mon défi du jour', { exact: true }).count())) report(where.current, 'question ajoutée absente', '« Mon défi du jour » absent du matin');
+  await check(page, where.current);
+  await page.getByRole('button', { name: 'Terminé' }).first().click();
 
   // c) Notes rapides : ajouter, modifier, relire après rechargement.
   where.current = `interactions ${tag} · notes rapides`;

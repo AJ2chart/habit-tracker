@@ -4,7 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-const DB_VERSION = 5;
+export const DB_VERSION = 6;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -148,6 +148,15 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
       CREATE INDEX IF NOT EXISTS day_notes_date ON day_notes (date);
+    `);
+  }
+
+  if (version < 6) {
+    // Questions guidées du matin : la note devient « Ma priorité du jour » ; réponses aux autres
+    // questions (JSON { idQuestion: texte }) et bilan du soir sur la priorité (0 non, 1 en partie, 2 tenue).
+    await db.execAsync(`
+      ALTER TABLE morning_entries ADD COLUMN answers TEXT NOT NULL DEFAULT '{}';
+      ALTER TABLE morning_entries ADD COLUMN priority_kept INTEGER CHECK (priority_kept BETWEEN 0 AND 2);
     `);
   }
 

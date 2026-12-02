@@ -1,13 +1,67 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button, Card, Chip } from '@/components/ui';
 import { EnergyLabels, MoodColors, MoodLabels, Radius } from '@/constants/theme';
+import { useAutosaveText } from '@/hooks/use-autosave-text';
 import { useTheme } from '@/hooks/use-theme';
-import { tagsOf, toggleTag, type Energy, type Mood, type MorningEntry } from '@/logic';
+import {
+  PRIORITY_KEPT_LABELS,
+  PRIORITY_QUESTION,
+  tagsOf,
+  toggleTag,
+  type Energy,
+  type Mood,
+  type MorningEntry,
+  type MorningQuestion,
+  type PriorityKept,
+} from '@/logic';
 import { useOnChange } from '@/hooks/use-on-change';
 
 type Entry = { mood: Mood | null; energy: Energy | null; text: string };
+
+/** Humeur et énergie, enregistrées au toucher (toucher de nouveau pour retirer). */
+function MoodEnergy({ mood, energy, onChange }: { mood: Mood | null; energy: Energy | null; onChange: (mood: Mood | null, energy: Energy | null) => void }) {
+  const c = useTheme();
+  return (
+    <>
+      <View style={styles.row} accessibilityLabel="Humeur">
+        {MoodLabels.map((l, i) => (
+          <Chip key={l} label={l} selected={mood === i} style={styles.flex} onPress={() => onChange(mood === i ? null : (i as Mood), energy)}>
+            <View style={[styles.dot, { backgroundColor: MoodColors[i] }]} />
+          </Chip>
+        ))}
+      </View>
+      <Text style={[styles.label, { color: c.textSecondary }]}>Énergie</Text>
+      <View style={styles.row} accessibilityLabel="Énergie">
+        {EnergyLabels.map((l, i) => (
+          <Chip key={l} label={l} selected={energy === i} style={styles.flex} onPress={() => onChange(mood, energy === i ? null : (i as Energy))}>
+            <View style={[styles.batt, { borderColor: c.textSecondary }]}>
+              <View style={{ width: `${(i + 1) * 20}%` as `${number}%`, height: '100%', backgroundColor: c.text, borderRadius: 1 }} />
+            </View>
+          </Chip>
+        ))}
+      </View>
+    </>
+  );
+}
+
+/** Champ de texte multiligne qui grandit avec le texte. */
+function NoteInput({ value, onChangeText, onBlur, placeholder, label }: { value: string; onChangeText: (t: string) => void; onBlur: () => void; placeholder: string; label: string }) {
+  const c = useTheme();
+  return (
+    <TextInput
+      value={value}
+      onChangeText={onChangeText}
+      onBlur={onBlur}
+      multiline
+      placeholder={placeholder}
+      placeholderTextColor={c.textSecondary}
+      accessibilityLabel={label}
+      style={[styles.input, { color: c.text, backgroundColor: c.background, borderColor: c.line }]}
+    />
+  );
+}
 
 /**
  * Journal du jour. Humeur et énergie s'enregistrent au toucher ;
@@ -20,6 +74,7 @@ export function JournalCard({
   title = 'Journal',
   placeholder = 'Une note sur ta journée… #étiquettes',
   tags = [],
+  header,
   footer,
 }: {
   day: string;
@@ -29,79 +84,36 @@ export function JournalCard({
   placeholder?: string;
   /** Étiquettes proposées sous la note, dans l'ordre */
   tags?: string[];
-  /** Bas de carte (bouton « Terminé » du matin, par exemple) */
+  /** Haut de carte (rappel de la priorité du matin, le soir) */
+  header?: ReactNode;
+  /** Bas de carte (bouton « Terminé », par exemple) */
   footer?: ReactNode;
 }) {
-  const c = useTheme();
-  const [text, setText] = useState(entry?.text ?? '');
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mood = entry?.mood ?? null;
   const energy = entry?.energy ?? null;
-
-  // Recharge la note quand on change de jour, sans écraser une saisie en cours.
-  useOnChange(day, () => setText(entry?.text ?? ''));
-
-  const flush = (t: string) => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    if (t !== (entry?.text ?? '')) onSave({ mood, energy, text: t });
-  };
-
-  // En quittant la carte (« Terminé », autre onglet…), enregistre la note encore en attente.
-  const pending = useRef(() => {});
-  useEffect(() => {
-    pending.current = () => {
-      if (timer.current) flush(text);
-    };
-  });
-  useEffect(() => () => pending.current(), []);
+  const note = useAutosaveText(day, entry?.text ?? '', (t) => onSave({ mood, energy, text: t }));
 
   return (
     <Card title={title}>
-      <View style={styles.row} accessibilityLabel="Humeur">
-        {MoodLabels.map((l, i) => (
-          <Chip key={l} label={l} selected={mood === i} style={styles.flex} onPress={() => onSave({ mood: mood === i ? null : (i as Mood), energy, text })}>
-            <View style={[styles.dot, { backgroundColor: MoodColors[i] }]} />
-          </Chip>
-        ))}
-      </View>
-      <Text style={[styles.label, { color: c.textSecondary }]}>Énergie</Text>
-      <View style={styles.row} accessibilityLabel="Énergie">
-        {EnergyLabels.map((l, i) => (
-          <Chip key={l} label={l} selected={energy === i} style={styles.flex} onPress={() => onSave({ mood, energy: energy === i ? null : (i as Energy), text })}>
-            <View style={[styles.batt, { borderColor: c.textSecondary }]}>
-              <View style={{ width: `${(i + 1) * 20}%` as `${number}%`, height: '100%', backgroundColor: c.text, borderRadius: 1 }} />
-            </View>
-          </Chip>
-        ))}
-      </View>
-      <TextInput
-        value={text}
-        onChangeText={(t) => {
-          setText(t);
-          if (timer.current) clearTimeout(timer.current);
-          timer.current = setTimeout(() => flush(t), 600);
-        }}
-        onBlur={() => flush(text)}
-        multiline
-        placeholder={placeholder}
-        placeholderTextColor={c.textSecondary}
-        accessibilityLabel={`${title} : note`}
-        style={[styles.input, { color: c.text, backgroundColor: c.background, borderColor: c.line }]}
-      />
-      {tags.length ? (
-        <TagPicker
-          text={text}
-          tags={tags}
-          onToggle={(tag) => {
-            const t = toggleTag(text, tag);
-            setText(t);
-            flush(t);
-          }}
-        />
-      ) : null}
+      {header}
+      <MoodEnergy mood={mood} energy={energy} onChange={(m, e) => onSave({ mood: m, energy: e, text: note.text })} />
+      <NoteInput value={note.text} onChangeText={note.change} onBlur={note.blur} placeholder={placeholder} label={`${title} : note`} />
+      {tags.length ? <TagPicker text={note.text} tags={tags} onToggle={(tag) => note.set(toggleTag(note.text, tag))} /> : null}
       {footer}
     </Card>
+  );
+}
+
+/** Une question guidée du matin : libellé en petit au-dessus, réponse facultative. */
+function QuestionField({ day, label, value, onSave, children }: { day: string; label: string; value: string; onSave: (t: string) => void; children?: (text: string, set: (t: string) => void) => ReactNode }) {
+  const c = useTheme();
+  const f = useAutosaveText(day, value, onSave);
+  return (
+    <View style={styles.question}>
+      <Text style={[styles.label, { color: c.textSecondary }]}>{label}</Text>
+      <NoteInput value={f.text} onChangeText={f.change} onBlur={f.blur} placeholder="Facultatif" label={label} />
+      {children?.(f.text, f.set)}
+    </View>
   );
 }
 
@@ -155,39 +167,41 @@ function TagPicker({ text, tags, onToggle }: { text: string; tags: string[]; onT
 
 /**
  * Carte humeur repliable (matin ou soir) : une ligne de résumé une fois l'humeur notée
- * (toucher pour modifier), sinon humeur, énergie et note. « Terminé » replie la carte ;
+ * (toucher pour modifier), sinon la carte complète. « Terminé » replie la carte ;
  * tout est déjà enregistré au fil de la saisie.
  */
 function FoldingMoodCard({
   day,
   label,
-  placeholder,
-  entry,
-  onSave,
-  tags,
+  mood,
+  energy,
+  details,
+  children,
 }: {
   day: string;
   label: string;
-  placeholder: string;
-  entry: Entry | undefined;
-  onSave: (e: Entry) => void;
-  tags?: string[];
+  mood: Mood | null;
+  energy: Energy | null;
+  /** Fin du résumé replié, sur une ligne */
+  details: string[];
+  /** Carte complète, avec le bas de carte à y placer */
+  children: (footer: ReactNode) => ReactNode;
 }) {
   const c = useTheme();
-  const [editing, setEditing] = useState(entry?.mood == null);
-  useOnChange(day, () => setEditing(entry?.mood == null));
+  const [editing, setEditing] = useState(mood == null);
+  useOnChange(day, () => setEditing(mood == null));
 
-  if (entry && entry.mood != null && !editing) {
+  if (mood != null && !editing) {
     return (
       <Pressable onPress={() => setEditing(true)} accessibilityRole="button" accessibilityLabel={`Modifier : ${label.toLowerCase()}`}>
         <Card>
           <View style={styles.summary}>
             <Text style={[styles.label, { color: c.textSecondary }]}>{label}</Text>
-            <View style={[styles.dot, { backgroundColor: MoodColors[entry.mood], alignSelf: 'center' }]} />
-            <Text style={[styles.summaryText, { color: c.text }]}>{MoodLabels[entry.mood]}</Text>
-            {entry.energy != null ? <Text style={[styles.summaryText, { color: c.textSecondary }]}>{`· énergie ${EnergyLabels[entry.energy].toLowerCase()}`}</Text> : null}
-            {entry.text ? (
-              <Text numberOfLines={1} style={[styles.summaryText, { color: c.textSecondary, flex: 1 }]}>{`· ${entry.text}`}</Text>
+            <View style={[styles.dot, { backgroundColor: MoodColors[mood], alignSelf: 'center' }]} />
+            <Text style={[styles.summaryText, { color: c.text }]}>{MoodLabels[mood]}</Text>
+            {energy != null ? <Text style={[styles.summaryText, { color: c.textSecondary }]}>{`· énergie ${EnergyLabels[energy].toLowerCase()}`}</Text> : null}
+            {details.length ? (
+              <Text numberOfLines={1} style={[styles.summaryText, { color: c.textSecondary, flex: 1 }]}>{`· ${details.join(' · ')}`}</Text>
             ) : null}
           </View>
         </Card>
@@ -195,52 +209,109 @@ function FoldingMoodCard({
     );
   }
 
-  return (
-    <JournalCard
-      day={day}
-      title={label}
-      placeholder={placeholder}
-      tags={tags}
-      entry={entry}
-      onSave={onSave}
-      footer={
-        entry?.mood != null ? (
-          <View style={{ alignItems: 'flex-end' }}>
-            <Button label="Terminé" onPress={() => setEditing(false)} style={{ paddingVertical: 9 }} />
-          </View>
-        ) : null
-      }
-    />
+  return children(
+    mood != null ? (
+      <View style={{ alignItems: 'flex-end' }}>
+        <Button label="Terminé" onPress={() => setEditing(false)} style={{ paddingVertical: 9 }} />
+      </View>
+    ) : null,
   );
 }
 
-/** Humeur du matin : version courte du journal (la note sert d'intention pour la journée). */
+/**
+ * Matin : humeur et énergie, puis les questions guidées, toutes facultatives et les mêmes chaque jour.
+ * « Ma priorité du jour » passe devant (colonne `note`, avec ses #étiquettes) ; chaque réponse
+ * s'enregistre seule, 0,6 s après la dernière frappe.
+ */
 export function MorningMoodCard({
+  day,
+  entry,
+  questions,
+  onSave,
+  tags = [],
+}: {
+  day: string;
+  entry: MorningEntry | undefined;
+  /** Questions réglables, après la priorité */
+  questions: MorningQuestion[];
+  onSave: (patch: { mood?: Mood | null; energy?: Energy | null; note?: string; answers?: Record<string, string> }) => void;
+  tags?: string[];
+}) {
+  const mood = entry?.mood ?? null;
+  const energy = entry?.energy ?? null;
+  return (
+    <FoldingMoodCard day={day} label="Ce matin" mood={mood} energy={energy} details={entry?.note.trim() ? [entry.note.trim()] : []}>
+      {(footer) => (
+        <Card title="Ce matin">
+          <MoodEnergy mood={mood} energy={energy} onChange={(m, e) => onSave({ mood: m, energy: e })} />
+          <QuestionField day={day} label={PRIORITY_QUESTION.label} value={entry?.note ?? ''} onSave={(t) => onSave({ note: t })}>
+            {(text, set) => (tags.length ? <TagPicker text={text} tags={tags} onToggle={(tag) => set(toggleTag(text, tag))} /> : null)}
+          </QuestionField>
+          {questions.map((q) => (
+            <QuestionField key={q.id} day={day} label={q.label} value={entry?.answers[q.id] ?? ''} onSave={(t) => onSave({ answers: { [q.id]: t } })} />
+          ))}
+          {footer}
+        </Card>
+      )}
+    </FoldingMoodCard>
+  );
+}
+
+const KEPT_SUMMARY: Record<PriorityKept, string> = { 2: 'priorité tenue', 1: 'priorité tenue en partie', 0: 'priorité non tenue' };
+
+/** Le soir : rappel de la priorité du matin, et si elle a été tenue. */
+function PriorityReview({ priority, kept, onChange }: { priority: string; kept: PriorityKept | null; onChange: (v: PriorityKept | null) => void }) {
+  const c = useTheme();
+  return (
+    <View style={[styles.review, { borderColor: c.line }]}>
+      <Text style={[styles.label, { color: c.textSecondary }]}>Ta priorité de ce matin</Text>
+      <Text style={[styles.reviewText, { color: c.text }]} numberOfLines={4}>
+        {priority}
+      </Text>
+      <View style={styles.row} accessibilityLabel="Priorité tenue ?">
+        {([2, 1, 0] as const).map((v) => (
+          <Chip key={v} label={PRIORITY_KEPT_LABELS[v]} selected={kept === v} style={styles.flex} onPress={() => onChange(kept === v ? null : v)} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Journal du soir : même comportement que le matin, avec le rappel de la priorité du matin si elle a été écrite. */
+export function EveningMoodCard({
   day,
   entry,
   onSave,
   tags,
+  morning,
+  onPriorityKept,
 }: {
   day: string;
-  entry: MorningEntry | undefined;
-  onSave: (e: { mood: Mood | null; energy: Energy | null; note: string }) => void;
+  entry: Entry | undefined;
+  onSave: (e: Entry) => void;
   tags?: string[];
+  morning?: MorningEntry;
+  onPriorityKept: (v: PriorityKept | null) => void;
 }) {
+  const priority = morning?.note.trim() ?? '';
+  const kept = morning?.priorityKept ?? null;
+  const details = [priority && kept != null ? KEPT_SUMMARY[kept] : '', entry?.text ?? ''].filter(Boolean);
   return (
-    <FoldingMoodCard
-      day={day}
-      label="Ce matin"
-      placeholder="Une intention pour la journée… (facultatif)"
-      tags={tags}
-      entry={entry ? { mood: entry.mood, energy: entry.energy, text: entry.note } : undefined}
-      onSave={(e) => onSave({ mood: e.mood, energy: e.energy, note: e.text })}
-    />
+    <FoldingMoodCard day={day} label="Ce soir" mood={entry?.mood ?? null} energy={entry?.energy ?? null} details={details}>
+      {(footer) => (
+        <JournalCard
+          day={day}
+          title="Ce soir"
+          placeholder="Une note sur ta journée… #étiquettes"
+          tags={tags}
+          entry={entry}
+          onSave={onSave}
+          header={priority ? <PriorityReview priority={priority} kept={kept} onChange={onPriorityKept} /> : null}
+          footer={footer}
+        />
+      )}
+    </FoldingMoodCard>
   );
-}
-
-/** Journal du soir : même comportement que le matin. */
-export function EveningMoodCard({ day, entry, onSave, tags }: { day: string; entry: Entry | undefined; onSave: (e: Entry) => void; tags?: string[] }) {
-  return <FoldingMoodCard day={day} label="Ce soir" placeholder="Une note sur ta journée… #étiquettes" tags={tags} entry={entry} onSave={onSave} />;
 }
 
 const styles = StyleSheet.create({
@@ -254,5 +325,8 @@ const styles = StyleSheet.create({
   dot: { width: 12, height: 12, borderRadius: 6 },
   batt: { width: 22, height: 10, borderWidth: 1.5, borderRadius: 3, padding: 1 },
   label: { fontSize: 13 },
+  question: { gap: 6 },
+  review: { gap: 6, borderWidth: 1, borderRadius: Radius.control, padding: 10 },
+  reviewText: { fontSize: 15, lineHeight: 20 },
   input: { minHeight: 48, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, textAlignVertical: 'top' },
 });

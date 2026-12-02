@@ -13,6 +13,7 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - Nov. 2026 — Suivi du sommeil en saisie manuelle d'abord, pour le corréler aux bons et mauvais jours ; liaison avec une montre type Garmin envisagée plus tard.
 - Nov. 2026 — Routine du matin configurable (nuit notée, planning du jour validé par un bouton « Valider », humeur du matin, habitudes liées) : entrée courte le matin + entrée du soir, pour comparer l'humeur dans la journée et en dégager les causes probables.
 - Nov. 2026 — Appli renommée **Carnet d'aube** (« Aube » désigne aussi le projet) ; logo : un carnet avec un lever de soleil.
+- 2 déc. 2026 — Le matin, le champ « intention » est remplacé par des questions guidées fixes et facultatives (« Ma priorité du jour », toujours présente, puis des questions réglables, 5 au plus) : pas de rotation, pour pouvoir comparer et analyser les réponses dans le temps. Le soir, on note si la priorité du matin a été tenue (Tenue / En partie / Non), et l'analyse en affiche le taux.
 
 ## Confidentialité
 - Nov. 2026 — Données très sensibles : toute la chaîne (gestion, stockage) doit être protégée. Base chiffrée sur le téléphone dès la V1.

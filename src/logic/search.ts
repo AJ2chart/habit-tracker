@@ -38,7 +38,7 @@ export function highlight(text: string, query: string): Segment[] | null {
   return out;
 }
 
-export type HitKind = "journal" | "slot" | "note" | "habit" | "review";
+export type HitKind = "journal" | "morning" | "slot" | "note" | "habit" | "review";
 export interface Hit {
   kind: HitKind;
   label?: string;
@@ -51,8 +51,11 @@ export interface DayResult {
 
 const REVIEW_LABELS = { good: "A marché", hard: "A coincé", change: "À changer" } as const;
 
-/** Recherche dans le journal, les créneaux, leurs descriptions, les habitudes cochées et les revues. */
-export function search(data: Data, query: string): DayResult[] {
+/**
+ * Recherche dans le journal (soir, matin et ses réponses, notes rapides), les créneaux, leurs descriptions,
+ * les habitudes cochées et les revues. `questions` : libellés des questions du matin (identifiant → libellé).
+ */
+export function search(data: Data, query: string, questions: Record<string, string> = {}): DayResult[] {
   if (!query.trim()) return [];
   const reviewSundays = Object.keys(data.reviews).map((wk) => addDays(wk, 6));
   const days = [...new Set([...Object.keys(data.journal), ...Object.keys(data.slots), ...Object.keys(data.checks), ...Object.keys(data.notes ?? {}), ...Object.keys(data.morning ?? {}), ...reviewSundays])]
@@ -66,7 +69,12 @@ export function search(data: Data, query: string): DayResult[] {
     if (hj) hits.push({ kind: "journal", segments: hj });
     const m = data.morning?.[day];
     const hm = m?.note ? highlight(m.note, query) : null;
-    if (hm) hits.push({ kind: "journal", label: "Ce matin", segments: hm });
+    if (hm) hits.push({ kind: "morning", label: "Ma priorité du jour", segments: hm });
+    for (const [id, text] of Object.entries(m?.answers ?? {})) {
+      const h = highlight(text, query);
+      // Question supprimée depuis : la réponse reste trouvable, sans libellé.
+      if (h) hits.push({ kind: "morning", label: questions[id], segments: h });
+    }
     for (const n of data.notes?.[day] ?? []) {
       const h = highlight(n.text, query);
       if (h) hits.push({ kind: "journal", label: n.time, segments: h });

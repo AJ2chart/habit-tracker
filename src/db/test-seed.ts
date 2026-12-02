@@ -34,7 +34,13 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     const k = addDays(today, -i);
     const mood = (i % 5) as Mood;
     await saveJournal(db, k, { mood, energy: ((i + 2) % 5) as Mood, text: `${long.repeat(i % 7 === 0 ? 30 : 2)} #travail #${i % 3 ? 'stress' : 'calme'} ${i % 11 === 0 ? word : ''}` });
-    await saveMorning(db, k, { mood: ((i + 1) % 5) as Mood, energy: 2, note: i % 2 ? '#fatigue' : '' });
+    await saveMorning(db, k, {
+      mood: ((i + 1) % 5) as Mood,
+      energy: 2,
+      note: i % 2 ? `Finir le dossier #fatigue ${i % 7 === 0 ? long.repeat(8) : ''}` : '',
+      answers: { obstacle: i % 3 ? `Les réunions ${i % 7 === 0 ? long.repeat(10) + word : ''}` : '', gratitude: i % 4 ? 'Le café du matin' : word, ancienne: 'Réponse à une question supprimée' },
+      priorityKept: i % 2 ? ([2, 1, 0, 2][i % 4] as 0 | 1 | 2) : null,
+    });
     await saveSleep(db, { date: k, bed: '23:15', wake: i % 4 ? '07:00' : '05:10', quality: (i % 5) as Mood, awakenings: i % 4 });
     if (i > 2) for (const h of habits.slice(0, 6)) if ((i + h.name.length) % 2) await setHabitChecked(db, k, h.id, true);
     if (i < 15) for (let n = 0; n < 6; n++) await addNote(db, k, `${String(8 + n).padStart(2, '0')}:00`, `Note ${n} ${long} #tag${n}`);
@@ -50,6 +56,12 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   for (let n = 0; n < 12; n++) await addNote(db, today, `${String(8 + n).padStart(2, '0')}:1${n % 10}`, n === 0 ? word : `${long.repeat(3)} #tag${n}`);
   await setHabitChecked(db, today, habits[2].id, true);
   await setPlanValidated(db, addDays(today, -1), true);
+  await saveMorning(db, today, {
+    mood: 3,
+    energy: 3,
+    note: `${word} ${long.repeat(6)}#travail`,
+    answers: { obstacle: long.repeat(12), gratitude: word, q4: long.repeat(3), q5: 'Court' },
+  });
 
   // Objectifs aux titres longs, un challenge.
   const y = `${today.slice(0, 4)}-01-01`;
@@ -65,5 +77,12 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     morning_sticky: '1',
     morning_steps: JSON.stringify({ steps: ['sleep', 'plan', 'journal'], habits: habits.slice(0, 8).map((h) => h.id) }),
     reminder_enabled: '1',
+    morning_questions: JSON.stringify([
+      { id: 'obstacle', label: 'Ce qui pourrait me freiner' },
+      { id: 'gratitude', label: 'Une chose pour laquelle je suis reconnaissant' },
+      { id: 'q4', label: `Question ajoutée au libellé très long pour voir comment il passe à la ligne ${word}` },
+      { id: 'q5', label: word },
+      { id: 'q6', label: 'Comment je veux me sentir ce soir' },
+    ]),
   });
 }

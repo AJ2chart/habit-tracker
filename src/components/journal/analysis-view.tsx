@@ -1,9 +1,9 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Card, Muted } from '@/components/ui';
-import { EnergyLabels, Spacing } from '@/constants/theme';
+import { EnergyLabels, MoodLabels, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { computeDayShift, computeInsights, dayShiftReadiness, formatDuration, insightReadiness, insightTips, type Data } from '@/logic';
+import { computeDayShift, computeInsights, dayShiftReadiness, formatDuration, insightReadiness, insightTips, priorityStats, type Data } from '@/logic';
 
 const WD_SHORT = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'];
 
@@ -85,6 +85,45 @@ function DayShiftCard({ data, today }: { data: Data; today: string }) {
   );
 }
 
+/** Priorités du matin tenues ou non (bilan noté le soir), et l'humeur du soir selon le cas. */
+function PriorityCard({ data, today }: { data: Data; today: string }) {
+  const c = useTheme();
+  const s = priorityStats(data, today);
+  if (!s.answered) {
+    // Rien tant qu'aucune priorité n'est écrite ; ensuite, une explication.
+    if (!s.set) return null;
+    return (
+      <Card title="Priorité du jour">
+        <Muted>Le soir, dis si ta priorité du matin a été tenue pour suivre ton taux de réussite ici.</Muted>
+      </Card>
+    );
+  }
+  const seg = (n: number, color: string) => (n ? <View style={{ flex: n, backgroundColor: color }} /> : null);
+  const moodName = (m: number) => MoodLabels[Math.round(m)].toLowerCase();
+  return (
+    <Card title="Priorité du jour">
+      <Muted>{`30 derniers jours · ${s.rate} % de priorités tenues · ${s.answered} bilan${s.answered > 1 ? 's' : ''} sur ${s.set} priorité${s.set > 1 ? 's' : ''} écrite${s.set > 1 ? 's' : ''}`}</Muted>
+      <View style={[styles.split, { backgroundColor: c.backgroundSelected }]}>
+        {seg(s.kept, '#2C7A68')}
+        {seg(s.partial, c.textSecondary)}
+        {seg(s.missed, c.warn)}
+      </View>
+      <Text style={[styles.compareNums, { color: c.textSecondary }]}>
+        <Text style={{ color: '#2C7A68' }}>{`${s.kept} tenue${s.kept > 1 ? 's' : ''}`}</Text>
+        {`  ·  ${s.partial} en partie  ·  `}
+        <Text style={{ color: c.warn }}>{`${s.missed} non tenue${s.missed > 1 ? 's' : ''}`}</Text>
+      </Text>
+      {s.mood ? (
+        <Muted>
+          {Math.abs(s.mood.kept - s.mood.missed) < 0.25
+            ? `L’humeur du soir est la même, que la priorité soit tenue ou non (${moodName(s.mood.kept)} en moyenne).`
+            : `Humeur du soir en moyenne : ${moodName(s.mood.kept)} quand la priorité est tenue, ${moodName(s.mood.missed)} quand elle ne l’est pas.`}
+        </Muted>
+      ) : null}
+    </Card>
+  );
+}
+
 /** Analyse des 30 derniers jours : ce qui distingue les jours difficiles des bons jours. */
 export function AnalysisView({ data, today, onTag }: { data: Data; today: string; onTag: (tag: string) => void }) {
   const c = useTheme();
@@ -95,6 +134,7 @@ export function AnalysisView({ data, today, onTag }: { data: Data; today: string
     return (
       <>
       <DayShiftCard data={data} today={today} />
+      <PriorityCard data={data} today={today} />
       <Card title="Pas encore assez de données">
         <Muted>
           {`L'analyse compare tes jours difficiles et tes bons jours sur les 30 derniers jours. Il faut au moins 2 jours de chaque. Pour l'instant : ${r.bad} difficile${r.bad > 1 ? 's' : ''}, ${r.good} bon${r.good > 1 ? 's' : ''}, sur ${r.noted} jour${r.noted > 1 ? 's' : ''} noté${r.noted > 1 ? 's' : ''}. Continue à noter ton humeur chaque jour.`}
@@ -123,6 +163,7 @@ export function AnalysisView({ data, today, onTag }: { data: Data; today: string
       ) : null}
 
       <DayShiftCard data={data} today={today} />
+      <PriorityCard data={data} today={today} />
 
       {ins.habits.length || ins.slots ? (
         <Card title="Habitudes et emploi du temps">

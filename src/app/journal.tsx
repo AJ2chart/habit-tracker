@@ -7,8 +7,9 @@ import { Highlighted, TaggedText } from '@/components/journal/rich-text';
 import { Card, Chip, IconButton, Muted, Row, Screen } from '@/components/ui';
 import { MoodColors, MoodLabels, Radius, Spacing } from '@/constants/theme';
 import { useAppData } from '@/hooks/use-app-data';
+import { useSettings } from '@/hooks/use-settings';
 import { useTheme } from '@/hooks/use-theme';
-import { fromKey, isBadDay, isDayNoted, plural, search, toKey, type Data, type DayKey } from '@/logic';
+import { fromKey, isBadDay, isDayNoted, parseMorningSettings, plural, search, toKey, type Data, type DayKey } from '@/logic';
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const longDate = (k: string) => capitalize(fromKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
@@ -172,9 +173,9 @@ function CalendarView({ data, today, month, setMonth }: { data: Data; today: str
   );
 }
 
-function SearchResults({ data, query }: { data: Data; query: string }) {
+function SearchResults({ data, query, labels }: { data: Data; query: string; labels: Record<string, string> }) {
   const c = useTheme();
-  const results = search(data, query);
+  const results = search(data, query, labels);
   return (
     <Card>
       <Muted>{`${results.length} jour${results.length > 1 ? 's' : ''} trouvé${results.length > 1 ? 's' : ''} pour « ${query.trim()} »`}</Muted>
@@ -191,7 +192,8 @@ function SearchResults({ data, query }: { data: Data; query: string }) {
             </Text>
             {r.hits.map((h, hi) => (
               <View key={hi} style={{ gap: 1 }}>
-                {h.kind === 'journal' && h.label ? <Muted>{h.label === 'Ce matin' ? 'Ce matin' : `${h.label} · note rapide`}</Muted> : null}
+                {h.kind === 'journal' && h.label ? <Muted>{`${h.label} · note rapide`}</Muted> : null}
+                {h.kind === 'morning' ? <Muted>{h.label ? `Ce matin · ${h.label}` : 'Ce matin'}</Muted> : null}
                 {h.kind === 'slot' ? <Muted>{`${h.label} · créneau`}</Muted> : null}
                 {h.kind === 'note' ? <Muted>{`${h.label} · description`}</Muted> : null}
                 {h.kind === 'habit' ? <Muted>Habitude cochée</Muted> : null}
@@ -208,7 +210,8 @@ function SearchResults({ data, query }: { data: Data; query: string }) {
 
 export default function JournalScreen() {
   const c = useTheme();
-  const { data, today } = useAppData();
+  const { db, data, today } = useAppData();
+  const settings = useSettings(db, data);
   const [mode, setMode] = useState<'liste' | 'calendrier' | 'analyse'>('liste');
   const [query, setQuery] = useState('');
   const [month, setMonth] = useState(() => toKey(new Date()).slice(0, 7) + '-01');
@@ -238,7 +241,7 @@ export default function JournalScreen() {
       </View>
 
       {query.trim() ? (
-        <SearchResults data={data} query={query} />
+        <SearchResults data={data} query={query} labels={Object.fromEntries(parseMorningSettings(settings).questions.map((q) => [q.id, q.label]))} />
       ) : (
         <>
           <Row>

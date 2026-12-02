@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { parseAnswers } from '@/logic';
 import type {
   Data,
   Energy,
@@ -8,6 +9,7 @@ import type {
   JournalEntry,
   Mood,
   MorningEntry,
+  PriorityKept,
   DayNote,
   RecurringRule,
   SleepEntry,
@@ -59,7 +61,7 @@ type GoalRow = {
   end_date: string | null;
 };
 type SleepRow = { date: string; bed_time: string; wake_time: string; quality: number | null; awakenings: number | null };
-type MorningRow = { date: string; mood: number | null; energy: number | null; note: string };
+type MorningRow = { date: string; mood: number | null; energy: number | null; note: string; answers: string; priority_kept: number | null };
 type NoteRow = { id: string; date: string; time: string; text: string };
 type PlanRow = { date: string; validated_at: string };
 type ReviewRow = { week_start: string; good: string; hard: string; change: string };
@@ -75,7 +77,7 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
     db.getAllAsync<GoalRow>('SELECT * FROM goals WHERE archived = 0 ORDER BY created_at'),
     db.getAllAsync<ReviewRow>('SELECT week_start, good, hard, change FROM weekly_reviews'),
     db.getAllAsync<SleepRow>('SELECT date, bed_time, wake_time, quality, awakenings FROM sleep_entries'),
-    db.getAllAsync<MorningRow>('SELECT date, mood, energy, note FROM morning_entries'),
+    db.getAllAsync<MorningRow>('SELECT date, mood, energy, note, answers, priority_kept FROM morning_entries'),
     db.getAllAsync<PlanRow>('SELECT date, validated_at FROM day_plans'),
     db.getAllAsync<NoteRow>('SELECT id, date, time, text FROM day_notes ORDER BY date, time, created_at'),
   ]);
@@ -152,7 +154,14 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
     };
 
   for (const m of morning)
-    data.morning[m.date] = { date: m.date, mood: m.mood as Mood | null, energy: m.energy as Energy | null, note: m.note } satisfies MorningEntry;
+    data.morning[m.date] = {
+      date: m.date,
+      mood: m.mood as Mood | null,
+      energy: m.energy as Energy | null,
+      note: m.note,
+      answers: parseAnswers(m.answers),
+      priorityKept: m.priority_kept as PriorityKept | null,
+    } satisfies MorningEntry;
   for (const p of plans) data.plans[p.date] = p.validated_at;
   for (const n of notes) (data.notes[n.date] ??= []).push(n satisfies DayNote);
 

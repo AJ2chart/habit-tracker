@@ -1,5 +1,6 @@
 import { addDays } from './dates';
 import { missingOccurrences } from './recurring';
+import { parseQuestions, serializeQuestions, DEFAULT_QUESTIONS, type MorningQuestion } from './questions';
 import type { Data, DayKey } from './types';
 
 /** Ce qui compte comme une journée « remplie ». */
@@ -91,9 +92,11 @@ export interface MorningSettings {
   steps: MorningStep[];
   /** Habitudes de la routine du matin, à cocher ce jour-là */
   habits: string[];
+  /** Questions guidées réglables (« Ma priorité du jour » passe toujours devant, hors liste) */
+  questions: MorningQuestion[];
 }
 
-export const DEFAULT_MORNING: MorningSettings = { enabled: false, time: '08:00', sticky: true, steps: ['sleep'], habits: [] };
+export const DEFAULT_MORNING: MorningSettings = { enabled: false, time: '08:00', sticky: true, steps: ['sleep'], habits: [], questions: DEFAULT_QUESTIONS };
 
 export const MORNING_STEP_LABELS: Record<MorningStep, string> = {
   sleep: 'Nuit notée',
@@ -119,7 +122,7 @@ export function parseMorningSettings(s: Record<string, string>): MorningSettings
   } catch {
     // réglage illisible : valeurs par défaut
   }
-  return { enabled: s.morning_enabled === '1', time, sticky: s.morning_sticky !== '0', steps, habits };
+  return { enabled: s.morning_enabled === '1', time, sticky: s.morning_sticky !== '0', steps, habits, questions: parseQuestions(s.morning_questions) };
 }
 
 /** Réglages à enregistrer (table settings). */
@@ -128,6 +131,7 @@ export const serializeMorningSettings = (m: MorningSettings): Record<string, str
   morning_time: m.time,
   morning_sticky: m.sticky ? '1' : '0',
   morning_steps: JSON.stringify({ steps: m.steps, habits: m.habits }),
+  morning_questions: serializeQuestions(m.questions),
 });
 
 /** Créneaux du jour, y compris les tâches répétées pas encore créées (jours à venir). */
@@ -212,4 +216,5 @@ export const isDayNoted = (data: Data, k: DayKey) =>
   (!!data.journal[k] && (!!data.journal[k].text || data.journal[k].mood !== null)) ||
   data.morning[k]?.mood != null ||
   !!data.morning[k]?.note ||
+  Object.keys(data.morning[k]?.answers ?? {}).length > 0 ||
   !!data.notes[k]?.length;
