@@ -52,6 +52,10 @@ Problème déjà rencontré plusieurs fois (Gleamvault, Carnet d'aube) : sur And
 - Un champ qui apparaît au toucher (édition en place, `autoFocus`) est couvert par le mécanisme : ne rien ajouter.
 - Avant de livrer un écran avec des champs, vérifier : champ en bas de l'écran, champ en bas d'une feuille, passage d'un champ à l'autre clavier ouvert, champ qui apparaît au toucher.
 
+## Base de données
+
+- Toute écriture groupée (transaction) passe par la file commune `src/db/serial.ts` (`inTransaction`, `serial`) : deux transactions ouvertes en même temps sont refusées par SQLite et les données perdues (bug vu sur appareil ralenti en renommant puis ajoutant une question). Ne jamais appeler une fonction qui passe par cette file depuis l'intérieur d'une transaction (blocage).
+
 ## Contrôle béton
 
 Après une grosse évolution, **et toujours avant de lancer une nouvelle version Android** (`version-android.yml`), lancer le workflow « Contrôle béton » (voir README) et viser **0 alerte** : chaque alerte est examinée ; un faux positif se corrige dans le détecteur (`tests/e2e/visual.mjs`), jamais en l'ignorant. Tout bug trouvé laisse un test permanent. Toute nouveauté d'écran ou de logique arrive avec son test (logique dans `src/logic` + `tests/logic.test.ts`, base dans `tests/db.test.ts`, interaction dans `tests/e2e/visual.mjs`).
