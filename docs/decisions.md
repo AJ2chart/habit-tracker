@@ -36,3 +36,4 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 25 nov. 2026 — Le clavier qui recouvre les champs (déjà vécu sur Gleamvault et ici) est anticipé dès la conception de chaque champ et vérifié avant de livrer (détails dans `AGENTS.md`).
 - 29 nov. 2026 — Journal des décisions tenu dans ce fichier, pour que Claude Code y ait accès.
 - 2 déc. 2026 — Alerte expo-doctor (bibliothèques Expo en retard, passage à Expo 58.1) traitée tout de suite plutôt qu'à la prochaine version : mise à jour, Contrôle béton puis nouvelle version Android 1.4.0, pour garder zéro alerte.
+- 3 déc. 2026 — Contrôle béton : tout texte qui n'apparaît que dans certains cas doit être affiché au moins une fois par le contrôle visuel (données de test + fiche ouverte), car un texte jamais affiché n'est jamais vérifié.
