@@ -1,5 +1,5 @@
 import { weekday } from "./dates";
-import type { DayKey, RecurringRule, Slot } from "./types";
+import type { DayKey, DayOffKind, RecurringRule, Slot } from "./types";
 
 const WD_FULL = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -29,6 +29,7 @@ export function ruleLabel(rule: RecurringRule): string {
 /**
  * Occurrences à créer pour ce jour : une par règle applicable qui n'a pas
  * encore de créneau enregistré. Les créneaux existants ne sont jamais modifiés.
+ * Un jour off ou de vacances (dayOff), les règles liées au travail ne créent rien.
  */
 export function missingOccurrences(
   day: DayKey,
@@ -36,26 +37,35 @@ export function missingOccurrences(
   existing: Slot[],
   isHabitChecked: (habitId: string) => boolean,
   newId: () => string,
+  dayOff?: DayOffKind | null,
 ): Slot[] {
   return rules
-    .filter((r) => ruleMatches(r, day) && !existing.some((s) => s.ruleId === r.id))
+    .filter((r) => ruleMatches(r, day) && !(dayOff && r.work) && !existing.some((s) => s.ruleId === r.id))
     .map((r) => ({
       id: newId(),
       date: day,
-      start: r.start,
-      end: r.end,
+      start: r.untimed ? "" : r.start,
+      end: r.untimed ? "" : r.end,
       title: r.title,
       habitId: r.habitId,
       ruleId: r.id,
       done: r.habitId ? isHabitChecked(r.habitId) : false,
+      kind: r.kind ?? "tache",
+      untimed: !!r.untimed,
+      reminderMin: r.reminderMin ?? null,
     }));
 }
 
-export const sortSlots = (slots: Slot[]) => [...slots].sort((a, b) => a.start.localeCompare(b.start));
+/** Blocs sans heure d'abord (« dans la journée »), puis par heure de début. */
+export const sortSlots = (slots: Slot[]) =>
+  [...slots].sort((a, b) => Number(!a.untimed) - Number(!b.untimed) || a.start.localeCompare(b.start));
 
-/** Créneau en cours (pas encore coché), sinon le prochain de la journée ; null s'il n'y en a plus. */
+/** Heure affichée d'un bloc : « 09:00–10:00 », ou « Dans la journée » s'il n'a pas d'heure. */
+export const slotTimeLabel = (s: Pick<Slot, "start" | "end" | "untimed">) => (s.untimed ? "Dans la journée" : `${s.start}–${s.end}`);
+
+/** Créneau en cours (pas encore coché), sinon le prochain de la journée ; null s'il n'y en a plus. Les blocs sans heure n'y figurent pas. */
 export function currentOrNext(slots: Slot[], now: string): { slot: Slot; current: boolean } | null {
-  const list = sortSlots(slots).filter((s) => !s.done);
+  const list = sortSlots(slots).filter((s) => !s.done && !s.untimed);
   const cur = list.find((s) => s.start <= now && now < s.end);
   if (cur) return { slot: cur, current: true };
   const next = list.find((s) => s.start > now);

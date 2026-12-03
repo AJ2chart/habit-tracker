@@ -15,6 +15,9 @@ export const BACKUP_TABLES = [
   'morning_entries',
   'day_plans',
   'day_notes',
+  'days_off',
+  'measure_types',
+  'measures',
   'settings',
 ] as const;
 

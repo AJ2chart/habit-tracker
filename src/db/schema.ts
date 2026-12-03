@@ -1,10 +1,12 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { inTransaction } from './serial';
+
 /**
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 6;
+export const DB_VERSION = 7;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -158,6 +160,55 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       ALTER TABLE morning_entries ADD COLUMN answers TEXT NOT NULL DEFAULT '{}';
       ALTER TABLE morning_entries ADD COLUMN priority_kept INTEGER CHECK (priority_kept BETWEEN 0 AND 2);
     `);
+  }
+
+  if (version < 7) {
+    // Aube, appli unique de la journée : blocs typés, avec ou sans heure, rappel avant le bloc ;
+    // règles liées au travail mises en pause les jours off ; mesures chiffrées dans une table commune.
+    // « Sans heure » : une colonne untimed (heures laissées vides) plutôt qu'une reconstruction des
+    // tables, pour ne jamais recopier les données existantes. Tout le bloc passe ou rien ne change.
+    await inTransaction(db, async () => {
+      await db.execAsync(`
+        ALTER TABLE slots ADD COLUMN kind TEXT NOT NULL DEFAULT 'tache' CHECK (kind IN ('routine', 'seance', 'rdv', 'tssr', 'tache'));
+        ALTER TABLE slots ADD COLUMN untimed INTEGER NOT NULL DEFAULT 0 CHECK (untimed IN (0, 1));
+        ALTER TABLE slots ADD COLUMN reminder_min INTEGER CHECK (reminder_min IS NULL OR reminder_min >= 0);
+
+        ALTER TABLE recurring_rules ADD COLUMN kind TEXT NOT NULL DEFAULT 'tache' CHECK (kind IN ('routine', 'seance', 'rdv', 'tssr', 'tache'));
+        ALTER TABLE recurring_rules ADD COLUMN untimed INTEGER NOT NULL DEFAULT 0 CHECK (untimed IN (0, 1));
+        ALTER TABLE recurring_rules ADD COLUMN reminder_min INTEGER CHECK (reminder_min IS NULL OR reminder_min >= 0);
+        ALTER TABLE recurring_rules ADD COLUMN work INTEGER NOT NULL DEFAULT 0 CHECK (work IN (0, 1));
+
+        CREATE TABLE IF NOT EXISTS days_off (
+          date TEXT PRIMARY KEY NOT NULL,
+          kind TEXT NOT NULL CHECK (kind IN ('off', 'vacances')),
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS measure_types (
+          id TEXT PRIMARY KEY NOT NULL,
+          name TEXT NOT NULL,
+          unit TEXT NOT NULL DEFAULT '',
+          kind TEXT NOT NULL CHECK (kind IN ('nombre', 'duree', 'echelle')),
+          archived INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS measures (
+          id TEXT PRIMARY KEY NOT NULL,
+          date TEXT NOT NULL,
+          type_id TEXT NOT NULL,
+          value REAL NOT NULL,
+          time TEXT NOT NULL,
+          slot_id TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_measures_date ON measures (date);
+        CREATE INDEX IF NOT EXISTS idx_measures_type ON measures (type_id);
+
+        PRAGMA user_version = 7;
+      `);
+    });
   }
 
   await db.execAsync(`PRAGMA user_version = ${DB_VERSION}`);

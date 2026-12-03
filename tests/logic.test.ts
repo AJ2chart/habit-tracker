@@ -9,7 +9,7 @@ const t = (name: string, fn: () => void) => {
   console.log("ok -", name);
 };
 
-const empty = (): Data => ({ habits: [], checks: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {} });
+const empty = (): Data => ({ habits: [], checks: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {}, daysOff: {}, measureTypes: [], measures: {} });
 
 t("dates", () => {
   assert.equal(L.mondayOf("2026-11-23"), "2026-11-23"); // lundi
@@ -476,4 +476,65 @@ t("pluriels en français", () => {
   assert.equal(L.plural(1, "jour"), "1 jour");
   assert.equal(L.plural(2, "jour"), "2 jours");
   assert.equal(L.plural(12, "créneau", "créneaux"), "12 créneaux");
+});
+
+t("jours off et vacances : les règles liées au travail ne créent pas de bloc", () => {
+  const base = { start: "09:00", end: "17:00", habitId: null, days: [] as number[], from: "2026-11-01", type: "weekdays" as const };
+  const rules = [
+    { ...base, id: "w", title: "Bureau", work: true, kind: "tache" as const, reminderMin: 15 },
+    { ...base, id: "s", title: "Sport", type: "daily" as const },
+  ];
+  let n = 0;
+  const id = () => `o${n++}`;
+  const day = "2026-12-01"; // mardi
+  // Jour normal : les deux règles.
+  assert.deepEqual(L.missingOccurrences(day, rules, [], () => false, id).map((s) => s.ruleId), ["w", "s"]);
+  assert.deepEqual(L.missingOccurrences(day, rules, [], () => false, id, null).map((s) => s.ruleId), ["w", "s"]);
+  // Jour off et vacances : seule la règle non liée au travail.
+  assert.deepEqual(L.missingOccurrences(day, rules, [], () => false, id, "off").map((s) => s.ruleId), ["s"]);
+  assert.deepEqual(L.missingOccurrences(day, rules, [], () => false, id, "vacances").map((s) => s.ruleId), ["s"]);
+  // Le week-end, la règle « en semaine » ne s'applique de toute façon pas.
+  assert.deepEqual(L.missingOccurrences("2026-12-05", rules, [], () => false, id).map((s) => s.ruleId), ["s"]);
+  // Type, rappel et valeurs par défaut recopiés dans le bloc.
+  const [w, sp] = L.missingOccurrences(day, rules, [], () => false, id);
+  assert.deepEqual([w.kind, w.untimed, w.reminderMin], ["tache", false, 15]);
+  assert.deepEqual([sp.kind, sp.untimed, sp.reminderMin], ["tache", false, null]);
+
+  // Créneaux prévus (rappel du matin, semaine) : le jour off est respecté.
+  const d = empty();
+  d.rules = rules;
+  d.daysOff[day] = "vacances";
+  assert.deepEqual(L.slotsForDay(d, day).map((s) => s.title), ["Sport"]);
+  assert.deepEqual(L.slotsForDay(d, "2026-12-02").map((s) => s.title), ["Bureau", "Sport"]);
+  // Un bloc déjà enregistré ce jour-là reste visible (jamais modifié par le calcul).
+  d.slots[day] = [{ id: "x", date: day, start: "09:00", end: "17:00", title: "Bureau", habitId: null, ruleId: "w", done: true }];
+  assert.deepEqual(L.slotsForDay(d, day).map((s) => s.title), ["Bureau", "Sport"]);
+});
+
+t("blocs sans heure : tri, bloc en cours, libellé, rappel du matin et recherche", () => {
+  const rule = { id: "r", title: "Réviser TSSR", start: "", end: "", untimed: true, kind: "tssr" as const, habitId: null, type: "daily" as const, days: [] as number[], from: "2026-11-01" };
+  const [o] = L.missingOccurrences("2026-12-01", [rule], [], () => false, () => "o");
+  assert.deepEqual([o.start, o.end, o.untimed, o.kind], ["", "", true, "tssr"]);
+  // Une règle sans heure dont les heures n'ont pas été vidées donne quand même un bloc sans heure.
+  const [o2] = L.missingOccurrences("2026-12-01", [{ ...rule, start: "07:00", end: "08:00" }], [], () => false, () => "o");
+  assert.deepEqual([o2.start, o2.end], ["", ""]);
+
+  const s = (id: string, start: string, end: string, untimed = false) => ({ id, date: "2026-12-01", start: untimed ? "" : start, end: untimed ? "" : end, title: id, habitId: null, ruleId: null, done: false, untimed });
+  const list = [s("b", "10:00", "11:00"), s("j1", "", "", true), s("a", "08:00", "09:00"), s("j2", "", "", true)];
+  assert.deepEqual(L.sortSlots(list).map((x) => x.id), ["j1", "j2", "a", "b"]);
+  assert.equal(L.currentOrNext(list, "08:30")?.slot.id, "a");
+  assert.equal(L.currentOrNext(list, "07:00")?.slot.id, "a"); // le prochain avec une heure, pas un bloc « dans la journée »
+  assert.equal(L.currentOrNext([s("j", "", "", true)], "07:00"), null);
+  assert.equal(L.slotTimeLabel(list[1]), "Dans la journée");
+  assert.equal(L.slotTimeLabel(list[0]), "10:00–11:00");
+
+  const d = empty();
+  d.slots["2026-12-01"] = list;
+  const m = { ...L.DEFAULT_MORNING, steps: [] };
+  assert.match(L.morningMessage(d, "2026-12-01", m).body, /1er créneau à 08:00 a/);
+  d.slots["2026-12-01"] = [s("j1", "", "", true)];
+  assert.doesNotMatch(L.morningMessage(d, "2026-12-01", m).body, /1er créneau/);
+  d.slots["2026-12-01"] = [{ ...s("Courses", "", "", true), note: "Lait" }];
+  const hits = L.search(d, "lait")[0].hits;
+  assert.equal(hits[0].label, "Journée · Courses");
 });

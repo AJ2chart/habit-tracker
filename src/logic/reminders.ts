@@ -1,5 +1,5 @@
 import { addDays } from './dates';
-import { missingOccurrences } from './recurring';
+import { missingOccurrences, sortSlots } from './recurring';
 import { parseQuestions, serializeQuestions, DEFAULT_QUESTIONS, type MorningQuestion } from './questions';
 import type { Data, DayKey } from './types';
 
@@ -138,8 +138,8 @@ export const serializeMorningSettings = (m: MorningSettings): Record<string, str
 export function slotsForDay(data: Data, day: DayKey) {
   const existing = data.slots[day] ?? [];
   let n = 0;
-  const virtual = missingOccurrences(day, data.rules, existing, (h) => (data.checks[day] ?? []).includes(h), () => `v${n++}`);
-  return [...existing, ...virtual].sort((a, b) => a.start.localeCompare(b.start));
+  const virtual = missingOccurrences(day, data.rules, existing, (h) => (data.checks[day] ?? []).includes(h), () => `v${n++}`, data.daysOff[day]);
+  return sortSlots([...existing, ...virtual]);
 }
 
 /** Une étape de la routine du matin, faite ou non ce jour-là. */
@@ -172,8 +172,8 @@ export function isMorningDone(data: Data, day: DayKey, m: MorningSettings): bool
 /** Texte de la notification du matin : ce qui reste à faire, puis le premier créneau du jour. */
 export function morningMessage(data: Data, day: DayKey, m: MorningSettings): { title: string; body: string } {
   const left = morningChecklist(data, day, m).filter((i) => !i.done);
-  const slots = slotsForDay(data, day);
-  const plan = slots.length ? ` · 1er créneau à ${slots[0].start} ${slots[0].title}` : '';
+  const first = slotsForDay(data, day).find((s) => !s.untimed);
+  const plan = first ? ` · 1er créneau à ${first.start} ${first.title}` : '';
   const todo = left.length ? `À faire : ${left.map((i) => i.label.charAt(0).toLowerCase() + i.label.slice(1)).join(', ')}.` : '';
   return { title: 'Bonjour ! Ta routine du matin', body: `${todo}${plan}`.trim() || 'Prends une minute pour préparer ta journée.' };
 }

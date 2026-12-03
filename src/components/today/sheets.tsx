@@ -4,7 +4,7 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Chip, Field, Muted, Row, Sheet } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { fromKey, ruleLabel, type Data, type RecurringRule, type RuleType, type Slot } from '@/logic';
+import { fromKey, ruleLabel, slotTimeLabel, type Data, type RecurringRule, type RuleType, type Slot } from '@/logic';
 import { TimeRange, shiftTime } from '@/components/time-field';
 import { useOnChange } from '@/hooks/use-on-change';
 
@@ -64,8 +64,8 @@ export function AddSlotSheet({
     const isToday = day === `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const next = isToday ? `${String(Math.min(23, now.getHours() + 1)).padStart(2, '0')}:00` : '09:00';
     setTitle(rule?.title ?? '');
-    setStart(rule?.start ?? next);
-    setEnd(rule?.end ?? shiftTime(next, 60));
+    setStart(rule && !rule.untimed ? rule.start : next);
+    setEnd(rule && !rule.untimed ? rule.end : shiftTime(next, 60));
     setHabitId(rule?.habitId ?? null);
     setRepeat(rule?.type ?? 'once');
     setDays(rule && rule.type === 'custom' ? rule.days : [fromKey(day).getDay()]);
@@ -170,7 +170,7 @@ export function SlotDetailSheet({
   const rule = slot.ruleId ? data.rules.find((r) => r.id === slot.ruleId) : undefined;
   const habit = slot.habitId ? data.habits.find((h) => h.id === slot.habitId) : undefined;
   const date = fromKey(slot.date).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-  const meta = [date, `${slot.start}–${slot.end}`, rule ? `↻ ${ruleLabel(rule)}` : '', habit ? `Habitude : ${habit.name}` : '']
+  const meta = [date, slotTimeLabel(slot), rule ? `↻ ${ruleLabel(rule)}` : '', habit ? `Habitude : ${habit.name}` : '']
     .filter(Boolean)
     .join(' · ');
 

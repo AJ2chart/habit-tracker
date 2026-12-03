@@ -206,6 +206,30 @@ async function visualPass(browser, data) {
     await page.goto(`${BASE}/`);
     await page.waitForTimeout(600);
   }
+  if (data === 'extreme') {
+    // Bloc « dans la journée » (sans heure) : sa fiche affiche « Dans la journée », jamais une heure vide.
+    where.current = `${data} · petit · dark · feuille « bloc sans heure »`;
+    const untimed = page.getByRole('button', { name: /, dans la journée\. Ouvrir$/ });
+    if ((await untimed.count()) < 5) report(where.current, 'blocs sans heure absents', `${await untimed.count()} bloc(s) sans heure dans le planning (5 attendus)`);
+    if (await untimed.count()) {
+      await untimed.first().click();
+      await page.waitForTimeout(600);
+      if (!(await page.getByText(/Dans la journée/).count())) report(where.current, 'texte absent', '« Dans la journée » absent de la fiche du bloc sans heure');
+      if (await page.getByText(/ · –( · |$)/).count()) report(where.current, 'heure vide', 'la fiche affiche une heure vide « – »');
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/${data}-feuille-bloc-sans-heure.png` });
+      await page.keyboard.press('Escape');
+    }
+    // Recherche : la description d'un bloc sans heure est étiquetée « Journée », pas par une heure vide.
+    where.current = `${data} · petit · dark · recherche bloc sans heure`;
+    await page.goto(`${BASE}/journal`);
+    await page.waitForTimeout(800);
+    await page.getByLabel("Rechercher dans le journal, l'emploi du temps et les revues").fill('serrurier');
+    await page.waitForTimeout(800);
+    if (!(await page.getByText(/^Journée · .+ · description$/).count())) report(where.current, 'texte absent', '« Journée · … · description » absent des résultats de recherche');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/${data}-recherche-bloc-sans-heure.png` });
+  }
   await context.close();
 }
 

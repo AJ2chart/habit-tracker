@@ -2,7 +2,11 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { parseAnswers } from '@/logic';
 import type {
+  BlockKind,
   Data,
+  DayOffKind,
+  Measure,
+  MeasureKind,
   Energy,
   Goal,
   Habit,
@@ -33,6 +37,10 @@ type RuleRow = {
   days: string;
   from_date: string;
   until_date: string | null;
+  kind: BlockKind;
+  untimed: number;
+  reminder_min: number | null;
+  work: number;
 };
 type SlotRow = {
   id: string;
@@ -44,6 +52,9 @@ type SlotRow = {
   rule_id: string | null;
   done: number;
   note: string;
+  kind: BlockKind;
+  untimed: number;
+  reminder_min: number | null;
 };
 type JournalRow = { date: string; mood: number | null; energy: number | null; text: string };
 type GoalRow = {
@@ -65,14 +76,17 @@ type MorningRow = { date: string; mood: number | null; energy: number | null; no
 type NoteRow = { id: string; date: string; time: string; text: string };
 type PlanRow = { date: string; validated_at: string };
 type ReviewRow = { week_start: string; good: string; hard: string; change: string };
+type DayOffRow = { date: string; kind: DayOffKind };
+type MeasureTypeRow = { id: string; name: string; unit: string; kind: MeasureKind; archived: number };
+type MeasureRow = { id: string; date: string; type_id: string; value: number; time: string; slot_id: string | null };
 
 /** Charge toutes les données nécessaires aux calculs. */
 export async function loadData(db: SQLiteDatabase): Promise<Data> {
-  const [habits, checks, rules, slots, journal, goals, reviews, sleep, morning, plans, notes] = await Promise.all([
+  const [habits, checks, rules, slots, journal, goals, reviews, sleep, morning, plans, notes, daysOff, measureTypes, measures] = await Promise.all([
     db.getAllAsync<HabitRow>('SELECT id, name, per_week, archived FROM habits ORDER BY created_at'),
     db.getAllAsync<CheckRow>('SELECT habit_id, date FROM habit_checks'),
     db.getAllAsync<RuleRow>('SELECT * FROM recurring_rules'),
-    db.getAllAsync<SlotRow>('SELECT * FROM slots ORDER BY date, start_time'),
+    db.getAllAsync<SlotRow>('SELECT * FROM slots ORDER BY date, untimed DESC, start_time'),
     db.getAllAsync<JournalRow>('SELECT date, mood, energy, text FROM journal_entries'),
     db.getAllAsync<GoalRow>('SELECT * FROM goals WHERE archived = 0 ORDER BY created_at'),
     db.getAllAsync<ReviewRow>('SELECT week_start, good, hard, change FROM weekly_reviews'),
@@ -80,9 +94,27 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
     db.getAllAsync<MorningRow>('SELECT date, mood, energy, note, answers, priority_kept FROM morning_entries'),
     db.getAllAsync<PlanRow>('SELECT date, validated_at FROM day_plans'),
     db.getAllAsync<NoteRow>('SELECT id, date, time, text FROM day_notes ORDER BY date, time, created_at'),
+    db.getAllAsync<DayOffRow>('SELECT date, kind FROM days_off'),
+    db.getAllAsync<MeasureTypeRow>('SELECT id, name, unit, kind, archived FROM measure_types ORDER BY created_at, rowid'),
+    db.getAllAsync<MeasureRow>('SELECT id, date, type_id, value, time, slot_id FROM measures ORDER BY date, time, created_at, rowid'),
   ]);
 
-  const data: Data = { habits: [], checks: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {} };
+  const data: Data = {
+    habits: [],
+    checks: {},
+    rules: [],
+    slots: {},
+    journal: {},
+    goals: [],
+    reviews: {},
+    sleep: {},
+    morning: {},
+    plans: {},
+    notes: {},
+    daysOff: {},
+    measureTypes: [],
+    measures: {},
+  };
 
   data.habits = habits.map(
     (h): Habit => ({ id: h.id, name: h.name, perWeek: h.per_week, archived: h.archived === 1 }),
@@ -99,6 +131,10 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
       days: JSON.parse(r.days) as number[],
       from: r.from_date,
       until: r.until_date,
+      kind: r.kind,
+      untimed: r.untimed === 1,
+      reminderMin: r.reminder_min,
+      work: r.work === 1,
     }),
   );
   for (const s of slots)
@@ -112,6 +148,9 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
       ruleId: s.rule_id,
       done: s.done === 1,
       note: s.note,
+      kind: s.kind,
+      untimed: s.untimed === 1,
+      reminderMin: s.reminder_min,
     } satisfies Slot);
   for (const j of journal)
     data.journal[j.date] = {
@@ -164,6 +203,17 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
     } satisfies MorningEntry;
   for (const p of plans) data.plans[p.date] = p.validated_at;
   for (const n of notes) (data.notes[n.date] ??= []).push(n satisfies DayNote);
+  for (const d of daysOff) data.daysOff[d.date] = d.kind;
+  data.measureTypes = measureTypes.map((m) => ({ id: m.id, name: m.name, unit: m.unit, kind: m.kind, archived: m.archived === 1 }));
+  for (const m of measures)
+    (data.measures[m.date] ??= []).push({
+      id: m.id,
+      date: m.date,
+      typeId: m.type_id,
+      value: m.value,
+      time: m.time,
+      slotId: m.slot_id,
+    } satisfies Measure);
 
   return data;
 }

@@ -5,6 +5,23 @@ export type DayKey = string;
 export type Level = "annuel" | "mensuel" | "hebdo";
 export type RuleType = "daily" | "weekdays" | "custom";
 
+/** Type de bloc de la journée ; "tache" par défaut. */
+export type BlockKind = "routine" | "seance" | "rdv" | "tssr" | "tache";
+export const BLOCK_KINDS: readonly BlockKind[] = ["routine", "seance", "rdv", "tssr", "tache"];
+
+/**
+ * Champs communs aux blocs et aux règles (base v7). Facultatifs pour les blocs créés
+ * avant la v7 et dans les calculs ; la base les renvoie toujours remplis.
+ */
+export interface BlockFields {
+  /** Absent = "tache" */
+  kind?: BlockKind;
+  /** Bloc « dans la journée », sans heure : start et end valent alors "" */
+  untimed?: boolean;
+  /** Rappel N minutes avant le bloc ; null ou absent = pas de rappel */
+  reminderMin?: number | null;
+}
+
 /** 0 = Difficile … 4 = Super */
 export type Mood = 0 | 1 | 2 | 3 | 4;
 /** 0 = Vide … 4 = Pleine */
@@ -17,7 +34,7 @@ export interface Habit {
   archived?: boolean;
 }
 
-export interface RecurringRule {
+export interface RecurringRule extends BlockFields {
   id: string;
   title: string;
   start: string;
@@ -29,9 +46,11 @@ export interface RecurringRule {
   from: DayKey;
   /** Dernier jour inclus ; absent = sans fin */
   until?: DayKey | null;
+  /** Lié au travail : pas de bloc les jours off et de vacances */
+  work?: boolean;
 }
 
-export interface Slot {
+export interface Slot extends BlockFields {
   id: string;
   date: DayKey;
   start: string;
@@ -111,6 +130,33 @@ export interface DayNote {
   text: string;
 }
 
+/** Jour sans travail : les règles liées au travail n'y créent pas de bloc. */
+export type DayOffKind = "off" | "vacances";
+
+/** Genre de mesure : nombre (répétitions, km…), durée (en secondes) ou échelle (note). */
+export type MeasureKind = "nombre" | "duree" | "echelle";
+
+export interface MeasureType {
+  id: string;
+  name: string;
+  unit: string;
+  kind: MeasureKind;
+  archived?: boolean;
+}
+
+/** Saisie chiffrée datée (table commune à tous les modules). */
+export interface Measure {
+  id: string;
+  date: DayKey;
+  typeId: string;
+  /** Durée : en secondes */
+  value: number;
+  /** "HH:MM" */
+  time: string;
+  /** Bloc d'origine, s'il y en a un */
+  slotId: string | null;
+}
+
 /** Instantané des données nécessaire aux calculs. */
 export interface Data {
   habits: Habit[];
@@ -130,4 +176,10 @@ export interface Data {
   plans: Record<DayKey, string>;
   /** date → notes rapides, dans l'ordre de l'heure */
   notes: Record<DayKey, DayNote[]>;
+  /** date → jour off ou de vacances */
+  daysOff: Record<DayKey, DayOffKind>;
+  /** Types de mesure, archivés compris (l'historique doit rester lisible) */
+  measureTypes: MeasureType[];
+  /** date → mesures, dans l'ordre de l'heure */
+  measures: Record<DayKey, Measure[]>;
 }

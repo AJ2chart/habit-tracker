@@ -1,8 +1,26 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { addDays, mondayOf, toKey, type DayKey, type Mood } from '@/logic';
+import { addDays, mondayOf, range, toKey, type BlockKind, type DayKey, type Mood } from '@/logic';
 
-import { addGoal, addHabit, addNote, addRule, addSlot, saveJournal, saveMorning, saveReview, saveSleep, setHabitChecked, setPlanValidated } from './actions';
+import {
+  addGoal,
+  addHabit,
+  addMeasures,
+  addMeasureType,
+  addNote,
+  addRule,
+  addSlot,
+  saveJournal,
+  saveSlotNote,
+  saveMorning,
+  saveReview,
+  saveSleep,
+  setDaysOff,
+  setHabitChecked,
+  setPlanValidated,
+  type MeasureInput,
+} from './actions';
+import { BACKUP_TABLES } from './backup';
 import { loadData } from './repo';
 import { saveSettings } from './settings';
 
@@ -13,8 +31,7 @@ import { saveSettings } from './settings';
  * N'est jamais appelé dans l'appli installée sur le téléphone.
  */
 export async function seedForTests(db: SQLiteDatabase, kind: string) {
-  const tables = ['habits', 'habit_checks', 'recurring_rules', 'slots', 'journal_entries', 'goals', 'weekly_reviews', 'sleep_entries', 'morning_entries', 'day_plans', 'day_notes', 'settings'];
-  for (const t of tables) {
+  for (const t of BACKUP_TABLES) {
     const exists = await db.getFirstAsync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", t);
     if (exists) await db.runAsync(`DELETE FROM ${t}`);
   }
@@ -54,6 +71,19 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     await addSlot(db, { date: today, start: `${h}:00`, end: `${h}:45`, title: i === 3 ? word : `Créneau ${i + 1} ${i % 2 ? 'avec un titre vraiment très long pour voir' : ''}`, habitId: i === 1 ? habits[1].id : null }, data);
   }
   await addRule(db, { title: `Règle ${word}`, start: '21:00', end: '22:00', habitId: null, type: 'weekdays', days: [], from: addDays(today, -30) });
+
+  // Blocs « dans la journée » (sans heure), de chaque type, avec ou sans rappel.
+  const kinds: BlockKind[] = ['routine', 'seance', 'rdv', 'tssr', 'tache'];
+  for (let i = 0; i < kinds.length; i++) {
+    const id = await addSlot(db, { date: today, start: '', end: '', habitId: null, untimed: true, kind: kinds[i], reminderMin: i % 2 ? 30 : null, title: i === 0 ? word : `Sans heure ${kinds[i]} ${i % 2 ? long : ''}` }, data);
+    // Description cherchée par le contrôle visuel (libellé « Journée » dans la recherche).
+    if (kinds[i] === 'rdv') await saveSlotNote(db, id, 'Clé à refaire chez le serrurier');
+  }
+  // Règles liées au travail (dont une sans heure) ; jours off passés, vacances à venir.
+  await addRule(db, { title: 'Travail au bureau', start: '09:00', end: '17:00', habitId: null, type: 'weekdays', days: [], from: addDays(today, -60), work: true, kind: 'tache', reminderMin: 15 });
+  await addRule(db, { title: `Révision TSSR ${long}`, start: '', end: '', untimed: true, habitId: null, type: 'daily', days: [], from: addDays(today, -60), work: true, kind: 'tssr', reminderMin: 60 });
+  await setDaysOff(db, [addDays(today, -3), addDays(today, -10)], 'off');
+  await setDaysOff(db, range(addDays(today, 5), addDays(today, 18)), 'vacances');
   for (let n = 0; n < 12; n++) await addNote(db, today, `${String(8 + n).padStart(2, '0')}:1${n % 10}`, n === 0 ? word : `${long.repeat(3)} #tag${n}`);
   await setHabitChecked(db, today, habits[2].id, true);
   await setPlanValidated(db, addDays(today, -1), true);
@@ -71,6 +101,26 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   await addGoal(db, { level: 'mensuel', parentId: null, title: 'Objectif mensuel au titre très très long qui ne tient pas sur une ligne', kind: 'manual', target: 12, current: 0, periodStart: m });
   await addGoal(db, { level: 'hebdo', parentId: null, title: 'Challenge', kind: 'habit', habitId: habits[0].id, target: 7, periodStart: mondayOf(today), endDate: addDays(today, -1) as DayKey });
   await saveReview(db, mondayOf(addDays(today, -7)), { good: long.repeat(4), hard: word, change: long });
+
+  // Mesures : un type de chaque genre (dont un archivé et un au nom très long), 60 jours d'historique.
+  const types = [
+    await addMeasureType(db, { name: 'Pompes', unit: 'répétitions', kind: 'nombre' }),
+    await addMeasureType(db, { name: 'Course', unit: 'km', kind: 'nombre' }),
+    await addMeasureType(db, { name: 'Méditation', unit: '', kind: 'duree' }),
+    await addMeasureType(db, { name: 'Fatigue', unit: '/10', kind: 'echelle' }),
+    await addMeasureType(db, { name: `Mesure ${word}`, unit: `unité ${word}`, kind: 'nombre' }),
+  ];
+  const archived = await addMeasureType(db, { name: 'Ancienne mesure', unit: 'kg', kind: 'nombre' });
+  await db.runAsync('UPDATE measure_types SET archived = 1 WHERE id = ?', archived);
+  const list: MeasureInput[] = [];
+  for (let i = 0; i < 60; i++) {
+    const k = addDays(today, -i);
+    list.push({ date: k, typeId: types[i % 4], value: [25, 7.5, 900, 6][i % 4] + (i % 3), time: '07:30' });
+    if (i % 5 === 0) list.push({ date: k, typeId: types[4], value: 1234567.89, time: '19:00' }, { date: k, typeId: archived, value: 72.4, time: '08:00' });
+  }
+  const slotToday = (await loadData(db)).slots[today]?.find((s) => s.kind === 'seance');
+  for (let n = 0; n < 8; n++) list.push({ date: today, typeId: types[n % 4], value: n * 3, time: `${String(10 + n).padStart(2, '0')}:00`, slotId: slotToday?.id ?? null });
+  await addMeasures(db, list);
 
   await saveSettings(db, {
     morning_enabled: '1',

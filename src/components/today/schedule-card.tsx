@@ -33,7 +33,7 @@ export function ScheduleCard({
   const slots = sortSlots(data.slots[day] ?? []);
   const done = slots.filter((s) => s.done).length;
   const now = nowHM();
-  const nowIndex = isToday ? slots.findIndex((s) => s.start > now) : -2;
+  const nowIndex = isToday ? slots.findIndex((s) => !s.untimed && s.start > now) : -2;
   const [open, setOpen] = useState(false);
   const nowLine = <View style={[styles.now, { backgroundColor: c.goal }]} accessibilityLabel="Maintenant" />;
 
@@ -60,8 +60,8 @@ export function ScheduleCard({
           <View key={s.id}>
             {i === nowIndex ? nowLine : null}
             <View style={styles.slot}>
-              <Text style={[styles.time, { color: c.textSecondary }]}>{s.start}</Text>
-              <Pressable style={styles.main} onPress={() => onOpen(s)} accessibilityRole="button" accessibilityLabel={`${s.title}, ${s.start} à ${s.end}. Ouvrir`}>
+              <Text style={[styles.time, { color: c.textSecondary }]}>{s.untimed ? '—' : s.start}</Text>
+              <Pressable style={styles.main} onPress={() => onOpen(s)} accessibilityRole="button" accessibilityLabel={`${s.title}, ${s.untimed ? 'dans la journée' : `${s.start} à ${s.end}`}. Ouvrir`}>
                 <Text
                   numberOfLines={1}
                   style={[styles.title, { color: s.done ? c.textSecondary : c.text, textDecorationLine: s.done ? 'line-through' : 'none' }]}>

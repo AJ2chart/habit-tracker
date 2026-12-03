@@ -1,7 +1,32 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 
-import { addHabit, addNote, deleteNote, saveJournal, saveMorning, setHabitChecked, setPlanValidated, updateNote } from "../src/db/actions";
+import {
+  addHabit,
+  addMeasure,
+  addMeasures,
+  addMeasureType,
+  addNote,
+  addRule,
+  addSlot,
+  archiveMeasureType,
+  deleteMeasure,
+  deleteNote,
+  deleteSlot,
+  ensureOccurrences,
+  saveJournal,
+  saveMorning,
+  saveSlotNote,
+  setDaysOff,
+  setHabitChecked,
+  setPlanValidated,
+  setSlotDone,
+  updateMeasure,
+  updateMeasureType,
+  updateNote,
+  updateRule,
+  updateSlotBlock,
+} from "../src/db/actions";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
 import { loadData } from "../src/db/repo";
@@ -48,6 +73,63 @@ function fakeDb() {
 const tables = (db: ReturnType<typeof fakeDb>) =>
   (db.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
 const version = (db: ReturnType<typeof fakeDb>) => (db.raw.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+const columns = (db: ReturnType<typeof fakeDb>, t: string) => (db.raw.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+
+/**
+ * Remet une base à jour dans sa forme v6 (tables des blocs et des règles telles que publiées
+ * jusqu'en v6, sans les tables v7), pour tester les migrations depuis une vraie base ancienne.
+ */
+function toV6(db: ReturnType<typeof fakeDb>) {
+  db.raw.exec(`DROP TABLE days_off; DROP TABLE measure_types; DROP TABLE measures;
+    DROP TABLE recurring_rules;
+    CREATE TABLE recurring_rules (
+      id TEXT PRIMARY KEY NOT NULL,
+      title TEXT NOT NULL,
+      start_time TEXT NOT NULL,
+      end_time TEXT NOT NULL,
+      habit_id TEXT,
+      type TEXT NOT NULL CHECK (type IN ('daily', 'weekdays', 'custom')),
+      days TEXT NOT NULL DEFAULT '[]',
+      from_date TEXT NOT NULL,
+      until_date TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    DROP TABLE slots;
+    CREATE TABLE slots (
+      id TEXT PRIMARY KEY NOT NULL,
+      date TEXT NOT NULL,
+      start_time TEXT NOT NULL,
+      end_time TEXT NOT NULL,
+      title TEXT NOT NULL,
+      habit_id TEXT,
+      rule_id TEXT,
+      done INTEGER NOT NULL DEFAULT 0,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX idx_slots_date ON slots(date);
+    PRAGMA user_version = 6;`);
+}
+
+/** Base v6 réelle, avec des données de chaque sorte. */
+async function v6Db() {
+  const db = fakeDb();
+  await migrate(db as never);
+  toV6(db);
+  db.raw.exec(`INSERT INTO habits (id, name) VALUES ('h1', 'Lecture');
+    INSERT INTO habit_checks (habit_id, date) VALUES ('h1', '2026-11-30');
+    INSERT INTO recurring_rules (id, title, start_time, end_time, habit_id, type, days, from_date) VALUES ('r1', 'Bureau', '09:00', '17:00', NULL, 'weekdays', '[]', '2026-11-01');
+    INSERT INTO recurring_rules (id, title, start_time, end_time, habit_id, type, days, from_date, until_date) VALUES ('r2', 'Lire', '21:00', '21:30', 'h1', 'custom', '[1,3]', '2026-11-01', '2026-11-29');
+    INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, note) VALUES ('s1', '2026-11-30', '09:00', '17:00', 'Bureau', NULL, 'r1', 1, 'Dossier fini');
+    INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, note) VALUES ('s2', '2026-11-30', '12:00', '13:00', 'Déjeuner', NULL, NULL, 0, '');
+    INSERT INTO journal_entries (date, mood, energy, text) VALUES ('2026-11-30', 3, 2, 'Soir #calme');
+    INSERT INTO morning_entries (date, mood, energy, note, answers, priority_kept) VALUES ('2026-11-30', 2, 2, 'Priorité', '{"obstacle":"Fatigue"}', 2);
+    INSERT INTO day_notes (id, date, time, text) VALUES ('n1', '2026-11-30', '10:00', 'Note');
+    INSERT INTO settings (key, value) VALUES ('morning_enabled', '1');`);
+  return db;
+}
 
 async function main() {
   await t("migration depuis une base vide, puis relancée sans effet", async () => {
@@ -62,6 +144,7 @@ async function main() {
   await t("migration d'une base v3 existante (données gardées)", async () => {
     const db = fakeDb();
     await migrate(db as never);
+    toV6(db);
     db.raw.exec("DROP TABLE morning_entries; DROP TABLE day_plans; DROP TABLE day_notes; PRAGMA user_version = 3;");
     db.raw.exec("INSERT INTO journal_entries (date, mood, energy, text) VALUES ('2026-11-20', 3, 2, 'avant')");
     await migrate(db as never);
@@ -112,6 +195,7 @@ async function main() {
     const db = fakeDb();
     return (async () => {
       await migrate(db as never);
+      toV6(db);
       db.raw.exec(`DROP TABLE morning_entries;
         CREATE TABLE morning_entries (
           date TEXT PRIMARY KEY NOT NULL,
@@ -268,6 +352,270 @@ async function main() {
     assert.deepEqual([...data.checks["2026-11-25"]].sort(), [a.id, b.id].sort());
     assert.equal((await loadSettings(db as never)).morning_time, "06:30");
     assert.equal(data.morning["2026-11-25"].note, "Tout garder");
+  });
+
+  await t("migration v6 → v7 sans perte : blocs, règles et tout le reste gardés, nouveaux champs par défaut", async () => {
+    const db = await v6Db();
+    const before = JSON.parse(JSON.stringify((await dumpDatabase(db as never)).tables)) as Record<string, Record<string, unknown>[]>;
+    assert.equal(version(db), 6);
+    await migrate(db as never);
+    assert.equal(version(db), 7);
+    for (const n of ["days_off", "measure_types", "measures"]) assert.ok(tables(db).includes(n), n);
+    const idx = (db.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'measures'").all() as { name: string }[]).map((r) => r.name);
+    assert.ok(idx.includes("idx_measures_date") && idx.includes("idx_measures_type"));
+    for (const c of ["kind", "untimed", "reminder_min"]) assert.ok(columns(db, "slots").includes(c), c);
+    for (const c of ["kind", "untimed", "reminder_min", "work"]) assert.ok(columns(db, "recurring_rules").includes(c), c);
+
+    const data = await loadData(db as never);
+    // Blocs et règles : mêmes données, avec les valeurs par défaut des nouveaux champs.
+    assert.deepEqual(data.slots["2026-11-30"], [
+      { id: "s1", date: "2026-11-30", start: "09:00", end: "17:00", title: "Bureau", habitId: null, ruleId: "r1", done: true, note: "Dossier fini", kind: "tache", untimed: false, reminderMin: null },
+      { id: "s2", date: "2026-11-30", start: "12:00", end: "13:00", title: "Déjeuner", habitId: null, ruleId: null, done: false, note: "", kind: "tache", untimed: false, reminderMin: null },
+    ]);
+    assert.deepEqual(data.rules.find((r) => r.id === "r2"), {
+      id: "r2", title: "Lire", start: "21:00", end: "21:30", habitId: "h1", type: "custom", days: [1, 3], from: "2026-11-01", until: "2026-11-29", kind: "tache", untimed: false, reminderMin: null, work: false,
+    });
+    // Tout le reste est identique, ligne par ligne, à avant la migration ; les blocs et règles gardent toutes leurs colonnes.
+    const after = JSON.parse(JSON.stringify((await dumpDatabase(db as never)).tables)) as Record<string, Record<string, unknown>[]>;
+    for (const [k, rows] of Object.entries(before)) {
+      if (k === "slots" || k === "recurring_rules") assert.deepEqual(after[k].map((r) => Object.fromEntries(Object.keys(rows[0]).map((c) => [c, r[c]]))), rows, k);
+      else assert.deepEqual(after[k], rows, k);
+    }
+    assert.ok(before.habits.length && before.slots.length && before.morning_entries.length && before.day_notes.length);
+    assert.deepEqual([data.daysOff, data.measureTypes, data.measures], [{}, [], {}]);
+    assert.equal((await loadSettings(db as never)).morning_enabled, "1");
+
+    await migrate(db as never); // relancée : rien ne bouge
+    assert.equal(version(db), 7);
+    assert.deepEqual(await loadData(db as never), data);
+  });
+
+  await t("migration v7 interrompue par une erreur : la base reste en v6, intacte, et l'erreur remonte", async () => {
+    const db = await v6Db();
+    // Table « measures » parasite sans colonne type_id : la création de l'index échoue en fin de bloc.
+    db.raw.exec("CREATE TABLE measures (id TEXT PRIMARY KEY NOT NULL)");
+    await assert.rejects(migrate(db as never));
+    assert.equal(version(db), 6);
+    assert.equal(columns(db, "slots").includes("kind"), false);
+    assert.equal(columns(db, "recurring_rules").includes("work"), false);
+    assert.equal(tables(db).includes("days_off"), false);
+    assert.equal((db.raw.prepare("SELECT COUNT(*) AS n FROM slots").get() as { n: number }).n, 2);
+    // Une fois le problème levé, la migration passe.
+    db.raw.exec("DROP TABLE measures");
+    await migrate(db as never);
+    assert.equal(version(db), 7);
+    assert.equal((await loadData(db as never)).slots["2026-11-30"].length, 2);
+  });
+
+  await t("blocs : type, sans heure, rappel ; règle liée au travail ; valeurs refusées", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const day = "2026-12-01"; // mardi
+    let data = await loadData(db as never);
+    const a = await addSlot(db as never, { date: day, start: "10:00", end: "11:00", title: "Dentiste", habitId: null, kind: "rdv", reminderMin: 60 }, data);
+    // Sans heure : les heures fournies sont ignorées.
+    const b = await addSlot(db as never, { date: day, start: "08:00", end: "09:00", title: "Courses", habitId: null, untimed: true }, data);
+    const r = await addRule(db as never, { title: "Bureau", start: "09:00", end: "17:00", habitId: null, type: "weekdays", days: [], from: "2026-11-01", work: true, kind: "tache", reminderMin: 15 });
+    await addRule(db as never, { title: "Révision", start: "", end: "", untimed: true, habitId: null, type: "daily", days: [], from: "2026-11-01", kind: "tssr" });
+    data = await loadData(db as never);
+    assert.equal(await ensureOccurrences(db as never, data, day), 2);
+    data = await loadData(db as never);
+    const by = (id: string) => data.slots[day].find((s) => s.id === id || s.title === id)!;
+    assert.deepEqual([by(a).kind, by(a).untimed, by(a).reminderMin], ["rdv", false, 60]);
+    assert.deepEqual([by(b).start, by(b).end, by(b).untimed, by(b).kind, by(b).reminderMin], ["", "", true, "tache", null]);
+    assert.deepEqual([by("Bureau").ruleId, by("Bureau").kind, by("Bureau").reminderMin], [r, "tache", 15]);
+    assert.deepEqual([by("Révision").untimed, by("Révision").kind, by("Révision").start], [true, "tssr", ""]);
+    assert.deepEqual(data.slots[day].map((s) => s.title).slice(0, 2).sort(), ["Courses", "Révision"]); // sans heure en tête
+    assert.equal(data.rules.find((x) => x.id === r)!.work, true);
+
+    // Modifier la règle depuis l'écran actuel (sans les nouveaux champs) : type, rappel et « travail » restent.
+    await updateRule(db as never, r, { title: "Bureau B", start: "08:30", end: "16:30", habitId: null, type: "weekdays", days: [] }, "2026-12-02");
+    let rule = (await loadData(db as never)).rules.find((x) => x.id === r)!;
+    assert.deepEqual([rule.title, rule.start, rule.kind, rule.reminderMin, rule.work, rule.untimed], ["Bureau B", "08:30", "tache", 15, true, false]);
+    // Et les changer quand ils sont fournis, rappel retiré compris.
+    await updateRule(db as never, r, { title: "Bureau B", start: "", end: "", untimed: true, habitId: null, type: "weekdays", days: [], kind: "routine", reminderMin: null, work: false }, "2026-12-02");
+    rule = (await loadData(db as never)).rules.find((x) => x.id === r)!;
+    assert.deepEqual([rule.start, rule.untimed, rule.kind, rule.reminderMin, rule.work], ["", true, "routine", null, false]);
+
+    // Modifier un bloc : seuls les champs fournis changent.
+    await updateSlotBlock(db as never, a, { reminderMin: null });
+    await updateSlotBlock(db as never, b, { untimed: false, start: "18:00", end: "18:30", kind: "seance" });
+    data = await loadData(db as never);
+    assert.deepEqual([by(a).reminderMin, by(a).kind, by(a).start], [null, "rdv", "10:00"]);
+    assert.deepEqual([by(b).untimed, by(b).start, by(b).end, by(b).kind], [false, "18:00", "18:30", "seance"]);
+    await updateSlotBlock(db as never, a, { untimed: true });
+    data = await loadData(db as never);
+    assert.deepEqual([by(a).untimed, by(a).start, by(a).end, by(a).kind], [true, "", "", "rdv"]);
+    await assert.rejects(updateSlotBlock(db as never, a, { untimed: false })); // heures manquantes
+
+    // Valeurs refusées : rien n'est écrit.
+    const n = Object.values((await loadData(db as never)).slots).flat().length;
+    await assert.rejects(addSlot(db as never, { date: day, start: "10:00", end: "11:00", title: "x", habitId: null, kind: "sieste" as never }, data));
+    await assert.rejects(addSlot(db as never, { date: day, start: "10:00", end: "11:00", title: "x", habitId: null, reminderMin: -5 }, data));
+    await assert.rejects(addSlot(db as never, { date: day, start: "10:00", end: "11:00", title: "x", habitId: null, reminderMin: 2.5 }, data));
+    assert.equal(Object.values((await loadData(db as never)).slots).flat().length, n);
+  });
+
+  await t("jours off et vacances : pas de bloc lié au travail, blocs déjà créés retirés sans rien perdre", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const day = "2026-12-01"; // mardi
+    const work = await addRule(db as never, { title: "Bureau", start: "09:00", end: "17:00", habitId: null, type: "weekdays", days: [], from: "2026-11-01", work: true });
+    const work2 = await addRule(db as never, { title: "Réunion", start: "11:00", end: "12:00", habitId: null, type: "daily", days: [], from: "2026-11-01", work: true });
+    const work3 = await addRule(db as never, { title: "Mails", start: "14:00", end: "14:30", habitId: null, type: "daily", days: [], from: "2026-11-01", work: true });
+    await addRule(db as never, { title: "Sport", start: "18:00", end: "19:00", habitId: null, type: "daily", days: [], from: "2026-11-01" });
+
+    // Jour marqué off avant la création des blocs : seul le sport est créé.
+    await setDaysOff(db as never, ["2026-12-02"], "off");
+    let data = await loadData(db as never);
+    assert.deepEqual(data.daysOff, { "2026-12-02": "off" });
+    await ensureOccurrences(db as never, data, "2026-12-02");
+    assert.deepEqual((await loadData(db as never)).slots["2026-12-02"].map((s) => s.title), ["Sport"]);
+
+    // Blocs créés, puis le jour passe en vacances : on retire ceux du travail pas faits, sans description ni mesure.
+    await ensureOccurrences(db as never, await loadData(db as never), day);
+    data = await loadData(db as never);
+    const of = (rid: string) => data.slots[day].find((s) => s.ruleId === rid)!;
+    await setSlotDone(db as never, of(work2), true); // fait : gardé
+    await saveSlotNote(db as never, of(work3).id, "Prévenir l'équipe"); // décrit : gardé
+    const type = await addMeasureType(db as never, { name: "Pas", unit: "", kind: "nombre" });
+    const bureau = of(work).id;
+    await setDaysOff(db as never, [day, "2026-12-03"], "vacances");
+    data = await loadData(db as never);
+    assert.deepEqual(data.slots[day].map((s) => s.title), ["Réunion", "Mails", "Sport"]);
+    assert.deepEqual(data.daysOff, { "2026-12-02": "off", [day]: "vacances", "2026-12-03": "vacances" });
+    // Rien n'est recréé tant que le jour est en vacances.
+    assert.equal(await ensureOccurrences(db as never, data, day), 0);
+
+    // Le jour redevient normal : le bloc du travail revient.
+    await setDaysOff(db as never, [day], null);
+    data = await loadData(db as never);
+    assert.equal(data.daysOff[day], undefined);
+    assert.equal(await ensureOccurrences(db as never, data, day), 1);
+    data = await loadData(db as never);
+    assert.deepEqual(data.slots[day].map((s) => s.title), ["Bureau", "Réunion", "Mails", "Sport"]);
+    assert.notEqual(of(work).id, bureau);
+
+    // Un bloc du travail avec une mesure attachée n'est pas retiré.
+    await addMeasure(db as never, { date: day, typeId: type, value: 3000, time: "12:00", slotId: of(work).id });
+    await setDaysOff(db as never, [day], "off");
+    assert.deepEqual((await loadData(db as never)).slots[day].map((s) => s.title), ["Bureau", "Réunion", "Mails", "Sport"]);
+    // Off ↔ vacances : la valeur change, pas de doublon.
+    await setDaysOff(db as never, [day], "vacances");
+    assert.equal((await loadData(db as never)).daysOff[day], "vacances");
+    await assert.rejects(setDaysOff(db as never, ["2026-12-09"], "malade" as never));
+    assert.equal((await loadData(db as never)).daysOff["2026-12-09"], undefined);
+    await setDaysOff(db as never, [], "off"); // liste vide : rien
+  });
+
+  await t("mesures : types, saisie, modification, ordre, toutes ou aucune, bloc supprimé", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const day = "2026-12-01";
+    const pompes = await addMeasureType(db as never, { name: "Pompes", unit: "rép.", kind: "nombre" });
+    const medit = await addMeasureType(db as never, { name: "Méditation", unit: "", kind: "duree" });
+    const fatigue = await addMeasureType(db as never, { name: "Fatigue", unit: "/10", kind: "echelle" });
+    await assert.rejects(addMeasureType(db as never, { name: "x", unit: "", kind: "poids" as never }));
+    const slot = await addSlot(db as never, { date: day, start: "18:00", end: "19:00", title: "Séance", habitId: null, kind: "seance" }, await loadData(db as never));
+
+    const ids = await addMeasures(db as never, [
+      { date: day, typeId: pompes, value: 25, time: "18:20", slotId: slot },
+      { date: day, typeId: pompes, value: 20, time: "18:10", slotId: slot },
+      { date: day, typeId: medit, value: 600, time: "07:00" },
+    ]);
+    assert.equal(ids.length, 3);
+    await addMeasure(db as never, { date: "2026-11-30", typeId: fatigue, value: 7, time: "22:00" });
+    let data = await loadData(db as never);
+    assert.deepEqual(data.measures[day].map((m) => [m.time, m.value, m.slotId]), [["07:00", 600, null], ["18:10", 20, slot], ["18:20", 25, slot]]);
+    assert.deepEqual(data.measureTypes.map((m) => [m.name, m.kind, m.archived]), [["Pompes", "nombre", false], ["Méditation", "duree", false], ["Fatigue", "echelle", false]]);
+    assert.equal(data.measures["2026-11-30"][0].value, 7);
+
+    // Une valeur invalide dans le lot : aucune mesure du lot n'est écrite.
+    for (const bad of [NaN, Infinity, "12" as never])
+      await assert.rejects(addMeasures(db as never, [{ date: day, typeId: pompes, value: 1, time: "19:00" }, { date: day, typeId: pompes, value: bad, time: "19:01" }]));
+    // Échec au milieu de l'écriture (heure manquante) : transaction annulée.
+    await assert.rejects(addMeasures(db as never, [{ date: day, typeId: pompes, value: 1, time: "19:00" }, { date: day, typeId: pompes, value: 2, time: null as never }]));
+    assert.equal((await loadData(db as never)).measures[day].length, 3);
+    assert.deepEqual(await addMeasures(db as never, []), []);
+
+    await updateMeasure(db as never, ids[0], { value: 30.5, time: "18:25" });
+    await assert.rejects(updateMeasure(db as never, ids[0], { value: NaN, time: "18:25" }));
+    await deleteMeasure(db as never, ids[2]);
+    await updateMeasureType(db as never, pompes, { name: "Pompes larges", unit: "répétitions" });
+    await archiveMeasureType(db as never, fatigue);
+    data = await loadData(db as never);
+    assert.deepEqual(data.measures[day].map((m) => [m.time, m.value]), [["18:10", 20], ["18:25", 30.5]]);
+    assert.deepEqual(data.measureTypes.map((m) => [m.name, m.unit, m.archived]), [["Pompes larges", "répétitions", false], ["Méditation", "", false], ["Fatigue", "/10", true]]);
+    assert.equal(data.measures["2026-11-30"].length, 1); // historique d'un type archivé gardé
+
+    // Bloc supprimé : ses mesures restent, détachées.
+    await deleteSlot(db as never, slot);
+    data = await loadData(db as never);
+    assert.equal(data.slots[day], undefined);
+    assert.deepEqual(data.measures[day].map((m) => m.slotId), [null, null]);
+  });
+
+  await t("écritures simultanées (jour off, mesures, habitude, bloc supprimé) : aucune ne se perd", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    await addHabit(db as never, "Lire", 7);
+    const h = (await loadData(db as never)).habits[0];
+    const type = await addMeasureType(db as never, { name: "Km", unit: "km", kind: "nombre" });
+    const doomed = await addSlot(db as never, { date: "2026-12-01", start: "", end: "", title: "À supprimer", habitId: null, untimed: true }, await loadData(db as never));
+    await Promise.all([
+      setDaysOff(db as never, ["2026-12-05", "2026-12-06"], "vacances"),
+      addMeasures(db as never, [{ date: "2026-12-01", typeId: type, value: 5, time: "07:00" }, { date: "2026-12-01", typeId: type, value: 6, time: "07:30", slotId: doomed }]),
+      setHabitChecked(db as never, "2026-12-01", h.id, true),
+      deleteSlot(db as never, doomed),
+      addMeasure(db as never, { date: "2026-12-02", typeId: type, value: 7, time: "07:00" }),
+      saveSettings(db as never, { morning_time: "06:45" }),
+    ]);
+    const data = await loadData(db as never);
+    assert.deepEqual(Object.keys(data.daysOff).sort(), ["2026-12-05", "2026-12-06"]);
+    assert.deepEqual(data.measures["2026-12-01"].map((m) => [m.value, m.slotId]), [[5, null], [6, null]]);
+    assert.equal(data.measures["2026-12-02"].length, 1);
+    assert.deepEqual(data.checks["2026-12-01"], [h.id]);
+    assert.equal(data.slots["2026-12-01"], undefined);
+    assert.equal((await loadSettings(db as never)).morning_time, "06:45");
+  });
+
+  await t("sauvegarde v6 restaurée dans une base v7, et sauvegarde v7 complète", async () => {
+    const src = await v6Db();
+    const dump6 = await dumpDatabase(src as never);
+    assert.equal(dump6.schemaVersion, 6);
+    assert.equal("days_off" in dump6.tables, false);
+    assert.equal("kind" in dump6.tables.slots[0], false);
+
+    const dst = fakeDb();
+    await migrate(dst as never);
+    const type = await addMeasureType(dst as never, { name: "À remplacer", unit: "", kind: "nombre" });
+    await addMeasure(dst as never, { date: "2026-12-01", typeId: type, value: 1, time: "08:00" });
+    await setDaysOff(dst as never, ["2026-12-01"], "off");
+    await restoreDatabase(dst as never, JSON.parse(JSON.stringify(dump6)));
+    let data = await loadData(dst as never);
+    assert.deepEqual(data.slots["2026-11-30"].map((s) => [s.id, s.kind, s.untimed, s.reminderMin]), [["s1", "tache", false, null], ["s2", "tache", false, null]]);
+    assert.deepEqual(data.rules.map((r) => [r.id, r.work, r.kind]).sort(), [["r1", false, "tache"], ["r2", false, "tache"]]);
+    assert.deepEqual([data.daysOff, data.measureTypes, data.measures], [{}, [], {}]); // remplacées par la sauvegarde (vide)
+    assert.equal(data.morning["2026-11-30"].answers.obstacle, "Fatigue");
+    assert.equal(data.journal["2026-11-30"].text, "Soir #calme");
+
+    // Sauvegarde v7 : nouveaux champs et nouvelles tables, aller-retour à l'identique.
+    const m = await addMeasureType(dst as never, { name: "Pompes", unit: "rép.", kind: "nombre" });
+    const sl = await addSlot(dst as never, { date: "2026-12-01", start: "", end: "", title: "Séance", habitId: null, untimed: true, kind: "seance", reminderMin: 10 }, data);
+    await addMeasures(dst as never, [{ date: "2026-12-01", typeId: m, value: 12.5, time: "18:00", slotId: sl }]);
+    await addRule(dst as never, { title: "Bureau", start: "09:00", end: "17:00", habitId: null, type: "weekdays", days: [], from: "2026-11-01", work: true, reminderMin: 30 });
+    await setDaysOff(dst as never, ["2026-12-24", "2026-12-25"], "vacances");
+    const dump7 = await dumpDatabase(dst as never);
+    assert.equal(dump7.schemaVersion, 7);
+    const again = fakeDb();
+    await migrate(again as never);
+    await restoreDatabase(again as never, JSON.parse(JSON.stringify(dump7)));
+    data = await loadData(dst as never);
+    assert.deepEqual(await loadData(again as never), data);
+    assert.deepEqual(data.daysOff, { "2026-12-24": "vacances", "2026-12-25": "vacances" });
+    assert.equal(data.measures["2026-12-01"][0].slotId, sl);
+    // Une sauvegarde v7 est refusée par une base restée en v6 (version plus récente).
+    await assert.rejects(restoreDatabase(src as never, JSON.parse(JSON.stringify(dump7))), /plus récente/);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

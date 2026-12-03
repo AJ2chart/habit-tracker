@@ -1,4 +1,5 @@
 import { addDays, mondayOf, weekday } from "./dates";
+import { sortSlots } from "./recurring";
 import type { Data, DayKey } from "./types";
 
 /** Minuscules, sans accents. */
@@ -87,11 +88,12 @@ export function search(data: Data, query: string, questions: Record<string, stri
           if (h) hits.push({ kind: "review", label: REVIEW_LABELS[f], segments: h });
         });
     }
-    for (const s of [...(data.slots[day] ?? [])].sort((a, b) => a.start.localeCompare(b.start))) {
+    for (const s of sortSlots(data.slots[day] ?? [])) {
       const ht = highlight(s.title, query);
       const hn = s.note ? highlight(s.note, query) : null;
-      if (ht) hits.push({ kind: "slot", label: s.start, segments: ht });
-      if (hn) hits.push({ kind: "note", label: `${s.start} · ${s.title}`, segments: hn });
+      const at = s.untimed ? "Journée" : s.start;
+      if (ht) hits.push({ kind: "slot", label: at, segments: ht });
+      if (hn) hits.push({ kind: "note", label: `${at} · ${s.title}`, segments: hn });
     }
     for (const id of data.checks[day] ?? []) {
       const h = data.habits.find((x) => x.id === id);

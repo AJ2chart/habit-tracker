@@ -1,6 +1,21 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { addDays, isChecked, missingOccurrences, parseAnswers, type Data, type DayKey, type Energy, type Goal, type Mood, type PriorityKept, type RecurringRule } from '@/logic';
+import {
+  addDays,
+  isChecked,
+  missingOccurrences,
+  parseAnswers,
+  type BlockFields,
+  type Data,
+  type DayKey,
+  type DayOffKind,
+  type Energy,
+  type Goal,
+  type MeasureKind,
+  type Mood,
+  type PriorityKept,
+  type RecurringRule,
+} from '@/logic';
 
 import { newId } from './repo';
 import { inTransaction, serial } from './serial';
@@ -29,47 +44,64 @@ export async function setSlotDone(
   await db.runAsync("UPDATE slots SET done = ?, updated_at = datetime('now') WHERE id = ?", done ? 1 : 0, slot.id);
 }
 
+/** Heures enregistrées : vides pour un bloc sans heure. */
+const times = (b: { start: string; end: string; untimed?: boolean }) => (b.untimed ? ['', ''] : [b.start, b.end]);
+const reminder = (m: number | null | undefined) => {
+  if (m == null) return null;
+  if (!Number.isInteger(m) || m < 0) throw new Error('Rappel invalide.');
+  return m;
+};
+
 export async function addSlot(
   db: SQLiteDatabase,
-  s: { date: DayKey; start: string; end: string; title: string; habitId: string | null },
+  s: { date: DayKey; start: string; end: string; title: string; habitId: string | null } & BlockFields,
   data: Data,
 ) {
   const done = s.habitId ? isChecked(data, s.date, s.habitId) : false;
+  const id = newId();
   await db.runAsync(
-    'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)',
-    newId(),
+    'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)',
+    id,
     s.date,
-    s.start,
-    s.end,
+    ...times(s),
     s.title,
     s.habitId,
     done ? 1 : 0,
+    s.kind ?? 'tache',
+    s.untimed ? 1 : 0,
+    reminder(s.reminderMin),
   );
+  return id;
 }
 
 export async function addRule(db: SQLiteDatabase, r: Omit<RecurringRule, 'id'>) {
+  const id = newId();
   await db.runAsync(
-    'INSERT INTO recurring_rules (id, title, start_time, end_time, habit_id, type, days, from_date, until_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    newId(),
+    'INSERT INTO recurring_rules (id, title, start_time, end_time, habit_id, type, days, from_date, until_date, kind, untimed, reminder_min, work) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    id,
     r.title,
-    r.start,
-    r.end,
+    ...times(r),
     r.habitId,
     r.type,
     JSON.stringify(r.days),
     r.from,
     r.until ?? null,
+    r.kind ?? 'tache',
+    r.untimed ? 1 : 0,
+    reminder(r.reminderMin),
+    r.work ? 1 : 0,
   );
+  return id;
 }
 
 /** Crée les occurrences des tâches répétées qui manquent pour ce jour. Renvoie le nombre créé. */
 export async function ensureOccurrences(db: SQLiteDatabase, data: Data, day: DayKey): Promise<number> {
-  const missing = missingOccurrences(day, data.rules, data.slots[day] ?? [], (h) => isChecked(data, day, h), newId);
+  const missing = missingOccurrences(day, data.rules, data.slots[day] ?? [], (h) => isChecked(data, day, h), newId, data.daysOff[day]);
   if (!missing.length) return 0;
   await inTransaction(db, async () => {
     for (const s of missing)
       await db.runAsync(
-        'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         s.id,
         s.date,
         s.start,
@@ -78,6 +110,9 @@ export async function ensureOccurrences(db: SQLiteDatabase, data: Data, day: Day
         s.habitId,
         s.ruleId,
         s.done ? 1 : 0,
+        s.kind ?? 'tache',
+        s.untimed ? 1 : 0,
+        s.reminderMin ?? null,
       );
   });
   return missing.length;
@@ -87,8 +122,40 @@ export async function saveSlotNote(db: SQLiteDatabase, slotId: string, note: str
   await db.runAsync("UPDATE slots SET note = ?, updated_at = datetime('now') WHERE id = ?", note, slotId);
 }
 
+/**
+ * Modifie le type, l'heure ou le rappel d'un bloc : seuls les champs fournis changent.
+ * Passer untimed: true vide les heures ; untimed: false demande start et end.
+ */
+export async function updateSlotBlock(
+  db: SQLiteDatabase,
+  id: string,
+  patch: BlockFields & { start?: string; end?: string },
+) {
+  const has = (k: keyof typeof patch) => Object.prototype.hasOwnProperty.call(patch, k);
+  if (patch.untimed === false && (!patch.start || !patch.end)) throw new Error('Heure de début et de fin attendues.');
+  const [start, end] = patch.untimed ? ['', ''] : [patch.start ?? null, patch.end ?? null];
+  await db.runAsync(
+    `UPDATE slots SET kind = COALESCE(?, kind), untimed = COALESCE(?, untimed),
+       start_time = CASE WHEN ? THEN ? ELSE start_time END, end_time = CASE WHEN ? THEN ? ELSE end_time END,
+       reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, updated_at = datetime('now') WHERE id = ?`,
+    patch.kind ?? null,
+    patch.untimed == null ? null : patch.untimed ? 1 : 0,
+    start != null ? 1 : 0,
+    start,
+    end != null ? 1 : 0,
+    end,
+    has('reminderMin') ? 1 : 0,
+    reminder(patch.reminderMin),
+    id,
+  );
+}
+
+/** Supprime un bloc ; ses mesures restent (détachées du bloc). */
 export async function deleteSlot(db: SQLiteDatabase, slotId: string) {
-  await db.runAsync('DELETE FROM slots WHERE id = ?', slotId);
+  await inTransaction(db, async () => {
+    await db.runAsync('UPDATE measures SET slot_id = NULL WHERE slot_id = ?', slotId);
+    await db.runAsync('DELETE FROM slots WHERE id = ?', slotId);
+  });
 }
 
 export async function saveJournal(
@@ -128,18 +195,29 @@ async function clearFutureOccurrences(db: SQLiteDatabase, ruleId: string, fromDa
   await db.runAsync("DELETE FROM slots WHERE rule_id = ? AND date >= ? AND done = 0 AND note = ''", ruleId, fromDay);
 }
 
-/** Modifie une tâche répétée à partir d'aujourd'hui ; le passé reste tel quel. */
+/**
+ * Modifie une tâche répétée à partir d'aujourd'hui ; le passé reste tel quel.
+ * Type, sans heure, rappel et « lié au travail » ne changent que s'ils sont fournis.
+ */
 export async function updateRule(db: SQLiteDatabase, id: string, r: Omit<RecurringRule, 'id' | 'from' | 'until'>, today: DayKey) {
+  const has = (k: keyof typeof r) => Object.prototype.hasOwnProperty.call(r, k);
+  const rem = reminder(r.reminderMin);
   await inTransaction(db, async () => {
     await clearFutureOccurrences(db, id, today);
     await db.runAsync(
-      "UPDATE recurring_rules SET title = ?, start_time = ?, end_time = ?, habit_id = ?, type = ?, days = ?, updated_at = datetime('now') WHERE id = ?",
+      `UPDATE recurring_rules SET title = ?, start_time = ?, end_time = ?, habit_id = ?, type = ?, days = ?,
+         kind = COALESCE(?, kind), untimed = COALESCE(?, untimed), work = COALESCE(?, work),
+         reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, updated_at = datetime('now') WHERE id = ?`,
       r.title,
-      r.start,
-      r.end,
+      ...times(r),
       r.habitId,
       r.type,
       JSON.stringify(r.days),
+      r.kind ?? null,
+      r.untimed == null ? null : r.untimed ? 1 : 0,
+      r.work == null ? null : r.work ? 1 : 0,
+      has('reminderMin') ? 1 : 0,
+      rem,
       id,
     );
   });
@@ -300,4 +378,96 @@ export async function updateNote(db: SQLiteDatabase, id: string, text: string) {
 
 export async function deleteNote(db: SQLiteDatabase, id: string) {
   await db.runAsync('DELETE FROM day_notes WHERE id = ?', id);
+}
+
+// ——— Jours off et vacances ———
+
+/**
+ * Marque ces dates comme jour off ou de vacances (kind = null : jour normal).
+ * Les blocs déjà créés par une règle liée au travail, pas faits, sans description
+ * et sans mesure, sont retirés de ces jours ; ils reviennent si le jour redevient normal.
+ */
+export async function setDaysOff(db: SQLiteDatabase, dates: DayKey[], kind: DayOffKind | null) {
+  if (!dates.length) return;
+  await inTransaction(db, async () => {
+    for (const date of dates) {
+      if (!kind) {
+        await db.runAsync('DELETE FROM days_off WHERE date = ?', date);
+        continue;
+      }
+      await db.runAsync(
+        'INSERT INTO days_off (date, kind) VALUES (?, ?) ON CONFLICT(date) DO UPDATE SET kind = excluded.kind',
+        date,
+        kind,
+      );
+      await db.runAsync(
+        `DELETE FROM slots WHERE date = ? AND done = 0 AND note = ''
+           AND rule_id IN (SELECT id FROM recurring_rules WHERE work = 1)
+           AND id NOT IN (SELECT slot_id FROM measures WHERE slot_id IS NOT NULL)`,
+        date,
+      );
+    }
+  });
+}
+
+// ——— Mesures ———
+
+const finite = (v: number) => {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('Valeur de mesure invalide.');
+  return v;
+};
+
+export async function addMeasureType(db: SQLiteDatabase, t: { name: string; unit: string; kind: MeasureKind }) {
+  const id = newId();
+  await db.runAsync('INSERT INTO measure_types (id, name, unit, kind) VALUES (?, ?, ?, ?)', id, t.name, t.unit, t.kind);
+  return id;
+}
+
+/** Renomme un type de mesure ou change son unité ; le genre ne change pas (les valeurs passées en dépendent). */
+export async function updateMeasureType(db: SQLiteDatabase, id: string, t: { name: string; unit: string }) {
+  await db.runAsync("UPDATE measure_types SET name = ?, unit = ?, updated_at = datetime('now') WHERE id = ?", t.name, t.unit, id);
+}
+
+/** Archive un type de mesure : il n'est plus proposé, son historique reste. */
+export async function archiveMeasureType(db: SQLiteDatabase, id: string) {
+  await db.runAsync("UPDATE measure_types SET archived = 1, updated_at = datetime('now') WHERE id = ?", id);
+}
+
+export interface MeasureInput {
+  date: DayKey;
+  typeId: string;
+  value: number;
+  time: string;
+  slotId?: string | null;
+}
+
+/** Enregistre plusieurs mesures d'un coup (une séance, par exemple) : toutes ou aucune. */
+export async function addMeasures(db: SQLiteDatabase, list: MeasureInput[]): Promise<string[]> {
+  const rows = list.map((m) => ({ ...m, id: newId(), value: finite(m.value) }));
+  if (!rows.length) return [];
+  await inTransaction(db, async () => {
+    for (const m of rows)
+      await db.runAsync(
+        'INSERT INTO measures (id, date, type_id, value, time, slot_id) VALUES (?, ?, ?, ?, ?, ?)',
+        m.id,
+        m.date,
+        m.typeId,
+        m.value,
+        m.time,
+        m.slotId ?? null,
+      );
+  });
+  return rows.map((m) => m.id);
+}
+
+export async function addMeasure(db: SQLiteDatabase, m: MeasureInput): Promise<string> {
+  return (await addMeasures(db, [m]))[0];
+}
+
+export async function updateMeasure(db: SQLiteDatabase, id: string, m: { value: number; time: string }) {
+  await db.runAsync('UPDATE measures SET value = ?, time = ? WHERE id = ?', finite(m.value), m.time, id);
+}
+
+export async function deleteMeasure(db: SQLiteDatabase, id: string) {
+  await db.runAsync('DELETE FROM measures WHERE id = ?', id);
 }
