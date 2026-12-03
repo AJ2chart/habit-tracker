@@ -1,3 +1,4 @@
+import { router, type Href } from 'expo-router';
 import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   Dimensions,
@@ -20,21 +21,35 @@ import { BottomTabInset, Display, Gradients, MaxContentWidth, Radius, Spacing } 
 import { useKeepFocusedInputVisible, useKeyboardHeight } from '@/hooks/use-keyboard';
 import { useTheme } from '@/hooks/use-theme';
 
-/** Écran défilant avec titre, sous-titre et boutons optionnels de part et d'autre du titre. */
+/** Bouton retour : écran précédent, ou `fallback` si la page a été ouverte directement (lien, notification). */
+export function BackButton({ fallback }: { fallback: Href }) {
+  return <IconButton label="Retour" glyph="‹" onPress={() => (router.canGoBack() ? router.back() : router.navigate(fallback))} />;
+}
+
+/**
+ * Écran défilant avec titre, sous-titre et boutons optionnels de part et d'autre du titre.
+ * `back` : page ouverte par-dessus les onglets (Réglages, Objectifs), avec un bouton retour vers cet onglet.
+ */
 export function Screen({
   title,
   subtitle,
   left,
   right,
+  back,
   children,
 }: {
   title: string;
   subtitle?: string;
   left?: ReactNode;
   right?: ReactNode;
+  back?: Href;
   children?: ReactNode;
 }) {
   const c = useTheme();
+  if (back) {
+    left = <BackButton fallback={back} />;
+    right ??= <View style={styles.backSpacer} />;
+  }
   const centered = !!(left || right);
 
   return (
@@ -124,7 +139,7 @@ export function Button({
 export function TextButton({ label, onPress, accessibilityLabel }: { label: string; onPress: () => void; accessibilityLabel?: string }) {
   const c = useTheme();
   return (
-    <Pressable onPress={onPress} hitSlop={10} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} style={({ pressed }) => pressed && { opacity: 0.5 }}>
+    <Pressable onPress={onPress} hitSlop={14} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} style={({ pressed }) => pressed && { opacity: 0.5 }}>
       <Text style={{ color: c.goal, fontSize: 14, fontWeight: '600' }}>{label}</Text>
     </Pressable>
   );
@@ -301,6 +316,7 @@ const styles = StyleSheet.create({
   },
   header: { paddingTop: Spacing.two, gap: Spacing.half },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  backSpacer: { width: 44 },
   title: { fontSize: 28, fontFamily: Display.bold, letterSpacing: -0.5 },
   subtitle: { fontSize: 13 },
   card: { borderWidth: 1, borderRadius: Radius.card, paddingHorizontal: 16, paddingVertical: 14, gap: 10, overflow: 'hidden' },

@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -200,8 +201,10 @@ export default function WeekScreen() {
         </View>
       </Card>
 
-      {weeklyGoals.length ? (
-      <Card title="Objectifs de la semaine">
+      <Card
+        title="Objectifs de la semaine"
+        right={<TextButton label="Tous les objectifs ›" onPress={() => router.navigate('/objectifs')} />}>
+          {!weeklyGoals.length ? <Muted>Aucun objectif pour cette semaine. Année, mois et semaine se fixent dans « Tous les objectifs ».</Muted> : null}
           {weeklyGoals.map((g) => {
             const p = goalProgress(data, g, monday);
             const ch = challengeStep(g, monday);
@@ -222,7 +225,6 @@ export default function WeekScreen() {
             );
           })}
         </Card>
-      ) : null}
 
       <ReviewCard
         weekStart={monday}

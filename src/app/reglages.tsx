@@ -71,7 +71,7 @@ export default function SettingsScreen() {
   };
 
   return (
-    <Screen title="Réglages">
+    <Screen title="Réglages" back="/">
       <MorningCard settings={morning} habits={(data?.habits ?? []).filter((h) => !h.archived)} onChange={(m) => void changeMorning(m)} />
 
       <ReminderCard settings={reminder} onChange={(r) => void changeReminder(r)} />

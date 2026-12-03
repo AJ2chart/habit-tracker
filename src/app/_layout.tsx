@@ -5,7 +5,7 @@ import {
   SpaceGrotesk_700Bold,
   useFonts,
 } from '@expo-google-fonts/space-grotesk';
-import { DarkTheme, ThemeProvider } from 'expo-router';
+import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider } from 'expo-sqlite';
 import { Suspense } from 'react';
@@ -14,7 +14,6 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
 import { Colors } from '@/constants/theme';
 import { unlockDatabase } from '@/db/encryption';
 import { migrate } from '@/db/schema';
@@ -66,7 +65,8 @@ export default function RootLayout() {
         {/* Base locale, chiffrée dans la version installable (en clair dans Expo Go). */}
         <SQLiteProvider databaseName="habit-tracker.db" onInit={initDatabase} useSuspense>
           <AnimatedSplashOverlay />
-          <AppTabs />
+          {/* Pile racine : les onglets, puis Réglages et Objectifs qui s'ouvrent par-dessus (en-têtes dessinés par les écrans). */}
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.dark.background } }} />
         </SQLiteProvider>
       </Suspense>
     </ThemeProvider>

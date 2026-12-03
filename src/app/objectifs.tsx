@@ -102,7 +102,7 @@ export default function GoalsScreen() {
     void loadSettings(db).then(setSettings);
   }, [db, data]);
 
-  if (!data) return <Screen title="Objectifs" subtitle="Chargement…" />;
+  if (!data) return <Screen title="Objectifs" subtitle="Chargement…" back="/semaine" />;
 
   const run = async (fn: () => Promise<unknown>) => {
     await fn();
@@ -140,7 +140,7 @@ export default function GoalsScreen() {
 
   return (
     <>
-      <Screen title="Objectifs" subtitle="Année · mois · semaine">
+      <Screen title="Objectifs" subtitle="Année · mois · semaine" back="/semaine">
         <Button label="+ Nouvel objectif" variant="ghost" onPress={() => setSheet({})} />
         {roots.length === 0 ? (
           <Muted style={{ textAlign: 'center' }}>Commence par un objectif annuel, puis découpe-le en mois et en semaines.</Muted>

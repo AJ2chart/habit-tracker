@@ -1,120 +1,70 @@
-import {
-  Tabs,
-  TabList,
-  TabTrigger,
-  TabSlot,
-  TabTriggerSlotProps,
-  TabListProps,
-} from 'expo-router/ui';
-import { Pressable, StyleSheet, useWindowDimensions, View, type PressableProps } from 'react-native';
+import { Tabs, TabList, TabTrigger, TabSlot, type TabTriggerSlotProps, type TabListProps } from 'expo-router/ui';
+import { Image } from 'expo-image';
+import { Pressable, StyleSheet, Text, View, type PressableProps } from 'react-native';
 
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { Colors, MaxContentWidth } from '@/constants/theme';
 
-import { ThemedText } from './themed-text';
-import { ThemedView } from './themed-view';
+const c = Colors.dark;
 
+const ICONS = {
+  index: require('@/assets/images/tabIcons/today.png'),
+  semaine: require('@/assets/images/tabIcons/week.png'),
+  analyse: require('@/assets/images/tabIcons/analysis.png'),
+  journal: require('@/assets/images/tabIcons/journal.png'),
+};
+
+/** Version web : contenu au-dessus, barre d'onglets en bas (comme sur le téléphone), quatre colonnes égales. */
 export default function AppTabs() {
   return (
-    <Tabs style={{ flex: 1 }}>
-      {/* Contenu au-dessus, barre d'onglets en bas (comme sur le téléphone) : elle ne recouvre plus le titre. */}
-      <TabSlot style={{ flex: 1 }} />
+    <Tabs style={styles.flex}>
+      <TabSlot style={styles.flex} />
       <TabList asChild>
-        <CustomTabList>
+        <TabBar>
           <TabTrigger name="index" href="/" asChild>
-            <TabButton>Aujourd&apos;hui</TabButton>
+            <TabButton icon={ICONS.index}>Aujourd&apos;hui</TabButton>
           </TabTrigger>
           <TabTrigger name="semaine" href="/semaine" asChild>
-            <TabButton>Semaine</TabButton>
+            <TabButton icon={ICONS.semaine}>Semaine</TabButton>
           </TabTrigger>
-          <TabTrigger name="objectifs" href="/objectifs" asChild>
-            <TabButton>Objectifs</TabButton>
+          <TabTrigger name="analyse" href="/analyse" asChild>
+            <TabButton icon={ICONS.analyse}>Analyse</TabButton>
           </TabTrigger>
           <TabTrigger name="journal" href="/journal" asChild>
-            <TabButton>Journal</TabButton>
+            <TabButton icon={ICONS.journal}>Journal</TabButton>
           </TabTrigger>
-          <TabTrigger name="reglages" href="/reglages" asChild>
-            <TabButton>Réglages</TabButton>
-          </TabTrigger>
-        </CustomTabList>
+        </TabBar>
       </TabList>
     </Tabs>
   );
 }
 
-export function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps) {
-  const narrow = useWindowDimensions().width < 640;
+export function TabButton({ children, isFocused, icon, ...props }: TabTriggerSlotProps & { icon: number }) {
+  const color = isFocused ? c.text : c.textSecondary;
   return (
     // Les props du déclencheur d'onglet ne correspondent pas exactement à celles de Pressable avec React 19.3.
-    <Pressable
-      {...(props as unknown as PressableProps)}
-      style={({ pressed }) => (pressed ? styles.pressed : undefined)}>
-      <ThemedView
-        type={isFocused ? 'backgroundSelected' : 'backgroundElement'}
-        style={[styles.tabButtonView, narrow && { paddingHorizontal: Spacing.two }]}>
-        <ThemedText type="small" themeColor={isFocused ? 'text' : 'textSecondary'}>
-          {children}
-        </ThemedText>
-      </ThemedView>
+    <Pressable {...(props as unknown as PressableProps)} style={({ pressed }) => [styles.tab, pressed && styles.pressed]}>
+      <Image source={icon} style={styles.icon} tintColor={color} />
+      <Text style={[styles.label, { color, fontWeight: isFocused ? '600' : '400' }]} numberOfLines={1}>
+        {children}
+      </Text>
     </Pressable>
   );
 }
 
-/** Barre d'onglets de la version web : le nom de l'appli n'apparaît que s'il y a la place. */
-export function CustomTabList(props: TabListProps) {
-  const { width } = useWindowDimensions();
-  const narrow = width < 640;
+export function TabBar(props: TabListProps) {
   return (
-    <View {...props} style={[styles.tabListContainer, narrow && styles.tabListNarrow]}>
-      <ThemedView type="backgroundElement" style={[styles.innerContainer, narrow && styles.innerNarrow]}>
-        {narrow ? null : (
-          <ThemedText type="smallBold" style={styles.brandText}>
-            Carnet d&apos;aube
-          </ThemedText>
-        )}
-        {props.children}
-      </ThemedView>
+    <View {...props} style={[styles.bar, { backgroundColor: c.background, borderTopColor: c.line }]}>
+      <View style={styles.inner}>{props.children}</View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  tabListContainer: {
-    width: '100%',
-    padding: Spacing.three,
-    justifyContent: 'center',
-    alignItems: 'center',
-    flexDirection: 'row',
-  },
-  innerContainer: {
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.five,
-    borderRadius: Spacing.five,
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexGrow: 1,
-    gap: Spacing.two,
-    maxWidth: MaxContentWidth,
-  },
-  tabListNarrow: {
-    padding: Spacing.two,
-  },
-  innerNarrow: {
-    flexShrink: 1,
-    width: '100%',
-    paddingHorizontal: Spacing.two,
-    gap: 2,
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-  },
-  brandText: {
-    marginRight: 'auto',
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  tabButtonView: {
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.three,
-  },
+  flex: { flex: 1 },
+  bar: { width: '100%', borderTopWidth: 1, alignItems: 'center' },
+  inner: { flexDirection: 'row', width: '100%', maxWidth: MaxContentWidth },
+  tab: { flex: 1, minWidth: 0, height: 60, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  icon: { width: 20, height: 20 },
+  label: { fontSize: 11 },
+  pressed: { opacity: 0.6 },
 });
