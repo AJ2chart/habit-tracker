@@ -22,6 +22,7 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 3 déc. 2026 — L'écran plein écran au réveil (par-dessus l'écran de verrouillage) est reporté à la fin : il demande une brique native, donc une nouvelle version Android, et la notification persistante actuelle couvre déjà l'essentiel.
 - 3 déc. 2026 — Le suivi TSSR se fait dans Aube, sur le téléphone. Pas de synchronisation avec le PC pour l'instant (les données restent chiffrées sur le téléphone) ; à revoir avec le chantier « compte » de la V2.
 - 3 déc. 2026 — Refonte du design à prévoir : garder le minimalisme, mais aller au plus simple. Le rendu actuel ne convient pas.
+- 3 déc. 2026 — Direction de design retenue : « A · Lever du jour » (titres en serif, arc du soleil qui avance dans la journée, frise des blocs, un seul bloc « Maintenant » mis en avant), en version sombre en priorité, car l'utilisateur préfère le thème sombre. Chronos de repos réglables pour les séances de sport et minuteur de méditation inclus dans le projet.
 
 ## Confidentialité
 - Nov. 2026 — Données très sensibles : toute la chaîne (gestion, stockage) doit être protégée. Base chiffrée sur le téléphone dès la V1.
