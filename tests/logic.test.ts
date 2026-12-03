@@ -632,6 +632,14 @@ t("rappels avant les blocs : délai, blocs faits, retirés, sans heure, passés,
   assert.equal(L.reminderLabel(90), "90 min");
   assert.deepEqual(L.BLOCK_KINDS.map((k) => L.KIND_LABELS[k]), ["Routine", "Séance", "RDV", "TSSR", "Tâche"]);
   assert.deepEqual(L.BLOCK_KINDS.map((k) => L.DEFAULT_REMINDER_BY_KIND[k]), [null, 15, 30, 15, null]);
+  assert.equal(r[0].block, "r3");
+  // Rappel déjà affiché : enlevé si le bloc est coché, retiré ou supprimé, gardé sinon.
+  assert.equal(L.isBlockReminderObsolete(d, day, "Dentiste"), false);
+  assert.equal(L.isBlockReminderObsolete(d, day, "r1"), false); // répétition pas encore créée : toujours prévue
+  assert.equal(L.isBlockReminderObsolete(d, day, "Fait"), true); // coché
+  assert.equal(L.isBlockReminderObsolete(d, day, "r2"), true); // retiré juste aujourd'hui
+  assert.equal(L.isBlockReminderObsolete(d, day, "Supprimé"), true);
+  assert.equal(L.isBlockReminderObsolete(d, "2026-12-04", "r3"), true); // jour de vacances : bloc lié au travail en pause
 });
 
 t("blocs retirés « juste aujourd'hui » : jamais recréés par la répétition", () => {

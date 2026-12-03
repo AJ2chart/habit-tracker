@@ -90,6 +90,8 @@ export interface BlockReminder {
   /** Identifiant stable (jour + règle ou bloc), pour annuler et reprogrammer */
   id: string;
   day: DayKey;
+  /** Règle (bloc répété) ou bloc ponctuel concerné */
+  block: string;
   at: Date;
   title: string;
   body: string;
@@ -117,6 +119,7 @@ export function plannedBlockReminders(data: Data, now: Date, days = 2): BlockRem
       out.push({
         id: `${day}-${s.ruleId ?? s.id}`,
         day,
+        block: s.ruleId ?? s.id,
         at,
         title: `${s.title} dans ${reminderLabel(s.reminderMin)}`,
         body: `${s.start}–${s.end}`,
@@ -124,6 +127,17 @@ export function plannedBlockReminders(data: Data, now: Date, days = 2): BlockRem
     }
   }
   return out;
+}
+
+/**
+ * Rappel déjà affiché devenu inutile : le bloc (règle ou bloc ponctuel `block`) a été coché,
+ * retiré ou supprimé ce jour-là. Il est alors enlevé de l'écran du téléphone (et de la montre).
+ */
+export function isBlockReminderObsolete(data: Data, day: DayKey, block: string): boolean {
+  let n = 0;
+  const slots = [...(data.slots[day] ?? []), ...plannedOccurrences(data, day, () => `v${n++}`)];
+  const s = slots.find((x) => (x.ruleId ?? x.id) === block);
+  return !s || s.done;
 }
 
 // ——— Volt : la batterie de la routine, puis de la journée ———

@@ -41,6 +41,7 @@ import { loadSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
+import { requestReminderPermission } from '@/notifications/reminders';
 import {
   addDays,
   currentOrNext,
@@ -167,6 +168,8 @@ export default function TodayScreen() {
 
   const submitBlock = (b: NewBlock) =>
     run(async () => {
+      // Un rappel demandé : l'autorisation d'envoyer des notifications est demandée si besoin (une seule fois).
+      if (b.reminderMin != null && !b.untimed) await requestReminderPermission();
       const fields = { title: b.title, start: b.start, end: b.end, habitId: b.habitId, kind: b.kind, untimed: b.untimed, reminderMin: b.reminderMin, measureIds: b.measureIds };
       const days = b.repeat === 'custom' ? b.days : [];
       if (editingRule) {

@@ -2,9 +2,11 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import {
+  isBlockReminderObsolete,
   isDayFilled,
   isMorningDone,
   morningMessage,
+  plannedBlockReminders,
   plannedMorning,
   plannedReminders,
   type Data,
@@ -15,6 +17,9 @@ import {
 const CHANNEL = 'evening-reminder';
 const PREFIX = 'reminder-';
 const MORNING = 'morning-';
+/** Rappels avant les blocs : canal à part, réglable séparément dans Android (et relayé par la montre). */
+const BLOCK_CHANNEL = 'block-reminder';
+const BLOCK = 'bloc-';
 
 /** Affiche les notifications même quand l'appli est ouverte. (Version web : reminders.web.ts.) */
 Notifications.setNotificationHandler({
@@ -32,6 +37,12 @@ async function ensureChannel() {
     name: 'Rappels du matin et du soir',
     description: 'Rappelle de noter la nuit et de remplir la journée.',
     // eslint-disable-next-line import/namespace -- AndroidImportance existe bien (enum réexporté que le plugin d'import ne suit pas) ; vérifié par TypeScript.
+    importance: Notifications.AndroidImportance.HIGH,
+  });
+  await Notifications.setNotificationChannelAsync(BLOCK_CHANNEL, {
+    name: 'Rappels avant les blocs',
+    description: 'Prévient quelques minutes avant un bloc du planning (rendez-vous, séance…).',
+    // eslint-disable-next-line import/namespace -- voir plus haut.
     importance: Notifications.AndroidImportance.HIGH,
   });
 }
@@ -52,8 +63,9 @@ export async function hasReminderPermission(): Promise<boolean> {
 let running: Promise<void> | null = null;
 
 /**
- * Reprogramme les rappels des 7 prochains jours d'après les données actuelles,
- * et retire de l'écran les rappels d'une journée qui vient d'être remplie.
+ * Reprogramme les rappels des 7 prochains jours (et ceux des blocs des 2 prochains jours) d'après
+ * les données actuelles, et retire de l'écran les rappels devenus inutiles : journée remplie,
+ * bloc coché ou retiré. Un bloc coché, retiré ou supprimé perd donc son rappel au rechargement suivant.
  * Appelée à chaque rechargement des données ; les appels simultanés sont regroupés.
  */
 export function syncReminders(data: Data, settings: ReminderSettings, morning: MorningSettings): Promise<void> {
@@ -62,7 +74,7 @@ export function syncReminders(data: Data, settings: ReminderSettings, morning: M
       const scheduled = await Notifications.getAllScheduledNotificationsAsync();
       await Promise.all(
         scheduled
-          .filter((n) => n.identifier.startsWith(PREFIX) || n.identifier.startsWith(MORNING))
+          .filter((n) => [PREFIX, MORNING, BLOCK].some((p) => n.identifier.startsWith(p)))
           .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)),
       );
 
@@ -74,10 +86,20 @@ export function syncReminders(data: Data, settings: ReminderSettings, morning: M
         if (!day) continue;
         if (id.startsWith(PREFIX) && (!settings.enabled || isDayFilled(data, day, settings.criteria))) await Notifications.dismissNotificationAsync(id);
         if (id.startsWith(MORNING) && (!morning.enabled || isMorningDone(data, day, morning))) await Notifications.dismissNotificationAsync(id);
+        const block = n.request.content.data?.block as string | undefined;
+        if (id.startsWith(BLOCK) && block && isBlockReminderObsolete(data, day, block)) await Notifications.dismissNotificationAsync(id);
       }
 
-      if ((!settings.enabled && !morning.enabled) || !(await hasReminderPermission())) return;
+      const blocks = plannedBlockReminders(data, new Date());
+      if ((!settings.enabled && !morning.enabled && !blocks.length) || !(await hasReminderPermission())) return;
       await ensureChannel();
+      for (const r of blocks) {
+        await Notifications.scheduleNotificationAsync({
+          identifier: `${BLOCK}${r.id}`,
+          content: { title: r.title, body: r.body, data: { day: r.day, block: r.block } },
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: r.at, channelId: BLOCK_CHANNEL },
+        });
+      }
       for (const { day, at } of plannedMorning(data, morning, new Date())) {
         const msg = morningMessage(data, day, morning);
         await Notifications.scheduleNotificationAsync({

@@ -10,6 +10,7 @@ import {
   addNote,
   addRule,
   addSlot,
+  ensureOccurrences,
   saveJournal,
   saveSlotNote,
   saveMorning,
@@ -18,6 +19,7 @@ import {
   setDaysOff,
   setHabitChecked,
   setPlanValidated,
+  skipSlot,
   type MeasureInput,
 } from './actions';
 import { BACKUP_TABLES } from './backup';
@@ -68,7 +70,9 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   data = await loadData(db);
   for (let i = 0; i < 14; i++) {
     const h = String(6 + i).padStart(2, '0');
-    await addSlot(db, { date: today, start: `${h}:00`, end: `${h}:45`, title: i === 3 ? word : `Créneau ${i + 1} ${i % 2 ? 'avec un titre vraiment très long pour voir' : ''}`, habitId: i === 1 ? habits[1].id : null }, data);
+    // Un type et un rappel sur certains créneaux : détail « Séance · rappel 1 h avant » dans le planning.
+    const block = i % 5 === 2 ? { kind: 'seance' as const, reminderMin: 60 } : i % 5 === 4 ? { kind: 'rdv' as const, reminderMin: 10 } : {};
+    await addSlot(db, { date: today, start: `${h}:00`, end: `${h}:45`, title: i === 3 ? word : `Créneau ${i + 1} ${i % 2 ? 'avec un titre vraiment très long pour voir' : ''}`, habitId: i === 1 ? habits[1].id : null, ...block }, data);
   }
   await addRule(db, { title: `Règle ${word}`, start: '21:00', end: '22:00', habitId: null, type: 'weekdays', days: [], from: addDays(today, -30) });
 
@@ -121,6 +125,15 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   const slotToday = (await loadData(db)).slots[today]?.find((s) => s.kind === 'seance');
   for (let n = 0; n < 8; n++) list.push({ date: today, typeId: types[n % 4], value: n * 3, time: `${String(10 + n).padStart(2, '0')}:00`, slotId: slotToday?.id ?? null });
   await addMeasures(db, list);
+
+  // Bloc répété avec des mesures à noter (résumé « à noter : km · répétitions » dans sa feuille),
+  // et bloc répété retiré « juste aujourd'hui » : il ne doit jamais apparaître aujourd'hui.
+  await addRule(db, { title: 'Séance du soir', start: '22:15', end: '23:00', habitId: null, type: 'daily', days: [], from: addDays(today, -7), kind: 'seance', reminderMin: 30, measureIds: [types[1], types[0]] });
+  const skipped = await addRule(db, { title: 'Bloc retiré juste aujourd’hui', start: '12:30', end: '13:00', habitId: null, type: 'daily', days: [], from: addDays(today, -7) });
+  data = await loadData(db);
+  await ensureOccurrences(db, data, today);
+  const occ = (await loadData(db)).slots[today]?.find((s) => s.ruleId === skipped);
+  if (occ) await skipSlot(db, occ);
 
   await saveSettings(db, {
     morning_enabled: '1',

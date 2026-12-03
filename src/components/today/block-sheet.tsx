@@ -273,10 +273,10 @@ export function BlockSheet({
               <View style={styles.group}>
                 <Row style={{ alignItems: 'flex-end' }}>
                   <View style={styles.flex}>
-                    <Field label="Mesure" value={newMeasure.name} onChangeText={(name) => setNewMeasure({ ...newMeasure, name })} placeholder="Ex. Distance" autoFocus />
+                    <Field label="Mesure" value={newMeasure.name} onChangeText={(name) => setNewMeasure({ ...newMeasure, name })} placeholder="Ex. Distance" accessibilityLabel="Nom de la mesure" autoFocus />
                   </View>
                   <View style={{ width: 96 }}>
-                    <Field label="Unité" value={newMeasure.unit} onChangeText={(unit) => setNewMeasure({ ...newMeasure, unit })} placeholder="km" />
+                    <Field label="Unité" value={newMeasure.unit} onChangeText={(unit) => setNewMeasure({ ...newMeasure, unit })} placeholder="km" accessibilityLabel="Unité de la mesure" />
                   </View>
                 </Row>
                 <Row style={{ justifyContent: 'flex-end' }}>
