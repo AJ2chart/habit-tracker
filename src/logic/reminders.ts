@@ -194,21 +194,18 @@ export function plannedMorning(data: Data, m: MorningSettings, now: Date, days =
 
 // ——— Onglet Aujourd'hui ———
 
-export type TodayCard = 'routine' | 'now' | 'sleep' | 'morning' | 'habits' | 'schedule' | 'notes' | 'evening';
+export type TodayFold = 'sleep' | 'morning' | 'habits' | 'notes' | 'evening';
 
 /**
- * Ordre des cartes d'Aujourd'hui. Avant 17 h, la journée commence par le matin ; après 17 h
- * (et pour un jour passé), le soir passe devant. La carte du soir n'apparaît aujourd'hui qu'à
- * partir de 17 h, sauf si elle est déjà remplie ou demandée ; jamais pour un jour à venir.
+ * Sections repliées de « Ma journée », sous le planning. Avant 17 h, la journée commence par le matin ;
+ * après 17 h (et pour un jour passé), le soir passe devant. Aujourd'hui après 17 h, le soir s'ouvre
+ * tout seul tant qu'il n'est pas rempli. Un jour à venir n'a que les habitudes.
  */
-export function todayLayout(day: DayKey, today: DayKey, hour: number, opts: { eveningFilled: boolean; writeEarly: boolean }) {
-  const isToday = day === today;
-  const evening = day < today || (isToday && hour >= 17);
-  const showEvening = day < today || (isToday && (evening || opts.writeEarly || opts.eveningFilled));
-  const order: TodayCard[] = evening
-    ? ['now', 'evening', 'habits', 'notes', 'schedule', 'routine', 'sleep', 'morning']
-    : ['routine', 'sleep', 'morning', 'habits', 'now', 'schedule', 'notes', 'evening'];
-  return { evening, showEvening, order };
+export function todayFolds(day: DayKey, today: DayKey, hour: number, eveningFilled: boolean): { folds: TodayFold[]; open: TodayFold | null } {
+  if (day > today) return { folds: ['habits'], open: null };
+  const evening = day < today || hour >= 17;
+  const folds: TodayFold[] = evening ? ['evening', 'habits', 'notes', 'sleep', 'morning'] : ['sleep', 'morning', 'habits', 'notes', 'evening'];
+  return { folds, open: day === today && evening && !eveningFilled ? 'evening' : null };
 }
 
 /** Jour qui a quelque chose dans le journal : soir, matin ou notes rapides. */

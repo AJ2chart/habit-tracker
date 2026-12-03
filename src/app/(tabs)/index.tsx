@@ -1,59 +1,91 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { AddHabitSheet, AddSlotSheet, ManageHabitsSheet, SlotDetailSheet, type NewSlot } from '@/components/today/sheets';
+import { BlockSheet } from '@/components/today/block-sheet';
+import { DayArcView } from '@/components/today/day-arc';
+import { Fold } from '@/components/today/fold';
 import { HabitsCard } from '@/components/today/habits-card';
 import { EveningMoodCard, MorningMoodCard } from '@/components/today/journal-card';
 import { NotesCard } from '@/components/today/notes-card';
-import { NowCard } from '@/components/today/now-card';
-import { RoutineCard } from '@/components/today/routine-card';
-import { ScheduleCard } from '@/components/today/schedule-card';
+import { AddHabitSheet, ManageHabitsSheet, SlotDetailSheet } from '@/components/today/sheets';
 import { SleepCard } from '@/components/today/sleep-card';
-import { Card, IconButton, Muted, Screen, TextButton } from '@/components/ui';
-import { MoodColors, Spacing } from '@/constants/theme';
+import { DayList, Timeline, type RemoveMode } from '@/components/today/timeline';
+import { VoltCard } from '@/components/today/volt-card';
+import { IconButton, Muted, Screen, TextButton, type ScreenScroll } from '@/components/ui';
+import { Display, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
 import {
   addHabit,
+  addMeasureType,
+  addNote,
   addRule,
   addSlot,
   archiveHabit,
+  deleteNote,
   deleteSleep,
-  deleteSlot,
   ensureOccurrences,
   saveJournal,
-  addNote,
-  updateNote,
-  deleteNote,
   saveMorning,
   saveSleep,
   saveSlotNote,
   setHabitChecked,
   setPlanValidated,
   setSlotDone,
-  stopRule,
+  skipSlot,
+  stopRepeating,
   updateHabit,
+  updateNote,
   updateRule,
 } from '@/db/actions';
-import { useAppData } from '@/hooks/use-app-data';
-import { useTheme } from '@/hooks/use-theme';
-import { addDays, fromKey, isChallengeEnded, mondayOf, morningChecklist, nowHM, parseMorningSettings, sameDayLastYear, suggestTags, todayLayout, type TodayCard, type RecurringRule, type Slot } from '@/logic';
 import { loadSettings } from '@/db/settings';
+import { useAppData } from '@/hooks/use-app-data';
 import { useOnChange } from '@/hooks/use-on-change';
+import { useTheme } from '@/hooks/use-theme';
+import {
+  addDays,
+  currentOrNext,
+  dayArc,
+  formatDuration,
+  fromKey,
+  isChallengeEnded,
+  mondayOf,
+  morningChecklist,
+  nowHM,
+  parseMorningSettings,
+  sameDayLastYear,
+  sleepMinutes,
+  sortSlots,
+  suggestTags,
+  todayFolds,
+  voltState,
+  type NewBlock,
+  type RecurringRule,
+  type Slot,
+  type TodayFold,
+  type VoltNext,
+} from '@/logic';
+
+/** Prénom affiché dans le bonjour. */
+const FIRST_NAME = 'Alexis';
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const shortDate = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' });
 const longDate = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 
 export default function TodayScreen() {
   const c = useTheme();
   const { db, data, today, reload } = useAppData();
+  const scrollRef = useRef<ScreenScroll>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [addingHabit, setAddingHabit] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [managing, setManaging] = useState(false);
   const [editingRule, setEditingRule] = useState<RecurringRule | null>(null);
-  /** Afficher la carte du soir avant 17 h (sur demande) */
-  const [writeEarly, setWriteEarly] = useState(false);
+  /** Sections de « Ma journée » ouvertes ou fermées à la main (sinon : ouverture d'office) */
+  const [folds, setFolds] = useState<Partial<Record<TodayFold | 'lastYear', boolean>>>({});
+  const foldsY = useRef<Record<string, number>>({});
+  const sectionY = useRef(0);
   const [settings, setSettings] = useState<Record<string, string>>({});
   useEffect(() => {
     void loadSettings(db).then(setSettings);
@@ -67,8 +99,9 @@ export default function TodayScreen() {
 
   const day = picked ?? today;
   const isToday = day === today;
+  useOnChange(day, () => setFolds({}));
 
-  // Crée les occurrences des tâches répétées du jour affiché, puis recharge.
+  // Crée les occurrences des blocs répétés du jour affiché, puis recharge.
   useEffect(() => {
     if (!data) return;
     let cancelled = false;
@@ -88,121 +121,182 @@ export default function TodayScreen() {
     await reload();
   };
 
-  const detail: Slot | null = detailId ? (data.slots[day] ?? []).find((s) => s.id === detailId) ?? null : null;
+  const now = nowHM();
+  const slots = sortSlots(data.slots[day] ?? []);
+  const timed = slots.filter((s) => !s.untimed);
+  const untimed = slots.filter((s) => s.untimed);
+  const detail: Slot | null = detailId ? slots.find((s) => s.id === detailId) ?? null : null;
 
-  const submitSlot = (s: NewSlot) =>
-    run(async () => {
-      if (editingRule) {
-        if (s.repeat !== 'once')
-          await updateRule(db, editingRule.id, { title: s.title, start: s.start, end: s.end, habitId: s.habitId, type: s.repeat, days: s.repeat === 'custom' ? s.days : [] }, today);
-        setEditingRule(null);
-        return;
-      }
-      if (s.repeat === 'once') await addSlot(db, { date: day, start: s.start, end: s.end, title: s.title, habitId: s.habitId }, data);
-      else await addRule(db, { title: s.title, start: s.start, end: s.end, habitId: s.habitId, type: s.repeat, days: s.repeat === 'custom' ? s.days : [], from: day });
-      setAdding(false);
-    });
+  const morning = parseMorningSettings(settings);
+  const routine = isToday && morning.enabled ? morningChecklist(data, day, morning) : [];
+  const volt = voltState(routine, slots, now);
+  const arc = dayArc(data, day, now, morning);
+  const current = isToday ? currentOrNext(slots, now) : null;
 
   // Challenge terminé depuis moins de 14 jours, dont le bilan n'a pas encore été ouvert.
   const endedChallenges = isToday
     ? data.goals.filter((g) => isChallengeEnded(g, today) && g.endDate! >= addDays(today, -14) && !settings[`challenge_${g.id}`])
     : [];
   const showReview = isToday && fromKey(today).getDay() === 0 && !data.reviews[mondayOf(today)]?.change;
+  const canValidate = (morning.steps.includes('plan') && day >= today) || !!data.plans[day];
 
-  const morning = parseMorningSettings(settings);
-  const routine = isToday && morning.enabled ? morningChecklist(data, day, morning) : [];
-  const showRoutine = routine.length > 0 && routine.some((i) => !i.done);
-  const showMorningMood = day <= today;
+  const layout = todayFolds(day, today, new Date().getHours(), !!data.journal[day]);
+  const isOpen = (k: TodayFold | 'lastYear') => folds[k] ?? layout.open === k;
+  const toggle = (k: TodayFold | 'lastYear') => setFolds({ ...folds, [k]: !isOpen(k) });
+  const openAndShow = (k: TodayFold) => {
+    setFolds({ ...folds, [k]: true });
+    // Laisse la section s'ouvrir, puis défile jusqu'à elle.
+    setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, sectionY.current + (foldsY.current[k] ?? 0) - Spacing.three), animated: true }), 80);
+  };
 
+  const onGo = (next: VoltNext) => {
+    if (next.kind === 'add') return setAdding(true);
+    if (next.kind === 'slot') return void run(() => setSlotDone(db, next.slot, true));
+    const item = next.item;
+    if (item.habitId) return void run(() => setHabitChecked(db, day, item.habitId!, true));
+    if (item.key === 'plan') return void run(() => setPlanValidated(db, day, true));
+    openAndShow(item.key === 'sleep' ? 'sleep' : 'morning');
+  };
+
+  const remove = (s: Slot, mode: RemoveMode) =>
+    run(async () => {
+      if (mode === 'stop') await stopRepeating(db, s);
+      else await skipSlot(db, s);
+      setDetailId(null);
+    });
+
+  const submitBlock = (b: NewBlock) =>
+    run(async () => {
+      const fields = { title: b.title, start: b.start, end: b.end, habitId: b.habitId, kind: b.kind, untimed: b.untimed, reminderMin: b.reminderMin, measureIds: b.measureIds };
+      const days = b.repeat === 'custom' ? b.days : [];
+      if (editingRule) {
+        if (b.repeat !== 'once') await updateRule(db, editingRule.id, { ...fields, type: b.repeat, days, work: b.work }, today);
+        setEditingRule(null);
+        return;
+      }
+      if (b.repeat === 'once') await addSlot(db, { date: day, ...fields }, data);
+      else await addRule(db, { ...fields, type: b.repeat, days, from: day, work: b.work });
+      setAdding(false);
+    });
+
+  // ——— Résumés des sections repliées ———
+  const sleep = data.sleep[day];
+  const activeHabits = data.habits.filter((h) => !h.archived);
+  const checked = activeHabits.filter((h) => (data.checks[day] ?? []).includes(h.id)).length;
+  const notes = data.notes[day] ?? [];
+  const evening = data.journal[day];
+  const lyKey = sameDayLastYear(day);
+  const lastYear = data.journal[lyKey];
   const tags = suggestTags(data);
-  // Après 17 h (ou un autre jour), le soir passe devant ; avant, la journée commence par le matin.
-  const { showEvening, order: cards } = todayLayout(day, today, new Date().getHours(), { eveningFilled: !!data.journal[day], writeEarly });
+  const moodText = (m: number | null | undefined, empty: string) => (m != null ? MoodLabels[m] : empty);
 
-  const cardViews: Record<TodayCard, ReactNode> = {
-    routine: showRoutine ? <RoutineCard items={routine} onToggleHabit={(id, on) => run(() => setHabitChecked(db, day, id, on))} /> : null,
-    now: isToday ? (
-      <NowCard slots={data.slots[day] ?? []} now={nowHM()} onOpen={(s) => setDetailId(s.id)} onToggle={(s) => run(() => setSlotDone(db, s, true))} />
-    ) : null,
-    sleep:
-      day <= today ? (
+  const foldViews: Record<TodayFold, { title: string; summary: string; body: ReactNode }> = {
+    sleep: {
+      title: 'Nuit',
+      summary: sleep ? `${sleep.bed} → ${sleep.wake} · ${formatDuration(sleepMinutes(sleep.bed, sleep.wake))}` : 'À noter',
+      body: (
         <SleepCard
           day={day}
           isToday={isToday}
-          entry={data.sleep[day]}
+          entry={sleep}
           previous={Object.keys(data.sleep).filter((k) => k < day).sort().map((k) => data.sleep[k]).pop()}
           onSave={(n) => run(() => saveSleep(db, { date: day, ...n }))}
           onDelete={() => run(() => deleteSleep(db, day))}
         />
-      ) : null,
-    morning: showMorningMood ? <MorningMoodCard key={day} day={day} entry={data.morning[day]} questions={morning.questions} tags={tags} onSave={(e) => run(() => saveMorning(db, day, e))} /> : null,
-    schedule: (
-      <ScheduleCard
-        key={day}
-        data={data}
-        day={day}
-        isToday={isToday}
-        onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
-        onOpen={(s) => setDetailId(s.id)}
-        onAdd={() => setAdding(true)}
-        validated={!!data.plans[day]}
-        onValidate={(morning.steps.includes('plan') && day >= today) || data.plans[day] ? (on) => run(() => setPlanValidated(db, day, on)) : undefined}
-      />
-    ),
-    habits: (
-      <HabitsCard
-        key={day}
-        data={data}
-        day={day}
-        today={today}
-        onToggle={(id, on) => run(() => setHabitChecked(db, day, id, on))}
-        onAdd={() => setAddingHabit(true)}
-        onManage={() => setManaging(true)}
-      />
-    ),
-    notes:
-      day <= today ? (
+      ),
+    },
+    morning: {
+      title: 'Ce matin',
+      summary: moodText(data.morning[day]?.mood, 'À remplir'),
+      body: <MorningMoodCard key={day} day={day} entry={data.morning[day]} questions={morning.questions} tags={tags} onSave={(e) => run(() => saveMorning(db, day, e))} />,
+    },
+    habits: {
+      title: 'Habitudes',
+      summary: activeHabits.length ? `${checked}/${activeHabits.length} cochée${checked > 1 ? 's' : ''}` : 'Aucune',
+      body: (
+        <HabitsCard
+          key={day}
+          data={data}
+          day={day}
+          today={today}
+          onToggle={(id, on) => run(() => setHabitChecked(db, day, id, on))}
+          onAdd={() => setAddingHabit(true)}
+          onManage={() => setManaging(true)}
+        />
+      ),
+    },
+    notes: {
+      title: 'Notes',
+      summary: notes.length ? `${notes.length} note${notes.length > 1 ? 's' : ''}` : 'Aucune',
+      body: (
         <NotesCard
-          notes={data.notes[day] ?? []}
+          notes={notes}
           onAdd={(text) => run(() => addNote(db, day, nowHM(), text))}
           onUpdate={(id, text) => run(() => updateNote(db, id, text))}
           onDelete={(id) => run(() => deleteNote(db, id))}
         />
-      ) : null,
-    evening: showEvening ? (
-      <EveningMoodCard
-        key={day}
-        day={day}
-        entry={data.journal[day]}
-        tags={tags}
-        onSave={(e) => run(() => saveJournal(db, day, e))}
-        morning={data.morning[day]}
-        onPriorityKept={(v) => run(() => saveMorning(db, day, { priorityKept: v }))}
-      />
-    ) : isToday ? (
-      <View style={{ alignItems: 'center' }}>
-        <TextButton label="Écrire dans le journal du soir" onPress={() => setWriteEarly(true)} />
-      </View>
-    ) : null,
+      ),
+    },
+    evening: {
+      title: isToday ? 'Ce soir' : 'Le soir',
+      summary: evening ? moodText(evening.mood, evening.text ? 'Écrit' : 'À écrire') : 'À écrire',
+      body: (
+        <EveningMoodCard
+          key={day}
+          day={day}
+          entry={evening}
+          tags={tags}
+          onSave={(e) => run(() => saveJournal(db, day, e))}
+          morning={data.morning[day]}
+          onPriorityKept={(v) => run(() => saveMorning(db, day, { priorityKept: v }))}
+        />
+      ),
+    },
   };
 
-  const lyKey = sameDayLastYear(day);
-  const lastYear = data.journal[lyKey];
+  const dayType = data.daysOff[day] === 'vacances' ? 'Vacances' : data.daysOff[day] ? 'Jour off' : [0, 6].includes(fromKey(day).getDay()) ? 'Week-end' : 'Travail';
+  const meta = [
+    isToday ? capitalize(shortDate(day)) : day < today ? 'Journée passée' : 'À venir',
+    dayType,
+    sleep ? `nuit ${formatDuration(sleepMinutes(sleep.bed, sleep.wake))}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const header = (
+    <View style={styles.header}>
+      <View style={styles.headerTop}>
+        <View style={styles.metaRow}>
+          <Pressable onPress={() => setPicked(addDays(day, -1))} accessibilityRole="button" accessibilityLabel="Jour précédent" style={styles.chevronHit}>
+            <Text style={[styles.chevron, { color: c.textSecondary }]}>‹</Text>
+          </Pressable>
+          <Text style={[styles.meta, { color: c.textSecondary }]} numberOfLines={1}>
+            {meta}
+          </Text>
+          <Pressable onPress={() => setPicked(addDays(day, 1))} accessibilityRole="button" accessibilityLabel="Jour suivant" style={styles.chevronHit}>
+            <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
+          </Pressable>
+        </View>
+        <IconButton label="Réglages" glyph={'⚙︎'} onPress={() => router.navigate('/reglages')} />
+      </View>
+      <Text style={[styles.hello, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>
+        {isToday ? `Bonjour ${FIRST_NAME}` : capitalize(longDate(day))}
+        <Text style={{ color: c.accent }}>.</Text>
+      </Text>
+    </View>
+  );
 
   return (
     <>
-      <Screen
-        title={isToday ? "Aujourd'hui" : capitalize(longDate(day))}
-        subtitle={isToday ? longDate(day) : day < today ? 'Journée passée' : 'À venir'}
-        left={<IconButton label="Jour précédent" glyph="‹" onPress={() => setPicked(addDays(day, -1))} />}
-        right={<IconButton label="Jour suivant" glyph="›" onPress={() => setPicked(addDays(day, 1))} />}>
+      <Screen header={header} scrollRef={scrollRef}>
         {!isToday ? (
-          <View style={{ alignItems: 'center' }}>
+          <View style={{ alignItems: 'flex-start' }}>
             <TextButton label="Revenir à aujourd'hui" onPress={() => setPicked(null)} />
           </View>
         ) : null}
 
         {endedChallenges.map((g) => (
-          <View key={g.id} style={[styles.alert, { borderColor: c.line, borderLeftColor: c.goal }]}>
+          <View key={g.id} style={[styles.alert, { borderColor: c.line, borderLeftColor: c.accent }]}>
             <Text style={[styles.alertText, { color: c.text }]} numberOfLines={2}>{`Challenge « ${g.title} » terminé`}</Text>
             <TextButton
               label="Bilan"
@@ -212,28 +306,77 @@ export default function TodayScreen() {
           </View>
         ))}
         {showReview ? (
-          <View style={[styles.alert, { borderColor: c.line, borderLeftColor: c.goal }]}>
+          <View style={[styles.alert, { borderColor: c.line, borderLeftColor: c.accent }]}>
             <Text style={[styles.alertText, { color: c.text }]}>Dimanche : revue de la semaine</Text>
             <TextButton label="Faire" onPress={() => router.navigate('/semaine')} accessibilityLabel="Faire la revue de la semaine" />
           </View>
         ) : null}
 
-        {cards.map((k) => (
-          <Fragment key={k}>{cardViews[k]}</Fragment>
-        ))}
-        {lastYear && (lastYear.text || lastYear.mood !== null) ? (
-          <Card title="Il y a un an" right={<Muted>{fromKey(lyKey).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })}</Muted>}>
-            <Pressable style={styles.lastYear} onPress={() => setPicked(lyKey)} accessibilityRole="button" accessibilityLabel="Ouvrir cette journée">
-              <View style={[styles.dot, { backgroundColor: lastYear.mood !== null ? MoodColors[lastYear.mood] : c.line }]} />
-              <Text style={{ color: lastYear.text ? c.text : c.textSecondary, flex: 1, fontSize: 15, lineHeight: 21 }}>
-                {lastYear.text || 'Pas de note'}
-              </Text>
-            </Pressable>
-          </Card>
+        {isToday ? <DayArcView arc={arc} now={now} /> : null}
+        {isToday ? <VoltCard volt={volt} onGo={onGo} /> : null}
+
+        <View style={styles.section}>
+          <View style={styles.sectionHead}>
+            <Text style={[styles.kicker, { color: c.textSecondary }]}>PLANNING DU JOUR</Text>
+            <TextButton label="+ Ajouter" onPress={() => setAdding(true)} accessibilityLabel="Ajouter un bloc" />
+          </View>
+          {timed.length ? (
+            <Timeline slots={timed} currentId={current?.slot.id ?? null} data={data} onToggle={(s) => run(() => setSlotDone(db, s, !s.done))} onOpen={(s) => setDetailId(s.id)} onRemove={remove} />
+          ) : (
+            <Muted>{untimed.length ? 'Rien à heure fixe.' : 'Rien de prévu. Ajoute un bloc, avec ou sans heure.'}</Muted>
+          )}
+          {canValidate ? (
+            data.plans[day] ? (
+              <View style={styles.validated}>
+                <Muted>Planning validé ✓</Muted>
+                <TextButton label="Annuler" onPress={() => run(() => setPlanValidated(db, day, false))} accessibilityLabel="Annuler la validation du planning" />
+              </View>
+            ) : (
+              <View style={{ alignItems: 'flex-start' }}>
+                <TextButton label="Valider le planning" onPress={() => run(() => setPlanValidated(db, day, true))} />
+              </View>
+            )
+          ) : null}
+        </View>
+
+        {untimed.length ? (
+          <View style={styles.section}>
+            <Text style={[styles.kicker, { color: c.textSecondary }]}>DANS LA JOURNÉE</Text>
+            <DayList slots={untimed} data={data} onToggle={(s) => run(() => setSlotDone(db, s, !s.done))} onOpen={(s) => setDetailId(s.id)} onRemove={remove} />
+          </View>
         ) : null}
+
+        <View style={styles.section} onLayout={(e) => (sectionY.current = e.nativeEvent.layout.y)}>
+          <Text style={[styles.kicker, { color: c.textSecondary }]}>MA JOURNÉE</Text>
+          <View>
+            {layout.folds.map((k) => (
+              <Fold
+                key={k}
+                title={foldViews[k].title}
+                summary={foldViews[k].summary}
+                open={isOpen(k)}
+                onToggle={() => toggle(k)}
+                onLayout={(e) => (foldsY.current[k] = e.nativeEvent.layout.y)}>
+                {foldViews[k].body}
+              </Fold>
+            ))}
+            {lastYear && (lastYear.text || lastYear.mood !== null) ? (
+              <Fold
+                title="Il y a un an"
+                summary={fromKey(lyKey).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })}
+                open={isOpen('lastYear')}
+                onToggle={() => toggle('lastYear')}>
+                <Pressable style={styles.lastYear} onPress={() => setPicked(lyKey)} accessibilityRole="button" accessibilityLabel="Ouvrir cette journée">
+                  <View style={[styles.dot, { backgroundColor: lastYear.mood !== null ? MoodColors[lastYear.mood] : c.line }]} />
+                  <Text style={{ color: lastYear.text ? c.text : c.textSecondary, flex: 1, fontSize: 15, lineHeight: 21 }}>{lastYear.text || 'Pas de note'}</Text>
+                </Pressable>
+              </Fold>
+            ) : null}
+          </View>
+        </View>
       </Screen>
 
-      <AddSlotSheet
+      <BlockSheet
         visible={adding || !!editingRule}
         day={day}
         data={data}
@@ -242,31 +385,24 @@ export default function TodayScreen() {
           setAdding(false);
           setEditingRule(null);
         }}
-        onSubmit={submitSlot}
+        onSubmit={submitBlock}
+        onAddMeasureType={async (name, unit) => {
+          const id = await addMeasureType(db, { name, unit, kind: 'nombre' });
+          await reload();
+          return id;
+        }}
       />
       <SlotDetailSheet
         slot={detail}
         data={data}
         onClose={() => setDetailId(null)}
         onSaveNote={(note) => detail && run(() => saveSlotNote(db, detail.id, note))}
-        onDelete={() =>
-          detail &&
-          run(async () => {
-            await deleteSlot(db, detail.id);
-            setDetailId(null);
-          })
-        }
+        onRemove={(mode) => detail && remove(detail, mode)}
         onEditRule={(rule) => {
           setDetailId(null);
           // Laisse la première feuille se fermer avant d'ouvrir la suivante (iOS n'en affiche qu'une à la fois).
           setTimeout(() => setEditingRule(rule), 350);
         }}
-        onStopRule={(rule) =>
-          run(async () => {
-            await stopRule(db, rule.id, today);
-            setDetailId(null);
-          })
-        }
       />
       <ManageHabitsSheet
         visible={managing}
@@ -290,8 +426,19 @@ export default function TodayScreen() {
 }
 
 const styles = StyleSheet.create({
-  alert: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two, borderWidth: 1, borderLeftWidth: 3, borderRadius: 0, paddingHorizontal: 12, paddingVertical: 10 },
+  header: { paddingTop: Spacing.two, gap: Spacing.one },
+  headerTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  metaRow: { flex: 1, flexDirection: 'row', alignItems: 'center', marginLeft: -14 },
+  chevronHit: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  chevron: { fontSize: 22, lineHeight: 24 },
+  meta: { flexShrink: 1, fontSize: 13 },
+  hello: { fontFamily: Display.bold, fontSize: 34, letterSpacing: -0.8 },
+  section: { gap: Spacing.two },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  kicker: { fontSize: 11, fontWeight: '600', letterSpacing: 1.4 },
+  validated: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  alert: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two, borderWidth: 1, borderLeftWidth: 3, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
   alertText: { flex: 1, fontSize: 14, fontWeight: '500' },
-  lastYear: { flexDirection: 'row', gap: Spacing.two, alignItems: 'flex-start' },
+  lastYear: { flexDirection: 'row', gap: Spacing.two, alignItems: 'flex-start', minHeight: 44 },
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 6 },
 });

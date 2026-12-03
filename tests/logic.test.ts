@@ -423,21 +423,19 @@ t("créneau en cours / ensuite", () => {
   assert.equal(L.currentOrNext([], "10:00"), null);
 });
 
-t("ordre de l'onglet Aujourd'hui", () => {
-  const o = { eveningFilled: false, writeEarly: false };
-  const am = L.todayLayout("2026-11-25", "2026-11-25", 8, o);
-  assert.equal(am.evening, false);
-  assert.equal(am.showEvening, false);
-  assert.equal(am.order[0], "routine");
-  assert.ok(am.order.indexOf("habits") < am.order.indexOf("schedule")); // habitudes avant l'emploi du temps
-  assert.equal(L.todayLayout("2026-11-25", "2026-11-25", 8, { ...o, writeEarly: true }).showEvening, true);
-  assert.equal(L.todayLayout("2026-11-25", "2026-11-25", 8, { ...o, eveningFilled: true }).showEvening, true);
-  const pm = L.todayLayout("2026-11-25", "2026-11-25", 17, o);
-  assert.equal(pm.showEvening, true);
-  assert.equal(pm.order[1], "evening");
-  assert.equal(L.todayLayout("2026-11-24", "2026-11-25", 8, o).showEvening, true); // jour passé
-  assert.equal(L.todayLayout("2026-11-26", "2026-11-25", 20, o).showEvening, false); // jour à venir
-  for (const l of [am, pm]) assert.equal(new Set(l.order).size, 8); // chaque carte une seule fois
+t("sections repliées de l'onglet Aujourd'hui", () => {
+  const am = L.todayFolds("2026-11-25", "2026-11-25", 8, false);
+  assert.deepEqual(am.folds, ["sleep", "morning", "habits", "notes", "evening"]);
+  assert.equal(am.open, null); // le matin, rien d'ouvert d'office
+  const pm = L.todayFolds("2026-11-25", "2026-11-25", 17, false);
+  assert.equal(pm.folds[0], "evening"); // après 17 h, le soir passe devant…
+  assert.equal(pm.open, "evening"); // … et s'ouvre tant qu'il n'est pas rempli
+  assert.equal(L.todayFolds("2026-11-25", "2026-11-25", 21, true).open, null);
+  const past = L.todayFolds("2026-11-24", "2026-11-25", 8, false);
+  assert.equal(past.folds[0], "evening");
+  assert.equal(past.open, null); // jour passé : pas d'ouverture d'office
+  assert.deepEqual(L.todayFolds("2026-11-26", "2026-11-25", 20, false).folds, ["habits"]); // jour à venir
+  for (const l of [am, pm, past]) assert.equal(new Set(l.folds).size, l.folds.length); // chaque section une seule fois
 });
 
 t("jour noté dans le journal", () => {
@@ -647,4 +645,25 @@ t("blocs retirés « juste aujourd'hui » : jamais recréés par la répétition
   assert.equal(L.plannedOccurrences(d, day, () => "x").length, 0);
   assert.deepEqual(L.slotsForDay(d, day), []);
   assert.equal(L.slotsForDay(d, "2026-12-04").length, 1); // le lendemain, la répétition reprend
+});
+
+t("ligne de détail d'un bloc dans le planning", () => {
+  const base = { id: "s", date: "2026-12-03", start: "18:00", end: "19:00", title: "Course", habitId: null, ruleId: null, done: false };
+  assert.equal(L.blockDetail(base), "18:00–19:00"); // type « Tâche » par défaut : pas affiché
+  assert.equal(L.blockDetail({ ...base, kind: "seance", reminderMin: 30, ruleId: "r" }, "Sport"), "18:00–19:00 · Séance · rappel 30 min avant · ↻ · Sport");
+  assert.equal(L.blockDetail({ ...base, reminderMin: 60, note: "Prendre la gourde\nsuite" }), "18:00–19:00 · rappel 1 h avant · Prendre la gourde");
+  // Sans heure : ni horaire vide, ni rappel
+  assert.equal(L.blockDetail({ ...base, start: "", end: "", untimed: true, kind: "rdv", reminderMin: 10 }), "RDV");
+  assert.equal(L.blockDetail({ ...base, start: "", end: "", untimed: true }), "");
+});
+
+t("feuille Nouveau bloc : résumé des options et rappel par défaut", () => {
+  const data = { measureTypes: [{ id: "km", name: "Distance", unit: "km", kind: "nombre" as const }, { id: "rep", name: "Pompes", unit: "", kind: "nombre" as const }] };
+  const b = { repeat: "once" as const, untimed: false, reminderMin: 15, work: true, measureIds: [] as string[] };
+  assert.equal(L.optionsSummary(b, data), "Une fois · rappel 15 min avant"); // « lié au travail » seulement pour une répétition
+  assert.equal(L.optionsSummary({ ...b, repeat: "weekdays", reminderMin: null, measureIds: ["km", "rep", "absent"] }, data), "En semaine · sans rappel · lié au travail · à noter : km · Pompes");
+  assert.equal(L.optionsSummary({ ...b, untimed: true }, data), "Une fois"); // sans heure : pas de rappel
+  assert.equal(L.DEFAULT_REMINDER_BY_KIND.rdv, 30);
+  assert.equal(L.DEFAULT_REMINDER_BY_KIND.tache, null);
+  assert.deepEqual(L.REMINDER_CHOICES.map(L.reminderLabel), ["Aucun", "10 min", "15 min", "30 min", "1 h"]);
 });

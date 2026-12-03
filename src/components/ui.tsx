@@ -1,5 +1,5 @@
 import { router, type Href } from 'expo-router';
-import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
   Dimensions,
   Modal,
@@ -29,20 +29,26 @@ export function BackButton({ fallback }: { fallback: Href }) {
 /**
  * Écran défilant avec titre, sous-titre et boutons optionnels de part et d'autre du titre.
  * `back` : page ouverte par-dessus les onglets (Réglages, Objectifs), avec un bouton retour vers cet onglet.
+ * `header` : en-tête sur mesure à la place du titre (Aujourd'hui) ; `scrollRef` : pour défiler jusqu'à une section.
  */
+export type ScreenScroll = ComponentRef<typeof KeyboardAwareScrollView>;
 export function Screen({
   title,
   subtitle,
   left,
   right,
   back,
+  header,
+  scrollRef,
   children,
 }: {
-  title: string;
+  title?: string;
   subtitle?: string;
   left?: ReactNode;
   right?: ReactNode;
   back?: Href;
+  header?: ReactNode;
+  scrollRef?: Ref<ScreenScroll>;
   children?: ReactNode;
 }) {
   const c = useTheme();
@@ -56,9 +62,11 @@ export function Screen({
     <SafeAreaView edges={['top']} style={[styles.flex, { backgroundColor: c.background, backgroundImage: Gradients.screen }]}>
       {/* Défile tout seul pour garder le champ touché au-dessus du clavier (et de sa barre de suggestions). */}
       <KeyboardAwareScrollView
+        ref={scrollRef}
         bottomOffset={Spacing.five}
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled">
+        {header ?? (
         <View style={[styles.header, centered && styles.headerRow]}>
           {left}
           <View style={[styles.flex, centered && styles.center]}>
@@ -69,6 +77,7 @@ export function Screen({
           </View>
           {right}
         </View>
+        )}
         {children}
       </KeyboardAwareScrollView>
     </SafeAreaView>
