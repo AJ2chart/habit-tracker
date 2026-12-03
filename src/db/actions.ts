@@ -3,7 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import {
   addDays,
   isChecked,
-  missingOccurrences,
+  plannedOccurrences,
   parseAnswers,
   type BlockFields,
   type Data,
@@ -46,6 +46,8 @@ export async function setSlotDone(
 
 /** Heures enregistrées : vides pour un bloc sans heure. */
 const times = (b: { start: string; end: string; untimed?: boolean }) => (b.untimed ? ['', ''] : [b.start, b.end]);
+/** Mesures à noter, enregistrées en JSON (identifiants de types de mesure, sans doublon). */
+const ids = (list: string[] | undefined) => JSON.stringify([...new Set(list ?? [])]);
 const reminder = (m: number | null | undefined) => {
   if (m == null) return null;
   if (!Number.isInteger(m) || m < 0) throw new Error('Rappel invalide.');
@@ -60,7 +62,7 @@ export async function addSlot(
   const done = s.habitId ? isChecked(data, s.date, s.habitId) : false;
   const id = newId();
   await db.runAsync(
-    'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)',
+    'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)',
     id,
     s.date,
     ...times(s),
@@ -70,6 +72,7 @@ export async function addSlot(
     s.kind ?? 'tache',
     s.untimed ? 1 : 0,
     reminder(s.reminderMin),
+    ids(s.measureIds),
   );
   return id;
 }
@@ -77,7 +80,7 @@ export async function addSlot(
 export async function addRule(db: SQLiteDatabase, r: Omit<RecurringRule, 'id'>) {
   const id = newId();
   await db.runAsync(
-    'INSERT INTO recurring_rules (id, title, start_time, end_time, habit_id, type, days, from_date, until_date, kind, untimed, reminder_min, work) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO recurring_rules (id, title, start_time, end_time, habit_id, type, days, from_date, until_date, kind, untimed, reminder_min, work, measure_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     r.title,
     ...times(r),
@@ -90,18 +93,19 @@ export async function addRule(db: SQLiteDatabase, r: Omit<RecurringRule, 'id'>) 
     r.untimed ? 1 : 0,
     reminder(r.reminderMin),
     r.work ? 1 : 0,
+    ids(r.measureIds),
   );
   return id;
 }
 
 /** Crée les occurrences des tâches répétées qui manquent pour ce jour. Renvoie le nombre créé. */
 export async function ensureOccurrences(db: SQLiteDatabase, data: Data, day: DayKey): Promise<number> {
-  const missing = missingOccurrences(day, data.rules, data.slots[day] ?? [], (h) => isChecked(data, day, h), newId, data.daysOff[day]);
+  const missing = plannedOccurrences(data, day, newId);
   if (!missing.length) return 0;
   await inTransaction(db, async () => {
     for (const s of missing)
       await db.runAsync(
-        'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         s.id,
         s.date,
         s.start,
@@ -113,6 +117,7 @@ export async function ensureOccurrences(db: SQLiteDatabase, data: Data, day: Day
         s.kind ?? 'tache',
         s.untimed ? 1 : 0,
         s.reminderMin ?? null,
+        ids(s.measureIds),
       );
   });
   return missing.length;
@@ -137,7 +142,8 @@ export async function updateSlotBlock(
   await db.runAsync(
     `UPDATE slots SET kind = COALESCE(?, kind), untimed = COALESCE(?, untimed),
        start_time = CASE WHEN ? THEN ? ELSE start_time END, end_time = CASE WHEN ? THEN ? ELSE end_time END,
-       reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, updated_at = datetime('now') WHERE id = ?`,
+       reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, measure_ids = COALESCE(?, measure_ids),
+       updated_at = datetime('now') WHERE id = ?`,
     patch.kind ?? null,
     patch.untimed == null ? null : patch.untimed ? 1 : 0,
     start != null ? 1 : 0,
@@ -146,6 +152,7 @@ export async function updateSlotBlock(
     end,
     has('reminderMin') ? 1 : 0,
     reminder(patch.reminderMin),
+    patch.measureIds ? ids(patch.measureIds) : null,
     id,
   );
 }
@@ -207,7 +214,8 @@ export async function updateRule(db: SQLiteDatabase, id: string, r: Omit<Recurri
     await db.runAsync(
       `UPDATE recurring_rules SET title = ?, start_time = ?, end_time = ?, habit_id = ?, type = ?, days = ?,
          kind = COALESCE(?, kind), untimed = COALESCE(?, untimed), work = COALESCE(?, work),
-         reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, updated_at = datetime('now') WHERE id = ?`,
+         reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, measure_ids = COALESCE(?, measure_ids),
+         updated_at = datetime('now') WHERE id = ?`,
       r.title,
       ...times(r),
       r.habitId,
@@ -218,8 +226,32 @@ export async function updateRule(db: SQLiteDatabase, id: string, r: Omit<Recurri
       r.work == null ? null : r.work ? 1 : 0,
       has('reminderMin') ? 1 : 0,
       rem,
+      r.measureIds ? ids(r.measureIds) : null,
       id,
     );
+  });
+}
+
+/**
+ * Retire un bloc « juste aujourd'hui » (glisser vers la gauche). Un bloc répété reste en base,
+ * marqué retiré, pour que la répétition ne le recrée pas ; un bloc unique est supprimé.
+ */
+export async function skipSlot(db: SQLiteDatabase, slot: { id: string; ruleId: string | null }) {
+  if (!slot.ruleId) return deleteSlot(db, slot.id);
+  await db.runAsync("UPDATE slots SET skipped = 1, updated_at = datetime('now') WHERE id = ?", slot.id);
+}
+
+/**
+ * « Ne plus répéter » : la répétition s'arrête à partir de ce jour (les blocs à venir non faits
+ * et sans description disparaissent), et ce bloc-ci est retiré. Tout passe ou rien ne change.
+ */
+export async function stopRepeating(db: SQLiteDatabase, slot: { id: string; ruleId: string | null; date: DayKey }) {
+  const ruleId = slot.ruleId;
+  if (!ruleId) return deleteSlot(db, slot.id);
+  await inTransaction(db, async () => {
+    await clearFutureOccurrences(db, ruleId, slot.date);
+    await db.runAsync("UPDATE recurring_rules SET until_date = ?, updated_at = datetime('now') WHERE id = ?", addDays(slot.date, -1), ruleId);
+    await db.runAsync("UPDATE slots SET skipped = 1, updated_at = datetime('now') WHERE id = ?", slot.id);
   });
 }
 

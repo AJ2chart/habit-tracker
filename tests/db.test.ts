@@ -21,6 +21,8 @@ import {
   setHabitChecked,
   setPlanValidated,
   setSlotDone,
+  skipSlot,
+  stopRepeating,
   updateMeasure,
   updateMeasureType,
   updateNote,
@@ -111,6 +113,18 @@ function toV6(db: ReturnType<typeof fakeDb>) {
     );
     CREATE INDEX idx_slots_date ON slots(date);
     PRAGMA user_version = 6;`);
+}
+
+/**
+ * Remet une base à jour dans sa forme v7 : tables des blocs et des règles sans les colonnes v8
+ * (bloc retiré, mesures à noter), données gardées.
+ */
+function toV7(db: ReturnType<typeof fakeDb>) {
+  db.raw.exec(`
+    ALTER TABLE slots DROP COLUMN skipped;
+    ALTER TABLE slots DROP COLUMN measure_ids;
+    ALTER TABLE recurring_rules DROP COLUMN measure_ids;
+    PRAGMA user_version = 7;`);
 }
 
 /** Base v6 réelle, avec des données de chaque sorte. */
@@ -359,7 +373,7 @@ async function main() {
     const before = JSON.parse(JSON.stringify((await dumpDatabase(db as never)).tables)) as Record<string, Record<string, unknown>[]>;
     assert.equal(version(db), 6);
     await migrate(db as never);
-    assert.equal(version(db), 7);
+    assert.equal(version(db), DB_VERSION);
     for (const n of ["days_off", "measure_types", "measures"]) assert.ok(tables(db).includes(n), n);
     const idx = (db.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'measures'").all() as { name: string }[]).map((r) => r.name);
     assert.ok(idx.includes("idx_measures_date") && idx.includes("idx_measures_type"));
@@ -369,11 +383,11 @@ async function main() {
     const data = await loadData(db as never);
     // Blocs et règles : mêmes données, avec les valeurs par défaut des nouveaux champs.
     assert.deepEqual(data.slots["2026-11-30"], [
-      { id: "s1", date: "2026-11-30", start: "09:00", end: "17:00", title: "Bureau", habitId: null, ruleId: "r1", done: true, note: "Dossier fini", kind: "tache", untimed: false, reminderMin: null },
-      { id: "s2", date: "2026-11-30", start: "12:00", end: "13:00", title: "Déjeuner", habitId: null, ruleId: null, done: false, note: "", kind: "tache", untimed: false, reminderMin: null },
+      { id: "s1", date: "2026-11-30", start: "09:00", end: "17:00", title: "Bureau", habitId: null, ruleId: "r1", done: true, note: "Dossier fini", kind: "tache", untimed: false, reminderMin: null, measureIds: [] },
+      { id: "s2", date: "2026-11-30", start: "12:00", end: "13:00", title: "Déjeuner", habitId: null, ruleId: null, done: false, note: "", kind: "tache", untimed: false, reminderMin: null, measureIds: [] },
     ]);
     assert.deepEqual(data.rules.find((r) => r.id === "r2"), {
-      id: "r2", title: "Lire", start: "21:00", end: "21:30", habitId: "h1", type: "custom", days: [1, 3], from: "2026-11-01", until: "2026-11-29", kind: "tache", untimed: false, reminderMin: null, work: false,
+      id: "r2", title: "Lire", start: "21:00", end: "21:30", habitId: "h1", type: "custom", days: [1, 3], from: "2026-11-01", until: "2026-11-29", kind: "tache", untimed: false, reminderMin: null, work: false, measureIds: [],
     });
     // Tout le reste est identique, ligne par ligne, à avant la migration ; les blocs et règles gardent toutes leurs colonnes.
     const after = JSON.parse(JSON.stringify((await dumpDatabase(db as never)).tables)) as Record<string, Record<string, unknown>[]>;
@@ -386,7 +400,7 @@ async function main() {
     assert.equal((await loadSettings(db as never)).morning_enabled, "1");
 
     await migrate(db as never); // relancée : rien ne bouge
-    assert.equal(version(db), 7);
+    assert.equal(version(db), DB_VERSION);
     assert.deepEqual(await loadData(db as never), data);
   });
 
@@ -403,7 +417,7 @@ async function main() {
     // Une fois le problème levé, la migration passe.
     db.raw.exec("DROP TABLE measures");
     await migrate(db as never);
-    assert.equal(version(db), 7);
+    assert.equal(version(db), DB_VERSION);
     assert.equal((await loadData(db as never)).slots["2026-11-30"].length, 2);
   });
 
@@ -606,7 +620,7 @@ async function main() {
     await addRule(dst as never, { title: "Bureau", start: "09:00", end: "17:00", habitId: null, type: "weekdays", days: [], from: "2026-11-01", work: true, reminderMin: 30 });
     await setDaysOff(dst as never, ["2026-12-24", "2026-12-25"], "vacances");
     const dump7 = await dumpDatabase(dst as never);
-    assert.equal(dump7.schemaVersion, 7);
+    assert.equal(dump7.schemaVersion, DB_VERSION);
     const again = fakeDb();
     await migrate(again as never);
     await restoreDatabase(again as never, JSON.parse(JSON.stringify(dump7)));
@@ -616,6 +630,108 @@ async function main() {
     assert.equal(data.measures["2026-12-01"][0].slotId, sl);
     // Une sauvegarde v7 est refusée par une base restée en v6 (version plus récente).
     await assert.rejects(restoreDatabase(src as never, JSON.parse(JSON.stringify(dump7))), /plus récente/);
+  });
+
+  await t("migration v7 → v8 sans perte : blocs retirés et mesures à noter par défaut", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const data0 = await loadData(db as never);
+    const sl = await addSlot(db as never, { date: "2026-12-01", start: "", end: "", title: "Sac de sport", habitId: null, untimed: true, kind: "seance", reminderMin: 10 }, data0);
+    const r = await addRule(db as never, { title: "Bureau", start: "09:00", end: "17:00", habitId: null, type: "weekdays", days: [], from: "2026-11-01", work: true, reminderMin: 15 });
+    await setDaysOff(db as never, ["2026-12-24"], "vacances");
+    toV7(db);
+    assert.equal(version(db), 7);
+    assert.equal(columns(db, "slots").includes("skipped"), false);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    const data = await loadData(db as never);
+    assert.deepEqual(data.slots["2026-12-01"].map((s) => [s.id, s.untimed, s.kind, s.reminderMin, s.measureIds, s.skipped]), [[sl, true, "seance", 10, [], undefined]]);
+    assert.deepEqual(data.rules.map((x) => [x.id, x.work, x.reminderMin, x.measureIds]), [[r, true, 15, []]]);
+    assert.deepEqual([data.daysOff, data.skipped], [{ "2026-12-24": "vacances" }, {}]);
+    await migrate(db as never); // relancée : rien ne bouge
+    assert.deepEqual(await loadData(db as never), data);
+  });
+
+  await t("bloc retiré « juste aujourd'hui » et « ne plus répéter »", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const day = "2026-12-03"; // jeudi
+    const r = await addRule(db as never, { title: "Sport", start: "18:00", end: "19:00", habitId: null, type: "daily", days: [], from: "2026-12-01" });
+    const one = await addSlot(db as never, { date: day, start: "10:00", end: "11:00", title: "Unique", habitId: null }, await loadData(db as never));
+    await ensureOccurrences(db as never, await loadData(db as never), day);
+    let data = await loadData(db as never);
+    const sport = data.slots[day].find((s) => s.ruleId === r)!;
+    // Juste aujourd'hui : le bloc répété est mis de côté et n'est pas recréé ; le bloc unique est supprimé.
+    await skipSlot(db as never, sport);
+    await skipSlot(db as never, { id: one, ruleId: null });
+    data = await loadData(db as never);
+    assert.equal(data.slots[day], undefined);
+    assert.deepEqual(data.skipped[day].map((s) => [s.id, s.skipped]), [[sport.id, true]]);
+    assert.equal(await ensureOccurrences(db as never, data, day), 0);
+    // Le lendemain, la répétition reprend.
+    assert.equal(await ensureOccurrences(db as never, data, "2026-12-04"), 1);
+
+    // Ne plus répéter depuis le 4 : ce bloc est retiré, la règle s'arrête la veille, les jours suivants sont vides.
+    data = await loadData(db as never);
+    const tomorrow = data.slots["2026-12-04"][0];
+    await saveSlotNote(db as never, tomorrow.id, "Genou douloureux"); // une description ne l'empêche pas d'être retiré
+    await ensureOccurrences(db as never, data, "2026-12-05");
+    await stopRepeating(db as never, tomorrow);
+    data = await loadData(db as never);
+    assert.equal(data.rules[0].until, day);
+    assert.equal(data.slots["2026-12-04"], undefined);
+    assert.equal(data.skipped["2026-12-04"][0].note, "Genou douloureux"); // gardé en base, pas effacé
+    assert.equal(data.slots["2026-12-05"], undefined); // occurrence à venir non faite retirée
+    assert.equal(await ensureOccurrences(db as never, data, "2026-12-06"), 0);
+    // Un bloc unique : « ne plus répéter » le supprime simplement.
+    const u = await addSlot(db as never, { date: day, start: "", end: "", title: "Courses", habitId: null, untimed: true }, data);
+    await stopRepeating(db as never, { id: u, ruleId: null, date: day });
+    assert.equal((await loadData(db as never)).slots[day], undefined);
+    // Les blocs retirés ne sont ni comptés ni cherchés.
+    const s = await dumpDatabase(db as never);
+    assert.ok(s.tables.slots.some((x) => x.skipped === 1));
+  });
+
+  await t("mesures à noter dans un bloc : enregistrées, recopiées par la répétition, modifiées, lues malgré un contenu abîmé", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const km = await addMeasureType(db as never, { name: "Km", unit: "km", kind: "nombre" });
+    const duree = await addMeasureType(db as never, { name: "Durée", unit: "", kind: "duree" });
+    const r = await addRule(db as never, { title: "Course", start: "07:00", end: "08:00", habitId: null, type: "daily", days: [], from: "2026-12-01", kind: "seance", measureIds: [km, duree, km] });
+    const a = await addSlot(db as never, { date: "2026-12-03", start: "18:00", end: "19:00", title: "Tractions", habitId: null, measureIds: [duree] }, await loadData(db as never));
+    await ensureOccurrences(db as never, await loadData(db as never), "2026-12-03");
+    let data = await loadData(db as never);
+    assert.deepEqual(data.rules[0].measureIds, [km, duree]); // sans doublon
+    assert.deepEqual(data.slots["2026-12-03"].map((s) => [s.title, s.measureIds]), [["Course", [km, duree]], ["Tractions", [duree]]]);
+    // Modifier depuis un écran qui ne connaît pas les mesures : elles restent ; fournies : elles changent.
+    await updateRule(db as never, r, { title: "Course", start: "07:00", end: "08:00", habitId: null, type: "daily", days: [] }, "2026-12-04");
+    assert.deepEqual((await loadData(db as never)).rules[0].measureIds, [km, duree]);
+    await updateRule(db as never, r, { title: "Course", start: "07:00", end: "08:00", habitId: null, type: "daily", days: [], measureIds: [] }, "2026-12-04");
+    await updateSlotBlock(db as never, a, { measureIds: [km] });
+    await updateSlotBlock(db as never, a, { reminderMin: 10 }); // les mesures ne bougent pas
+    data = await loadData(db as never);
+    assert.deepEqual(data.rules[0].measureIds, []);
+    assert.deepEqual(data.slots["2026-12-03"].find((s) => s.id === a)!.measureIds, [km]);
+    // Contenu abîmé dans la base : liste vide, sans planter.
+    db.raw.exec(`UPDATE slots SET measure_ids = 'pas du json' WHERE id = '${a}'; UPDATE recurring_rules SET measure_ids = '[1, "x", null]'`);
+    data = await loadData(db as never);
+    assert.deepEqual(data.slots["2026-12-03"].find((s) => s.id === a)!.measureIds, []);
+    assert.deepEqual(data.rules[0].measureIds, ["x"]);
+  });
+
+  await t("sauvegarde v7 restaurée dans une base à jour", async () => {
+    const src = fakeDb();
+    await migrate(src as never);
+    await addSlot(src as never, { date: "2026-12-01", start: "", end: "", title: "Sac", habitId: null, untimed: true, kind: "seance" }, await loadData(src as never));
+    toV7(src);
+    const dump = await dumpDatabase(src as never);
+    assert.equal(dump.schemaVersion, 7);
+    assert.equal("skipped" in dump.tables.slots[0], false);
+    const dst = fakeDb();
+    await migrate(dst as never);
+    await restoreDatabase(dst as never, JSON.parse(JSON.stringify(dump)));
+    const data = await loadData(dst as never);
+    assert.deepEqual(data.slots["2026-12-01"].map((s) => [s.title, s.untimed, s.kind, s.measureIds, s.skipped]), [["Sac", true, "seance", [], undefined]]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

@@ -1,5 +1,5 @@
 import { addDays } from './dates';
-import { missingOccurrences, sortSlots } from './recurring';
+import { plannedOccurrences, sortSlots } from './recurring';
 import { parseQuestions, serializeQuestions, DEFAULT_QUESTIONS, type MorningQuestion } from './questions';
 import type { Data, DayKey } from './types';
 
@@ -138,7 +138,7 @@ export const serializeMorningSettings = (m: MorningSettings): Record<string, str
 export function slotsForDay(data: Data, day: DayKey) {
   const existing = data.slots[day] ?? [];
   let n = 0;
-  const virtual = missingOccurrences(day, data.rules, existing, (h) => (data.checks[day] ?? []).includes(h), () => `v${n++}`, data.daysOff[day]);
+  const virtual = plannedOccurrences(data, day, () => `v${n++}`);
   return sortSlots([...existing, ...virtual]);
 }
 

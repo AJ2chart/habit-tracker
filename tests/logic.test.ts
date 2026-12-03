@@ -9,7 +9,7 @@ const t = (name: string, fn: () => void) => {
   console.log("ok -", name);
 };
 
-const empty = (): Data => ({ habits: [], checks: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {}, daysOff: {}, measureTypes: [], measures: {} });
+const empty = (): Data => ({ habits: [], checks: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {}, daysOff: {}, measureTypes: [], measures: {}, skipped: {} });
 
 t("dates", () => {
   assert.equal(L.mondayOf("2026-11-23"), "2026-11-23"); // lundi
@@ -537,4 +537,114 @@ t("blocs sans heure : tri, bloc en cours, libellé, rappel du matin et recherche
   d.slots["2026-12-01"] = [{ ...s("Courses", "", "", true), note: "Lait" }];
   const hits = L.search(d, "lait")[0].hits;
   assert.equal(hits[0].label, "Journée · Courses");
+});
+
+t("Volt : charge de la routine, puis de la journée", () => {
+  const item = (key: string, done: boolean, label = key) => ({ key, label, done });
+  // Routine aux deux tiers : 66 %, la prochaine étape est proposée.
+  let v = L.voltState([item("sleep", true), item("plan", true), item("habit-m", false, "Méditation")], [], "07:12");
+  assert.deepEqual([v.phase, v.percent], ["routine", 67]);
+  assert.equal(v.message, "Encore « Méditation » et la routine est chargée à bloc.");
+  assert.equal(v.next?.kind === "step" && v.next.item.key, "habit-m");
+  // Plusieurs étapes restantes : libellés d'action pour les étapes connues.
+  v = L.voltState([item("sleep", false), item("plan", false), item("journal", true)], [], "07:00");
+  assert.deepEqual([v.percent, v.message, v.next?.label], [33, "Encore 2 étapes pour charger la routine à bloc.", "Noter la nuit"]);
+  assert.equal(L.voltStepLabel(item("plan", false)), "Valider le planning");
+  assert.equal(L.voltStepLabel(item("journal", false)), "Humeur du matin");
+  // Rien de fait : 0 %.
+  assert.equal(L.voltState([item("sleep", false)], [], "07:00").percent, 0);
+
+  // Routine faite : Volt suit la journée.
+  const s = (id: string, start: string, end: string, done = false, untimed = false) => ({ id, date: "2026-12-03", start: untimed ? "" : start, end: untimed ? "" : end, title: id, habitId: null, ruleId: null, done, untimed });
+  const slots = [s("a", "08:00", "09:00", true), s("b", "10:00", "11:00"), s("c", "14:00", "15:00"), s("j", "", "", false, true)];
+  v = L.voltState([item("sleep", true)], slots, "10:30");
+  assert.deepEqual([v.phase, v.percent, v.message], ["journee", 25, "Routine faite. Blocs faits : 1/4."]);
+  assert.equal(v.next?.kind === "slot" && v.next.slot.id, "b"); // le bloc en cours
+  assert.equal((L.voltState([], slots, "15:30").next as { slot: { id: string } }).slot.id, "j"); // plus de bloc à heure : un bloc « dans la journée »
+  // Sans routine : pas de « Routine faite ».
+  assert.equal(L.voltState([], slots, "10:30").message, "Blocs faits : 1/4.");
+  // Tout fait.
+  v = L.voltState([item("sleep", true)], slots.map((x) => ({ ...x, done: true })), "16:00");
+  assert.deepEqual([v.percent, v.message, v.next], [100, "Routine faite. Journée chargée à bloc.", null]);
+  // Rien de prévu : proposer d'ajouter un bloc ; charge pleine si la routine est faite.
+  v = L.voltState([], [], "09:00");
+  assert.deepEqual([v.percent, v.message, v.next?.kind], [0, "Rien de prévu pour l’instant.", "add"]);
+  assert.equal(L.voltState([item("sleep", true)], [], "09:00").percent, 100);
+  // Les blocs retirés ne comptent pas.
+  assert.equal(L.voltState([], [s("x", "08:00", "09:00", true), { ...s("y", "10:00", "11:00"), skipped: true }], "09:30").percent, 100);
+});
+
+t("arc de la journée : du réveil au coucher", () => {
+  const d = empty();
+  // Sans nuit notée : 07:00 → 23:00 ; avec le rappel du matin activé : son heure.
+  assert.deepEqual(L.dayArc(d, "2026-12-03", "07:00"), { wake: "07:00", bed: "23:00", progress: 0 });
+  assert.equal(L.dayArc(d, "2026-12-03", "15:00").progress, 0.5);
+  assert.equal(L.dayArc(d, "2026-12-03", "06:00", { enabled: true, time: "06:00" }).wake, "06:00");
+  assert.equal(L.dayArc(d, "2026-12-03", "06:00", { enabled: false, time: "06:00" }).wake, "07:00");
+  // Avant le réveil : 0 ; après le coucher : 1.
+  assert.equal(L.dayArc(d, "2026-12-03", "05:00").progress, 0);
+  assert.equal(L.dayArc(d, "2026-12-03", "23:30").progress, 1);
+  // Nuit notée : réveil de ce jour, coucher de la dernière nuit (après minuit : nuit suivante).
+  d.sleep["2026-12-03"] = { date: "2026-12-03", bed: "00:30", wake: "06:30", quality: null, awakenings: null };
+  const arc = L.dayArc(d, "2026-12-03", "00:15");
+  assert.deepEqual([arc.wake, arc.bed], ["06:30", "00:30"]);
+  assert.ok(arc.progress > 0.98 && arc.progress < 1); // 00:15, juste avant le coucher
+  assert.equal(L.dayArc(d, "2026-12-03", "18:30").progress, 0.6666666666666666);
+  // Une nuit future n'est pas prise pour le coucher.
+  d.sleep["2026-12-05"] = { date: "2026-12-05", bed: "21:00", wake: "05:00", quality: null, awakenings: null };
+  assert.equal(L.dayArc(d, "2026-12-03", "12:00").bed, "00:30");
+});
+
+t("rappels avant les blocs : délai, blocs faits, retirés, sans heure, passés, répétitions et jours off", () => {
+  const d = empty();
+  const day = "2026-12-03"; // jeudi
+  const slot = (id: string, start: string, reminderMin: number | null, extra = {}) => ({ id, date: day, start, end: "23:59", title: id, habitId: null, ruleId: null, done: false, reminderMin, ...extra });
+  d.slots[day] = [
+    slot("Dentiste", "17:45", 30),
+    slot("Fait", "18:00", 10, { done: true }),
+    slot("Sans rappel", "19:00", null),
+    slot("Sans heure", "", 15, { untimed: true }),
+    slot("Passé", "08:05", 10),
+  ];
+  d.skipped[day] = [slot("Retiré", "20:00", 10, { ruleId: "r2", skipped: true })];
+  d.rules = [
+    { id: "r1", title: "TSSR", start: "18:30", end: "20:00", habitId: null, type: "daily", days: [], from: "2026-12-01", reminderMin: 60 },
+    { id: "r2", title: "Retiré", start: "20:00", end: "21:00", habitId: null, type: "daily", days: [], from: "2026-12-01", reminderMin: 10 },
+    { id: "r3", title: "Bureau", start: "09:00", end: "17:00", habitId: null, type: "weekdays", days: [], from: "2026-12-01", reminderMin: 15, work: true },
+  ];
+  d.daysOff["2026-12-04"] = "vacances";
+  const now = new Date(2026, 11, 3, 8, 0);
+  const r = L.plannedBlockReminders(d, now, 2);
+  const show = r.map((x) => `${x.day} ${String(x.at.getHours()).padStart(2, "0")}:${String(x.at.getMinutes()).padStart(2, "0")} ${x.title}`);
+  assert.deepEqual(show, [
+    "2026-12-03 08:45 Bureau dans 15 min", // répétition pas encore créée aujourd'hui
+    "2026-12-03 17:15 Dentiste dans 30 min",
+    "2026-12-03 17:30 TSSR dans 1 h",
+    "2026-12-04 17:30 TSSR dans 1 h", // demain en vacances : pas de Bureau ; Retiré n'est retiré qu'aujourd'hui
+    "2026-12-04 19:50 Retiré dans 10 min",
+  ]);
+  assert.equal(r[1].body, "17:45–23:59");
+  assert.equal(r[0].id, "2026-12-03-r3"); // identifiant stable pour une répétition
+  assert.equal(r[1].id, "2026-12-03-Dentiste");
+  assert.equal(new Set(r.map((x) => x.id)).size, r.length);
+  // Juste après le rappel du dentiste : il n'est plus reprogrammé.
+  assert.ok(!L.plannedBlockReminders(d, new Date(2026, 11, 3, 17, 16), 1).some((x) => x.title.startsWith("Dentiste")));
+  // Libellés et valeurs par défaut.
+  assert.deepEqual(L.REMINDER_CHOICES.map(L.reminderLabel), ["Aucun", "10 min", "15 min", "30 min", "1 h"]);
+  assert.equal(L.reminderLabel(90), "90 min");
+  assert.deepEqual(L.BLOCK_KINDS.map((k) => L.KIND_LABELS[k]), ["Routine", "Séance", "RDV", "TSSR", "Tâche"]);
+  assert.deepEqual(L.BLOCK_KINDS.map((k) => L.DEFAULT_REMINDER_BY_KIND[k]), [null, 15, 30, 15, null]);
+});
+
+t("blocs retirés « juste aujourd'hui » : jamais recréés par la répétition", () => {
+  const d = empty();
+  const day = "2026-12-03";
+  d.rules = [{ id: "r", title: "Sport", start: "18:00", end: "19:00", habitId: null, type: "daily", days: [], from: "2026-12-01", measureIds: ["m1"] }];
+  let n = 0;
+  const [o] = L.plannedOccurrences(d, day, () => `o${n++}`);
+  assert.deepEqual(o.measureIds, ["m1"]); // mesures à noter recopiées
+  d.skipped[day] = [{ ...o, skipped: true }];
+  assert.equal(L.plannedOccurrences(d, day, () => "x").length, 0);
+  assert.deepEqual(L.slotsForDay(d, day), []);
+  assert.equal(L.slotsForDay(d, "2026-12-04").length, 1); // le lendemain, la répétition reprend
 });

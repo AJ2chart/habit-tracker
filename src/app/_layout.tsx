@@ -1,12 +1,21 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import {
+  SpaceGrotesk_400Regular,
+  SpaceGrotesk_500Medium,
+  SpaceGrotesk_600SemiBold,
+  SpaceGrotesk_700Bold,
+  useFonts,
+} from '@expo-google-fonts/space-grotesk';
+import { DarkTheme, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider } from 'expo-sqlite';
 import { Suspense } from 'react';
-import { ActivityIndicator, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import AppTabs from '@/components/app-tabs';
+import { Colors } from '@/constants/theme';
 import { unlockDatabase } from '@/db/encryption';
 import { migrate } from '@/db/schema';
 import { useOpenDayFromNotification } from '@/notifications/open-day';
@@ -32,21 +41,27 @@ if (process.env.EXPO_OS === 'web' && typeof document !== 'undefined') {
   document.head.appendChild(style);
 }
 
+/** Navigation en thème sombre, sur le noir de l'appli. */
+const NavTheme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: Colors.dark.background, card: Colors.dark.background, border: Colors.dark.line, primary: Colors.dark.accent, text: Colors.dark.text } };
+
 function Loading() {
   return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.dark.background }}>
       <ActivityIndicator />
     </View>
   );
 }
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
   useOpenDayFromNotification();
+  // Space Grotesk (titres et chiffres) : chargée avant le premier affichage, pour éviter un saut de police.
+  const [fontsLoaded, fontError] = useFonts({ SpaceGrotesk_400Regular, SpaceGrotesk_500Medium, SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold });
+  if (!fontsLoaded && !fontError) return <Loading />;
   return (
-    // Gestion du clavier pour toute l'appli (voir AGENTS.md, « Clavier et champs de saisie »).
+    // Gestes (glisser un bloc pour le retirer) et clavier pour toute l'appli (voir AGENTS.md, « Clavier et champs de saisie »).
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: Colors.dark.background }}>
     <KeyboardProvider>
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={NavTheme}>
       <Suspense fallback={<Loading />}>
         {/* Base locale, chiffrée dans la version installable (en clair dans Expo Go). */}
         <SQLiteProvider databaseName="habit-tracker.db" onInit={initDatabase} useSuspense>
@@ -56,5 +71,6 @@ export default function RootLayout() {
       </Suspense>
     </ThemeProvider>
     </KeyboardProvider>
+    </GestureHandlerRootView>
   );
 }

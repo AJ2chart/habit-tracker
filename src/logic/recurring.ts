@@ -1,5 +1,5 @@
 import { weekday } from "./dates";
-import type { DayKey, DayOffKind, RecurringRule, Slot } from "./types";
+import type { Data, DayKey, DayOffKind, RecurringRule, Slot } from "./types";
 
 const WD_FULL = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -53,7 +53,17 @@ export function missingOccurrences(
       kind: r.kind ?? "tache",
       untimed: !!r.untimed,
       reminderMin: r.reminderMin ?? null,
+      measureIds: r.measureIds ?? [],
     }));
+}
+
+/**
+ * Blocs répétés pas encore créés pour ce jour, d'après les données : tient compte des blocs
+ * déjà enregistrés, de ceux retirés « juste aujourd'hui » (jamais recréés) et du jour off.
+ */
+export function plannedOccurrences(data: Data, day: DayKey, newId: () => string): Slot[] {
+  const existing = [...(data.slots[day] ?? []), ...(data.skipped[day] ?? [])];
+  return missingOccurrences(day, data.rules, existing, (h) => (data.checks[day] ?? []).includes(h), newId, data.daysOff[day]);
 }
 
 /** Blocs sans heure d'abord (« dans la journée »), puis par heure de début. */

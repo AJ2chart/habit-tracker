@@ -20,6 +20,8 @@ export interface BlockFields {
   untimed?: boolean;
   /** Rappel N minutes avant le bloc ; null ou absent = pas de rappel */
   reminderMin?: number | null;
+  /** Mesures à noter dans ce bloc (identifiants de types de mesure) ; absent = aucune */
+  measureIds?: string[];
 }
 
 /** 0 = Difficile … 4 = Super */
@@ -60,6 +62,8 @@ export interface Slot extends BlockFields {
   ruleId: string | null;
   done: boolean;
   note?: string;
+  /** Bloc répété retiré « juste aujourd'hui » : gardé en base pour que la répétition ne le recrée pas */
+  skipped?: boolean;
 }
 
 export interface JournalEntry {
@@ -182,4 +186,6 @@ export interface Data {
   measureTypes: MeasureType[];
   /** date → mesures, dans l'ordre de l'heure */
   measures: Record<DayKey, Measure[]>;
+  /** date → blocs répétés retirés « juste aujourd'hui » (absents de `slots`) */
+  skipped: Record<DayKey, Slot[]>;
 }

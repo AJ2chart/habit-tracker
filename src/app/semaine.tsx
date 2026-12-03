@@ -20,7 +20,7 @@ import {
   isActiveAt,
   isBadDay,
   isChecked,
-  missingOccurrences,
+  plannedOccurrences,
   mondayOf,
   range,
   type Data,
@@ -33,7 +33,7 @@ const short = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { day: 'nume
 /** Créneaux du jour, y compris les occurrences répétées pas encore créées (jours futurs). */
 function slotsOf(data: Data, day: string): Slot[] {
   const existing = data.slots[day] ?? [];
-  return existing.concat(missingOccurrences(day, data.rules, existing, (h) => isChecked(data, day, h), newId, data.daysOff[day]));
+  return existing.concat(plannedOccurrences(data, day, newId));
 }
 
 function Stat({ value, label, warn }: { value: string; label: string; warn?: boolean }) {

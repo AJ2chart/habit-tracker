@@ -1,41 +1,53 @@
 /**
- * Palette de l'appli : noir et blanc pour l'action, une seule couleur (bleu)
- * pour les objectifs et le temps, rouge réservé aux alertes.
- * Les clés text / background / backgroundElement / backgroundSelected /
- * textSecondary sont aussi utilisées par les composants du modèle Expo.
+ * Thème « électrique » (3 déc. 2026) : un seul thème, sombre. Fond noir chrome avec un reflet
+ * métallique en haut, cartes façon métal brossé, accent jaune (texte foncé posé dessus).
+ * Les clés text / background / backgroundElement / backgroundSelected / textSecondary
+ * sont aussi utilisées par les composants du modèle Expo.
  */
 
 import '@/global.css';
 
 import { Platform } from 'react-native';
 
-export const Colors = {
-  light: {
-    text: '#171717',
-    textSecondary: '#6E6E6A',
-    background: '#F5F5F3',
-    backgroundElement: '#FFFFFF',
-    backgroundSelected: '#EDEDEA',
-    line: '#E3E3DF',
-    accent: '#171717',
-    onAccent: '#FFFFFF',
-    goal: '#3A66DB',
-    goalSoft: '#E4EAF8',
-    warn: '#C2553F',
-  },
-  dark: {
-    text: '#EDEDEB',
-    textSecondary: '#9A9A95',
-    background: '#111111',
-    backgroundElement: '#1B1B1B',
-    backgroundSelected: '#2A2A28',
-    line: '#2E2E2C',
-    accent: '#EDEDEB',
-    onAccent: '#111111',
-    goal: '#7EA0F5',
-    goalSoft: '#1E2740',
-    warn: '#E07A63',
-  },
+const Electric = {
+  text: '#F2F3F5',
+  textSecondary: '#A6A9B0',
+  background: '#0B0B0C',
+  backgroundElement: '#1C1D20',
+  backgroundSelected: '#2A2B2F',
+  line: '#2E3034',
+  accent: '#FFD23F',
+  onAccent: '#0B0B0C',
+  /** Anciennement le bleu des objectifs et du temps : l'accent jaune le remplace. */
+  goal: '#FFD23F',
+  goalSoft: '#3A3312',
+  warn: '#E07A63',
+  /** Pointillés et traits discrets (arc de la journée) */
+  faint: '#3D4045',
+  cardBorder: '#36383D',
+  /** Fine ligne claire en haut des cartes (reflet) */
+  cardHighlight: '#4A4C52',
+} as const;
+
+/** Même palette sous les deux noms : l'appli ne suit plus le thème clair ou sombre du téléphone. */
+export const Colors = { light: Electric, dark: Electric } as const;
+
+/** Dégradés (pris en charge par React Native 0.88 et par le web, sans bibliothèque en plus). */
+export const Gradients = {
+  /** Reflet métallique en haut de l'écran */
+  screen: 'linear-gradient(180deg, #2C2D31 0%, #141518 28%, #0B0B0C 55%)',
+  /** Carte façon métal brossé */
+  card: 'linear-gradient(180deg, #2A2B2F 0%, #151619 100%)',
+  /** Feuille qui monte du bas */
+  sheet: 'linear-gradient(180deg, #25262A 0%, #141518 100%)',
+} as const;
+
+/** Space Grotesk : titres et tous les chiffres (heures, durées, minuteurs). Le reste : police du système. */
+export const Display = {
+  regular: 'SpaceGrotesk_400Regular',
+  medium: 'SpaceGrotesk_500Medium',
+  semibold: 'SpaceGrotesk_600SemiBold',
+  bold: 'SpaceGrotesk_700Bold',
 } as const;
 
 /** Couleurs d'humeur, de Difficile (0) à Super (4) : identiques en clair et en sombre. */
@@ -76,7 +88,7 @@ export const Spacing = {
   six: 64,
 } as const;
 
-export const Radius = { card: 14, control: 10, chip: 8 } as const;
+export const Radius = { card: 20, control: 12, chip: 18 } as const;
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 export const MaxContentWidth = 800;

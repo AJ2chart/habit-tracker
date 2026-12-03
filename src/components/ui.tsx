@@ -16,7 +16,7 @@ import {
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BottomTabInset, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { BottomTabInset, Display, Gradients, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useKeepFocusedInputVisible, useKeyboardHeight } from '@/hooks/use-keyboard';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -38,7 +38,7 @@ export function Screen({
   const centered = !!(left || right);
 
   return (
-    <SafeAreaView edges={['top']} style={[styles.flex, { backgroundColor: c.background }]}>
+    <SafeAreaView edges={['top']} style={[styles.flex, { backgroundColor: c.background, backgroundImage: Gradients.screen }]}>
       {/* Défile tout seul pour garder le champ touché au-dessus du clavier (et de sa barre de suggestions). */}
       <KeyboardAwareScrollView
         bottomOffset={Spacing.five}
@@ -63,7 +63,7 @@ export function Screen({
 export function Card({ title, right, children, style }: { title?: string; right?: ReactNode; children?: ReactNode; style?: ViewStyle }) {
   const c = useTheme();
   return (
-    <View style={[styles.card, { backgroundColor: c.backgroundElement, borderColor: c.line }, style]}>
+    <View style={[styles.card, { backgroundColor: c.backgroundElement, backgroundImage: Gradients.card, borderColor: c.cardBorder, borderTopColor: c.cardHighlight }, style]}>
       {title ? (
         <View style={styles.cardHeader}>
           <Text style={[styles.cardTitle, { color: c.text }]}>{title}</Text>
@@ -111,7 +111,7 @@ export function Button({
       disabled={disabled}
       style={({ pressed }) => [
         variant === 'small' ? styles.btnSmall : styles.btn,
-        primary ? { backgroundColor: c.accent } : { borderColor: c.line, borderWidth: 1 },
+        primary ? { backgroundColor: c.accent } : { borderColor: c.cardBorder, borderWidth: 1 },
         (pressed || disabled) && { opacity: disabled ? 0.4 : 0.7 },
         style,
       ]}>
@@ -139,7 +139,7 @@ export function IconButton({ label, glyph, onPress }: { label: string; glyph: st
       accessibilityLabel={label}
       onPress={onPress}
       hitSlop={8}
-      style={({ pressed }) => [styles.iconBtn, { borderColor: c.line, backgroundColor: c.backgroundElement }, pressed && { opacity: 0.6 }]}>
+      style={({ pressed }) => [styles.iconBtn, { borderColor: c.line }, pressed && { opacity: 0.6 }]}>
       <Text style={[styles.iconGlyph, { color: c.text }]}>{glyph}</Text>
     </Pressable>
   );
@@ -192,14 +192,14 @@ export function Chip({
       onLayout={Platform.OS === 'web' ? (e) => setWidth(e.nativeEvent.layout.width) : undefined}
       style={({ pressed }) => [
         styles.chip,
-        { borderColor: selected ? c.text : c.line, backgroundColor: selected ? c.backgroundSelected : 'transparent' },
+        { borderColor: selected ? c.accent : c.line, backgroundColor: selected ? c.goalSoft : 'transparent' },
         pressed && { opacity: 0.7 },
         style,
       ]}>
       {children}
       {/* Plusieurs mots : deux lignes centrées, coupées entre les mots. Un seul mot : réduit s'il ne tient pas. */}
       <Text
-        style={[styles.chipText, { color: c.text, fontWeight: selected ? '600' : '400' }, webSize ? { fontSize: webSize } : null]}
+        style={[styles.chipText, { color: selected ? c.text : c.textSecondary, fontWeight: selected ? '600' : '400' }, webSize ? { fontSize: webSize } : null]}
         numberOfLines={label.includes(' ') ? 2 : 1}
         adjustsFontSizeToFit
         minimumFontScale={0.75}>
@@ -216,7 +216,7 @@ export function Field({ label, style, secureTextEntry, ...props }: TextInputProp
     <TextInput
       placeholderTextColor={c.textSecondary}
       secureTextEntry={secureTextEntry ? hidden : false}
-      style={[styles.input, { color: c.text, backgroundColor: c.background, borderColor: c.line }, secureTextEntry && styles.inputWithToggle, style]}
+      style={[styles.input, { color: c.text, backgroundColor: 'transparent', borderColor: c.line }, secureTextEntry && styles.inputWithToggle, style]}
       {...props}
     />
   );
@@ -258,7 +258,11 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
       <View style={styles.flex}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Fermer" />
         {/* La feuille remonte au-dessus du clavier, sur iPhone comme sur Android. */}
-        <View style={[styles.sheet, { backgroundColor: c.backgroundElement, marginBottom: lift, maxHeight: lift ? Dimensions.get('window').height - lift - 48 : '85%' }]}>
+        <View
+          style={[
+            styles.sheet,
+            { backgroundColor: c.backgroundElement, backgroundImage: Gradients.sheet, borderColor: c.line, marginBottom: lift, maxHeight: lift ? Dimensions.get('window').height - lift - 48 : '85%' },
+          ]}>
           <ScrollView
             ref={scrollRef}
             onScroll={(e) => {
@@ -268,7 +272,8 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
             keyboardShouldPersistTaps="handled"
                 // Clavier fermé : laisse la place à la barre de navigation du téléphone (ou à la barre d'accueil de l'iPhone).
             contentContainerStyle={[styles.sheetContent, { paddingBottom: Spacing.five + (lift ? 0 : insets.bottom) }]}>
-                  <Text style={[styles.cardTitle, { color: c.text }]}>{title}</Text>
+              <View style={[styles.grabber, { backgroundColor: c.faint }]} />
+              <Text style={[styles.sheetTitle, { color: c.text }]}>{title}</Text>
               {children}
               </ScrollView>
         </View>
@@ -296,20 +301,22 @@ const styles = StyleSheet.create({
   },
   header: { paddingTop: Spacing.two, gap: Spacing.half },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  title: { fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
+  title: { fontSize: 28, fontFamily: Display.bold, letterSpacing: -0.5 },
   subtitle: { fontSize: 13 },
-  card: { borderWidth: 1, borderRadius: Radius.card, paddingHorizontal: 14, paddingVertical: 12, gap: 10 },
+  card: { borderWidth: 1, borderRadius: Radius.card, paddingHorizontal: 16, paddingVertical: 14, gap: 10, overflow: 'hidden' },
   cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
-  cardTitle: { fontSize: 16, fontWeight: '600' },
+  cardTitle: { fontSize: 17, fontFamily: Display.semibold },
+  sheetTitle: { fontSize: 24, fontFamily: Display.bold, letterSpacing: -0.4 },
+  grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: -Spacing.two },
   muted: { fontSize: 13, lineHeight: 18 },
   body: { fontSize: 15, lineHeight: 21 },
-  btn: { borderRadius: Radius.control, paddingVertical: 11, paddingHorizontal: Spacing.three, alignItems: 'center' },
-  btnSmall: { borderRadius: Radius.chip, paddingVertical: 5, paddingHorizontal: 10, alignSelf: 'flex-start' },
+  btn: { minHeight: 44, borderRadius: 22, paddingVertical: 11, paddingHorizontal: Spacing.four, alignItems: 'center', justifyContent: 'center' },
+  btnSmall: { minHeight: 44, borderRadius: 22, paddingVertical: 8, paddingHorizontal: 14, alignSelf: 'flex-start', justifyContent: 'center' },
   btnText: { fontSize: 15, fontWeight: '600' },
   btnTextSmall: { fontSize: 13, fontWeight: '500' },
-  iconBtn: { width: 34, height: 34, borderRadius: Radius.control, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   iconGlyph: { fontSize: 20, lineHeight: 22 },
-  chip: { maxWidth: '100%', borderWidth: 1, borderRadius: Radius.control, paddingVertical: 8, paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  chip: { maxWidth: '100%', minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingVertical: 8, paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', gap: 4 },
   chipText: { fontSize: 12, textAlign: 'center' },
   field: { gap: 4 },
   fieldLabel: { fontSize: 13 },
@@ -317,9 +324,9 @@ const styles = StyleSheet.create({
   inputWithToggle: { paddingRight: 80 },
   toggle: { position: 'absolute', right: 12 },
   toggleText: { fontSize: 13, fontWeight: '500' },
-  input: { borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  sheet: { borderTopLeftRadius: 18, borderTopRightRadius: 18, maxHeight: '85%' },
-  sheetContent: { padding: Spacing.three, paddingBottom: Spacing.five, gap: Spacing.three },
+  input: { minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
+  sheet: { borderTopLeftRadius: 26, borderTopRightRadius: 26, borderTopWidth: 1, maxHeight: '85%', overflow: 'hidden' },
+  sheetContent: { padding: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.five, gap: Spacing.four },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
 });

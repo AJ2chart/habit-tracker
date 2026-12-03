@@ -41,6 +41,7 @@ type RuleRow = {
   untimed: number;
   reminder_min: number | null;
   work: number;
+  measure_ids: string;
 };
 type SlotRow = {
   id: string;
@@ -55,6 +56,8 @@ type SlotRow = {
   kind: BlockKind;
   untimed: number;
   reminder_min: number | null;
+  skipped: number;
+  measure_ids: string;
 };
 type JournalRow = { date: string; mood: number | null; energy: number | null; text: string };
 type GoalRow = {
@@ -79,6 +82,16 @@ type ReviewRow = { week_start: string; good: string; hard: string; change: strin
 type DayOffRow = { date: string; kind: DayOffKind };
 type MeasureTypeRow = { id: string; name: string; unit: string; kind: MeasureKind; archived: number };
 type MeasureRow = { id: string; date: string; type_id: string; value: number; time: string; slot_id: string | null };
+
+/** Liste d'identifiants enregistrée en JSON ; un contenu abîmé donne une liste vide. */
+export function parseIds(raw: string | null | undefined): string[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 /** Charge toutes les données nécessaires aux calculs. */
 export async function loadData(db: SQLiteDatabase): Promise<Data> {
@@ -114,6 +127,7 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
     daysOff: {},
     measureTypes: [],
     measures: {},
+    skipped: {},
   };
 
   data.habits = habits.map(
@@ -135,10 +149,11 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
       untimed: r.untimed === 1,
       reminderMin: r.reminder_min,
       work: r.work === 1,
+      measureIds: parseIds(r.measure_ids),
     }),
   );
   for (const s of slots)
-    (data.slots[s.date] ??= []).push({
+    (s.skipped === 1 ? (data.skipped[s.date] ??= []) : (data.slots[s.date] ??= [])).push({
       id: s.id,
       date: s.date,
       start: s.start_time,
@@ -151,6 +166,8 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
       kind: s.kind,
       untimed: s.untimed === 1,
       reminderMin: s.reminder_min,
+      measureIds: parseIds(s.measure_ids),
+      ...(s.skipped === 1 ? { skipped: true } : {}),
     } satisfies Slot);
   for (const j of journal)
     data.journal[j.date] = {

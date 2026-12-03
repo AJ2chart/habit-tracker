@@ -6,7 +6,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 7;
+export const DB_VERSION = 8;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -207,6 +207,19 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
         CREATE INDEX IF NOT EXISTS idx_measures_type ON measures (type_id);
 
         PRAGMA user_version = 7;
+      `);
+    });
+  }
+
+  if (version < 8) {
+    // Écran Aujourd'hui : un bloc répété retiré « juste aujourd'hui » reste en base, marqué skipped
+    // (sinon la répétition le recréerait aussitôt) ; mesures à noter dans un bloc (ids JSON des types).
+    await inTransaction(db, async () => {
+      await db.execAsync(`
+        ALTER TABLE slots ADD COLUMN skipped INTEGER NOT NULL DEFAULT 0 CHECK (skipped IN (0, 1));
+        ALTER TABLE slots ADD COLUMN measure_ids TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE recurring_rules ADD COLUMN measure_ids TEXT NOT NULL DEFAULT '[]';
+        PRAGMA user_version = 8;
       `);
     });
   }

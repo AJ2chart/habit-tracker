@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Radius, Spacing } from '@/constants/theme';
+import { Display, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { isValidTime, normalizeTime, stepTime } from '@/logic';
 
@@ -170,9 +170,9 @@ export function TimeRange({
 
 const styles = StyleSheet.create({
   field: { borderRadius: Radius.control, padding: 4, flexDirection: 'row', alignItems: 'center', gap: 4 },
-  step: { width: 38, height: 38, borderRadius: Radius.control - 2, alignItems: 'center', justifyContent: 'center' },
+  step: { width: 44, height: 44, borderRadius: Radius.control - 2, alignItems: 'center', justifyContent: 'center' },
   stepText: { fontSize: 22, fontWeight: '500', lineHeight: 26 },
-  timeBox: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 38 },
-  time: { fontSize: 20, fontWeight: '600', fontVariant: ['tabular-nums'], textAlign: 'center' },
-  input: { flex: 1, height: 38, padding: 0 },
+  timeBox: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 44 },
+  time: { fontSize: 20, fontFamily: Display.semibold, fontVariant: ['tabular-nums'], textAlign: 'center' },
+  input: { flex: 1, height: 44, padding: 0 },
 });
