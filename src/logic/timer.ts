@@ -17,8 +17,8 @@ export const startCountdown = (now: number, seconds: number): Countdown => {
   return { endAt: now + ms, totalMs: ms, pausedLeft: null };
 };
 
-/** Temps restant en ms (jamais négatif). */
-export const remainingMs = (c: Countdown, now: number) => (c.pausedLeft != null ? c.pausedLeft : Math.max(0, c.endAt - now));
+/** Temps restant en ms : jamais négatif, ni plus que la durée totale (heure affichée pas encore rafraîchie). */
+export const remainingMs = (c: Countdown, now: number) => (c.pausedLeft != null ? c.pausedLeft : Math.min(c.totalMs, Math.max(0, c.endAt - now)));
 
 /** Secondes restantes affichées : arrondi au-dessus (« 0:01 » jusqu'à la toute fin). */
 export const remainingSec = (c: Countdown, now: number) => Math.ceil(remainingMs(c, now) / 1000);

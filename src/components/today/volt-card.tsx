@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card } from '@/components/ui';
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import type { VoltNext, VoltState } from '@/logic';
+import { opensSession, type VoltNext, type VoltState } from '@/logic';
 
 /** Volt : petite batterie avec des yeux ; sa charge suit la routine du matin, puis la journée. */
 export function Battery({ percent }: { percent: number }) {
@@ -30,6 +30,8 @@ const GO_LABEL: Record<VoltNext['kind'], string> = { step: 'Go', slot: 'Fait', a
 export function VoltCard({ volt, onGo }: { volt: VoltState; onGo: (next: VoltNext) => void }) {
   const c = useTheme();
   const next = volt.next;
+  // Un bloc Séance avec programme s'ouvre en écran Séance : « Go » plutôt que « Fait ».
+  const go = next ? (next.kind === 'slot' && opensSession(next.slot) ? 'Go' : GO_LABEL[next.kind]) : '';
   return (
     <Card>
       <View style={styles.row}>
@@ -50,9 +52,9 @@ export function VoltCard({ volt, onGo }: { volt: VoltState; onGo: (next: VoltNex
           <Pressable
             onPress={() => onGo(next)}
             accessibilityRole="button"
-            accessibilityLabel={`${GO_LABEL[next.kind]} : ${next.label}`}
+            accessibilityLabel={`${go} : ${next.label}`}
             style={({ pressed }) => [styles.go, { backgroundColor: c.accent }, pressed && { opacity: 0.7 }]}>
-            <Text style={[styles.goText, { color: c.onAccent }]}>{GO_LABEL[next.kind]}</Text>
+            <Text style={[styles.goText, { color: c.onAccent }]}>{go}</Text>
           </Pressable>
         </View>
       ) : null}

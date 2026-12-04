@@ -52,6 +52,7 @@ import {
   isChallengeEnded,
   mondayOf,
   morningChecklist,
+  opensSession,
   nowHM,
   parseMorningSettings,
   sameDayLastYear,
@@ -156,8 +157,12 @@ export default function TodayScreen() {
 
   const onGo = (next: VoltNext) => {
     if (next.kind === 'add') return setAdding(true);
-    if (next.kind === 'slot') return void run(() => setSlotDone(db, next.slot, true));
+    if (next.kind === 'slot') {
+      if (opensSession(next.slot)) return router.navigate({ pathname: '/seance', params: { slot: next.slot.id } });
+      return void run(() => setSlotDone(db, next.slot, true));
+    }
     const item = next.item;
+    if (item.habitId && item.durationMin) return router.navigate({ pathname: '/meditation', params: { habit: item.habitId } });
     if (item.habitId) return void run(() => setHabitChecked(db, day, item.habitId!, true));
     if (item.key === 'plan') return void run(() => setPlanValidated(db, day, true));
     openAndShow(item.key === 'sleep' ? 'sleep' : 'morning');
@@ -405,6 +410,11 @@ export default function TodayScreen() {
         onClose={() => setDetailId(null)}
         onSaveNote={(note) => detail && run(() => saveSlotNote(db, detail.id, note))}
         onRemove={(mode) => detail && remove(detail, mode)}
+        onStartSession={() => {
+          if (!detail) return;
+          setDetailId(null);
+          router.navigate({ pathname: '/seance', params: { slot: detail.id } });
+        }}
         onEditRule={(rule) => {
           setDetailId(null);
           // Laisse la première feuille se fermer avant d'ouvrir la suivante (iOS n'en affiche qu'une à la fois).

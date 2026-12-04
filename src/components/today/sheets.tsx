@@ -4,7 +4,7 @@ import { StyleSheet, TextInput, View } from 'react-native';
 import { Button, Chip, Field, Muted, Row, Sheet } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { fromKey, KIND_LABELS, reminderLabel, ruleLabel, slotTimeLabel, type Data, type RecurringRule, type Slot } from '@/logic';
+import { fromKey, KIND_LABELS, opensSession, reminderLabel, ruleLabel, setsDoneForSlot, slotTimeLabel, type Data, type RecurringRule, type Slot } from '@/logic';
 import type { RemoveMode } from '@/components/today/timeline';
 import { useOnChange } from '@/hooks/use-on-change';
 
@@ -15,6 +15,7 @@ export function SlotDetailSheet({
   onSaveNote,
   onRemove,
   onEditRule,
+  onStartSession,
 }: {
   slot: Slot | null;
   data: Data;
@@ -23,6 +24,8 @@ export function SlotDetailSheet({
   /** Retirer le bloc : ce jour-là seulement, ou la répétition à partir de ce jour */
   onRemove: (mode: RemoveMode) => void;
   onEditRule: (rule: RecurringRule) => void;
+  /** Ouvre l'écran Séance (bloc Séance lié à un programme) */
+  onStartSession: () => void;
 }) {
   const c = useTheme();
   const [note, setNote] = useState('');
@@ -35,6 +38,8 @@ export function SlotDetailSheet({
   if (!slot) return null;
   const rule = slot.ruleId ? data.rules.find((r) => r.id === slot.ruleId) : undefined;
   const habit = slot.habitId ? data.habits.find((h) => h.id === slot.habitId) : undefined;
+  const program = opensSession(slot) ? data.programs.find((p) => p.id === slot.programId) : undefined;
+  const started = program ? setsDoneForSlot(program, data.measures[slot.date] ?? [], slot.id) > 0 : false;
   const date = fromKey(slot.date).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   const meta = [
     date,
@@ -43,6 +48,7 @@ export function SlotDetailSheet({
     slot.reminderMin != null && !slot.untimed ? `rappel ${reminderLabel(slot.reminderMin)} avant` : '',
     rule ? `↻ ${ruleLabel(rule)}` : '',
     habit ? `Habitude : ${habit.name}` : '',
+    program ? `Programme : ${program.name}` : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -55,13 +61,23 @@ export function SlotDetailSheet({
   return (
     <Sheet visible onClose={close} title={slot.title}>
       <Muted style={{ marginTop: -Spacing.two }}>{meta}</Muted>
+      {program ? (
+        <Button
+          label={slot.done ? 'Voir la séance' : started ? 'Reprendre la séance' : 'Commencer la séance'}
+          onPress={() => {
+            if (note !== (slot.note ?? '')) onSaveNote(note);
+            onStartSession();
+          }}
+          style={{ minHeight: 56 }}
+        />
+      ) : null}
       <View style={{ gap: 4 }}>
         <Muted>Description</Muted>
         <TextInput
           value={note}
           onChangeText={setNote}
           multiline
-          autoFocus={!slot.note}
+          autoFocus={!slot.note && !program}
           placeholder="Ce qui s'est passé, ce qu'il faut retenir, la suite à donner…"
           placeholderTextColor={c.textSecondary}
           style={[styles.note, { color: c.text, backgroundColor: c.background, borderColor: c.line }]}

@@ -738,6 +738,7 @@ t("chrono de repos : temps restant calculé depuis l'heure de fin, +15 s, passer
   assert.equal(L.remainingSec(c, t0), 90);
   assert.equal(L.formatClock(L.remainingSec(c, t0)), "1:30");
   assert.equal(L.remainingSec(c, t0 + 400), 90); // arrondi au-dessus : 89,6 s → 90
+  assert.equal(L.remainingSec(c, t0 - 120_000), 90); // heure pas encore rafraîchie : jamais plus que le total
   assert.equal(L.remainingSec(c, t0 + 43_000), 47);
   assert.equal(L.formatClock(47), "0:47");
   assert.ok(Math.abs(L.countdownProgress(c, t0 + 45_000) - 0.5) < 1e-9);
