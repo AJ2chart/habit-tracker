@@ -130,10 +130,3 @@ export function checkProgramDraft(d: ProgramDraft): ProgramCheck {
   }
   return { ok: true, value: { name, exercises } };
 }
-
-/** « 3 exercices · 10 séries » */
-export function programSummary(p: Program): string {
-  const n = p.exercises.length;
-  const s = totalSets(p);
-  return `${n} exercice${n > 1 ? "s" : ""} · ${s} série${s > 1 ? "s" : ""}`;
-}

@@ -31,6 +31,9 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 4 déc. 2026 — « Ce soir » passe en tête de « Ma journée » après 17 h, mais ne s'ouvre tout seul qu'à partir de 21 h (tant qu'il n'est pas rempli) : 17 h était trop tôt.
 - 4 déc. 2026 — Bouton de Volt : « Go » mène à la prochaine étape de la routine, « Fait » coche le bloc en cours ou le prochain, « Ajouter » ouvre la feuille quand rien n'est prévu.
 - 4 déc. 2026 — Le prénom du bonjour se règle dans Réglages (champ « Prénom », enregistré chiffré sur le téléphone ; vide = « Bonjour. ») plutôt qu'écrit dans le code, pour qu'il ne parte pas sur GitHub ni dans les mises à jour.
+- 4 déc. 2026 — Chantier 3 : programmes de séance (nom, exercices ordonnés en répétitions ou en durée, séries, objectif et repos propres à chaque exercice), créés dans Réglages et liés à un bloc Séance ou à sa répétition ; écran Séance à un seul geste à la fois (série ou repos), chaque série notée comme mesure du bloc, bloc coché à la fin.
+- 4 déc. 2026 — Chrono de repos et minuteur de méditation calculés depuis l'heure de fin (justes même après un passage en arrière-plan), avec une notification de fin qui fait vibrer la montre, annulée si on passe, modifie ou met en pause.
+- 4 déc. 2026 — Écran gardé allumé pendant une séance ou une méditation, à condition de ne pas exiger de nouvelle bibliothèque native (expo-keep-awake est déjà embarqué par Expo : simple mise à jour, pas de nouvelle version Android).
 
 ## Confidentialité
 - Nov. 2026 — Données très sensibles : toute la chaîne (gestion, stockage) doit être protégée. Base chiffrée sur le téléphone dès la V1.

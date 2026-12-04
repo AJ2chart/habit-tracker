@@ -10,7 +10,7 @@ mkdirSync(OUT, { recursive: true });
 
 const VIEWPORTS = { petit: { width: 360, height: 740 }, telephone: { width: 393, height: 851 }, tablette: { width: 820, height: 1180 } };
 const SCHEMES = ['light', 'dark'];
-const ROUTES = { aujourdhui: '/', semaine: '/semaine', objectifs: '/objectifs', analyse: '/analyse', journal: '/journal', reglages: '/reglages' };
+const ROUTES = { aujourdhui: '/', semaine: '/semaine', objectifs: '/objectifs', analyse: '/analyse', journal: '/journal', reglages: '/reglages', seance: '/seance', meditation: '/meditation' };
 const MORNING = '2026-11-25T08:00:00';
 const EVENING = '2026-11-25T19:30:00';
 
@@ -558,6 +558,240 @@ async function timedPass(browser, slow) {
   await context.close();
 }
 
+/** Texte attendu à l'écran (texte exact, ou expression régulière). */
+async function expectText(page, where, text, what) {
+  const loc = typeof text === 'string' ? page.getByText(text, { exact: true }) : page.getByText(text);
+  if (!(await loc.count())) report(where.current, 'texte absent', `« ${text} » absent ${what}`);
+}
+
+/**
+ * Écran Méditation (ouvert par Volt) : temps restant, Inspire / Expire, pause figée, fin, « Terminer ».
+ * L'heure de la page est avancée à la main : c'est aussi la reprise après un passage en arrière-plan.
+ */
+async function meditationChecks(page, where) {
+  const t0 = new Date(MORNING).getTime();
+  const at = async (sec) => {
+    await page.clock.setFixedTime(new Date(t0 + sec * 1000));
+    await page.waitForTimeout(600);
+  };
+  where.current = 'Méditation · en cours';
+  await at(0);
+  await page.getByRole('button', { name: 'Mettre en pause' }).waitFor({ timeout: 30_000 });
+  await expectText(page, where, '10:00', 'au début du minuteur');
+  await expectText(page, where, 'Inspire', 'au début');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/meditation-en-cours.png` });
+  await at(5);
+  await expectText(page, where, '09:55', 'après 5 s');
+  await expectText(page, where, 'Expire', 'après 4 s');
+
+  where.current = 'Méditation · pause';
+  await page.getByRole('button', { name: 'Mettre en pause' }).click();
+  await at(65); // une minute plus tard : le temps ne bouge pas en pause
+  await expectText(page, where, '09:55', 'en pause, une minute plus tard');
+  await expectText(page, where, 'En pause', 'en pause');
+  if (!(await page.getByRole('button', { name: 'Reprendre' }).count())) report(where.current, 'bouton absent', '« Reprendre » absent en pause');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/meditation-pause.png` });
+
+  where.current = 'Méditation · fin';
+  await page.getByRole('button', { name: 'Reprendre' }).click();
+  await at(65 + 300);
+  await expectText(page, where, '04:55', 'reprise après la pause (5 min plus tard)');
+  await at(65 + 700);
+  await expectText(page, where, '00:00', 'à la fin');
+  await expectText(page, where, 'Terminé', 'à la fin');
+  if (await page.getByRole('button', { name: 'Mettre en pause' }).count()) report(where.current, 'bouton en trop', '« Mettre en pause » reste affiché une fois le minuteur fini');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/meditation-fin.png` });
+  await page.getByRole('button', { name: 'Terminer' }).click();
+  await page.getByText('PLANNING DU JOUR').first().waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(700);
+  where.current = 'Volt · routine du matin';
+}
+
+// ——— Séance : série, repos, durée, reprise, fin ; programmes dans Réglages ; lien dans Nouveau bloc ———
+async function sessionPass(browser) {
+  const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+  const page = await context.newPage();
+  const where = { current: 'Séance · chargement' };
+  watchConsole(page, where);
+  const t0 = new Date(MORNING).getTime();
+  const at = async (sec) => {
+    await page.clock.setFixedTime(new Date(t0 + sec * 1000));
+    await page.waitForTimeout(700);
+  };
+  await at(0);
+  await page.goto(`${BASE}/?seed=extreme`);
+  await waitReady(page);
+  await gotoToday(page);
+  const has = (text, what) => expectText(page, where, text, what);
+  const validate = page.getByRole('button', { name: 'Valider la série' });
+  const skip = page.getByRole('button', { name: 'Passer le repos' });
+  const openBlock = async (title, button) => {
+    await gotoToday(page);
+    await page.getByRole('button', { name: new RegExp(`^${title}, dans la journée\\. Ouvrir$`) }).click();
+    await page.getByRole('button', { name: button }).waitFor({ timeout: 30_000 });
+  };
+
+  // a) Fiche du bloc, puis série : nom, points, répétitions pré-remplies, − / +, « Ensuite ».
+  where.current = 'Séance · fiche du bloc';
+  await openBlock('Séance haut du corps', 'Commencer la séance');
+  await has(/Programme : Haut du corps/, 'de la fiche du bloc');
+  await check(page, where.current);
+  await page.getByRole('button', { name: 'Commencer la séance' }).click();
+  await validate.waitFor({ timeout: 30_000 });
+  where.current = 'Séance · série';
+  for (const t of ['Pompes', 'Série 1 sur 4', '15', 'Ensuite : Gainage · 3 × 45 s']) await has(t, 'en série');
+  await has(/·\s*1\/3$/, 'en haut (exercice 1 sur 3)');
+  await page.getByRole('button', { name: 'Une répétition de plus' }).click();
+  await has('16', 'après +');
+  await page.getByRole('button', { name: 'Une répétition de moins' }).click();
+  await page.getByRole('button', { name: 'Une répétition de moins' }).click();
+  await has('14', 'après − −');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/seance-serie.png` });
+
+  // b) Repos : chrono qui décompte depuis l'heure de fin, reprise après arrière-plan, +15 s, Passer.
+  where.current = 'Séance · repos';
+  await validate.click();
+  await page.getByText('ϟ RECHARGE').waitFor({ timeout: 30_000 });
+  for (const t of ['1:30', 'Prochaine série : 2 sur 4', '+15 s', 'Passer']) await has(t, 'en repos');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/seance-repos.png` });
+  await at(43); // l'appli « revient » 43 s plus tard : le temps restant est recalculé
+  await has('0:47', 'après 43 s de repos');
+  await page.getByRole('button', { name: 'Ajouter 15 secondes de repos' }).click();
+  await page.waitForTimeout(400);
+  await has('1:02', 'après « +15 s »');
+  await skip.click();
+  await validate.waitFor({ timeout: 30_000 });
+  await has('Série 2 sur 4', 'après « Passer »');
+  await has('15', 'après « Passer » (objectif pré-rempli)');
+  // Repos laissé jusqu'au bout : l'écran revient tout seul à la série suivante.
+  await validate.click();
+  await page.getByText('ϟ RECHARGE').waitFor({ timeout: 30_000 });
+  await at(43 + 300);
+  await page.waitForTimeout(600);
+  if (await page.getByText('ϟ RECHARGE').count()) report(where.current, 'repos sans fin', 'le repos reste affiché une fois le chrono à 0');
+  await has('Série 3 sur 4', 'après un repos laissé jusqu’au bout');
+
+  // c) Reprise : quitter puis revenir reprend à la série suivante (séries déjà notées).
+  where.current = 'Séance · reprise';
+  await page.getByRole('button', { name: 'Retour' }).click();
+  await openBlock('Séance haut du corps', 'Reprendre la séance');
+  await page.getByRole('button', { name: 'Reprendre la séance' }).click();
+  await validate.waitFor({ timeout: 30_000 });
+  await has('Série 3 sur 4', 'à la reprise');
+
+  // d) Exercice en durée : valeur en minutes:secondes, pas de 5 s.
+  await validate.click();
+  await skip.click();
+  await validate.click();
+  await skip.click();
+  where.current = 'Séance · durée';
+  await page.getByText('Gainage', { exact: true }).waitFor({ timeout: 30_000 });
+  for (const t of ['0:45', 'Série 1 sur 3', 'Ensuite : Tractions · 3 × 8']) await has(t, 'sur l’exercice en durée');
+  await has(/^durée · objectif/, 'sur l’exercice en durée');
+  await page.getByRole('button', { name: '5 secondes de plus' }).click();
+  await has('0:50', 'après « 5 secondes de plus »');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/seance-duree.png` });
+
+  // e) Jusqu'au bout : « Ensuite : fin de la séance », puis récapitulatif ; le bloc est coché.
+  where.current = 'Séance · fin';
+  let lastSeen = false;
+  for (let i = 0; i < 12 && (await validate.count()); i++) {
+    if (await page.getByText('Ensuite : fin de la séance', { exact: true }).count()) lastSeen = true;
+    await validate.click();
+    await page.waitForTimeout(500);
+    if (await skip.count()) await skip.click();
+    await page.waitForTimeout(300);
+  }
+  if (!lastSeen) report(where.current, 'texte absent', '« Ensuite : fin de la séance » jamais affiché');
+  await page.getByText('Séance terminée').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Séance terminée » absent'));
+  for (const t of ['ϟ CHARGÉ À BLOC', '14 · 15 · 15 · 15', '0:50 · 0:45 · 0:45', '8 · 8 · 8']) await has(t, 'du récapitulatif');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/seance-fin.png` });
+  await page.getByRole('button', { name: 'Retour à Aujourd’hui' }).click();
+  await openBlock('Séance haut du corps', 'Voir la séance'); // bouton « Voir » : le bloc est coché
+  await page.keyboard.press('Escape');
+
+  // f) Programme extrême : nom très long, 20 séries (points), sans repos entre les séries.
+  where.current = 'Séance · programme extrême';
+  await openBlock('Séance extrême', 'Commencer la séance');
+  await page.getByRole('button', { name: 'Commencer la séance' }).click();
+  await validate.waitFor({ timeout: 30_000 });
+  await has('Série 1 sur 20', 'sur le programme extrême');
+  await has('9999', 'sur le programme extrême');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/seance-extreme.png` });
+  await validate.click();
+  await page.waitForTimeout(600);
+  if (await skip.count()) report(where.current, 'repos en trop', 'un repos s’affiche alors que le programme n’en a pas');
+  await has('Série 2 sur 20', 'après une série sans repos');
+
+  // g) Réglages : modifier un programme (erreurs de saisie affichées), en archiver un.
+  where.current = 'Séance · Réglages programmes';
+  await page.goto(`${BASE}/reglages`);
+  await page.getByRole('button', { name: 'Modifier le programme Haut du corps' }).click();
+  await page.getByLabel('Nom du programme').waitFor({ timeout: 30_000 });
+  await page.getByRole('button', { name: '+ Ajouter un exercice' }).click();
+  await page.getByRole('button', { name: 'Enregistrer le programme' }).click();
+  await has('Exercice 4 : donne-lui un nom.', 'pour un exercice sans nom');
+  await page.getByLabel('Nom de l’exercice 4').fill('Dips');
+  await page.getByRole('button', { name: 'Exercice 4 en durée' }).click();
+  await page.getByLabel('Durée par série de l’exercice 4').fill('abc');
+  await page.getByRole('button', { name: 'Enregistrer le programme' }).click();
+  await has('Exercice 4 : durée par série invalide (ex. 0:45 ou 45).', 'pour une durée illisible');
+  await check(page, `${where.current} · feuille`);
+  await page.screenshot({ path: `${OUT}/reglages-programme-feuille.png` });
+  await page.getByLabel('Durée par série de l’exercice 4').fill('0:30');
+  await page.getByRole('button', { name: 'Monter l’exercice 4' }).click();
+  await page.getByRole('button', { name: 'Enregistrer le programme' }).click();
+  await page.waitForTimeout(1000);
+  await has('Pompes 4 × 15 · Gainage 3 × 45 s · Dips 3 × 30 s · Tractions 3 × 8', 'dans la carte après modification (Dips monté d’un cran)');
+  await page.getByRole('button', { name: /^Modifier le programme Programme / }).click();
+  await page.getByRole('button', { name: 'Archiver le programme' }).click();
+  await has('Il ne sera plus proposé. Les séances déjà notées restent dans l’historique.', 'avant d’archiver');
+  await page.getByRole('button', { name: 'Archiver', exact: true }).click();
+  await page.waitForTimeout(1000);
+  if (await page.getByRole('button', { name: /^Modifier le programme Programme / }).count()) report(where.current, 'programme non archivé', 'le programme archivé est encore listé');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/reglages-programmes.png`, fullPage: true });
+
+  // h) Nouveau bloc de type Séance : choix du programme.
+  where.current = 'Séance · Nouveau bloc';
+  await gotoToday(page);
+  await page.getByRole('button', { name: 'Ajouter un bloc' }).click();
+  await page.getByRole('button', { name: 'Séance', exact: true }).click();
+  await page.waitForTimeout(400);
+  await has('PROGRAMME', 'dans Nouveau bloc (type Séance)');
+  if (!(await page.getByRole('button', { name: 'Programme : Haut du corps' }).count())) report(where.current, 'choix absent', '« Haut du corps » non proposé dans Nouveau bloc');
+  if (await page.getByRole('button', { name: /^Programme : Programme / }).count()) report(where.current, 'programme archivé proposé', 'le programme archivé est proposé dans Nouveau bloc');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/feuille-nouveau-bloc-seance.png` });
+  await page.keyboard.press('Escape');
+
+  // i) Base vide : aucun programme (message), bloc et étape introuvables.
+  where.current = 'Séance · base vide';
+  await page.goto(`${BASE}/?seed=empty`);
+  await waitReady(page);
+  await gotoToday(page);
+  await page.getByRole('button', { name: 'Ajouter un bloc' }).click();
+  await page.getByRole('button', { name: 'Séance', exact: true }).click();
+  await page.waitForTimeout(400);
+  await has('Aucun programme pour l’instant : crée-le dans Réglages, puis lie-le ici.', 'dans Nouveau bloc sans programme');
+  await check(page, where.current);
+  await page.keyboard.press('Escape');
+  await page.goto(`${BASE}/seance?slot=inconnu`);
+  await page.getByText('Bloc introuvable.').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Bloc introuvable. » absent'));
+  await page.goto(`${BASE}/meditation?habit=inconnue`);
+  await page.getByText('Étape introuvable.').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Étape introuvable. » absent'));
+  await check(page, where.current);
+  await context.close();
+}
+
 // ——— Volt : la routine du matin jusqu'au bout (données extrêmes, la seule base où la routine est active sur le web) ———
 async function voltPass(browser) {
   const context = await browser.newContext({ viewport: VIEWPORTS.telephone, locale: 'fr-FR', timezoneId: 'Europe/Paris' });
@@ -569,6 +803,7 @@ async function voltPass(browser) {
   await waitReady(page);
   let lastStep = false;
   let steps = 0;
+  let meditationHabit = null;
   while (steps < 15 && (await page.getByText('VOLT · ROUTINE').count())) {
     steps++;
     if (await page.getByText(/^Encore « .+ » et la routine est chargée à bloc\.$/).count()) lastStep = true;
@@ -576,6 +811,11 @@ async function voltPass(browser) {
     const label = (await go.getAttribute('aria-label')).slice('Go : '.length);
     await go.click();
     await page.waitForTimeout(700);
+    if (page.url().includes('/meditation')) {
+      meditationHabit = new URL(page.url()).searchParams.get('habit');
+      await meditationChecks(page, where);
+      continue;
+    }
     // « Noter la nuit » et « Humeur du matin » ouvrent leur section : on la remplit.
     if (label === 'Noter la nuit') await page.getByRole('button', { name: 'Enregistrer' }).first().click();
     if (label === 'Humeur du matin') {
@@ -588,8 +828,24 @@ async function voltPass(browser) {
   if (!lastStep) report(where.current, 'texte absent', '« Encore « … » et la routine est chargée à bloc. » jamais affiché');
   if (!(await page.getByText(/^Routine faite\. Blocs faits : \d+\/\d+\.$/).count())) report(where.current, 'texte absent', 'Volt ne passe pas à « Routine faite. Blocs faits : … »');
   if (!(await page.getByText('Planning validé ✓').count())) report(where.current, 'texte absent', '« Planning validé ✓ » absent après « Valider le planning »');
+  if (!meditationHabit) report(where.current, 'méditation jamais ouverte', '« Go » sur l’étape minutée n’a pas ouvert l’écran Méditation');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/volt-routine-faite.png` });
+
+  // Minuteur retiré dans Réglages : l'étape n'a plus de minuteur, l'écran le dit.
+  where.current = 'Volt · étape sans minuteur';
+  await page.goto(`${BASE}/reglages`);
+  const none = page.getByRole('button', { name: /^Minuteur de Méditation du matin.*: aucun$/ });
+  await none.waitFor({ timeout: 60_000 });
+  const ten = page.getByRole('button', { name: /^Minuteur de Méditation du matin.*: 10 min$/ });
+  if ((await ten.getAttribute('aria-selected')) !== 'true') report(where.current, 'réglage absent', 'le minuteur de 10 min de l’étape n’est pas affiché comme choisi dans Réglages');
+  await none.click();
+  await page.waitForTimeout(800);
+  if (meditationHabit) {
+    await page.goto(`${BASE}/meditation?habit=${meditationHabit}`);
+    await page.getByText('Cette étape n’a pas de minuteur.').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Cette étape n’a pas de minuteur. » absent'));
+    await check(page, where.current);
+  }
   await context.close();
 }
 
@@ -598,6 +854,7 @@ try {
   await selfTest(browser);
   for (const data of ['empty', 'extreme']) await visualPass(browser, data);
   await voltPass(browser);
+  await sessionPass(browser);
   await timedPass(browser, false);
   await timedPass(browser, true);
 } catch (e) {

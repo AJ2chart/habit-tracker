@@ -10,7 +10,6 @@ import {
   exerciseSummary,
   formatSeconds,
   NEW_EXERCISE,
-  programSummary,
   programToDraft,
   type ExerciseDraft,
   type ExerciseKind,
@@ -46,7 +45,7 @@ export function ProgramsCard({
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={[styles.itemName, { color: c.text }]}>{p.name}</Text>
             <Text style={[styles.itemMeta, { color: c.textSecondary }]} numberOfLines={2}>
-              {p.exercises.map((e) => `${e.name} ${exerciseSummary(e)}`).join(' · ') || programSummary(p)}
+              {p.exercises.map((e) => `${e.name} ${exerciseSummary(e)}`).join(' · ')}
             </Text>
           </View>
           <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>

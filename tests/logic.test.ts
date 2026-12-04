@@ -822,8 +822,6 @@ t("séance : position, repos, « Ensuite », reprise d'après les séries déjà
   assert.ok(L.opensSession({ kind: "seance", programId: "p" }));
   assert.ok(!L.opensSession({ kind: "seance", programId: null }));
   assert.ok(!L.opensSession({ kind: "tache", programId: "p" }));
-  assert.equal(L.programSummary(p), "3 exercices · 10 séries");
-  assert.equal(L.programSummary({ ...p, exercises: [{ ...p.exercises[0], sets: 1 }] }), "1 exercice · 1 série");
 });
 
 t("saisie d'un programme : durées tapées, erreurs simples, aller-retour", () => {

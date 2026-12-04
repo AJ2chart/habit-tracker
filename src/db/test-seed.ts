@@ -14,6 +14,7 @@ import {
   saveJournal,
   saveSlotNote,
   saveMorning,
+  saveProgram,
   saveReview,
   saveSleep,
   setDaysOff,
@@ -126,9 +127,30 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   for (let n = 0; n < 8; n++) list.push({ date: today, typeId: types[n % 4], value: n * 3, time: `${String(10 + n).padStart(2, '0')}:00`, slotId: slotToday?.id ?? null });
   await addMeasures(db, list);
 
+  // Programmes de séance : un normal, un extrême (nom très long, 20 séries, repos nul) ; deux blocs Séance liés,
+  // ouverts par le contrôle visuel (écran Séance : série, repos, durée, fin).
+  const upper = await saveProgram(db, {
+    name: 'Haut du corps',
+    exercises: [
+      { name: 'Pompes', kind: 'reps', sets: 4, target: 15, restSec: 90 },
+      { name: 'Gainage', kind: 'duree', sets: 3, target: 45, restSec: 45 },
+      { name: 'Tractions', kind: 'reps', sets: 3, target: 8, restSec: 120 },
+    ],
+  });
+  const extreme = await saveProgram(db, {
+    name: `Programme ${word}`,
+    exercises: [
+      { name: `Exercice ${word}`, kind: 'reps', sets: 20, target: 9999, restSec: 0 },
+      { name: 'Planche', kind: 'duree', sets: 1, target: 5400, restSec: 0 },
+    ],
+  });
+  data = await loadData(db);
+  await addSlot(db, { date: today, start: '', end: '', untimed: true, habitId: null, kind: 'seance', title: 'Séance haut du corps', programId: upper }, data);
+  await addSlot(db, { date: today, start: '', end: '', untimed: true, habitId: null, kind: 'seance', title: 'Séance extrême', programId: extreme }, data);
+
   // Bloc répété avec des mesures à noter (résumé « à noter : km · répétitions » dans sa feuille),
   // et bloc répété retiré « juste aujourd'hui » : il ne doit jamais apparaître aujourd'hui.
-  await addRule(db, { title: 'Séance du soir', start: '22:15', end: '23:00', habitId: null, type: 'daily', days: [], from: addDays(today, -7), kind: 'seance', reminderMin: 30, measureIds: [types[1], types[0]] });
+  await addRule(db, { title: 'Séance du soir', start: '22:15', end: '23:00', habitId: null, type: 'daily', days: [], from: addDays(today, -7), kind: 'seance', reminderMin: 30, measureIds: [types[1], types[0]], programId: upper });
   const skipped = await addRule(db, { title: 'Bloc retiré juste aujourd’hui', start: '12:30', end: '13:00', habitId: null, type: 'daily', days: [], from: addDays(today, -7) });
   data = await loadData(db);
   await ensureOccurrences(db, data, today);
@@ -141,7 +163,8 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     morning_enabled: '1',
     morning_time: '08:00',
     morning_sticky: '1',
-    morning_steps: JSON.stringify({ steps: ['sleep', 'plan', 'journal'], habits: habits.slice(0, 8).map((h) => h.id) }),
+    // L'étape « Méditation du matin… » a un minuteur de 10 min : Volt ouvre l'écran Méditation.
+    morning_steps: JSON.stringify({ steps: ['sleep', 'plan', 'journal'], habits: habits.slice(0, 8).map((h) => h.id), durations: { [habits[4].id]: 10 } }),
     reminder_enabled: '1',
     morning_questions: JSON.stringify([
       { id: 'obstacle', label: 'Ce qui pourrait me freiner' },
