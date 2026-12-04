@@ -1,0 +1,56 @@
+Using src/app as the root directory for Expo Router.
+React Compiler enabled
+Starting Metro Bundler
+
+ WARN  Attempted to import the module "/home/runner/work/habit-tracker/habit-tracker/node_modules/@noble/hashes/crypto.js" which is not listed in the "exports" of "/home/runner/work/habit-tracker/habit-tracker/node_modules/@noble/hashes" under the requested subpath "./crypto.js". Falling back to file-based resolution. Consider updating the call site or asking the package maintainer(s) to expose this API.
+Web Bundled 25910ms node_modules/expo-router/entry.js (1606 modules)
+
+› Assets (36):
+assets/images/tabIcons/analysis.5c67e597561accf246b319335240ff7c.png (3 variations | 434B)
+assets/images/tabIcons/journal.10fe5a388f657dae3cdc647986f0ae4f.png (3 variations | 397B)
+assets/images/tabIcons/today.1e91eee2b921aebe9b31a4b2ac727207.png (3 variations | 719B)
+assets/images/tabIcons/week.10f38726601eaf50f56f649d8f051832.png (3 variations | 532B)
+node_modules/@expo-google-fonts/space-grotesk/300Light/SpaceGrotesk_300Light.9ef30f36fbe394633b7235332346f5b1.ttf (87KB)
+node_modules/@expo-google-fonts/space-grotesk/400Regular/SpaceGrotesk_400Regular.778bb9a271006ab9d103287699611325.ttf (87KB)
+node_modules/@expo-google-fonts/space-grotesk/500Medium/SpaceGrotesk_500Medium.518133df6fcaf4237f97187e2ea1019e.ttf (87KB)
+node_modules/@expo-google-fonts/space-grotesk/600SemiBold/SpaceGrotesk_600SemiBold.b7bae4f584fc5d817de4178708946eb0.ttf (87KB)
+node_modules/@expo-google-fonts/space-grotesk/700Bold/SpaceGrotesk_700Bold.52e5e29a7805a81bac01a170e45d103d.ttf (87KB)
+node_modules/expo-router/assets/arrow_down.017bc6ba3fc25503e5eb5e53826d48a8.png (9.5KB)
+node_modules/expo-router/assets/error.d1ea1496f9057eb392d5bbf3732a61b7.png (469B)
+node_modules/expo-router/assets/file.19eeb73b9593a38f8e9f418337fc7d10.png (138B)
+node_modules/expo-router/assets/forward.d8b800c443b8972542883e0b9de2bdc6.png (188B)
+node_modules/expo-router/assets/pkg.ab19f4cbc543357183a20571f68380a3.png (364B)
+node_modules/expo-router/assets/react-navigation/elements/back-icon-mask.0a328cd9c1afd0afe8e3b1ec5165b1b4.png (653B)
+node_modules/expo-router/assets/react-navigation/elements/back-icon.35ba0eaec5a4f5ed12ca16fabeae451d.png (207B)
+node_modules/expo-router/assets/react-navigation/elements/clear-icon.c94f6478e7ae0cdd9f15de1fcb9e5e55.png (4 variations | 425B)
+node_modules/expo-router/assets/react-navigation/elements/close-icon.808e1b1b9b53114ec2838071a7e6daa7.png (4 variations | 235B)
+node_modules/expo-router/assets/react-navigation/elements/search-icon.286d67d3f74808a60a78d3ebf1a5fb57.png (928B)
+node_modules/expo-router/assets/sitemap.412dd9275b6b48ad28f5e3d81bb1f626.png (465B)
+node_modules/expo-router/assets/unmatched.20e71bdf79e3a97bf55fd9e164041578.png (4.8KB)
+node_modules/expo-sqlite/web/wa-sqlite/wa-sqlite.5e61fe84c4a4f49e0b1a33661b45c791.wasm (641KB)
+
+› web bundles (16):
+_expo/static/css/global-dd31914ea51a588789b36c9ce3957580.css (501B)
+_expo/static/js/web/__common-91b93991328af0cf8d9d0dfceb136000.js (1.2MB)
+_expo/static/js/web/__expo-metro-runtime-bb21d83bfcba176144b133f9db5631d8.js (3.8KB)
+_expo/static/js/web/_layout-1b7f6fc099047ae2c67ee677ecf98b6a.js (117KB)
+_expo/static/js/web/_layout-34d6bc4778329616656ef186fd8705bb.js (57KB)
+_expo/static/js/web/analyse-951361cfa9476fd33ef8313160c8452e.js (14KB)
+_expo/static/js/web/entry-9dc0478d700a1dc0916a2b91ee153c2c.js (1.1MB)
+_expo/static/js/web/index-118d6163629adf3a08f1ea5708c70be6.js (110KB)
+_expo/static/js/web/journal-53efecdb4fcc9db2b102fd5a90cc302c.js (18KB)
+_expo/static/js/web/meditation-1a9233538fced43a2ba8eb47f8629231.js (8.5KB)
+_expo/static/js/web/objectifs-104d1f349c1d5377fcbe9025de68c5cc.js (29KB)
+_expo/static/js/web/reglages-2aec63518590800a9cbcba676444120e.js (120KB)
+_expo/static/js/web/seance-29c1a243b79a58470870a96b3336bf93.js (9KB)
+_expo/static/js/web/semaine-9985e7fdcbb6097140c2af0f496d2491.js (14KB)
+_expo/static/js/web/test-seed-25e6e29ed73afa12a6a8989ba45ef4d7.js (6.9KB)
+_expo/static/js/web/worker-3e498aca15fd465de8a623bbfe345b91.js (138KB)
+
+› Files (3):
+favicon.ico (15KB)
+index.html (1.6KB)
+metadata.json (49B)
+
+Exported: dist
+Version web servie sur http://localhost:8081
