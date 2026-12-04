@@ -84,6 +84,20 @@ export function optionsSummary(b: Pick<NewBlock, "repeat" | "untimed" | "reminde
 const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
 const toHM = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
+// ——— Bonjour ———
+
+/** Longueur maximale du prénom (champ de Réglages). */
+export const FIRST_NAME_MAX = 30;
+
+/** Prénom tel qu'enregistré : espaces en trop retirés, 30 caractères au plus ; vide = pas de prénom. */
+export const cleanFirstName = (raw: string | undefined) => (raw ?? "").replace(/\s+/g, " ").trim().slice(0, FIRST_NAME_MAX).trim();
+
+/** « Bonjour Camille » avec un prénom (réglage `first_name`), « Bonjour » sans (le point jaune est ajouté par l'écran). */
+export const greeting = (firstName: string | undefined) => {
+  const name = cleanFirstName(firstName);
+  return name ? `Bonjour ${name}` : "Bonjour";
+};
+
 // ——— Rappels avant les blocs ———
 
 export interface BlockReminder {

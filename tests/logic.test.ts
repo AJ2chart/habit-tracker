@@ -675,3 +675,11 @@ t("feuille Nouveau bloc : résumé des options et rappel par défaut", () => {
   assert.equal(L.DEFAULT_REMINDER_BY_KIND.tache, null);
   assert.deepEqual(L.REMINDER_CHOICES.map(L.reminderLabel), ["Aucun", "10 min", "15 min", "30 min", "1 h"]);
 });
+
+t("bonjour : avec ou sans prénom", () => {
+  assert.equal(L.greeting(undefined), "Bonjour");
+  assert.equal(L.greeting("   "), "Bonjour");
+  assert.equal(L.greeting("  Camille  "), "Bonjour Camille");
+  assert.equal(L.greeting("Jean   Pierre"), "Bonjour Jean Pierre"); // espaces en trop retirés
+  assert.equal(L.cleanFirstName("x".repeat(50)).length, L.FIRST_NAME_MAX); // 30 caractères au plus
+});

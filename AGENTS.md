@@ -61,3 +61,7 @@ Problème déjà rencontré plusieurs fois (Gleamvault, Carnet d'aube) : sur And
 Après une grosse évolution, **et toujours avant de lancer une nouvelle version Android** (`version-android.yml`), lancer le workflow « Contrôle béton » (voir README) et viser **0 alerte** : chaque alerte est examinée ; un faux positif se corrige dans le détecteur (`tests/e2e/visual.mjs`), jamais en l'ignorant. Tout bug trouvé laisse un test permanent. Toute nouveauté d'écran ou de logique arrive avec son test (logique dans `src/logic` + `tests/logic.test.ts`, base dans `tests/db.test.ts`, interaction dans `tests/e2e/visual.mjs`).
 
 Tout nouveau texte qui n'apparaît que dans certains cas (bloc sans heure, jour off, valeur absente…) est affiché au moins une fois par le contrôle visuel : compléter `?seed=extreme` (`src/db/test-seed.ts`) pour qu'il existe, et faire ouvrir par `tests/e2e/visual.mjs` la fiche ou l'écran qui le montre, en vérifiant sa présence. Un texte jamais affiché pendant le contrôle n'est jamais vérifié (vu au chantier 1 : la fiche d'un bloc n'était jamais ouverte).
+
+Tout geste (glisser, appui long…) est joué par le contrôle visuel, et on vérifie qu'il ne déclenche pas en plus un toucher au relâcher (vu au chantier 2 : relâcher un glisser ouvrait la fiche du bloc).
+
+Le contrôle visuel attend un repère de l'écran (un texte qui n'existe qu'une fois les données chargées, ex. `gotoToday`) plutôt qu'une pause fixe : une pause trop courte fait vérifier l'écran de chargement et donne de fausses alertes, ou en cache de vraies (vu au chantier 2).

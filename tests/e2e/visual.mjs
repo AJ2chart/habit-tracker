@@ -261,7 +261,7 @@ async function visualPass(browser, data) {
   if (data === 'extreme') {
     // Écran Aujourd'hui : chaque partie et chaque texte qui n'apparaît que dans certains cas.
     where.current = `${data} · petit · dark · Aujourd'hui`;
-    for (const text of ['PLANNING DU JOUR', 'DANS LA JOURNÉE', 'MA JOURNÉE', 'VOLT · ROUTINE', 'réveil', 'coucher', 'Bonjour Alexis', 'Séance · rappel 1 h avant', 'RDV · rappel 10 min avant', 'Il y a un an'])
+    for (const text of ['PLANNING DU JOUR', 'DANS LA JOURNÉE', 'MA JOURNÉE', 'VOLT · ROUTINE', 'réveil', 'coucher', 'Bonjour Maximilien-Alexandre', 'Séance · rappel 1 h avant', 'RDV · rappel 10 min avant', 'Il y a un an'])
       if (!(await page.getByText(text, { exact: false }).count())) report(where.current, 'texte absent', `« ${text} » absent d'Aujourd'hui`);
     if (!(await page.getByText(/^Encore \d+ étapes pour charger la routine à bloc\.$/).count())) report(where.current, 'texte absent', 'message de Volt « Encore N étapes… » absent');
     if (await page.getByText('Bloc retiré juste aujourd’hui', { exact: false }).count()) report(where.current, 'bloc retiré affiché', '« Bloc retiré juste aujourd’hui » est revenu dans le planning');
@@ -317,6 +317,8 @@ async function timedPass(browser, slow) {
   await waitReady(page);
   await page.goto(`${BASE}/`);
   await waitReady(page);
+  await page.getByText('PLANNING DU JOUR').first().waitFor({ timeout: 120_000 });
+  if (!(await page.getByText('Bonjour.', { exact: true }).count())) report(where.current, 'texte absent', '« Bonjour. » (sans prénom) absent de la base vide');
   if (slow) {
     const cdp = await context.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
@@ -414,7 +416,11 @@ async function timedPass(browser, slow) {
   await page.getByLabel('Nouvelle question du matin').fill('Mon défi du jour');
   await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
   await page.waitForTimeout(800);
+  // Prénom : sans prénom, « Bonjour. » ; tapé dans Réglages puis retour aussitôt, il apparaît dans le bonjour.
+  await page.getByLabel('Prénom', { exact: true }).fill('  Camille  ');
   await page.getByRole('button', { name: 'Retour' }).first().click();
+  await page.waitForTimeout(1000);
+  if (!(await page.getByText('Bonjour Camille.', { exact: true }).count())) report(where.current, 'prénom absent', '« Bonjour Camille. » absent après avoir tapé le prénom dans Réglages');
   await page.waitForTimeout(800);
   await openFold(page, 'Ce matin');
   await page.getByRole('button', { name: 'Modifier : ce matin' }).first().click();

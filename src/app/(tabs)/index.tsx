@@ -1,5 +1,5 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BlockSheet } from '@/components/today/block-sheet';
@@ -48,6 +48,7 @@ import {
   dayArc,
   formatDuration,
   fromKey,
+  greeting,
   isChallengeEnded,
   mondayOf,
   morningChecklist,
@@ -65,9 +66,6 @@ import {
   type TodayFold,
   type VoltNext,
 } from '@/logic';
-
-/** Prénom affiché dans le bonjour. */
-const FIRST_NAME = 'Alexis';
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const shortDate = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' });
@@ -91,6 +89,12 @@ export default function TodayScreen() {
   useEffect(() => {
     void loadSettings(db).then(setSettings);
   }, [db, data]);
+  // Retour depuis Réglages (prénom, routine du matin changés) : relit les réglages.
+  useFocusEffect(
+    useCallback(() => {
+      void loadSettings(db).then(setSettings);
+    }, [db]),
+  );
 
   // Jour demandé depuis un autre onglet (Journal) : ?day=YYYY-MM-DD, t = horodatage pour rouvrir le même jour.
   const params = useLocalSearchParams<{ day?: string; t?: string }>();
@@ -282,8 +286,8 @@ export default function TodayScreen() {
         </View>
         <IconButton label="Réglages" glyph={'⚙︎'} onPress={() => router.navigate('/reglages')} />
       </View>
-      <Text style={[styles.hello, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>
-        {isToday ? `Bonjour ${FIRST_NAME}` : capitalize(longDate(day))}
+      <Text style={[styles.hello, { color: c.text }]} numberOfLines={2}>
+        {isToday ? greeting(settings.first_name) : capitalize(longDate(day))}
         <Text style={{ color: c.accent }}>.</Text>
       </Text>
     </View>

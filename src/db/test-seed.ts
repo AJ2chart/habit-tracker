@@ -136,6 +136,8 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   if (occ) await skipSlot(db, occ);
 
   await saveSettings(db, {
+    // Prénom fictif et long : le bonjour d'Aujourd'hui doit tenir à l'écran.
+    first_name: 'Maximilien-Alexandre',
     morning_enabled: '1',
     morning_time: '08:00',
     morning_sticky: '1',

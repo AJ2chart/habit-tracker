@@ -10,15 +10,17 @@ import { RulesCard } from '@/components/settings/rules-card';
 import { stopRule } from '@/db/actions';
 import { loadSettings, saveSettings } from '@/db/settings';
 import {
+  cleanFirstName,
   DEFAULT_MORNING,
   DEFAULT_REMINDER,
+  FIRST_NAME_MAX,
   parseMorningSettings,
   serializeMorningSettings,
   parseReminderSettings,
   type MorningSettings,
   type ReminderSettings,
 } from '@/logic';
-import { Card, Muted, Screen } from '@/components/ui';
+import { Card, Field, Muted, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
@@ -38,12 +40,14 @@ export default function SettingsScreen() {
   const [lastBackup, setLastBackup] = useState<string | null>(null);
   const [reminder, setReminder] = useState<ReminderSettings>(DEFAULT_REMINDER);
   const [morning, setMorning] = useState<MorningSettings>(DEFAULT_MORNING);
+  const [firstName, setFirstName] = useState('');
 
   useEffect(() => {
     void loadSettings(db).then((s) => {
       setLastBackup(s.last_backup ?? null);
       setReminder(parseReminderSettings(s));
       setMorning(parseMorningSettings(s));
+      setFirstName(s.first_name ?? '');
     });
   }, [db, data]);
 
@@ -64,6 +68,12 @@ export default function SettingsScreen() {
     ? Updates.createdAt.toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
     : 'version d’origine';
 
+  // Enregistré à chaque lettre (file commune) : rien n'est perdu si on revient aussitôt à Aujourd'hui.
+  const changeFirstName = (v: string) => {
+    setFirstName(v);
+    void saveSettings(db, { first_name: cleanFirstName(v) });
+  };
+
   const changeMorning = async (m: MorningSettings) => {
     setMorning(m);
     await saveSettings(db, serializeMorningSettings(m));
@@ -72,6 +82,20 @@ export default function SettingsScreen() {
 
   return (
     <Screen title="Réglages" back="/">
+      <Card title="Toi">
+        <Field
+          label="Prénom"
+          accessibilityLabel="Prénom"
+          value={firstName}
+          onChangeText={changeFirstName}
+          placeholder="Pour le bonjour d’Aujourd’hui"
+          maxLength={FIRST_NAME_MAX}
+          autoCapitalize="words"
+          autoComplete="given-name"
+        />
+        <Muted>Affiché en haut d’Aujourd’hui (« Bonjour … »). Laisse vide pour un simple « Bonjour ». Reste sur ce téléphone, chiffré.</Muted>
+      </Card>
+
       <MorningCard settings={morning} habits={(data?.habits ?? []).filter((h) => !h.archived)} onChange={(m) => void changeMorning(m)} />
 
       <ReminderCard settings={reminder} onChange={(r) => void changeReminder(r)} />

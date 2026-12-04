@@ -27,6 +27,7 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 3 déc. 2026 — Pas de profils de journée complets : les horaires sont fixes, les répétitions "en semaine" suffisent ; un interrupteur Jour off / Vacances met en pause les blocs liés au travail.
 - 3 déc. 2026 — Un seul thème, sombre (le thème clair disparaît), et quatre onglets : Aujourd'hui · Semaine · Analyse · Journal. Les Objectifs passent dans Semaine et les Réglages derrière une icône en haut d'Aujourd'hui, pour garder la barre d'onglets simple.
 - 3 déc. 2026 — Aujourd'hui, de haut en bas : bonjour, arc de la journée, Volt (bouton « Go » vers la prochaine étape), planning du jour, blocs « dans la journée ». Un bloc se retire en le glissant vers la gauche : « Juste aujourd'hui » ou « Ne plus répéter ». Les options d'un nouveau bloc (jours, lié au travail, rappel, mesures à noter) restent repliées, pour que l'ajout reste rapide.
+- 4 déc. 2026 — Le prénom du bonjour se règle dans Réglages (champ « Prénom », enregistré chiffré sur le téléphone ; vide = « Bonjour. ») plutôt qu'écrit dans le code, pour qu'il ne parte pas sur GitHub ni dans les mises à jour.
 
 ## Confidentialité
 - Nov. 2026 — Données très sensibles : toute la chaîne (gestion, stockage) doit être protégée. Base chiffrée sur le téléphone dès la V1.
@@ -39,3 +40,4 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 29 nov. 2026 — Journal des décisions tenu dans ce fichier, pour que Claude Code y ait accès.
 - 2 déc. 2026 — Alerte expo-doctor (bibliothèques Expo en retard, passage à Expo 58.1) traitée tout de suite plutôt qu'à la prochaine version : mise à jour, Contrôle béton puis nouvelle version Android 1.4.0, pour garder zéro alerte.
 - 3 déc. 2026 — Contrôle béton : tout texte qui n'apparaît que dans certains cas doit être affiché au moins une fois par le contrôle visuel (données de test + fiche ouverte), car un texte jamais affiché n'est jamais vérifié.
+- 4 déc. 2026 — Contrôle béton : tout geste (glisser…) est joué par le contrôle visuel, en vérifiant qu'il ne déclenche pas un toucher au relâcher ; et le contrôle attend un repère de l'écran plutôt qu'une pause fixe. Deux pièges vus au chantier 2.
