@@ -92,11 +92,13 @@ export interface MorningSettings {
   steps: MorningStep[];
   /** Habitudes de la routine du matin, à cocher ce jour-là */
   habits: string[];
+  /** Durée d'une étape « habitude » (minutes) : elle s'ouvre alors en minuteur (méditation…) */
+  durations: Record<string, number>;
   /** Questions guidées réglables (« Ma priorité du jour » passe toujours devant, hors liste) */
   questions: MorningQuestion[];
 }
 
-export const DEFAULT_MORNING: MorningSettings = { enabled: false, time: '08:00', sticky: true, steps: ['sleep'], habits: [], questions: DEFAULT_QUESTIONS };
+export const DEFAULT_MORNING: MorningSettings = { enabled: false, time: '08:00', sticky: true, steps: ['sleep'], habits: [], durations: {}, questions: DEFAULT_QUESTIONS };
 
 export const MORNING_STEP_LABELS: Record<MorningStep, string> = {
   sleep: 'Nuit notée',
@@ -106,15 +108,23 @@ export const MORNING_STEP_LABELS: Record<MorningStep, string> = {
 
 const ALL_STEPS: MorningStep[] = ['sleep', 'plan', 'journal'];
 
+/** Durée d'étape acceptée : de 1 à 180 minutes, nombre entier. */
+export const MAX_STEP_MIN = 180;
+export const isStepDuration = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= MAX_STEP_MIN;
+
 export function parseMorningSettings(s: Record<string, string>): MorningSettings {
   const time = /^\d{2}:\d{2}$/.test(s.morning_time ?? '') ? s.morning_time : DEFAULT_MORNING.time;
   let steps: MorningStep[] = DEFAULT_MORNING.steps;
   let habits: string[] = [];
+  const durations: Record<string, number> = {};
   try {
     if (s.morning_steps) {
       const parsed = JSON.parse(s.morning_steps) as { steps?: unknown; habits?: unknown };
       if (Array.isArray(parsed.steps)) steps = ALL_STEPS.filter((x) => (parsed.steps as unknown[]).includes(x));
       if (Array.isArray(parsed.habits)) habits = parsed.habits.filter((x): x is string => typeof x === 'string');
+      const d = (parsed as { durations?: unknown }).durations;
+      if (d && typeof d === 'object')
+        for (const [k, v] of Object.entries(d)) if (isStepDuration(v)) durations[k] = v;
     } else if (s.morning_criteria === 'sleep_plan') {
       // Ancien réglage « nuit notée + un créneau prévu ».
       steps = ['sleep', 'plan'];
@@ -122,7 +132,7 @@ export function parseMorningSettings(s: Record<string, string>): MorningSettings
   } catch {
     // réglage illisible : valeurs par défaut
   }
-  return { enabled: s.morning_enabled === '1', time, sticky: s.morning_sticky !== '0', steps, habits, questions: parseQuestions(s.morning_questions) };
+  return { enabled: s.morning_enabled === '1', time, sticky: s.morning_sticky !== '0', steps, habits, durations, questions: parseQuestions(s.morning_questions) };
 }
 
 /** Réglages à enregistrer (table settings). */
@@ -130,7 +140,12 @@ export const serializeMorningSettings = (m: MorningSettings): Record<string, str
   morning_enabled: m.enabled ? '1' : '0',
   morning_time: m.time,
   morning_sticky: m.sticky ? '1' : '0',
-  morning_steps: JSON.stringify({ steps: m.steps, habits: m.habits }),
+  morning_steps: JSON.stringify({
+    steps: m.steps,
+    habits: m.habits,
+    // Seules les durées des habitudes encore dans la routine sont gardées.
+    durations: Object.fromEntries(Object.entries(m.durations).filter(([k, v]) => m.habits.includes(k) && isStepDuration(v))),
+  }),
   morning_questions: serializeQuestions(m.questions),
 });
 
@@ -149,6 +164,8 @@ export interface MorningItem {
   done: boolean;
   /** Habitude à cocher, pour les étapes « habitude » */
   habitId?: string;
+  /** Étape minutée (méditation…) : durée en minutes */
+  durationMin?: number;
 }
 
 /** Liste des étapes de la routine, dans l'ordre : nuit, planning, humeur, puis habitudes. */
@@ -159,7 +176,14 @@ export function morningChecklist(data: Data, day: DayKey, m: MorningSettings): M
   if (m.steps.includes('journal')) items.push({ key: 'journal', label: MORNING_STEP_LABELS.journal, done: data.morning[day]?.mood != null });
   for (const id of m.habits) {
     const h = data.habits.find((x) => x.id === id && !x.archived);
-    if (h) items.push({ key: `habit-${h.id}`, label: h.name, done: (data.checks[day] ?? []).includes(h.id), habitId: h.id });
+    if (h)
+      items.push({
+        key: `habit-${h.id}`,
+        label: h.name,
+        done: (data.checks[day] ?? []).includes(h.id),
+        habitId: h.id,
+        ...(m.durations[h.id] ? { durationMin: m.durations[h.id] } : {}),
+      });
   }
   return items;
 }

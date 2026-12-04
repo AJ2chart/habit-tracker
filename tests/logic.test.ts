@@ -209,6 +209,7 @@ t("recherche dans les réponses du matin", () => {
   assert.ok(L.isDayNoted(d, "2026-11-21"));
 });
 
+
 console.log(`${passed} groupes au total`);
 
 t("sommeil", () => {
@@ -469,6 +470,415 @@ t("données extrêmes", () => {
   assert.ok(L.search(d, "tag1").length > 0);
   assert.equal(L.toggleTag(long, "fatigue").endsWith("#fatigue"), true);
 });
+
+console.log(`${passed} groupes au total`);
+
+t("sommeil", () => {
+  assert.equal(L.sleepMinutes("23:30", "07:00"), 450);
+  assert.equal(L.sleepMinutes("00:30", "07:00"), 390);
+  assert.equal(L.formatDuration(450), "7 h 30");
+  assert.equal(L.formatDuration(420), "7 h");
+  assert.equal(L.bedtimeOffset("23:00"), -60);
+  assert.equal(L.bedtimeSpread([{ bed: "23:00" }, { bed: "23:00" }, { bed: "23:00" }] as never), 0);
+  const d = empty();
+  const today = "2026-11-23";
+  for (let i = 1; i <= 20; i++) {
+    const k = L.addDays(today, -i);
+    const bad = i % 4 === 0;
+    d.journal[k] = { date: k, mood: bad ? 0 : 4, energy: null, text: "" };
+    d.sleep[k] = { date: k, bed: bad ? "01:30" : "23:00", wake: "07:00", quality: bad ? 1 : 3, awakenings: null };
+  }
+  const s = L.computeInsights(d, today)!.sleep!;
+  assert.equal(s.badMinutes, 330);
+  assert.equal(s.goodMinutes, 480);
+  assert.equal(s.shortNightBadRate, 100);
+  assert.equal(s.normalNightBadRate, 0);
+});
+console.log(`${passed} groupes au total (avec sommeil)`);
+
+t("rappel du soir", () => {
+  const r = { ...L.DEFAULT_REMINDER, enabled: true };
+  assert.deepEqual(L.reminderTimes(r), ["21:00"]);
+  assert.deepEqual(L.reminderTimes({ ...r, repeat: 60, until: "23:00" }), ["21:00", "22:00", "23:00"]);
+  assert.deepEqual(L.reminderTimes({ ...r, repeat: 30, until: "22:00" }), ["21:00", "21:30", "22:00"]);
+  const d = empty();
+  const now = new Date(2026, 10, 23, 20, 0);
+  assert.equal(L.plannedReminders(d, r, now, 3).length, 3);
+  d.journal["2026-11-23"] = { date: "2026-11-23", mood: 3, energy: null, text: "" };
+  const p = L.plannedReminders(d, r, now, 3);
+  assert.equal(p.length, 2);
+  assert.equal(p[0].day, "2026-11-24");
+  assert.ok(!L.isDayFilled(d, "2026-11-23", "mood_note"));
+  assert.equal(L.plannedReminders(d, r, new Date(2026, 10, 24, 22, 0), 1).length, 0);
+  assert.equal(L.plannedReminders(d, { ...r, enabled: false }, now).length, 0);
+  assert.deepEqual(L.parseReminderSettings({ reminder_enabled: "1", reminder_time: "20:30", reminder_repeat: "45" }), { ...L.DEFAULT_REMINDER, enabled: true, time: "20:30" });
+});
+console.log(`${passed} groupes au total (avec rappels)`);
+
+t("rappel du matin", () => {
+  const m = { ...L.DEFAULT_MORNING, enabled: true };
+  const plan = { ...m, steps: ["sleep", "plan"] as L.MorningStep[] };
+  const d = empty();
+  const now = new Date(2026, 10, 23, 7, 0);
+  assert.equal(L.plannedMorning(d, m, now, 2).length, 2);
+  assert.match(L.morningMessage(d, "2026-11-23", m).body, /nuit notée/);
+  d.rules = [{ id: "r", title: "Travail profond", start: "09:00", end: "11:00", habitId: null, type: "weekdays", days: [], from: "2026-11-01" }];
+  assert.match(L.morningMessage(d, "2026-11-24", m).body, /1er créneau à 09:00 Travail profond/);
+  d.sleep["2026-11-23"] = { date: "2026-11-23", bed: "23:00", wake: "07:00", quality: 3, awakenings: null };
+  assert.ok(L.isMorningDone(d, "2026-11-23", m));
+  assert.ok(!L.isMorningDone(d, "2026-11-23", plan)); // planning pas validé
+  d.plans["2026-11-23"] = "2026-11-23 07:30:00";
+  assert.ok(L.isMorningDone(d, "2026-11-23", plan));
+  assert.equal(L.plannedMorning(d, m, now, 2)[0].day, "2026-11-24");
+  assert.deepEqual(L.parseMorningSettings({ morning_enabled: "1", morning_sticky: "0" }), { ...L.DEFAULT_MORNING, enabled: true, sticky: false });
+});
+console.log(`${passed} groupes au total (avec matin)`);
+
+t("pistes de l'analyse", () => {
+  const d = empty();
+  d.habits = [{ id: "m", name: "Méditation", perWeek: 7 }];
+  const today = "2026-11-23";
+  for (let i = 1; i <= 20; i++) {
+    const k = L.addDays(today, -i);
+    const bad = i % 4 === 0;
+    d.journal[k] = { date: k, mood: bad ? 0 : 4, energy: bad ? 0 : 3, text: bad ? "#sommeil" : "#famille" };
+    d.sleep[k] = { date: k, bed: bad ? "01:30" : "23:00", wake: "07:00", quality: null, awakenings: null };
+    if (!bad) d.checks[k] = ["m"];
+  }
+  const tips = L.insightTips(L.computeInsights(d, today)!, d);
+  assert.ok(tips.length >= 3 && tips.length <= 5);
+  assert.match(tips[0], /Méditation|nuit|dors/);
+  assert.ok(tips.some((t) => /5 h 30.*8 h/.test(t)));
+  assert.deepEqual(L.insightReadiness(d, today), { noted: 20, bad: 5, good: 15 });
+});
+console.log(`${passed} groupes au total (avec pistes)`);
+
+t("bilan de challenge", () => {
+  const d = empty();
+  d.habits = [{ id: "m", name: "Méditation", perWeek: 5 }];
+  // Challenge de 4 semaines (lun 2026-10-26 → dim 2026-11-22), cible 5/semaine.
+  const g = { id: "c", level: "hebdo" as const, parentId: null, title: "Méditer 5 fois", kind: "habit" as const, habitId: "m", target: 5, periodStart: "2026-10-26", endDate: "2026-11-22" };
+  for (const k of L.range("2026-10-26", "2026-11-22")) {
+    const wd = L.weekday(k);
+    const week = Math.floor(L.range("2026-10-26", k).length / 7.0001);
+    const skip = wd === 1 || (week >= 2 && wd >= 4); // lundis manqués, essoufflement en fin
+    if (!skip) d.checks[k] = ["m"];
+    d.journal[k] = { date: k, mood: skip ? 1 : 3, energy: skip ? 0 : 3, text: skip ? "#réunions" : "" };
+  }
+  const r = L.challengeReview(d, g, "2026-11-23")!;
+  assert.equal(r.total, 4);
+  assert.equal(r.succeeded, 2);
+  assert.equal(r.rate, 50);
+  assert.equal(r.trend, "essoufflement");
+  assert.equal(r.worstWeekday?.weekday, 1);
+  assert.deepEqual(r.missedVsDone!.badShare, [100, 0]);
+  assert.equal(r.missedTags[0].tag, "réunions");
+  assert.ok(r.suggestions.some((s) => s.action?.type === "slot"));
+  assert.ok(r.suggestions.some((s) => s.action?.type === "restart"));
+  assert.ok(L.isChallengeEnded(g, "2026-11-23"));
+  const ng = L.goalFromAction(g, { type: "unlimited", target: 5 }, "2026-11-23");
+  assert.equal(ng.endDate, null);
+  assert.equal(ng.periodStart, "2026-11-23");
+});
+console.log(`${passed} groupes au total (avec bilan)`);
+
+t("routine du matin configurable", () => {
+  // Ancien réglage repris, puis nouveau format.
+  assert.deepEqual(L.parseMorningSettings({ morning_criteria: "sleep_plan" }).steps, ["sleep", "plan"]);
+  assert.deepEqual(L.parseMorningSettings({}).steps, ["sleep"]);
+  const m = { ...L.DEFAULT_MORNING, enabled: true, steps: ["sleep", "plan", "journal"] as L.MorningStep[], habits: ["h", "gone"] };
+  const back = L.parseMorningSettings(L.serializeMorningSettings(m));
+  assert.deepEqual(back, m);
+  assert.deepEqual(L.parseMorningSettings({ morning_steps: "pas du json" }).steps, ["sleep"]);
+
+  const d = empty();
+  const day = "2026-11-24";
+  d.habits = [{ id: "h", name: "Étirements", perWeek: 7 }];
+  // "gone" n'existe pas : ignorée.
+  assert.equal(L.morningChecklist(d, day, m).length, 4);
+  assert.equal(L.isMorningDone(d, day, m), false);
+  d.sleep[day] = { date: day, bed: "23:00", wake: "07:00", quality: 3, awakenings: 0 };
+  d.plans[day] = "2026-11-24 07:30:00";
+  d.morning[day] = { date: day, mood: 3, energy: null, note: "" };
+  assert.equal(L.isMorningDone(d, day, m), false);
+  assert.match(L.morningMessage(d, day, m).body, /étirements/);
+  d.checks[day] = ["h"];
+  assert.equal(L.isMorningDone(d, day, m), true);
+  // Aucune étape : rien à rappeler.
+  assert.equal(L.isMorningDone(empty(), day, { ...m, steps: [], habits: [] }), true);
+  // Pas de rappel programmé pour un matin déjà fait.
+  assert.equal(L.plannedMorning(d, { ...m, time: "08:00" }, new Date(2026, 10, 24, 6, 0), 1).length, 0);
+});
+
+t("humeur matin → soir", () => {
+  const d = empty();
+  d.habits = [{ id: "s", name: "Sport", perWeek: 3 }];
+  const days = L.range("2026-11-10", "2026-11-23");
+  days.forEach((k, i) => {
+    const dropDay = i % 2 === 0;
+    d.morning[k] = { date: k, mood: 3, energy: dropDay ? 1 : 3, note: "" };
+    d.journal[k] = { date: k, mood: dropDay ? 1 : 3, energy: null, text: dropDay ? "#réunions" : "" };
+    if (!dropDay) d.checks[k] = ["s"];
+  });
+  assert.equal(L.moodShift(d, days[0]), -2);
+  const s = L.computeDayShift(d, "2026-11-23")!;
+  assert.equal(s.days, 14);
+  assert.equal(s.drops, 7);
+  assert.equal(s.stable, 7);
+  assert.ok(s.average < 0);
+  assert.ok(s.causes.some((c) => c.text.includes("#réunions")));
+  assert.ok(s.causes.some((c) => c.text.includes("Sport")));
+  assert.ok(s.causes.some((c) => c.text.includes("énergie du matin")));
+  assert.equal(L.computeDayShift(empty(), "2026-11-23"), null);
+});
+console.log(`${passed} groupes au total (avec matin)`);
+
+t("étiquettes suggérées", () => {
+  const d = empty();
+  d.journal["2026-11-20"] = { date: "2026-11-20", mood: 2, energy: null, text: "Long #Travail puis #lecture" };
+  d.journal["2026-11-21"] = { date: "2026-11-21", mood: 2, energy: null, text: "#travail encore" };
+  d.morning["2026-11-21"] = { date: "2026-11-21", mood: 2, energy: null, note: "#lecture au réveil #yoga" };
+  const s = L.suggestTags(d);
+  assert.deepEqual(s.slice(0, 3), ["lecture", "travail", "yoga"]);
+  assert.equal(s.filter((x) => L.fold(x) === "travail").length, 1); // pas de doublon avec la base
+  d.journal["2026-11-22"] = { date: "2026-11-22", mood: 2, energy: null, text: "#reunions sans accent" };
+  assert.equal(L.suggestTags(d).filter((x) => L.fold(x) === "reunions").length, 1); // accents ignorés
+  assert.ok(s.includes("stress"));
+  assert.equal(L.toggleTag("", "stress"), "#stress");
+  assert.equal(L.toggleTag("Journée longue ", "stress"), "Journée longue #stress");
+  assert.equal(L.toggleTag("Journée #stress longue", "stress"), "Journée longue");
+  assert.equal(L.toggleTag("#stressé mais ok", "stress"), "#stressé mais ok #stress"); // autre mot : ajoutée
+  assert.equal(L.toggleTag("Beaucoup de #Réunions", "réunions"), "Beaucoup de");
+});
+console.log(`${passed} groupes au total (avec étiquettes)`);
+
+t("notes rapides", () => {
+  const d = empty();
+  d.notes["2026-11-24"] = [{ id: "n", date: "2026-11-24", time: "14:30", text: "Réunion tendue #stress" }];
+  assert.equal(L.suggestTags(d)[0], "stress");
+  const r = L.search(d, "tendue");
+  assert.equal(r.length, 1);
+  assert.equal(r[0].hits[0].label, "14:30");
+});
+
+t("champ d'heure : pas de 15 min", () => {
+  assert.equal(L.stepTime("23:20", 1), "23:30");
+  assert.equal(L.stepTime("23:20", -1), "23:15");
+  assert.equal(L.stepTime("23:30", 1), "23:45");
+  assert.equal(L.stepTime("23:45", 1), "00:00"); // passe minuit
+  assert.equal(L.stepTime("00:00", -1), "23:45");
+  assert.equal(L.stepTime("07:07", 1), "07:15");
+  assert.equal(L.shiftTime("23:30", 60), "00:30");
+  assert.deepEqual(L.splitTime("09:58"), [10, 0]);
+  assert.deepEqual(L.splitTime(""), [0, 0]); // valeur manquante
+  // Saisie au clavier
+  assert.equal(L.normalizeTime("2330"), "23:30");
+  assert.equal(L.isValidTime(L.normalizeTime("2575")), false);
+});
+
+t("créneau en cours / ensuite", () => {
+  const s = (id: string, start: string, end: string, done = false) => ({ id, date: "2026-11-25", start, end, title: id, habitId: null, ruleId: null, done, note: "" });
+  const slots = [s("b", "14:00", "15:00"), s("a", "09:00", "11:00"), s("c", "16:00", "17:00", true)];
+  assert.deepEqual(L.currentOrNext(slots, "10:00"), { slot: slots[1], current: true });
+  assert.deepEqual(L.currentOrNext(slots, "11:00"), { slot: slots[0], current: false }); // fin exclue
+  assert.equal(L.currentOrNext(slots, "16:30"), null); // le seul restant est déjà fait
+  assert.equal(L.currentOrNext([], "10:00"), null);
+});
+
+t("sections repliées de l'onglet Aujourd'hui", () => {
+  const am = L.todayFolds("2026-11-25", "2026-11-25", 8, false);
+  assert.deepEqual(am.folds, ["sleep", "morning", "habits", "notes", "evening"]);
+  assert.equal(am.open, null); // le matin, rien d'ouvert d'office
+  const pm = L.todayFolds("2026-11-25", "2026-11-25", 17, false);
+  assert.equal(pm.folds[0], "evening"); // après 17 h, le soir passe devant…
+  assert.equal(pm.open, null); // … sans s'ouvrir avant 21 h
+  assert.equal(L.todayFolds("2026-11-25", "2026-11-25", 20, false).open, null);
+  assert.equal(L.todayFolds("2026-11-25", "2026-11-25", 21, false).open, "evening"); // à 21 h, il s'ouvre tant qu'il n'est pas rempli
+  assert.equal(L.todayFolds("2026-11-25", "2026-11-25", 21, true).open, null);
+  const past = L.todayFolds("2026-11-24", "2026-11-25", 8, false);
+  assert.equal(past.folds[0], "evening");
+  assert.equal(past.open, null); // jour passé : pas d'ouverture d'office
+  assert.deepEqual(L.todayFolds("2026-11-26", "2026-11-25", 20, false).folds, ["habits"]); // jour à venir
+  for (const l of [am, pm, past]) assert.equal(new Set(l.folds).size, l.folds.length); // chaque section une seule fois
+});
+
+t("jour noté dans le journal", () => {
+  const d = empty();
+  assert.equal(L.isDayNoted(d, "2026-11-25"), false);
+  d.notes["2026-11-25"] = [{ id: "n", date: "2026-11-25", time: "10:00", text: "x" }];
+  assert.equal(L.isDayNoted(d, "2026-11-25"), true);
+  d.morning["2026-11-24"] = { date: "2026-11-24", mood: null, energy: null, note: "" };
+  assert.equal(L.isDayNoted(d, "2026-11-24"), false); // entrée vide
+  d.morning["2026-11-24"].mood = 2;
+  assert.equal(L.isDayNoted(d, "2026-11-24"), true);
+});
+
+t("données extrêmes", () => {
+  const d = empty();
+  const long = "x".repeat(5000) + " #" + "é".repeat(200);
+  d.habits = Array.from({ length: 60 }, (_, i) => ({ id: `h${i}`, name: `Habitude ${i} ${"très longue ".repeat(5)}`, perWeek: 7 }));
+  for (const k of L.range("2025-11-26", "2026-11-25")) {
+    d.journal[k] = { date: k, mood: (k.charCodeAt(9) % 5) as L.Mood, energy: 2, text: long };
+    d.morning[k] = { date: k, mood: 3, energy: 1, note: "#fatigue" };
+    d.notes[k] = Array.from({ length: 30 }, (_, i) => ({ id: `${k}-${i}`, date: k, time: "12:00", text: `#tag${i % 40}` }));
+  }
+  const tags = L.suggestTags(d);
+  assert.ok(tags.length >= 40);
+  assert.equal(new Set(tags.map(L.fold)).size, tags.length);
+  const s = L.computeDayShift(d, "2026-11-25");
+  assert.ok(s && s.causes.length <= 4);
+  assert.ok(L.morningChecklist(d, "2026-11-25", { ...L.DEFAULT_MORNING, habits: d.habits.map((h) => h.id) }).length === 61);
+  assert.ok(L.search(d, "tag1").length > 0);
+  assert.equal(L.toggleTag(long, "fatigue").endsWith("#fatigue"), true);
+});
+
+t("chrono de repos : temps restant calculé depuis l'heure de fin, +15 s, passer", () => {
+  const t0 = 1_000_000;
+  let c = L.startCountdown(t0, 90);
+  assert.equal(L.remainingSec(c, t0), 90);
+  assert.equal(L.formatClock(L.remainingSec(c, t0)), "1:30");
+  assert.equal(L.remainingSec(c, t0 + 400), 90); // arrondi au-dessus : 89,6 s → 90
+  assert.equal(L.remainingSec(c, t0 + 43_000), 47);
+  assert.equal(L.formatClock(47), "0:47");
+  assert.ok(Math.abs(L.countdownProgress(c, t0 + 45_000) - 0.5) < 1e-9);
+  // +15 s : ajouté au restant, et à la durée totale (l'avancement ne recule pas brutalement)
+  c = L.addSeconds(c, t0 + 43_000, 15);
+  assert.equal(L.remainingSec(c, t0 + 43_000), 62);
+  assert.equal(c.totalMs, 105_000);
+  assert.deepEqual(L.countdownAlarm(c, t0 + 43_000), new Date(t0 + 105_000)); // la notification suit
+  // fini : 0, jamais négatif ; plus de notification à programmer
+  assert.equal(L.remainingSec(c, t0 + 200_000), 0);
+  assert.ok(L.isFinished(c, t0 + 105_000));
+  assert.equal(L.countdownAlarm(c, t0 + 105_000), null);
+  // +15 s après la fin : repart pour 15 s à partir de maintenant
+  const late = L.addSeconds(c, t0 + 200_000, 15);
+  assert.equal(L.remainingSec(late, t0 + 200_000), 15);
+  assert.ok(L.countdownProgress(late, t0 + 200_000) < 1);
+  // « Passer » = la série suivante, sans attendre : rien à programmer pour un chrono à 0
+  assert.equal(L.countdownAlarm(L.startCountdown(t0, 0), t0), null);
+});
+
+t("chrono : reprise après arrière-plan, pause et reprise (méditation)", () => {
+  const t0 = 5_000_000;
+  const c = L.startCountdown(t0, 600);
+  // L'appli dort 3 min 20 en arrière-plan : aucun tic reçu, le temps restant est quand même juste.
+  assert.equal(L.remainingSec(c, t0 + 200_000), 400);
+  assert.equal(L.formatLongClock(400), "06:40");
+  assert.equal(L.elapsedMs(c, t0 + 200_000), 200_000);
+  // Pause : le temps se fige, même longtemps ; pas de notification en pause.
+  const p = L.pauseCountdown(c, t0 + 200_000);
+  assert.ok(L.isPaused(p));
+  assert.equal(L.remainingSec(p, t0 + 900_000), 400);
+  assert.equal(L.countdownAlarm(p, t0 + 900_000), null);
+  assert.equal(L.pauseCountdown(p, t0 + 950_000), p); // deux pauses de suite : sans effet
+  // Reprise : repart du temps figé ; la fin est reprogrammée.
+  const r = L.resumeCountdown(p, t0 + 900_000);
+  assert.equal(L.remainingSec(r, t0 + 900_000), 400);
+  assert.deepEqual(L.countdownAlarm(r, t0 + 900_000), new Date(t0 + 1_300_000));
+  assert.equal(L.elapsedMs(r, t0 + 1_000_000), 300_000); // la pause ne compte pas dans la durée faite
+  assert.equal(L.resumeCountdown(r, t0), r);
+  // +15 s en pause : ajouté au temps figé
+  assert.equal(L.remainingSec(L.addSeconds(p, t0, 15), t0 + 999_999), 415);
+  // Inspire / Expire, 4 s chacun
+  assert.deepEqual([0, 3999, 4000, 7999, 8000].map(L.breathPhase), ["Inspire", "Inspire", "Expire", "Expire", "Inspire"]);
+  assert.equal(L.formatSeconds(45), "45 s");
+  assert.equal(L.formatSeconds(90), "1 min 30");
+  assert.equal(L.formatSeconds(120), "2 min");
+});
+
+const workout = (): import("../src/logic").Program => ({
+  id: "p",
+  name: "Haut du corps",
+  exercises: [
+    { id: "e1", name: "Pompes", kind: "reps", sets: 4, target: 15, restSec: 90, measureTypeId: "tp" },
+    { id: "e2", name: "Gainage", kind: "duree", sets: 3, target: 45, restSec: 45, measureTypeId: "tg" },
+    { id: "e3", name: "Tractions", kind: "reps", sets: 3, target: 8, restSec: 120, measureTypeId: "tt" },
+  ],
+});
+
+t("séance : position, repos, « Ensuite », reprise d'après les séries déjà notées", () => {
+  const p = workout();
+  assert.equal(L.totalSets(p), 10);
+  assert.deepEqual(L.positionAfter(p, 0), { ex: 0, set: 0 });
+  assert.deepEqual(L.positionAfter(p, 3), { ex: 0, set: 3 });
+  assert.deepEqual(L.positionAfter(p, 4), { ex: 1, set: 0 });
+  assert.deepEqual(L.positionAfter(p, 9), { ex: 2, set: 2 });
+  assert.equal(L.positionAfter(p, 10), null);
+  assert.equal(L.positionAfter({ ...p, exercises: [] }, 0), null);
+  assert.equal(L.exerciseSummary(p.exercises[0]), "4 × 15");
+  assert.equal(L.exerciseSummary(p.exercises[1]), "3 × 45 s");
+  assert.equal(L.upNextLabel(p, { ex: 0, set: 2 }), "Ensuite : Gainage · 3 × 45 s");
+  assert.equal(L.upNextLabel(p, { ex: 2, set: 0 }), "Ensuite : fin de la séance");
+  assert.equal(L.restAfter(p, { ex: 0, set: 3 }), 90); // repos propre à l'exercice, même avant le suivant
+  assert.equal(L.restAfter(p, { ex: 1, set: 0 }), 45);
+  assert.equal(L.restAfter(p, { ex: 2, set: 2 }), 0); // toute dernière série : pas de repos
+  assert.equal(L.valueStep("reps"), 1);
+  assert.equal(L.valueStep("duree"), 5);
+  const m = (typeId: string, slotId: string | null) => ({ id: typeId + slotId, date: "2026-12-04", typeId, value: 10, time: "18:00", slotId });
+  const measures = [m("tp", "s1"), m("tp", "s1"), m("tp", "s2"), m("autre", "s1"), m("tp", null)];
+  assert.equal(L.setsDoneForSlot(p, measures, "s1"), 2); // seulement ce bloc et les exercices du programme
+  assert.equal(L.setsDoneForSlot(p, Array.from({ length: 15 }, () => m("tp", "s1")), "s1"), 10); // jamais au-delà de la séance
+  assert.ok(L.opensSession({ kind: "seance", programId: "p" }));
+  assert.ok(!L.opensSession({ kind: "seance", programId: null }));
+  assert.ok(!L.opensSession({ kind: "tache", programId: "p" }));
+  assert.equal(L.programSummary(p), "3 exercices · 10 séries");
+  assert.equal(L.programSummary({ ...p, exercises: [{ ...p.exercises[0], sets: 1 }] }), "1 exercice · 1 série");
+});
+
+t("saisie d'un programme : durées tapées, erreurs simples, aller-retour", () => {
+  for (const [txt, sec] of [["90", 90], ["1:30", 90], ["0:45", 45], ["45 s", 45], ["2 min", 120], ["1 min 30", 90], ["1min30s", 90], [" 0 ", 0]] as const)
+    assert.equal(L.parseDuration(txt), sec, txt);
+  for (const txt of ["", "abc", "1:75", "-5", "1,5 min", "1 min 75"]) assert.equal(L.parseDuration(txt), null, txt);
+  assert.equal(L.parseCount("4", 1, 20), 4);
+  assert.equal(L.parseCount("0", 1, 20), null);
+  assert.equal(L.parseCount("21", 1, 20), null);
+  assert.equal(L.parseCount("2.5", 1, 20), null);
+  const ok = L.checkProgramDraft({
+    name: " Haut ",
+    exercises: [
+      { name: " Pompes ", kind: "reps", sets: "4", target: "15", rest: "1:30" },
+      { name: "Gainage", kind: "duree", sets: "3", target: "0:45", rest: "" },
+    ],
+  });
+  assert.deepEqual(ok, {
+    ok: true,
+    value: {
+      name: "Haut",
+      exercises: [
+        { name: "Pompes", kind: "reps", sets: 4, target: 15, restSec: 90 },
+        { name: "Gainage", kind: "duree", sets: 3, target: 45, restSec: 0 },
+      ],
+    },
+  });
+  const err = (d: Partial<L.ProgramDraft>, ex: Partial<L.ExerciseDraft> = {}) => {
+    const r = L.checkProgramDraft({ name: "P", exercises: [{ ...L.NEW_EXERCISE, name: "A", ...ex }], ...d });
+    return r.ok ? "" : r.error;
+  };
+  assert.equal(err({ name: " " }), "Donne un nom au programme.");
+  assert.equal(err({ exercises: [] }), "Ajoute au moins un exercice.");
+  assert.equal(err({}, { name: "" }), "Exercice 1 : donne-lui un nom.");
+  assert.equal(err({}, { sets: "0" }), "Exercice 1 : nombre de séries entre 1 et 20.");
+  assert.equal(err({}, { target: "x" }), "Exercice 1 : nombre de répétitions invalide.");
+  assert.equal(err({}, { kind: "duree", target: "0" }), "Exercice 1 : durée par série invalide (ex. 0:45 ou 45).");
+  assert.equal(err({}, { rest: "beaucoup" }), "Exercice 1 : temps de repos invalide (ex. 1:30 ou 90).");
+  // Programme enregistré → brouillon → vérifié : mêmes valeurs.
+  const back = L.checkProgramDraft(L.programToDraft(workout()));
+  assert.ok(back.ok);
+  if (back.ok) assert.deepEqual(back.value.exercises.map((e) => [e.name, e.sets, e.target, e.restSec]), workout().exercises.map((e) => [e.name, e.sets, e.target, e.restSec]));
+});
+
+t("routine : étape minutée (méditation), durées réglées et relues", () => {
+  const m = L.parseMorningSettings({ morning_steps: JSON.stringify({ steps: [], habits: ["h1", "h2"], durations: { h1: 10, h2: 0, h3: 5, h4: "x", h5: 181 } }) });
+  assert.deepEqual(m.durations, { h1: 10, h3: 5 }); // valeurs abîmées ignorées
+  const saved = JSON.parse(L.serializeMorningSettings(m).morning_steps) as { durations: Record<string, number> };
+  assert.deepEqual(saved.durations, { h1: 10 }); // h3 n'est plus dans la routine
+  const data = empty();
+  data.habits = [{ id: "h1", name: "Méditation", perWeek: 7 }, { id: "h2", name: "Étirements", perWeek: 7 }];
+  const items = L.morningChecklist(data, "2026-12-04", m);
+  assert.deepEqual(items.map((i) => [i.label, i.durationMin]), [["Méditation", 10], ["Étirements", undefined]]);
+  assert.deepEqual(L.parseMorningSettings({}).durations, {});
+});
+
 console.log(`${passed} groupes au total`);
 
 t("pluriels en français", () => {
@@ -685,3 +1095,7 @@ t("bonjour : avec ou sans prénom", () => {
   assert.equal(L.greeting("Jean   Pierre"), "Bonjour Jean Pierre"); // espaces en trop retirés
   assert.equal(L.cleanFirstName("x".repeat(50)).length, L.FIRST_NAME_MAX); // 30 caractères au plus
 });
+
+
+
+console.log(`${passed} groupes au total (avec séances)`);
