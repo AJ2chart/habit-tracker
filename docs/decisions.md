@@ -34,6 +34,10 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 4 déc. 2026 — Chantier 3 : programmes de séance (nom, exercices ordonnés en répétitions ou en durée, séries, objectif et repos propres à chaque exercice), créés dans Réglages et liés à un bloc Séance ou à sa répétition ; écran Séance à un seul geste à la fois (série ou repos), chaque série notée comme mesure du bloc, bloc coché à la fin.
 - 4 déc. 2026 — Chrono de repos et minuteur de méditation calculés depuis l'heure de fin (justes même après un passage en arrière-plan), avec une notification de fin qui fait vibrer la montre, annulée si on passe, modifie ou met en pause.
 - 4 déc. 2026 — Écran gardé allumé pendant une séance ou une méditation, à condition de ne pas exiger de nouvelle bibliothèque native (expo-keep-awake est déjà embarqué par Expo : simple mise à jour, pas de nouvelle version Android).
+- 4 déc. 2026 — Minuteur d'une étape de routine réglé dans Réglages (carte « Rappel du matin »), avec des boutons (Aucun, 5, 10, 15, 20, 30 min) plutôt qu'un champ à taper.
+- 4 déc. 2026 — Les séries d'un exercice sont notées dans une mesure du même nom (reprise si elle existe déjà), pour garder l'historique d'un exercice groupé d'une séance à l'autre.
+- 4 déc. 2026 — Méditation : seul « Terminer » enregistre la durée faite ; quitter par la flèche retour n'enregistre rien.
+- 4 déc. 2026 — Le message d'erreur d'enregistrement d'une série (panne de la base) reste hors du contrôle visuel, faute de pouvoir provoquer la panne.
 
 ## Confidentialité
 - Nov. 2026 — Données très sensibles : toute la chaîne (gestion, stockage) doit être protégée. Base chiffrée sur le téléphone dès la V1.
