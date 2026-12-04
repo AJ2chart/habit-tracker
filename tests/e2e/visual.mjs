@@ -763,7 +763,7 @@ async function sessionPass(browser) {
   // h) Nouveau bloc de type Séance : choix du programme.
   where.current = 'Séance · Nouveau bloc';
   await gotoToday(page);
-  await page.getByRole('button', { name: 'Ajouter un bloc' }).click();
+  await page.getByRole('button', { name: 'Ajouter un bloc', exact: true }).click();
   await page.getByRole('button', { name: 'Séance', exact: true }).click();
   await page.waitForTimeout(400);
   await has('PROGRAMME', 'dans Nouveau bloc (type Séance)');
@@ -778,7 +778,7 @@ async function sessionPass(browser) {
   await page.goto(`${BASE}/?seed=empty`);
   await waitReady(page);
   await gotoToday(page);
-  await page.getByRole('button', { name: 'Ajouter un bloc' }).click();
+  await page.getByRole('button', { name: 'Ajouter un bloc', exact: true }).click();
   await page.getByRole('button', { name: 'Séance', exact: true }).click();
   await page.waitForTimeout(400);
   await has('Aucun programme pour l’instant : crée-le dans Réglages, puis lie-le ici.', 'dans Nouveau bloc sans programme');

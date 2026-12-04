@@ -32,6 +32,13 @@ import { cancelTimerEnd, requestTimerPermission, scheduleTimerEnd } from '@/noti
 
 const MORE_SEC = 15;
 
+/** Taille du très gros chiffre selon sa longueur : il tient toujours entre − et + (petit écran compris). */
+const bigSize = (text: string, roomy = false) => {
+  const n = text.length;
+  const size = n <= 2 ? 96 : n === 3 ? 80 : n === 4 ? 64 : 52;
+  return roomy ? Math.min(96, size + 32) : size;
+};
+
 /**
  * Écran Séance : un seul geste principal à la fois. En série : répétitions (ou durée) en très gros,
  * − / +, « Valider la série ». En repos : le chrono qui décompte, « +15 s » et « Passer ».
@@ -171,7 +178,9 @@ export default function SessionScreen() {
         {resting && rest ? (
           <>
             <Text style={[styles.kicker, { color: c.accent }]}>ϟ RECHARGE</Text>
-            <Text style={[styles.huge, { color: c.text }]} accessibilityLabel={`Repos : ${left} secondes restantes`}>
+            <Text
+              style={[styles.huge, { color: c.text, fontSize: bigSize(formatClock(left), true), lineHeight: bigSize(formatClock(left), true) + 8 }]}
+              accessibilityLabel={`Repos : ${left} secondes restantes`}>
               {formatClock(left)}
             </Text>
             <View style={[styles.bar, { backgroundColor: c.line }]}>
@@ -186,7 +195,9 @@ export default function SessionScreen() {
                 label={ex.kind === 'duree' ? `${step} secondes de moins` : 'Une répétition de moins'}
                 onPress={() => setValue(Math.max(0, value - step))}
               />
-              <Text style={[styles.huge, styles.value, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit accessibilityLabel={`${shown} ${unit}`}>
+              <Text
+                style={[styles.huge, styles.value, { color: c.text, fontSize: bigSize(shown), lineHeight: bigSize(shown) + 8 }]}
+                accessibilityLabel={`${shown} ${unit}`}>
                 {shown}
               </Text>
               <RoundButton
@@ -263,10 +274,10 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
   kicker: { fontSize: 13, letterSpacing: 1.3, fontWeight: '600' },
   huge: { fontFamily: Display.regular, fontSize: 96, lineHeight: 104, letterSpacing: -2.5, fontVariant: ['tabular-nums'] },
-  value: { minWidth: 140, textAlign: 'center' },
+  value: { flex: 1, textAlign: 'center' },
   bar: { width: 200, height: 3, borderRadius: 2, overflow: 'hidden', marginTop: 10 },
   barFill: { height: 3 },
-  counter: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  counter: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', gap: 12 },
   bottom: { gap: Spacing.three },
   pair: { flexDirection: 'row', gap: 10 },
   next: { fontSize: 13, textAlign: 'center' },
