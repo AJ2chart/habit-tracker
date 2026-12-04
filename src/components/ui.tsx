@@ -193,12 +193,15 @@ export function Chip({
   onPress,
   children,
   style,
+  accessibilityLabel,
 }: {
   label: string;
   selected?: boolean;
   onPress: () => void;
   children?: ReactNode;
   style?: ViewStyle;
+  /** Nom lu par le lecteur d'écran, si le libellé seul ne suffit pas */
+  accessibilityLabel?: string;
 }) {
   const c = useTheme();
   // Le web ne sait pas réduire le texte pour qu'il tienne (adjustsFontSizeToFit) : on calcule la taille
@@ -211,7 +214,7 @@ export function Chip({
       accessibilityState={{ selected }}
       // Le web ne transmet pas accessibilityState au navigateur : l'état « choisi » passe par aria-selected.
       aria-selected={!!selected}
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       onPress={onPress}
       onLayout={Platform.OS === 'web' ? (e) => setWidth(e.nativeEvent.layout.width) : undefined}
       style={({ pressed }) => [

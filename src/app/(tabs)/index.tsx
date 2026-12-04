@@ -174,7 +174,7 @@ export default function TodayScreen() {
     run(async () => {
       // Un rappel demandé : l'autorisation d'envoyer des notifications est demandée si besoin (une seule fois).
       if (b.reminderMin != null && !b.untimed) await requestReminderPermission();
-      const fields = { title: b.title, start: b.start, end: b.end, habitId: b.habitId, kind: b.kind, untimed: b.untimed, reminderMin: b.reminderMin, measureIds: b.measureIds };
+      const fields = { title: b.title, start: b.start, end: b.end, habitId: b.habitId, kind: b.kind, untimed: b.untimed, reminderMin: b.reminderMin, measureIds: b.measureIds, programId: b.programId };
       const days = b.repeat === 'custom' ? b.days : [];
       if (editingRule) {
         if (b.repeat !== 'once') await updateRule(db, editingRule.id, { ...fields, type: b.repeat, days, work: b.work }, today);

@@ -66,6 +66,8 @@ export type NewBlock = {
   reminderMin: number | null;
   measureIds: string[];
   habitId: string | null;
+  /** Programme de séance (type Séance seulement) */
+  programId: string | null;
 };
 
 /** Résumé des options repliées : « Une fois · rappel 15 min avant · lié au travail · à noter : km ». */

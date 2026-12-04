@@ -9,6 +9,9 @@ import { useTheme } from '@/hooks/use-theme';
 import { MORNING_STEP_LABELS, type Habit, type MorningSettings, type MorningStep } from '@/logic';
 import { hasReminderPermission, requestReminderPermission } from '@/notifications/reminders';
 
+/** Durées proposées pour une étape minutée ; 0 = pas de minuteur. */
+const STEP_MINUTES = [0, 5, 10, 15, 20, 30];
+
 /** Réglages du rappel du matin ; chaque changement est enregistré tout de suite. */
 export function MorningCard({ settings, habits, onChange }: { settings: MorningSettings; habits: Habit[]; onChange: (s: MorningSettings) => void }) {
   const c = useTheme();
@@ -77,6 +80,32 @@ export function MorningCard({ settings, habits, onChange }: { settings: MorningS
                   );
                 })}
               </Row>
+              {habits
+                .filter((h) => settings.habits.includes(h.id))
+                .map((h) => (
+                  <View key={h.id} style={{ gap: Spacing.one }}>
+                    <Muted>{`${h.name} : minuteur (méditation…)`}</Muted>
+                    <Row style={{ flexWrap: 'wrap' }}>
+                      {STEP_MINUTES.map((m) => {
+                        const on = (settings.durations[h.id] ?? 0) === m;
+                        return (
+                          <Chip
+                            key={m}
+                            label={m ? `${m} min` : 'Aucun'}
+                            accessibilityLabel={`Minuteur de ${h.name} : ${m ? `${m} min` : 'aucun'}`}
+                            selected={on}
+                            onPress={() => {
+                              const durations = { ...settings.durations };
+                              if (m) durations[h.id] = m;
+                              else delete durations[h.id];
+                              onChange({ ...settings, durations });
+                            }}
+                          />
+                        );
+                      })}
+                    </Row>
+                  </View>
+                ))}
             </>
           ) : null}
           {!settings.steps.length && !settings.habits.some((id) => habits.some((h) => h.id === id)) ? (

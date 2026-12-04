@@ -5,9 +5,10 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { BackupCard } from '@/components/settings/backup-card';
 import { MorningCard } from '@/components/settings/morning-card';
+import { ProgramsCard } from '@/components/settings/programs-card';
 import { ReminderCard } from '@/components/settings/reminder-card';
 import { RulesCard } from '@/components/settings/rules-card';
-import { stopRule } from '@/db/actions';
+import { archiveProgram, saveProgram, stopRule } from '@/db/actions';
 import { loadSettings, saveSettings } from '@/db/settings';
 import {
   cleanFirstName,
@@ -97,6 +98,20 @@ export default function SettingsScreen() {
       </Card>
 
       <MorningCard settings={morning} habits={(data?.habits ?? []).filter((h) => !h.archived)} onChange={(m) => void changeMorning(m)} />
+
+      {data ? (
+        <ProgramsCard
+          programs={data.programs}
+          onSave={async (id, p) => {
+            await saveProgram(db, { id, ...p });
+            await reload();
+          }}
+          onArchive={async (id) => {
+            await archiveProgram(db, id);
+            await reload();
+          }}
+        />
+      ) : null}
 
       <ReminderCard settings={reminder} onChange={(r) => void changeReminder(r)} />
 

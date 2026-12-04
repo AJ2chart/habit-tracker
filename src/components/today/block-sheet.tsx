@@ -66,6 +66,7 @@ export function BlockSheet({
   const [reminderSet, setReminderSet] = useState(false);
   const [measureIds, setMeasureIds] = useState<string[]>([]);
   const [habitId, setHabitId] = useState<string | null>(null);
+  const [programId, setProgramId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [newMeasure, setNewMeasure] = useState<{ name: string; unit: string } | null>(null);
 
@@ -88,6 +89,7 @@ export function BlockSheet({
     setReminderSet(!!rule);
     setMeasureIds(rule?.measureIds ?? []);
     setHabitId(rule?.habitId ?? null);
+    setProgramId(rule?.programId ?? null);
     setOpen(false);
     setNewMeasure(null);
   });
@@ -102,6 +104,8 @@ export function BlockSheet({
   const summary = optionsSummary({ repeat, untimed, reminderMin, work, measureIds }, data);
   const types = data.measureTypes.filter((t) => !t.archived);
   const habits = data.habits.filter((h) => !h.archived);
+  // Programmes proposés : ceux en cours, et celui déjà lié même s'il a été archivé depuis.
+  const programs = data.programs.filter((p) => !p.archived || p.id === programId);
 
   const createMeasure = async () => {
     if (!newMeasure?.name.trim()) return;
@@ -133,6 +137,29 @@ export function BlockSheet({
           ))}
         </Row>
       </View>
+
+      {kind === 'seance' ? (
+        <View style={styles.group}>
+          <Text style={[styles.kicker, { color: c.textSecondary }]}>PROGRAMME</Text>
+          {programs.length ? (
+            <Row style={{ flexWrap: 'wrap' }}>
+              <Chip label="Aucun" accessibilityLabel="Programme : aucun" selected={programId === null} onPress={() => setProgramId(null)} style={styles.repeatChip} />
+              {programs.map((p) => (
+                <Chip
+                  key={p.id}
+                  label={p.name}
+                  accessibilityLabel={`Programme : ${p.name}`}
+                  selected={programId === p.id}
+                  onPress={() => setProgramId(p.id)}
+                  style={styles.repeatChip}
+                />
+              ))}
+            </Row>
+          ) : (
+            <Muted>Aucun programme pour l’instant : crée-le dans Réglages, puis lie-le ici.</Muted>
+          )}
+        </View>
+      ) : null}
 
       <View style={styles.group}>
         <Text style={[styles.kicker, { color: c.textSecondary }]}>QUAND</Text>
@@ -305,7 +332,7 @@ export function BlockSheet({
         label={rule ? 'Enregistrer' : 'Ajouter au planning'}
         disabled={!ok}
         style={styles.submit}
-        onPress={() => onSubmit({ title: title.trim(), kind, untimed, start, end, repeat, days, work: repeat !== 'once' && work, reminderMin: untimed ? null : reminderMin, measureIds, habitId })}
+        onPress={() => onSubmit({ title: title.trim(), kind, untimed, start, end, repeat, days, work: repeat !== 'once' && work, reminderMin: untimed ? null : reminderMin, measureIds, habitId, programId: kind === 'seance' ? programId : null })}
       />
       {rule ? <Muted>Les changements s’appliquent à partir d’aujourd’hui. Les jours passés, faits ou décrits restent tels quels.</Muted> : null}
     </Sheet>
