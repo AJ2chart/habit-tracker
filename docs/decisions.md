@@ -27,6 +27,9 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 3 déc. 2026 — Pas de profils de journée complets : les horaires sont fixes, les répétitions "en semaine" suffisent ; un interrupteur Jour off / Vacances met en pause les blocs liés au travail.
 - 3 déc. 2026 — Un seul thème, sombre (le thème clair disparaît), et quatre onglets : Aujourd'hui · Semaine · Analyse · Journal. Les Objectifs passent dans Semaine et les Réglages derrière une icône en haut d'Aujourd'hui, pour garder la barre d'onglets simple.
 - 3 déc. 2026 — Aujourd'hui, de haut en bas : bonjour, arc de la journée, Volt (bouton « Go » vers la prochaine étape), planning du jour, blocs « dans la journée ». Un bloc se retire en le glissant vers la gauche : « Juste aujourd'hui » ou « Ne plus répéter ». Les options d'un nouveau bloc (jours, lié au travail, rappel, mesures à noter) restent repliées, pour que l'ajout reste rapide.
+- 4 déc. 2026 — Rappel proposé par défaut selon le type de bloc : RDV 30 min, Séance et TSSR 15 min, Routine et Tâche aucun ; réglable bloc par bloc dans « Options » (valeurs par défaut elles-mêmes réglables plus tard si besoin).
+- 4 déc. 2026 — « Ce soir » passe en tête de « Ma journée » après 17 h, mais ne s'ouvre tout seul qu'à partir de 21 h (tant qu'il n'est pas rempli) : 17 h était trop tôt.
+- 4 déc. 2026 — Bouton de Volt : « Go » mène à la prochaine étape de la routine, « Fait » coche le bloc en cours ou le prochain, « Ajouter » ouvre la feuille quand rien n'est prévu.
 - 4 déc. 2026 — Le prénom du bonjour se règle dans Réglages (champ « Prénom », enregistré chiffré sur le téléphone ; vide = « Bonjour. ») plutôt qu'écrit dans le code, pour qu'il ne parte pas sur GitHub ni dans les mises à jour.
 
 ## Confidentialité

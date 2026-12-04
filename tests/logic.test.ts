@@ -429,7 +429,9 @@ t("sections repliées de l'onglet Aujourd'hui", () => {
   assert.equal(am.open, null); // le matin, rien d'ouvert d'office
   const pm = L.todayFolds("2026-11-25", "2026-11-25", 17, false);
   assert.equal(pm.folds[0], "evening"); // après 17 h, le soir passe devant…
-  assert.equal(pm.open, "evening"); // … et s'ouvre tant qu'il n'est pas rempli
+  assert.equal(pm.open, null); // … sans s'ouvrir avant 21 h
+  assert.equal(L.todayFolds("2026-11-25", "2026-11-25", 20, false).open, null);
+  assert.equal(L.todayFolds("2026-11-25", "2026-11-25", 21, false).open, "evening"); // à 21 h, il s'ouvre tant qu'il n'est pas rempli
   assert.equal(L.todayFolds("2026-11-25", "2026-11-25", 21, true).open, null);
   const past = L.todayFolds("2026-11-24", "2026-11-25", 8, false);
   assert.equal(past.folds[0], "evening");
