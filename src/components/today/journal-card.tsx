@@ -183,10 +183,16 @@ function FoldingMoodCard({
   mood,
   energy,
   details,
+  startEditing,
+  onDone,
   children,
 }: {
   day: string;
   label: string;
+  /** Ouverte directement en modification */
+  startEditing?: boolean;
+  /** Appelé par « Terminé » */
+  onDone?: () => void;
   mood: Mood | null;
   energy: Energy | null;
   /** Fin du résumé replié, sur une ligne */
@@ -195,8 +201,8 @@ function FoldingMoodCard({
   children: (footer: ReactNode) => ReactNode;
 }) {
   const c = useTheme();
-  const [editing, setEditing] = useState(mood == null);
-  useOnChange(day, () => setEditing(mood == null));
+  const [editing, setEditing] = useState(mood == null || !!startEditing);
+  useOnChange(day, () => setEditing(mood == null || !!startEditing));
 
   if (mood != null && !editing) {
     return (
@@ -219,7 +225,14 @@ function FoldingMoodCard({
   return children(
     mood != null ? (
       <View style={{ alignItems: 'flex-end' }}>
-        <Button label="Terminé" onPress={() => setEditing(false)} style={{ paddingVertical: 9 }} />
+        <Button
+          label="Terminé"
+          onPress={() => {
+            setEditing(false);
+            onDone?.();
+          }}
+          style={{ paddingVertical: 9 }}
+        />
       </View>
     ) : null,
   );
@@ -236,9 +249,13 @@ export function MorningMoodCard({
   questions,
   onSave,
   tags = [],
+  startEditing,
+  onDone,
 }: {
   day: string;
   entry: MorningEntry | undefined;
+  startEditing?: boolean;
+  onDone?: () => void;
   /** Questions réglables, après la priorité */
   questions: MorningQuestion[];
   onSave: (patch: { mood?: Mood | null; energy?: Energy | null; note?: string; answers?: Record<string, string> }) => void;
@@ -247,7 +264,7 @@ export function MorningMoodCard({
   const mood = entry?.mood ?? null;
   const energy = entry?.energy ?? null;
   return (
-    <FoldingMoodCard day={day} label="Ce matin" mood={mood} energy={energy} details={entry?.note.trim() ? [entry.note.trim()] : []}>
+    <FoldingMoodCard day={day} label="Ce matin" mood={mood} energy={energy} details={entry?.note.trim() ? [entry.note.trim()] : []} startEditing={startEditing} onDone={onDone}>
       {(footer) => (
         <Card title="Ce matin">
           <MoodEnergy mood={mood} energy={energy} onChange={(m, e) => onSave({ mood: m, energy: e })} />

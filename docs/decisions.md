@@ -38,6 +38,8 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 4 déc. 2026 — Les séries d'un exercice sont notées dans une mesure du même nom (reprise si elle existe déjà), pour garder l'historique d'un exercice groupé d'une séance à l'autre.
 - 4 déc. 2026 — Méditation : seul « Terminer » enregistre la durée faite ; quitter par la flèche retour n'enregistre rien.
 - 4 déc. 2026 — Le message d'erreur d'enregistrement d'une série (panne de la base) reste hors du contrôle visuel, faute de pouvoir provoquer la panne.
+- 4 déc. 2026 — Refonte de l'agencement d'Aujourd'hui (style et données inchangés) : en-tête compact (≈ 150 px, arc aplati avec un soleil), check-in du matin qui remplace Volt tant qu'il n'est pas fait, sinon Volt compact (bloc en cours, %, « Fait », et « Journal du soir » à 21:00) ; frise de toute la journée (check-in au réveil, blocs, journal à 21:00), habitudes en chips cochables, notes via un bouton flottant « + Note » ; les sections Nuit / Ce matin / Ce soir / Notes disparaissent. Pour un écran plus court où tout se fait en un toucher.
+- 4 déc. 2026 — La charge de Volt compte les blocs et les habitudes du jour ; le check-in et le journal du soir n'y comptent pas.
 
 ## Confidentialité
 - Nov. 2026 — Données très sensibles : toute la chaîne (gestion, stockage) doit être protégée. Base chiffrée sur le téléphone dès la V1.

@@ -158,8 +158,15 @@ export function isBlockReminderObsolete(data: Data, day: DayKey, block: string):
 
 // ——— Volt : la batterie de la routine, puis de la journée ———
 
-/** Ce que Volt propose de faire ensuite (bouton « Go »). */
-export type VoltNext = { kind: "step"; item: MorningItem; label: string } | { kind: "slot"; slot: Slot; label: string } | { kind: "add"; label: string };
+/** Heure du bloc fixe « Journal du soir » ; Volt le propose à partir de cette heure tant qu'il n'est pas écrit. */
+export const EVENING_TIME = "21:00";
+
+/** Ce que Volt propose de faire ensuite (bouton « Go », « Fait », « Écrire maintenant » ou « Ajouter »). */
+export type VoltNext =
+  | { kind: "step"; item: MorningItem; label: string }
+  | { kind: "slot"; slot: Slot; label: string }
+  | { kind: "journal"; label: string }
+  | { kind: "add"; label: string };
 
 export interface VoltState {
   /** "routine" tant qu'une étape du matin reste à faire, puis "journee" */
@@ -170,14 +177,27 @@ export interface VoltState {
   next: VoltNext | null;
 }
 
+/** Ce qui compte en plus des blocs dans la charge de la journée. */
+export interface VoltExtras {
+  /** Habitudes cochées / habitudes suivies ce jour-là */
+  habitsDone?: number;
+  habitsTotal?: number;
+  /** Journal du soir à écrire maintenant (aujourd'hui, à partir de 21:00, pas encore écrit) */
+  eveningDue?: boolean;
+}
+
 const STEP_ACTIONS: Record<string, string> = { sleep: "Noter la nuit", plan: "Valider le planning", journal: "Humeur du matin" };
 export const voltStepLabel = (item: MorningItem) => STEP_ACTIONS[item.key] ?? item.label;
 
+/** Journal du soir dû : aujourd'hui, à partir de 21:00, tant qu'il n'est pas écrit. */
+export const isEveningDue = (day: DayKey, today: DayKey, now: string, written: boolean) => day === today && now >= EVENING_TIME && !written;
+
 /**
  * Charge de Volt : part de la routine du matin faite. Une fois la routine faite (ou sans routine),
- * Volt suit la journée : part des blocs du jour faits, et propose le bloc en cours ou le prochain.
+ * Volt suit la journée : part des blocs du jour et des habitudes faits, et propose le bloc en cours
+ * ou le prochain. À partir de 21:00, tant que le journal du soir n'est pas écrit, il le propose d'abord.
  */
-export function voltState(routine: MorningItem[], slots: Slot[], now: string): VoltState {
+export function voltState(routine: MorningItem[], slots: Slot[], now: string, extras: VoltExtras = {}): VoltState {
   const left = routine.filter((i) => !i.done);
   if (left.length) {
     const percent = Math.round((100 * (routine.length - left.length)) / routine.length);
@@ -189,12 +209,16 @@ export function voltState(routine: MorningItem[], slots: Slot[], now: string): V
     return { phase: "routine", percent, message, next: { kind: "step", item: left[0], label } };
   }
   const blocks = slots.filter((s) => !s.skipped);
-  const routineDone = routine.length > 0 ? "Routine faite. " : "";
-  if (!blocks.length)
-    return { phase: "journee", percent: routine.length ? 100 : 0, message: `${routineDone}Rien de prévu pour l’instant.`, next: { kind: "add", label: "Ajouter un bloc" } };
+  const hTotal = Math.max(0, extras.habitsTotal ?? 0);
+  const hDone = Math.min(hTotal, Math.max(0, extras.habitsDone ?? 0));
   const done = blocks.filter((s) => s.done).length;
-  const percent = Math.round((100 * done) / blocks.length);
-  if (done === blocks.length) return { phase: "journee", percent, message: `${routineDone}Journée chargée à bloc.`, next: null };
+  const total = blocks.length + hTotal;
+  const routineDone = routine.length > 0 ? "Routine faite. " : "";
+  const percent = total ? Math.round((100 * (done + hDone)) / total) : routine.length ? 100 : 0;
+  const journal: VoltNext | null = extras.eveningDue ? { kind: "journal", label: "Journal du soir" } : null;
+  if (!blocks.length)
+    return { phase: "journee", percent, message: `${routineDone}Rien de prévu pour l’instant.`, next: journal ?? { kind: "add", label: "Ajouter un bloc" } };
+  if (done === blocks.length) return { phase: "journee", percent, message: `${routineDone}Journée chargée à bloc.`, next: journal };
   const hit = currentOrNext(blocks, now);
   const untimed = sortSlots(blocks).find((s) => s.untimed && !s.done);
   const slot = hit?.slot ?? untimed ?? null;
@@ -202,8 +226,32 @@ export function voltState(routine: MorningItem[], slots: Slot[], now: string): V
     phase: "journee",
     percent,
     message: `${routineDone}Blocs faits : ${done}/${blocks.length}.`,
-    next: slot ? { kind: "slot", slot, label: slot.title } : null,
+    next: journal ?? (slot ? { kind: "slot", slot, label: slot.title } : null),
   };
+}
+
+// ——— Frise du jour : check-in au réveil, blocs à heure fixe, journal du soir ———
+
+export type FlowItem = { kind: "checkin"; time: string } | { kind: "slot"; time: string; slot: Slot } | { kind: "journal"; time: string };
+
+/**
+ * Lignes de la frise, dans l'ordre : le check-in à l'heure du réveil (toujours en premier),
+ * puis les blocs à heure fixe et le journal du soir à 21:00, rangés par heure.
+ * Un jour à venir n'a ni check-in ni journal.
+ */
+export function dayFlow(timed: Slot[], wake: string, day: DayKey, today: DayKey): FlowItem[] {
+  const rest: FlowItem[] = sortSlots(timed)
+    .filter((s) => !s.untimed)
+    .map((slot) => ({ kind: "slot", time: slot.start, slot }));
+  if (day > today) return rest;
+  const at = rest.findIndex((i) => i.time > EVENING_TIME);
+  rest.splice(at < 0 ? rest.length : at, 0, { kind: "journal", time: EVENING_TIME });
+  return [{ kind: "checkin", time: wake }, ...rest];
+}
+
+/** Résumé du check-in dans la frise : « nuit 7 h 30 · bien » (ce qui manque est dit « à noter »). */
+export function checkInSummary(sleepDuration: string | null, moodLabel: string | null): string {
+  return [sleepDuration ? `nuit ${sleepDuration}` : "nuit à noter", moodLabel ? moodLabel.toLowerCase() : "humeur à noter"].join(" · ");
 }
 
 // ——— Arc de la journée, du réveil au coucher ———

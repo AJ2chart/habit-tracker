@@ -1,12 +1,14 @@
-import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Card, Muted, TextButton } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Muted, TextButton } from '@/components/ui';
+import { Display, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { brokenStreaks, isChecked, plural, streak, type Data } from '@/logic';
 
-/** Habitudes du jour en pastilles : un toucher coche ou décoche. */
+/**
+ * Habitudes du jour en chips : un toucher coche ou décoche (chip remplie en jaune une fois cochée).
+ * Titre « HABITUDES » avec le compteur X/Y juste à droite, et « Gérer » au bout de la ligne.
+ */
 export function HabitsCard({
   data,
   day,
@@ -25,28 +27,21 @@ export function HabitsCard({
   const c = useTheme();
   const habits = data.habits.filter((h) => !h.archived);
   const count = habits.filter((h) => isChecked(data, day, h.id)).length;
-  // Habitudes sautées 2 jours de suite : signalées sur leur pastille plutôt que par un bandeau.
+  // Habitudes sautées 2 jours de suite : signalées sur leur chip plutôt que par un bandeau.
   const late = new Set(day === today ? brokenStreaks(data, today).map((h) => h.id) : []);
-  const [open, setOpen] = useState(false);
-
-  // Toutes faites : une ligne de résumé, toucher pour revoir les pastilles.
-  if (habits.length > 0 && count === habits.length && !open) {
-    return (
-      <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel="Habitudes toutes faites. Afficher le détail">
-        <Card>
-          <View style={styles.summary}>
-            <Text style={[styles.summaryLabel, { color: c.textSecondary }]}>Habitudes</Text>
-            <Text style={[styles.summaryText, { color: c.text }]}>{`${count}/${habits.length} ✓`}</Text>
-          </View>
-        </Card>
-      </Pressable>
-    );
-  }
 
   return (
-    <Card
-      title={habits.length ? `Habitudes · ${count}/${habits.length}` : 'Habitudes'}
-      right={habits.length ? <TextButton label="Gérer" onPress={onManage} accessibilityLabel="Gérer les habitudes" /> : undefined}>
+    <View style={styles.section}>
+      <View style={styles.head}>
+        <Text style={[styles.kicker, { color: c.textSecondary }]}>HABITUDES</Text>
+        {habits.length ? (
+          <Text style={[styles.count, { color: count === habits.length ? c.accent : c.text }]} accessibilityLabel={`${count} sur ${habits.length} cochées`}>
+            {`${count}/${habits.length}`}
+          </Text>
+        ) : null}
+        <View style={styles.flex} />
+        {habits.length ? <TextButton label="Gérer" onPress={onManage} accessibilityLabel="Gérer les habitudes" /> : null}
+      </View>
       {habits.length === 0 ? <Muted>Ajoute ta première habitude pour commencer le suivi.</Muted> : null}
       <View style={styles.wrap}>
         {habits.map((h) => {
@@ -59,6 +54,7 @@ export function HabitsCard({
               onPress={() => onToggle(h.id, !on)}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: on }}
+              aria-checked={on}
               accessibilityLabel={`${h.name}${st ? `, série de ${plural(st, 'jour')}` : ''}${isLate ? ', pas faite depuis 2 jours' : ''}`}
               style={({ pressed }) => [
                 styles.pill,
@@ -80,17 +76,19 @@ export function HabitsCard({
           <Text style={[styles.name, { color: c.textSecondary }]}>+ Habitude</Text>
         </Pressable>
       </View>
-    </Card>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  summary: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.two + 2 },
-  summaryLabel: { fontSize: 13 },
-  summaryText: { fontSize: 15, fontWeight: '600' },
+  section: { gap: Spacing.two },
+  head: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.two },
+  kicker: { fontSize: 11, fontWeight: '600', letterSpacing: 1.4 },
+  count: { fontFamily: Display.semibold, fontSize: 14, fontVariant: ['tabular-nums'] },
+  flex: { flex: 1 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   // Un nom très long passe sur deux lignes au lieu de sortir de la carte.
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9, maxWidth: '100%' },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, maxWidth: '100%' },
   add: { borderStyle: 'dashed' },
   name: { fontSize: 14, fontWeight: '500', flexShrink: 1 },
   streak: { fontSize: 12, opacity: 0.8 },

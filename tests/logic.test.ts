@@ -424,23 +424,6 @@ t("créneau en cours / ensuite", () => {
   assert.equal(L.currentOrNext([], "10:00"), null);
 });
 
-t("sections repliées de l'onglet Aujourd'hui", () => {
-  const am = L.todayFolds("2026-11-25", "2026-11-25", 8, false);
-  assert.deepEqual(am.folds, ["sleep", "morning", "habits", "notes", "evening"]);
-  assert.equal(am.open, null); // le matin, rien d'ouvert d'office
-  const pm = L.todayFolds("2026-11-25", "2026-11-25", 17, false);
-  assert.equal(pm.folds[0], "evening"); // après 17 h, le soir passe devant…
-  assert.equal(pm.open, null); // … sans s'ouvrir avant 21 h
-  assert.equal(L.todayFolds("2026-11-25", "2026-11-25", 20, false).open, null);
-  assert.equal(L.todayFolds("2026-11-25", "2026-11-25", 21, false).open, "evening"); // à 21 h, il s'ouvre tant qu'il n'est pas rempli
-  assert.equal(L.todayFolds("2026-11-25", "2026-11-25", 21, true).open, null);
-  const past = L.todayFolds("2026-11-24", "2026-11-25", 8, false);
-  assert.equal(past.folds[0], "evening");
-  assert.equal(past.open, null); // jour passé : pas d'ouverture d'office
-  assert.deepEqual(L.todayFolds("2026-11-26", "2026-11-25", 20, false).folds, ["habits"]); // jour à venir
-  for (const l of [am, pm, past]) assert.equal(new Set(l.folds).size, l.folds.length); // chaque section une seule fois
-});
-
 t("jour noté dans le journal", () => {
   const d = empty();
   assert.equal(L.isDayNoted(d, "2026-11-25"), false);
@@ -683,23 +666,6 @@ t("créneau en cours / ensuite", () => {
   assert.deepEqual(L.currentOrNext(slots, "11:00"), { slot: slots[0], current: false }); // fin exclue
   assert.equal(L.currentOrNext(slots, "16:30"), null); // le seul restant est déjà fait
   assert.equal(L.currentOrNext([], "10:00"), null);
-});
-
-t("sections repliées de l'onglet Aujourd'hui", () => {
-  const am = L.todayFolds("2026-11-25", "2026-11-25", 8, false);
-  assert.deepEqual(am.folds, ["sleep", "morning", "habits", "notes", "evening"]);
-  assert.equal(am.open, null); // le matin, rien d'ouvert d'office
-  const pm = L.todayFolds("2026-11-25", "2026-11-25", 17, false);
-  assert.equal(pm.folds[0], "evening"); // après 17 h, le soir passe devant…
-  assert.equal(pm.open, null); // … sans s'ouvrir avant 21 h
-  assert.equal(L.todayFolds("2026-11-25", "2026-11-25", 20, false).open, null);
-  assert.equal(L.todayFolds("2026-11-25", "2026-11-25", 21, false).open, "evening"); // à 21 h, il s'ouvre tant qu'il n'est pas rempli
-  assert.equal(L.todayFolds("2026-11-25", "2026-11-25", 21, true).open, null);
-  const past = L.todayFolds("2026-11-24", "2026-11-25", 8, false);
-  assert.equal(past.folds[0], "evening");
-  assert.equal(past.open, null); // jour passé : pas d'ouverture d'office
-  assert.deepEqual(L.todayFolds("2026-11-26", "2026-11-25", 20, false).folds, ["habits"]); // jour à venir
-  for (const l of [am, pm, past]) assert.equal(new Set(l.folds).size, l.folds.length); // chaque section une seule fois
 });
 
 t("jour noté dans le journal", () => {
@@ -981,6 +947,51 @@ t("Volt : charge de la routine, puis de la journée", () => {
   assert.equal(L.voltState([item("sleep", true)], [], "09:00").percent, 100);
   // Les blocs retirés ne comptent pas.
   assert.equal(L.voltState([], [s("x", "08:00", "09:00", true), { ...s("y", "10:00", "11:00"), skipped: true }], "09:30").percent, 100);
+});
+
+t("Volt : habitudes comptées dans la charge, journal du soir à 21:00", () => {
+  const s = (id: string, start: string, done = false) => ({ id, date: "2026-12-03", start, end: start.replace(/^(\d\d)/, (h) => String(Number(h) + 1).padStart(2, "0")), title: id, habitId: null, ruleId: null, done });
+  const slots = [s("a", "08:00", true), s("b", "10:00")];
+  // 1 bloc sur 2 + 2 habitudes sur 3 : 3 sur 5 = 60 %.
+  let v = L.voltState([], slots, "10:30", { habitsDone: 2, habitsTotal: 3 });
+  assert.equal(v.percent, 60);
+  assert.equal(v.message, "Blocs faits : 1/2."); // le message parle toujours des blocs
+  assert.equal(v.next?.kind === "slot" && v.next.slot.id, "b");
+  // Sans habitude : les blocs seuls, comme avant.
+  assert.equal(L.voltState([], slots, "10:30", { habitsDone: 0, habitsTotal: 0 }).percent, 50);
+  // Habitudes seules (aucun bloc).
+  v = L.voltState([], [], "09:00", { habitsDone: 1, habitsTotal: 4 });
+  assert.deepEqual([v.percent, v.next?.kind], [25, "add"]);
+  // Valeurs incohérentes bornées : jamais plus de 100 %.
+  assert.equal(L.voltState([], [s("x", "08:00", true)], "09:00", { habitsDone: 9, habitsTotal: 1 }).percent, 100);
+  // À 21:00, journal pas écrit : Volt le propose avant le bloc restant, et même quand tout est fait.
+  v = L.voltState([], slots, "21:00", { eveningDue: true });
+  assert.deepEqual([v.next?.kind, v.next?.label], ["journal", "Journal du soir"]);
+  assert.equal(L.voltState([], slots.map((x) => ({ ...x, done: true })), "21:30", { eveningDue: true }).next?.kind, "journal");
+  assert.equal(L.voltState([], [], "21:30", { eveningDue: true }).next?.kind, "journal");
+  // La routine du matin pas faite garde la main (le check-in s'impose).
+  assert.equal(L.voltState([{ key: "sleep", label: "Nuit notée", done: false }], slots, "21:30", { eveningDue: true }).phase, "routine");
+  // Journal dû : aujourd'hui, à partir de 21:00, pas encore écrit.
+  assert.equal(L.isEveningDue("2026-12-03", "2026-12-03", "20:59", false), false);
+  assert.equal(L.isEveningDue("2026-12-03", "2026-12-03", "21:00", false), true);
+  assert.equal(L.isEveningDue("2026-12-03", "2026-12-03", "23:10", true), false);
+  assert.equal(L.isEveningDue("2026-12-02", "2026-12-03", "22:00", false), false);
+});
+
+t("frise du jour : check-in au réveil, blocs, journal du soir", () => {
+  const s = (id: string, start: string, untimed = false) => ({ id, date: "2026-12-03", start, end: start, title: id, habitId: null, ruleId: null, done: false, untimed });
+  const order = (f: ReturnType<typeof L.dayFlow>) => f.map((i) => (i.kind === "slot" ? i.slot.id : `${i.kind}@${i.time}`));
+  const slots = [s("c", "14:00"), s("a", "04:00"), s("j", "", true), s("late", "22:15"), s("nine", "21:00")];
+  // Check-in toujours en premier (même avant un bloc plus matinal), journal à 21:00 entre les blocs, blocs sans heure exclus.
+  assert.deepEqual(order(L.dayFlow(slots, "05:30", "2026-12-03", "2026-12-03")), ["checkin@05:30", "a", "c", "nine", "journal@21:00", "late"]);
+  // Journée vide : check-in et journal seulement.
+  assert.deepEqual(order(L.dayFlow([], "07:00", "2026-12-03", "2026-12-03")), ["checkin@07:00", "journal@21:00"]);
+  // Jour passé : même frise ; jour à venir : les blocs seuls.
+  assert.equal(L.dayFlow([], "07:00", "2026-12-01", "2026-12-03").length, 2);
+  assert.deepEqual(order(L.dayFlow(slots, "07:00", "2026-12-05", "2026-12-03")), ["a", "c", "nine", "late"]);
+  // Résumé du check-in.
+  assert.equal(L.checkInSummary("7 h 30", "Bien"), "nuit 7 h 30 · bien");
+  assert.equal(L.checkInSummary(null, null), "nuit à noter · humeur à noter");
 });
 
 t("arc de la journée : du réveil au coucher", () => {

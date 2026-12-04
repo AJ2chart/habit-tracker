@@ -5,39 +5,45 @@ import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { DayArc } from '@/logic';
 
-const H = 84;
-const DOTS = 31;
-const TOP = 14;
+/** Hauteur de la courbe ; avec les heures en dessous, l'arc tient dans 70 px environ. */
+const H = 50;
+const DOTS = 41;
+const TOP = 10;
+const SUN = 16;
+/** Largeur réservée à l'heure actuelle sous le soleil */
+const NOW_W = 52;
 
 /**
- * Arc de la journée, du réveil au coucher, avec un éclair jaune à l'heure actuelle.
+ * Arc aplati de la journée, du réveil au coucher, en pointillés, avec un soleil lumineux à l'heure actuelle.
  * Dessiné avec des points (pas de bibliothèque de dessin native) le long d'une courbe.
+ * En dessous : réveil à gauche, heure actuelle sous le soleil, coucher à droite.
  */
 export function DayArcView({ arc, now }: { arc: DayArc; now: string }) {
   const c = useTheme();
   const [w, setW] = useState(0);
-  const pad = 12;
-  const y0 = H - 8;
+  const [wakeW, setWakeW] = useState(0);
+  const [bedW, setBedW] = useState(0);
+  const pad = SUN / 2 + 2;
+  const y0 = H - 4;
   const cy = 2 * TOP - y0; // sommet de la courbe à TOP
   const at = (t: number) => ({
     x: (1 - t) * (1 - t) * pad + 2 * (1 - t) * t * (w / 2) + t * t * (w - pad),
     y: (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * cy + t * t * y0,
   });
-  const bolt = at(arc.progress);
+  const sun = at(arc.progress);
   const percent = Math.round(arc.progress * 100);
+  // L'heure actuelle suit le soleil, bornée entre les libellés du réveil et du coucher (jamais par-dessus).
+  const nowLeft = Math.max(wakeW, Math.min(w - bedW - NOW_W, sun.x - NOW_W / 2));
 
   return (
-    <View
-      accessible
-      accessibilityLabel={`Journée avancée à ${percent} %, du réveil à ${arc.wake} au coucher à ${arc.bed}`}
-      style={styles.wrap}>
+    <View accessible accessibilityLabel={`Journée avancée à ${percent} %, du réveil à ${arc.wake} au coucher à ${arc.bed}`} style={styles.wrap}>
       <View style={styles.curve} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
         {w
           ? Array.from({ length: DOTS }, (_, i) => {
               const t = i / (DOTS - 1);
               const p = at(t);
               const lit = t <= arc.progress;
-              const size = lit ? 5 : 3;
+              const size = lit ? 4 : 3;
               return (
                 <View
                   key={i}
@@ -46,33 +52,32 @@ export function DayArcView({ arc, now }: { arc: DayArc; now: string }) {
               );
             })
           : null}
-        {w ? (
-          <View style={[styles.bolt, { left: bolt.x - 13, top: bolt.y - 13, backgroundColor: c.accent, boxShadow: `0 0 14px ${c.accent}` }]}>
-            <Text style={[styles.boltGlyph, { color: c.onAccent }]}>ϟ</Text>
-          </View>
-        ) : null}
+        {w ? <View style={[styles.sun, { left: sun.x - SUN / 2, top: sun.y - SUN / 2, backgroundColor: c.accent, boxShadow: `0 0 12px 3px ${c.accent}` }]} /> : null}
       </View>
       <View style={styles.labels}>
-        <Text style={[styles.label, { color: c.textSecondary }]}>
+        <Text style={[styles.label, { color: c.textSecondary }]} onLayout={(e) => setWakeW(e.nativeEvent.layout.width)}>
           <Text style={[styles.time, { color: c.text }]}>{arc.wake}</Text> réveil
         </Text>
-        <Text style={[styles.time, styles.now, { color: c.accent }]}>{now}</Text>
-        <Text style={[styles.label, { color: c.textSecondary }]}>
+        <Text style={[styles.label, { color: c.textSecondary }]} onLayout={(e) => setBedW(e.nativeEvent.layout.width)}>
           coucher <Text style={[styles.time, { color: c.text }]}>{arc.bed}</Text>
         </Text>
+        {w && wakeW && bedW ? (
+          <Text style={[styles.time, styles.now, { color: c.accent, left: nowLeft }]} accessibilityLabel={`Maintenant ${now}`}>
+            {now}
+          </Text>
+        ) : null}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 6 },
+  wrap: { gap: 2 },
   curve: { height: H, width: '100%' },
   dot: { position: 'absolute' },
-  bolt: { position: 'absolute', width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  boltGlyph: { fontSize: 17, lineHeight: 20, fontWeight: '700' },
-  labels: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  sun: { position: 'absolute', width: SUN, height: SUN, borderRadius: SUN / 2 },
+  labels: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', height: 18 },
   label: { fontSize: 12 },
   time: { fontFamily: Display.medium, fontSize: 13, fontVariant: ['tabular-nums'] },
-  now: { fontSize: 15, fontFamily: Display.semibold },
+  now: { position: 'absolute', top: 0, width: NOW_W, textAlign: 'center', fontFamily: Display.semibold, fontSize: 14, lineHeight: 18 },
 });

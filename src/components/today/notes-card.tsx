@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Card } from '@/components/ui';
+import { Card, Sheet } from '@/components/ui';
 import { Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { DayNote } from '@/logic';
@@ -15,8 +15,11 @@ export function NotesCard({
   onAdd,
   onUpdate,
   onDelete,
+  autoFocus,
 }: {
   notes: DayNote[];
+  /** Ouvre le clavier sur « Nouvelle note » (bouton flottant « + Note ») */
+  autoFocus?: boolean;
   onAdd: (text: string) => void;
   onUpdate: (id: string, text: string) => void;
   onDelete: (id: string) => void;
@@ -41,7 +44,7 @@ export function NotesCard({
   };
 
   return (
-    <Card title="Notes du jour">
+    <Card>
       {notes.map((n) => (
         <View key={n.id} style={styles.note}>
           <Text style={[styles.time, { color: c.textSecondary }]}>{n.time}</Text>
@@ -75,6 +78,7 @@ export function NotesCard({
       <View style={styles.addRow}>
         <TextInput
           value={draft}
+          autoFocus={autoFocus}
           onChangeText={setDraft}
           onSubmitEditing={add}
           returnKeyType="done"
@@ -97,6 +101,20 @@ export function NotesCard({
         </Pressable>
       </View>
     </Card>
+  );
+}
+
+/** Feuille des notes du jour : bouton flottant « + Note » (clavier ouvert) ou ligne « N notes aujourd'hui ». */
+export function NotesSheet({
+  visible,
+  onClose,
+  focusNew,
+  ...props
+}: Omit<Parameters<typeof NotesCard>[0], 'autoFocus'> & { visible: boolean; onClose: () => void; focusNew: boolean }) {
+  return (
+    <Sheet visible={visible} onClose={onClose} title="Notes du jour">
+      <NotesCard {...props} autoFocus={focusNew} />
+    </Sheet>
   );
 }
 

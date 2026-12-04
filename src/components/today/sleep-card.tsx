@@ -23,8 +23,11 @@ export function SleepCard({
   previous,
   onSave,
   onDelete,
+  startEditing,
 }: {
   day: string;
+  /** Ouverte directement en modification (lien « Modifier » du check-in) */
+  startEditing?: boolean;
   isToday: boolean;
   entry: SleepEntry | undefined;
   /** Dernière nuit notée avant ce jour : ses heures sont proposées par défaut. */
@@ -33,14 +36,14 @@ export function SleepCard({
   onDelete: () => void;
 }) {
   const c = useTheme();
-  const [editing, setEditing] = useState(!entry);
+  const [editing, setEditing] = useState(!entry || !!startEditing);
   const [bed, setBed] = useState(entry?.bed ?? previous?.bed ?? '23:00');
   const [wake, setWake] = useState(entry?.wake ?? previous?.wake ?? '07:00');
   const [quality, setQuality] = useState<number | null>(entry?.quality ?? null);
   const [awakenings, setAwakenings] = useState<number | null>(entry?.awakenings ?? null);
 
   useOnChange(`${day}|${!!entry}`, () => {
-    setEditing(!entry);
+    setEditing(!entry || !!startEditing);
     setBed(entry?.bed ?? previous?.bed ?? '23:00');
     setWake(entry?.wake ?? previous?.wake ?? '07:00');
     setQuality(entry?.quality ?? null);

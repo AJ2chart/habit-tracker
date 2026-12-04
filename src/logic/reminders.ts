@@ -216,25 +216,6 @@ export function plannedMorning(data: Data, m: MorningSettings, now: Date, days =
   return out;
 }
 
-// ——— Onglet Aujourd'hui ———
-
-export type TodayFold = 'sleep' | 'morning' | 'habits' | 'notes' | 'evening';
-
-/** Heure à partir de laquelle la section « Ce soir » s'ouvre toute seule (si elle n'est pas remplie). */
-export const EVENING_OPEN_HOUR = 21;
-
-/**
- * Sections repliées de « Ma journée », sous le planning. Avant 17 h, la journée commence par le matin ;
- * après 17 h (et pour un jour passé), le soir passe devant. Aujourd'hui à partir de 21 h, le soir s'ouvre
- * tout seul tant qu'il n'est pas rempli. Un jour à venir n'a que les habitudes.
- */
-export function todayFolds(day: DayKey, today: DayKey, hour: number, eveningFilled: boolean): { folds: TodayFold[]; open: TodayFold | null } {
-  if (day > today) return { folds: ['habits'], open: null };
-  const evening = day < today || hour >= 17;
-  const folds: TodayFold[] = evening ? ['evening', 'habits', 'notes', 'sleep', 'morning'] : ['sleep', 'morning', 'habits', 'notes', 'evening'];
-  return { folds, open: day === today && hour >= EVENING_OPEN_HOUR && !eveningFilled ? 'evening' : null };
-}
-
 /** Jour qui a quelque chose dans le journal : soir, matin ou notes rapides. */
 export const isDayNoted = (data: Data, k: DayKey) =>
   (!!data.journal[k] && (!!data.journal[k].text || data.journal[k].mood !== null)) ||

@@ -1,19 +1,20 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BlockSheet } from '@/components/today/block-sheet';
+import { CheckInCard } from '@/components/today/check-in-card';
 import { DayArcView } from '@/components/today/day-arc';
 import { Fold } from '@/components/today/fold';
 import { HabitsCard } from '@/components/today/habits-card';
 import { EveningMoodCard, MorningMoodCard } from '@/components/today/journal-card';
-import { NotesCard } from '@/components/today/notes-card';
+import { NotesSheet } from '@/components/today/notes-card';
 import { AddHabitSheet, ManageHabitsSheet, SlotDetailSheet } from '@/components/today/sheets';
 import { SleepCard } from '@/components/today/sleep-card';
-import { DayList, Timeline, type RemoveMode } from '@/components/today/timeline';
+import { DayList, Timeline, type FixedRow, type RemoveMode } from '@/components/today/timeline';
 import { VoltCard } from '@/components/today/volt-card';
-import { IconButton, Muted, Screen, TextButton, type ScreenScroll } from '@/components/ui';
-import { Display, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
+import { Button, IconButton, Muted, Screen, TextButton, type ScreenScroll } from '@/components/ui';
+import { BottomTabInset, Display, EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
 import {
   addHabit,
   addMeasureType,
@@ -39,32 +40,37 @@ import {
 } from '@/db/actions';
 import { loadSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
+import { useKeyboardHeight } from '@/hooks/use-keyboard';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
 import { requestReminderPermission } from '@/notifications/reminders';
 import {
   addDays,
+  checkInSummary,
   currentOrNext,
   dayArc,
+  dayFlow,
   formatDuration,
   fromKey,
   greeting,
   isChallengeEnded,
+  isChecked,
+  isEveningDue,
   mondayOf,
   morningChecklist,
   opensSession,
   nowHM,
   parseMorningSettings,
+  plural,
   sameDayLastYear,
   sleepMinutes,
   sortSlots,
   suggestTags,
-  todayFolds,
   voltState,
+  type MorningItem,
   type NewBlock,
   type RecurringRule,
   type Slot,
-  type TodayFold,
   type VoltNext,
 } from '@/logic';
 
@@ -72,20 +78,32 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const shortDate = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' });
 const longDate = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 
+/** Lignes dépliables d'Aujourd'hui : check-in et journal dans la frise, « Il y a un an » en bas. */
+type OpenRow = 'checkin' | 'journal' | 'lastYear';
+
 export default function TodayScreen() {
   const c = useTheme();
   const { db, data, today, reload } = useAppData();
   const scrollRef = useRef<ScreenScroll>(null);
+  const keyboard = useKeyboardHeight();
   const [picked, setPicked] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [addingHabit, setAddingHabit] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [managing, setManaging] = useState(false);
   const [editingRule, setEditingRule] = useState<RecurringRule | null>(null);
-  /** Sections de « Ma journée » ouvertes ou fermées à la main (sinon : ouverture d'office) */
-  const [folds, setFolds] = useState<Partial<Record<TodayFold | 'lastYear', boolean>>>({});
-  const foldsY = useRef<Record<string, number>>({});
+  const [open, setOpen] = useState<Partial<Record<OpenRow, boolean>>>({});
+  /** Check-in déplié en modification (lien « Modifier ») */
+  const [checkInEditing, setCheckInEditing] = useState(false);
+  /** Étape du check-in gardée à l'écran (humeur en cours de saisie, pastille touchée) */
+  const [pin, setPin] = useState<string | null>(null);
+  /** « Annuler la validation » proposé après un toucher sur l'icône ✓ du planning */
+  const [planMenu, setPlanMenu] = useState(false);
+  /** Feuille des notes : ouverte par « + Note » (clavier sur la nouvelle note) ou par la ligne du bas */
+  const [notesOpen, setNotesOpen] = useState<'new' | 'list' | null>(null);
   const sectionY = useRef(0);
+  const flowY = useRef(0);
+  const journalY = useRef(0);
   const [settings, setSettings] = useState<Record<string, string>>({});
   useEffect(() => {
     void loadSettings(db).then(setSettings);
@@ -105,7 +123,12 @@ export default function TodayScreen() {
 
   const day = picked ?? today;
   const isToday = day === today;
-  useOnChange(day, () => setFolds({}));
+  useOnChange(day, () => {
+    setOpen({});
+    setCheckInEditing(false);
+    setPin(null);
+    setPlanMenu(false);
+  });
 
   // Crée les occurrences des blocs répétés du jour affiché, puis recharge.
   useEffect(() => {
@@ -133,39 +156,52 @@ export default function TodayScreen() {
   const untimed = slots.filter((s) => s.untimed);
   const detail: Slot | null = detailId ? slots.find((s) => s.id === detailId) ?? null : null;
 
+  const sleep = data.sleep[day];
+  const morningEntry = data.morning[day];
+  const evening = data.journal[day];
+  const eveningWritten = !!evening && (evening.mood != null || !!evening.text.trim());
+  const activeHabits = data.habits.filter((h) => !h.archived);
+  const checked = activeHabits.filter((h) => isChecked(data, day, h.id)).length;
+  const notes = data.notes[day] ?? [];
+  const lyKey = sameDayLastYear(day);
+  const lastYear = data.journal[lyKey];
+  const tags = suggestTags(data);
+
   const morning = parseMorningSettings(settings);
-  const routine = isToday && morning.enabled ? morningChecklist(data, day, morning) : [];
-  const volt = voltState(routine, slots, now);
+  const steps = morning.enabled ? morningChecklist(data, day, morning) : [];
+  const routine = isToday ? steps : [];
+  const volt = voltState(routine, slots, now, { habitsDone: checked, habitsTotal: activeHabits.length, eveningDue: isEveningDue(day, today, now, eveningWritten) });
   const arc = dayArc(data, day, now, morning);
   const current = isToday ? currentOrNext(slots, now) : null;
+  const flow = dayFlow(timed, arc.wake, day, today);
+
+  // Check-in du matin pas fait : il prend la place de Volt (l'étape en cours de saisie reste affichée jusqu'à « Terminé »).
+  const pinned = pin ? routine.find((i) => i.key === pin) : undefined;
+  const activeStep = pinned ?? routine.find((i) => !i.done);
+  const showCheckIn = isToday && !!activeStep && (volt.phase === 'routine' || !!pinned);
+  const checkInDone = steps.length ? steps.every((i) => i.done) : !!sleep && morningEntry?.mood != null;
 
   // Challenge terminé depuis moins de 14 jours, dont le bilan n'a pas encore été ouvert.
   const endedChallenges = isToday
     ? data.goals.filter((g) => isChallengeEnded(g, today) && g.endDate! >= addDays(today, -14) && !settings[`challenge_${g.id}`])
     : [];
   const showReview = isToday && fromKey(today).getDay() === 0 && !data.reviews[mondayOf(today)]?.change;
-  const canValidate = (morning.steps.includes('plan') && day >= today) || !!data.plans[day];
+  const validated = !!data.plans[day];
+  const canValidate = (morning.steps.includes('plan') && day >= today) || validated;
 
-  const layout = todayFolds(day, today, new Date().getHours(), !!data.journal[day]);
-  const isOpen = (k: TodayFold | 'lastYear') => folds[k] ?? layout.open === k;
-  const toggle = (k: TodayFold | 'lastYear') => setFolds({ ...folds, [k]: !isOpen(k) });
-  const openAndShow = (k: TodayFold) => {
-    setFolds({ ...folds, [k]: true });
-    // Laisse la section s'ouvrir, puis défile jusqu'à elle.
-    setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, sectionY.current + (foldsY.current[k] ?? 0) - Spacing.three), animated: true }), 80);
+  const toggle = (k: OpenRow) => setOpen({ ...open, [k]: !open[k] });
+  const openJournal = () => {
+    setOpen({ ...open, journal: true });
+    // Laisse la ligne se déplier, puis défile jusqu'à elle.
+    setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, sectionY.current + flowY.current + journalY.current - Spacing.three), animated: true }), 80);
   };
 
   const onGo = (next: VoltNext) => {
     if (next.kind === 'add') return setAdding(true);
-    if (next.kind === 'slot') {
-      if (opensSession(next.slot)) return router.navigate({ pathname: '/seance', params: { slot: next.slot.id } });
-      return void run(() => setSlotDone(db, next.slot, true));
-    }
-    const item = next.item;
-    if (item.habitId && item.durationMin) return router.navigate({ pathname: '/meditation', params: { habit: item.habitId } });
-    if (item.habitId) return void run(() => setHabitChecked(db, day, item.habitId!, true));
-    if (item.key === 'plan') return void run(() => setPlanValidated(db, day, true));
-    openAndShow(item.key === 'sleep' ? 'sleep' : 'morning');
+    if (next.kind === 'journal') return openJournal();
+    if (next.kind === 'step') return setPin(next.item.key);
+    if (opensSession(next.slot)) return router.navigate({ pathname: '/seance', params: { slot: next.slot.id } });
+    return void run(() => setSlotDone(db, next.slot, true));
   };
 
   const remove = (s: Slot, mode: RemoveMode) =>
@@ -191,115 +227,168 @@ export default function TodayScreen() {
       setAdding(false);
     });
 
-  // ——— Résumés des sections repliées ———
-  const sleep = data.sleep[day];
-  const activeHabits = data.habits.filter((h) => !h.archived);
-  const checked = activeHabits.filter((h) => (data.checks[day] ?? []).includes(h.id)).length;
-  const notes = data.notes[day] ?? [];
-  const evening = data.journal[day];
-  const lyKey = sameDayLastYear(day);
-  const lastYear = data.journal[lyKey];
-  const tags = suggestTags(data);
-  const moodText = (m: number | null | undefined, empty: string) => (m != null ? MoodLabels[m] : empty);
+  // ——— Cartes de saisie (check-in en haut, check-in et journal dépliés dans la frise) ———
+  const previousSleep = Object.keys(data.sleep).filter((k) => k < day).sort().map((k) => data.sleep[k]).pop();
+  const sleepCard = (startEditing: boolean, after?: () => void) => (
+    <SleepCard
+      day={day}
+      isToday={isToday}
+      entry={sleep}
+      previous={previousSleep}
+      startEditing={startEditing}
+      onSave={(n) => {
+        after?.();
+        void run(() => saveSleep(db, { date: day, ...n }));
+      }}
+      onDelete={() => run(() => deleteSleep(db, day))}
+    />
+  );
+  const morningCard = (startEditing: boolean, pinWhileTyping: boolean) => (
+    <MorningMoodCard
+      key={`${day}-${startEditing}`}
+      day={day}
+      entry={morningEntry}
+      questions={morning.questions}
+      tags={tags}
+      startEditing={startEditing}
+      onSave={(e) => {
+        // Humeur choisie depuis le check-in : l'étape reste affichée pour répondre aux questions, jusqu'à « Terminé ».
+        if (pinWhileTyping) setPin('journal');
+        void run(() => saveMorning(db, day, e));
+      }}
+      onDone={pinWhileTyping ? () => setPin(null) : undefined}
+    />
+  );
 
-  const foldViews: Record<TodayFold, { title: string; summary: string; body: ReactNode }> = {
-    sleep: {
-      title: 'Nuit',
-      summary: sleep ? `${sleep.bed} → ${sleep.wake} · ${formatDuration(sleepMinutes(sleep.bed, sleep.wake))}` : 'À noter',
-      body: (
-        <SleepCard
-          day={day}
-          isToday={isToday}
-          entry={sleep}
-          previous={Object.keys(data.sleep).filter((k) => k < day).sort().map((k) => data.sleep[k]).pop()}
-          onSave={(n) => run(() => saveSleep(db, { date: day, ...n }))}
-          onDelete={() => run(() => deleteSleep(db, day))}
-        />
-      ),
+  const stepBody = (item: MorningItem) => {
+    if (item.key === 'sleep') return sleepCard(false, () => setPin(null));
+    if (item.key === 'journal') return morningCard(false, true);
+    if (item.key === 'plan')
+      return item.done ? (
+        <View style={styles.stepRow}>
+          <Muted style={styles.flex}>Planning validé ✓</Muted>
+          <TextButton label="Annuler" onPress={() => run(() => setPlanValidated(db, day, false))} accessibilityLabel="Annuler la validation du planning" />
+        </View>
+      ) : (
+        <View style={styles.step}>
+          <Text style={[styles.stepTitle, { color: c.text }]}>Ton planning du jour</Text>
+          <Muted>Jette un œil à la frise ci-dessous, ajuste si besoin, puis valide.</Muted>
+          <Button
+            label="Valider le planning"
+            onPress={() => {
+              setPin(null);
+              void run(() => setPlanValidated(db, day, true));
+            }}
+          />
+        </View>
+      );
+    const habitId = item.habitId!;
+    return (
+      <View style={styles.step}>
+        <Text style={[styles.stepTitle, { color: c.text }]} numberOfLines={2}>
+          {item.label}
+        </Text>
+        {item.done ? (
+          <View style={styles.stepRow}>
+            <Muted style={styles.flex}>Fait ✓</Muted>
+            <TextButton label="Décocher" onPress={() => run(() => setHabitChecked(db, day, habitId, false))} accessibilityLabel={`Décocher ${item.label}`} />
+          </View>
+        ) : item.durationMin ? (
+          <Button label={`Go · ${item.durationMin} min`} onPress={() => router.navigate({ pathname: '/meditation', params: { habit: habitId } })} />
+        ) : (
+          <Button
+            label="Fait"
+            onPress={() => {
+              setPin(null);
+              void run(() => setHabitChecked(db, day, habitId, true));
+            }}
+          />
+        )}
+      </View>
+    );
+  };
+
+  const moodLabel = morningEntry?.mood != null ? MoodLabels[morningEntry.mood] : null;
+  const sleepText = sleep ? formatDuration(sleepMinutes(sleep.bed, sleep.wake)) : null;
+  const checkInRow: FixedRow = {
+    title: 'Check-in',
+    detail: checkInSummary(sleepText, moodLabel),
+    done: checkInDone,
+    open: !!open.checkin,
+    onToggle: () => {
+      toggle('checkin');
+      setCheckInEditing(false);
     },
-    morning: {
-      title: 'Ce matin',
-      summary: moodText(data.morning[day]?.mood, 'À remplir'),
-      body: <MorningMoodCard key={day} day={day} entry={data.morning[day]} questions={morning.questions} tags={tags} onSave={(e) => run(() => saveMorning(db, day, e))} />,
-    },
-    habits: {
-      title: 'Habitudes',
-      summary: activeHabits.length ? `${checked}/${activeHabits.length} cochée${checked > 1 ? 's' : ''}` : 'Aucune',
-      body: (
-        <HabitsCard
-          key={day}
-          data={data}
-          day={day}
-          today={today}
-          onToggle={(id, on) => run(() => setHabitChecked(db, day, id, on))}
-          onAdd={() => setAddingHabit(true)}
-          onManage={() => setManaging(true)}
-        />
-      ),
-    },
-    notes: {
-      title: 'Notes',
-      summary: notes.length ? `${notes.length} note${notes.length > 1 ? 's' : ''}` : 'Aucune',
-      body: (
-        <NotesCard
-          notes={notes}
-          onAdd={(text) => run(() => addNote(db, day, nowHM(), text))}
-          onUpdate={(id, text) => run(() => updateNote(db, id, text))}
-          onDelete={(id) => run(() => deleteNote(db, id))}
-        />
-      ),
-    },
-    evening: {
-      title: isToday ? 'Ce soir' : 'Le soir',
-      summary: evening ? moodText(evening.mood, evening.text ? 'Écrit' : 'À écrire') : 'À écrire',
-      body: (
-        <EveningMoodCard
-          key={day}
-          day={day}
-          entry={evening}
-          tags={tags}
-          onSave={(e) => run(() => saveJournal(db, day, e))}
-          morning={data.morning[day]}
-          onPriorityKept={(v) => run(() => saveMorning(db, day, { priorityKept: v }))}
-        />
-      ),
-    },
+    body: checkInEditing ? (
+      <>
+        {sleepCard(true)}
+        {morningCard(true, false)}
+        <View style={{ alignItems: 'flex-start' }}>
+          <TextButton label="Fermer" onPress={() => setCheckInEditing(false)} accessibilityLabel="Fermer la modification du check-in" />
+        </View>
+      </>
+    ) : (
+      <View style={[styles.facts, { borderColor: c.line }]}>
+        <Fact label="Nuit" value={sleep ? `${sleep.bed} → ${sleep.wake} · ${sleepText}` : 'À noter'} />
+        <Fact label="Humeur" value={moodLabel ? `${moodLabel}${morningEntry?.energy != null ? ` · énergie ${EnergyLabels[morningEntry.energy].toLowerCase()}` : ''}` : 'À noter'} />
+        <Fact label="Priorité" value={morningEntry?.note.trim() || 'Pas écrite'} />
+        <View style={{ alignItems: 'flex-start' }}>
+          <TextButton label="Modifier" onPress={() => setCheckInEditing(true)} accessibilityLabel="Modifier le check-in" />
+        </View>
+      </View>
+    ),
+  };
+  const eveningDue = isEveningDue(day, today, now, eveningWritten);
+  const journalRow: FixedRow = {
+    title: 'Journal du soir',
+    detail: eveningWritten ? (evening!.mood != null ? `Fait · ${MoodLabels[evening!.mood].toLowerCase()}` : 'Fait') : 'À écrire',
+    done: eveningWritten,
+    current: eveningDue,
+    open: !!open.journal,
+    onToggle: () => toggle('journal'),
+    body: (
+      <EveningMoodCard
+        key={day}
+        day={day}
+        entry={evening}
+        tags={tags}
+        onSave={(e) => run(() => saveJournal(db, day, e))}
+        morning={morningEntry}
+        onPriorityKept={(v) => run(() => saveMorning(db, day, { priorityKept: v }))}
+      />
+    ),
   };
 
   const dayType = data.daysOff[day] === 'vacances' ? 'Vacances' : data.daysOff[day] ? 'Jour off' : [0, 6].includes(fromKey(day).getDay()) ? 'Week-end' : 'Travail';
-  const meta = [
-    isToday ? capitalize(shortDate(day)) : day < today ? 'Journée passée' : 'À venir',
-    dayType,
-    sleep ? `nuit ${formatDuration(sleepMinutes(sleep.bed, sleep.wake))}` : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const meta = [isToday ? capitalize(shortDate(day)) : day < today ? 'Journée passée' : 'À venir', dayType].join(' · ');
 
+  // En-tête compact (≈ 150 px) : bonjour et réglages, date, puis l'arc aplati de la journée.
   const header = (
     <View style={styles.header}>
       <View style={styles.headerTop}>
-        <View style={styles.metaRow}>
-          <Pressable onPress={() => setPicked(addDays(day, -1))} accessibilityRole="button" accessibilityLabel="Jour précédent" style={styles.chevronHit}>
-            <Text style={[styles.chevron, { color: c.textSecondary }]}>‹</Text>
-          </Pressable>
-          <Text style={[styles.meta, { color: c.textSecondary }]} numberOfLines={1}>
-            {meta}
-          </Text>
-          <Pressable onPress={() => setPicked(addDays(day, 1))} accessibilityRole="button" accessibilityLabel="Jour suivant" style={styles.chevronHit}>
-            <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
-          </Pressable>
-        </View>
+        <Text style={[styles.hello, { color: c.text }]} numberOfLines={2}>
+          {isToday ? greeting(settings.first_name) : capitalize(longDate(day))}
+          <Text style={{ color: c.accent }}>.</Text>
+        </Text>
         <IconButton label="Réglages" glyph={'⚙︎'} onPress={() => router.navigate('/reglages')} />
       </View>
-      <Text style={[styles.hello, { color: c.text }]} numberOfLines={2}>
-        {isToday ? greeting(settings.first_name) : capitalize(longDate(day))}
-        <Text style={{ color: c.accent }}>.</Text>
-      </Text>
+      <View style={styles.metaRow}>
+        <Pressable onPress={() => setPicked(addDays(day, -1))} hitSlop={8} accessibilityRole="button" accessibilityLabel="Jour précédent" style={styles.chevronHit}>
+          <Text style={[styles.chevron, { color: c.textSecondary }]}>‹</Text>
+        </Pressable>
+        <Text style={[styles.meta, { color: c.textSecondary }]} numberOfLines={1}>
+          {meta}
+        </Text>
+        <Pressable onPress={() => setPicked(addDays(day, 1))} hitSlop={8} accessibilityRole="button" accessibilityLabel="Jour suivant" style={styles.chevronHit}>
+          <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
+        </Pressable>
+      </View>
+      {isToday ? <DayArcView arc={arc} now={now} /> : null}
     </View>
   );
 
   return (
-    <>
+    <View style={styles.flex}>
       <Screen header={header} scrollRef={scrollRef}>
         {!isToday ? (
           <View style={{ alignItems: 'flex-start' }}>
@@ -324,31 +413,60 @@ export default function TodayScreen() {
           </View>
         ) : null}
 
-        {isToday ? <DayArcView arc={arc} now={now} /> : null}
-        {isToday ? <VoltCard volt={volt} onGo={onGo} /> : null}
+        {showCheckIn ? (
+          <CheckInCard items={routine} percent={volt.phase === 'routine' ? volt.percent : 100} active={activeStep} onPick={setPin}>
+            {stepBody(activeStep!)}
+          </CheckInCard>
+        ) : isToday ? (
+          <VoltCard volt={volt} now={now} onGo={onGo} />
+        ) : null}
 
-        <View style={styles.section}>
+        <View style={styles.section} onLayout={(e) => (sectionY.current = e.nativeEvent.layout.y)}>
           <View style={styles.sectionHead}>
-            <Text style={[styles.kicker, { color: c.textSecondary }]}>PLANNING DU JOUR</Text>
+            <View style={styles.titleRow}>
+              <Text style={[styles.kicker, { color: c.textSecondary }]}>PLANNING DU JOUR</Text>
+              {canValidate ? (
+                <Pressable
+                  onPress={() => (validated ? setPlanMenu(!planMenu) : run(() => setPlanValidated(db, day, true)))}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={validated ? 'Planning validé' : 'Planning à valider'}
+                  style={({ pressed }) => [styles.validIcon, { borderColor: validated ? c.accent : c.faint, backgroundColor: validated ? c.accent : 'transparent' }, pressed && { opacity: 0.6 }]}>
+                  <Text style={[styles.validMark, { color: validated ? c.onAccent : c.textSecondary }]}>✓</Text>
+                </Pressable>
+              ) : null}
+            </View>
             <TextButton label="+ Ajouter" onPress={() => setAdding(true)} accessibilityLabel="Ajouter un bloc" />
           </View>
-          {timed.length ? (
-            <Timeline slots={timed} currentId={current?.slot.id ?? null} data={data} onToggle={(s) => run(() => setSlotDone(db, s, !s.done))} onOpen={(s) => setDetailId(s.id)} onRemove={remove} />
-          ) : (
-            <Muted>{untimed.length ? 'Rien à heure fixe.' : 'Rien de prévu. Ajoute un bloc, avec ou sans heure.'}</Muted>
-          )}
-          {canValidate ? (
-            data.plans[day] ? (
-              <View style={styles.validated}>
-                <Muted>Planning validé ✓</Muted>
-                <TextButton label="Annuler" onPress={() => run(() => setPlanValidated(db, day, false))} accessibilityLabel="Annuler la validation du planning" />
-              </View>
-            ) : (
-              <View style={{ alignItems: 'flex-start' }}>
-                <TextButton label="Valider le planning" onPress={() => run(() => setPlanValidated(db, day, true))} />
-              </View>
-            )
+          {planMenu && validated ? (
+            <View style={styles.stepRow}>
+              <Muted style={styles.flex}>Planning validé.</Muted>
+              <TextButton
+                label="Annuler la validation"
+                onPress={() => {
+                  setPlanMenu(false);
+                  void run(() => setPlanValidated(db, day, false));
+                }}
+                accessibilityLabel="Annuler la validation du planning"
+              />
+            </View>
           ) : null}
+          {flow.length ? (
+            <View onLayout={(e) => (flowY.current = e.nativeEvent.layout.y)}>
+              <Timeline
+                items={flow}
+                currentId={current?.slot.id ?? null}
+                data={data}
+                checkIn={checkInRow}
+                evening={journalRow}
+                onJournalLayout={(y) => (journalY.current = y)}
+                onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
+                onOpen={(s) => setDetailId(s.id)}
+                onRemove={remove}
+              />
+            </View>
+          ) : null}
+          {!timed.length ? <Muted>{untimed.length ? 'Rien à heure fixe.' : 'Rien de prévu. Ajoute un bloc, avec ou sans heure.'}</Muted> : null}
         </View>
 
         {untimed.length ? (
@@ -358,36 +476,58 @@ export default function TodayScreen() {
           </View>
         ) : null}
 
-        <View style={styles.section} onLayout={(e) => (sectionY.current = e.nativeEvent.layout.y)}>
-          <Text style={[styles.kicker, { color: c.textSecondary }]}>MA JOURNÉE</Text>
-          <View>
-            {layout.folds.map((k) => (
-              <Fold
-                key={k}
-                title={foldViews[k].title}
-                summary={foldViews[k].summary}
-                open={isOpen(k)}
-                onToggle={() => toggle(k)}
-                onLayout={(e) => (foldsY.current[k] = e.nativeEvent.layout.y)}>
-                {foldViews[k].body}
-              </Fold>
-            ))}
-            {lastYear && (lastYear.text || lastYear.mood !== null) ? (
-              <Fold
-                title="Il y a un an"
-                summary={fromKey(lyKey).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })}
-                open={isOpen('lastYear')}
-                onToggle={() => toggle('lastYear')}>
-                <Pressable style={styles.lastYear} onPress={() => setPicked(lyKey)} accessibilityRole="button" accessibilityLabel="Ouvrir cette journée">
-                  <View style={[styles.dot, { backgroundColor: lastYear.mood !== null ? MoodColors[lastYear.mood] : c.line }]} />
-                  <Text style={{ color: lastYear.text ? c.text : c.textSecondary, flex: 1, fontSize: 15, lineHeight: 21 }}>{lastYear.text || 'Pas de note'}</Text>
-                </Pressable>
-              </Fold>
-            ) : null}
-          </View>
-        </View>
+        <HabitsCard
+          key={day}
+          data={data}
+          day={day}
+          today={today}
+          onToggle={(id, on) => run(() => setHabitChecked(db, day, id, on))}
+          onAdd={() => setAddingHabit(true)}
+          onManage={() => setManaging(true)}
+        />
+
+        {lastYear && (lastYear.text || lastYear.mood !== null) ? (
+          <Fold
+            title="Il y a un an"
+            summary={fromKey(lyKey).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })}
+            open={!!open.lastYear}
+            onToggle={() => toggle('lastYear')}>
+            <Pressable style={styles.lastYear} onPress={() => setPicked(lyKey)} accessibilityRole="button" accessibilityLabel="Ouvrir cette journée">
+              <View style={[styles.dot, { backgroundColor: lastYear.mood !== null ? MoodColors[lastYear.mood] : c.line }]} />
+              <Text style={{ color: lastYear.text ? c.text : c.textSecondary, flex: 1, fontSize: 15, lineHeight: 21 }}>{lastYear.text || 'Pas de note'}</Text>
+            </Pressable>
+          </Fold>
+        ) : null}
+
+        {notes.length ? (
+          <Pressable onPress={() => setNotesOpen('list')} accessibilityRole="button" style={styles.notesLine}>
+            <Muted>{`${plural(notes.length, 'note')} ${isToday ? 'aujourd’hui' : 'ce jour-là'}`}</Muted>
+          </Pressable>
+        ) : null}
+        {/* Place du bouton flottant : le bas du contenu peut toujours défiler au-dessus de lui. */}
+        <View style={styles.fabSpace} />
       </Screen>
 
+      {/* Bouton flottant « + Note », au-dessus de la barre d'onglets ; caché clavier ouvert (il ne doit rien recouvrir). */}
+      {!keyboard ? (
+        <Pressable
+          onPress={() => setNotesOpen('new')}
+          accessibilityRole="button"
+          accessibilityLabel="Nouvelle note rapide"
+          style={({ pressed }) => [styles.fab, { backgroundColor: c.accent, boxShadow: `0 4px 14px rgba(0,0,0,0.5)` }, pressed && { opacity: 0.8 }]}>
+          <Text style={[styles.fabText, { color: c.onAccent }]}>+ Note</Text>
+        </Pressable>
+      ) : null}
+
+      <NotesSheet
+        visible={!!notesOpen}
+        focusNew={notesOpen === 'new'}
+        onClose={() => setNotesOpen(null)}
+        notes={notes}
+        onAdd={(text) => run(() => addNote(db, day, nowHM(), text))}
+        onUpdate={(id, text) => run(() => updateNote(db, id, text))}
+        onDelete={(id) => run(() => deleteNote(db, id))}
+      />
       <BlockSheet
         visible={adding || !!editingRule}
         day={day}
@@ -438,24 +578,49 @@ export default function TodayScreen() {
           })
         }
       />
-    </>
+    </View>
+  );
+}
+
+/** Une ligne du check-in déplié : « Nuit  23:00 → 07:00 · 8 h ». */
+function Fact({ label, value }: { label: string; value: string }) {
+  const c = useTheme();
+  return (
+    <View style={styles.fact}>
+      <Text style={[styles.factLabel, { color: c.textSecondary }]}>{label}</Text>
+      <Text style={[styles.factValue, { color: c.text }]}>{value}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { paddingTop: Spacing.two, gap: Spacing.one },
-  headerTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  metaRow: { flex: 1, flexDirection: 'row', alignItems: 'center', marginLeft: -14 },
-  chevronHit: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  flex: { flex: 1 },
+  header: { paddingTop: Spacing.one, gap: 2 },
+  headerTop: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two, minHeight: 44 },
+  hello: { flex: 1, fontFamily: Display.bold, fontSize: 32, lineHeight: 40, letterSpacing: -0.8, paddingTop: 2 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', height: 28, marginLeft: -12 },
+  chevronHit: { width: 36, height: 28, alignItems: 'center', justifyContent: 'center' },
   chevron: { fontSize: 22, lineHeight: 24 },
   meta: { flexShrink: 1, fontSize: 13 },
-  hello: { fontFamily: Display.bold, fontSize: 34, letterSpacing: -0.8 },
   section: { gap: Spacing.two },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   kicker: { fontSize: 11, fontWeight: '600', letterSpacing: 1.4 },
-  validated: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  validIcon: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  validMark: { fontSize: 12, lineHeight: 14, fontWeight: '800' },
+  step: { gap: Spacing.two },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 },
+  stepTitle: { fontFamily: Display.semibold, fontSize: 17 },
+  facts: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 8 },
+  fact: { flexDirection: 'row', gap: Spacing.two },
+  factLabel: { width: 64, fontSize: 13, paddingTop: 1 },
+  factValue: { flex: 1, fontSize: 15, lineHeight: 20 },
   alert: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two, borderWidth: 1, borderLeftWidth: 3, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
   alertText: { flex: 1, fontSize: 14, fontWeight: '500' },
   lastYear: { flexDirection: 'row', gap: Spacing.two, alignItems: 'flex-start', minHeight: 44 },
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 6 },
+  notesLine: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  fabSpace: { height: 48 },
+  fab: { position: 'absolute', right: Spacing.three, bottom: BottomTabInset + Spacing.three, minHeight: 48, paddingHorizontal: 20, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  fabText: { fontSize: 15, fontWeight: '700' },
 });
