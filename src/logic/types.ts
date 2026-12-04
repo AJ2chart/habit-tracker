@@ -22,6 +22,8 @@ export interface BlockFields {
   reminderMin?: number | null;
   /** Mesures à noter dans ce bloc (identifiants de types de mesure) ; absent = aucune */
   measureIds?: string[];
+  /** Programme de séance lié (blocs de type Séance) ; null ou absent = aucun */
+  programId?: string | null;
 }
 
 /** 0 = Difficile … 4 = Super */
@@ -161,6 +163,31 @@ export interface Measure {
   slotId: string | null;
 }
 
+/** Exercice d'un programme : répétitions ou durée (secondes) par série. */
+export type ExerciseKind = "reps" | "duree";
+
+export interface Exercise {
+  id: string;
+  name: string;
+  kind: ExerciseKind;
+  /** Nombre de séries (au moins 1) */
+  sets: number;
+  /** Objectif par série : répétitions, ou secondes pour une durée */
+  target: number;
+  /** Repos après chaque série, en secondes */
+  restSec: number;
+  /** Type de mesure où les séries sont notées */
+  measureTypeId: string | null;
+}
+
+/** Programme de séance : un nom et une liste ordonnée d'exercices. */
+export interface Program {
+  id: string;
+  name: string;
+  exercises: Exercise[];
+  archived?: boolean;
+}
+
 /** Instantané des données nécessaire aux calculs. */
 export interface Data {
   habits: Habit[];
@@ -188,4 +215,6 @@ export interface Data {
   measures: Record<DayKey, Measure[]>;
   /** date → blocs répétés retirés « juste aujourd'hui » (absents de `slots`) */
   skipped: Record<DayKey, Slot[]>;
+  /** Programmes de séance, archivés compris (un bloc peut encore en dépendre) */
+  programs: Program[];
 }

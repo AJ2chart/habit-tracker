@@ -6,7 +6,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 8;
+export const DB_VERSION = 9;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -220,6 +220,41 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
         ALTER TABLE slots ADD COLUMN measure_ids TEXT NOT NULL DEFAULT '[]';
         ALTER TABLE recurring_rules ADD COLUMN measure_ids TEXT NOT NULL DEFAULT '[]';
         PRAGMA user_version = 8;
+      `);
+    });
+  }
+
+  if (version < 9) {
+    // Séances : un programme (nom) et ses exercices ordonnés (répétitions ou durée, séries, objectif
+    // par série, repos propre). Chaque exercice note ses séries dans un type de mesure (measure_type_id).
+    // Un bloc ou une règle de type Séance peut être lié à un programme (program_id).
+    await inTransaction(db, async () => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS programs (
+          id TEXT PRIMARY KEY NOT NULL,
+          name TEXT NOT NULL,
+          archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS program_exercises (
+          id TEXT PRIMARY KEY NOT NULL,
+          program_id TEXT NOT NULL,
+          position INTEGER NOT NULL,
+          name TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK (kind IN ('reps', 'duree')),
+          sets INTEGER NOT NULL CHECK (sets >= 1),
+          target INTEGER NOT NULL CHECK (target >= 1),
+          rest_sec INTEGER NOT NULL DEFAULT 0 CHECK (rest_sec >= 0),
+          measure_type_id TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_exercises_program ON program_exercises (program_id, position);
+
+        ALTER TABLE slots ADD COLUMN program_id TEXT;
+        ALTER TABLE recurring_rules ADD COLUMN program_id TEXT;
+        PRAGMA user_version = 9;
       `);
     });
   }

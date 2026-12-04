@@ -18,6 +18,8 @@ export const BACKUP_TABLES = [
   'days_off',
   'measure_types',
   'measures',
+  'programs',
+  'program_exercises',
   'settings',
 ] as const;
 

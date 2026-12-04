@@ -54,6 +54,7 @@ export function missingOccurrences(
       untimed: !!r.untimed,
       reminderMin: r.reminderMin ?? null,
       measureIds: r.measureIds ?? [],
+      programId: r.programId ?? null,
     }));
 }
 

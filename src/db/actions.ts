@@ -11,6 +11,7 @@ import {
   type DayOffKind,
   type Energy,
   type Goal,
+  type ExerciseKind,
   type MeasureKind,
   type Mood,
   type PriorityKept,
@@ -62,7 +63,7 @@ export async function addSlot(
   const done = s.habitId ? isChecked(data, s.date, s.habitId) : false;
   const id = newId();
   await db.runAsync(
-    'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)',
+    'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids, program_id) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)',
     id,
     s.date,
     ...times(s),
@@ -73,6 +74,7 @@ export async function addSlot(
     s.untimed ? 1 : 0,
     reminder(s.reminderMin),
     ids(s.measureIds),
+    s.programId ?? null,
   );
   return id;
 }
@@ -80,7 +82,7 @@ export async function addSlot(
 export async function addRule(db: SQLiteDatabase, r: Omit<RecurringRule, 'id'>) {
   const id = newId();
   await db.runAsync(
-    'INSERT INTO recurring_rules (id, title, start_time, end_time, habit_id, type, days, from_date, until_date, kind, untimed, reminder_min, work, measure_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO recurring_rules (id, title, start_time, end_time, habit_id, type, days, from_date, until_date, kind, untimed, reminder_min, work, measure_ids, program_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     r.title,
     ...times(r),
@@ -94,6 +96,7 @@ export async function addRule(db: SQLiteDatabase, r: Omit<RecurringRule, 'id'>) 
     reminder(r.reminderMin),
     r.work ? 1 : 0,
     ids(r.measureIds),
+    r.programId ?? null,
   );
   return id;
 }
@@ -105,7 +108,7 @@ export async function ensureOccurrences(db: SQLiteDatabase, data: Data, day: Day
   await inTransaction(db, async () => {
     for (const s of missing)
       await db.runAsync(
-        'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids, program_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         s.id,
         s.date,
         s.start,
@@ -118,6 +121,7 @@ export async function ensureOccurrences(db: SQLiteDatabase, data: Data, day: Day
         s.untimed ? 1 : 0,
         s.reminderMin ?? null,
         ids(s.measureIds),
+        s.programId ?? null,
       );
   });
   return missing.length;
@@ -128,7 +132,7 @@ export async function saveSlotNote(db: SQLiteDatabase, slotId: string, note: str
 }
 
 /**
- * Modifie le type, l'heure ou le rappel d'un bloc : seuls les champs fournis changent.
+ * Modifie le type, l'heure, le rappel ou le programme d'un bloc : seuls les champs fournis changent.
  * Passer untimed: true vide les heures ; untimed: false demande start et end.
  */
 export async function updateSlotBlock(
@@ -143,6 +147,7 @@ export async function updateSlotBlock(
     `UPDATE slots SET kind = COALESCE(?, kind), untimed = COALESCE(?, untimed),
        start_time = CASE WHEN ? THEN ? ELSE start_time END, end_time = CASE WHEN ? THEN ? ELSE end_time END,
        reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, measure_ids = COALESCE(?, measure_ids),
+       program_id = CASE WHEN ? THEN ? ELSE program_id END,
        updated_at = datetime('now') WHERE id = ?`,
     patch.kind ?? null,
     patch.untimed == null ? null : patch.untimed ? 1 : 0,
@@ -153,6 +158,8 @@ export async function updateSlotBlock(
     has('reminderMin') ? 1 : 0,
     reminder(patch.reminderMin),
     patch.measureIds ? ids(patch.measureIds) : null,
+    has('programId') ? 1 : 0,
+    patch.programId ?? null,
     id,
   );
 }
@@ -204,7 +211,7 @@ async function clearFutureOccurrences(db: SQLiteDatabase, ruleId: string, fromDa
 
 /**
  * Modifie une tâche répétée à partir d'aujourd'hui ; le passé reste tel quel.
- * Type, sans heure, rappel et « lié au travail » ne changent que s'ils sont fournis.
+ * Type, sans heure, rappel, « lié au travail » et programme ne changent que s'ils sont fournis.
  */
 export async function updateRule(db: SQLiteDatabase, id: string, r: Omit<RecurringRule, 'id' | 'from' | 'until'>, today: DayKey) {
   const has = (k: keyof typeof r) => Object.prototype.hasOwnProperty.call(r, k);
@@ -215,6 +222,7 @@ export async function updateRule(db: SQLiteDatabase, id: string, r: Omit<Recurri
       `UPDATE recurring_rules SET title = ?, start_time = ?, end_time = ?, habit_id = ?, type = ?, days = ?,
          kind = COALESCE(?, kind), untimed = COALESCE(?, untimed), work = COALESCE(?, work),
          reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, measure_ids = COALESCE(?, measure_ids),
+         program_id = CASE WHEN ? THEN ? ELSE program_id END,
          updated_at = datetime('now') WHERE id = ?`,
       r.title,
       ...times(r),
@@ -227,6 +235,8 @@ export async function updateRule(db: SQLiteDatabase, id: string, r: Omit<Recurri
       has('reminderMin') ? 1 : 0,
       rem,
       r.measureIds ? ids(r.measureIds) : null,
+      has('programId') ? 1 : 0,
+      r.programId ?? null,
       id,
     );
   });
@@ -502,4 +512,100 @@ export async function updateMeasure(db: SQLiteDatabase, id: string, m: { value: 
 
 export async function deleteMeasure(db: SQLiteDatabase, id: string) {
   await db.runAsync('DELETE FROM measures WHERE id = ?', id);
+}
+
+// ——— Programmes de séance ———
+
+export interface ExerciseInput {
+  name: string;
+  kind: ExerciseKind;
+  sets: number;
+  target: number;
+  restSec: number;
+}
+
+const whole = (v: number, min: number, what: string) => {
+  if (!Number.isInteger(v) || v < min) throw new Error(`${what} invalide.`);
+  return v;
+};
+
+/**
+ * Crée (id absent) ou modifie un programme et remplace sa liste d'exercices, dans l'ordre donné.
+ * Chaque exercice note ses séries dans un type de mesure du même nom (répétitions, ou durée),
+ * repris s'il existe déjà, créé sinon : l'historique d'un exercice reste groupé d'une séance à l'autre.
+ * Tout passe ou rien ne change. Renvoie l'id du programme.
+ */
+export async function saveProgram(db: SQLiteDatabase, p: { id?: string; name: string; exercises: ExerciseInput[] }): Promise<string> {
+  const name = p.name.trim();
+  if (!name) throw new Error('Nom du programme attendu.');
+  const list = p.exercises.map((e) => ({
+    name: e.name.trim(),
+    kind: e.kind,
+    sets: whole(e.sets, 1, 'Nombre de séries'),
+    target: whole(e.target, 1, 'Objectif'),
+    restSec: whole(e.restSec, 0, 'Temps de repos'),
+  }));
+  if (list.some((e) => !e.name)) throw new Error("Nom d'exercice attendu.");
+  if (list.some((e) => e.kind !== 'reps' && e.kind !== 'duree')) throw new Error("Type d'exercice invalide.");
+  const id = p.id ?? newId();
+  await inTransaction(db, async () => {
+    if (p.id) await db.runAsync("UPDATE programs SET name = ?, updated_at = datetime('now') WHERE id = ?", name, id);
+    else await db.runAsync('INSERT INTO programs (id, name) VALUES (?, ?)', id, name);
+    await db.runAsync('DELETE FROM program_exercises WHERE program_id = ?', id);
+    for (const [i, e] of list.entries()) {
+      const kind: MeasureKind = e.kind === 'reps' ? 'nombre' : 'duree';
+      const found = await db.getFirstAsync<{ id: string }>(
+        'SELECT id FROM measure_types WHERE archived = 0 AND kind = ? AND lower(name) = lower(?) ORDER BY created_at, rowid LIMIT 1',
+        kind,
+        e.name,
+      );
+      let typeId = found?.id;
+      if (!typeId) {
+        typeId = newId();
+        await db.runAsync('INSERT INTO measure_types (id, name, unit, kind) VALUES (?, ?, ?, ?)', typeId, e.name, e.kind === 'reps' ? 'répétitions' : '', kind);
+      }
+      await db.runAsync(
+        'INSERT INTO program_exercises (id, program_id, position, name, kind, sets, target, rest_sec, measure_type_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        newId(),
+        id,
+        i,
+        e.name,
+        e.kind,
+        e.sets,
+        e.target,
+        e.restSec,
+        typeId,
+      );
+    }
+  });
+  return id;
+}
+
+/** Archive un programme : il n'est plus proposé ; les blocs liés et les mesures restent. */
+export async function archiveProgram(db: SQLiteDatabase, id: string) {
+  await db.runAsync("UPDATE programs SET archived = 1, updated_at = datetime('now') WHERE id = ?", id);
+}
+
+/**
+ * Durée faite d'une étape de routine (méditation) : enregistrée comme mesure de durée, dans un type
+ * du même nom que l'étape (repris ou créé), et l'habitude de l'étape est cochée. Tout ou rien.
+ */
+export async function saveTimedStep(
+  db: SQLiteDatabase,
+  s: { date: DayKey; time: string; habitId: string; name: string; seconds: number },
+) {
+  const seconds = finite(s.seconds);
+  await inTransaction(db, async () => {
+    if (seconds > 0) {
+      const found = await db.getFirstAsync<{ id: string }>(
+        "SELECT id FROM measure_types WHERE archived = 0 AND kind = 'duree' AND lower(name) = lower(?) ORDER BY created_at, rowid LIMIT 1",
+        s.name,
+      );
+      const typeId = found?.id ?? newId();
+      if (!found) await db.runAsync("INSERT INTO measure_types (id, name, unit, kind) VALUES (?, ?, '', 'duree')", typeId, s.name);
+      await db.runAsync('INSERT INTO measures (id, date, type_id, value, time, slot_id) VALUES (?, ?, ?, ?, ?, NULL)', newId(), s.date, typeId, Math.round(seconds), s.time);
+    }
+    await db.runAsync('INSERT OR IGNORE INTO habit_checks (habit_id, date) VALUES (?, ?)', s.habitId, s.date);
+    await db.runAsync("UPDATE slots SET done = 1, updated_at = datetime('now') WHERE date = ? AND habit_id = ?", s.date, s.habitId);
+  });
 }

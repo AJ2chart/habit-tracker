@@ -10,6 +10,9 @@ import type {
   Energy,
   Goal,
   Habit,
+  Exercise,
+  ExerciseKind,
+  Program,
   JournalEntry,
   Mood,
   MorningEntry,
@@ -42,6 +45,7 @@ type RuleRow = {
   reminder_min: number | null;
   work: number;
   measure_ids: string;
+  program_id: string | null;
 };
 type SlotRow = {
   id: string;
@@ -58,6 +62,7 @@ type SlotRow = {
   reminder_min: number | null;
   skipped: number;
   measure_ids: string;
+  program_id: string | null;
 };
 type JournalRow = { date: string; mood: number | null; energy: number | null; text: string };
 type GoalRow = {
@@ -81,6 +86,17 @@ type PlanRow = { date: string; validated_at: string };
 type ReviewRow = { week_start: string; good: string; hard: string; change: string };
 type DayOffRow = { date: string; kind: DayOffKind };
 type MeasureTypeRow = { id: string; name: string; unit: string; kind: MeasureKind; archived: number };
+type ProgramRow = { id: string; name: string; archived: number };
+type ExerciseRow = {
+  id: string;
+  program_id: string;
+  name: string;
+  kind: ExerciseKind;
+  sets: number;
+  target: number;
+  rest_sec: number;
+  measure_type_id: string | null;
+};
 type MeasureRow = { id: string; date: string; type_id: string; value: number; time: string; slot_id: string | null };
 
 /** Liste d'identifiants enregistrée en JSON ; un contenu abîmé donne une liste vide. */
@@ -95,7 +111,7 @@ export function parseIds(raw: string | null | undefined): string[] {
 
 /** Charge toutes les données nécessaires aux calculs. */
 export async function loadData(db: SQLiteDatabase): Promise<Data> {
-  const [habits, checks, rules, slots, journal, goals, reviews, sleep, morning, plans, notes, daysOff, measureTypes, measures] = await Promise.all([
+  const [habits, checks, rules, slots, journal, goals, reviews, sleep, morning, plans, notes, daysOff, measureTypes, measures, programs, exercises] = await Promise.all([
     db.getAllAsync<HabitRow>('SELECT id, name, per_week, archived FROM habits ORDER BY created_at'),
     db.getAllAsync<CheckRow>('SELECT habit_id, date FROM habit_checks'),
     db.getAllAsync<RuleRow>('SELECT * FROM recurring_rules'),
@@ -110,6 +126,10 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
     db.getAllAsync<DayOffRow>('SELECT date, kind FROM days_off'),
     db.getAllAsync<MeasureTypeRow>('SELECT id, name, unit, kind, archived FROM measure_types ORDER BY created_at, rowid'),
     db.getAllAsync<MeasureRow>('SELECT id, date, type_id, value, time, slot_id FROM measures ORDER BY date, time, created_at, rowid'),
+    db.getAllAsync<ProgramRow>('SELECT id, name, archived FROM programs ORDER BY created_at, rowid'),
+    db.getAllAsync<ExerciseRow>(
+      'SELECT id, program_id, name, kind, sets, target, rest_sec, measure_type_id FROM program_exercises ORDER BY program_id, position, rowid',
+    ),
   ]);
 
   const data: Data = {
@@ -128,6 +148,7 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
     measureTypes: [],
     measures: {},
     skipped: {},
+    programs: [],
   };
 
   data.habits = habits.map(
@@ -150,6 +171,7 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
       reminderMin: r.reminder_min,
       work: r.work === 1,
       measureIds: parseIds(r.measure_ids),
+      programId: r.program_id,
     }),
   );
   for (const s of slots)
@@ -167,6 +189,7 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
       untimed: s.untimed === 1,
       reminderMin: s.reminder_min,
       measureIds: parseIds(s.measure_ids),
+      programId: s.program_id,
       ...(s.skipped === 1 ? { skipped: true } : {}),
     } satisfies Slot);
   for (const j of journal)
@@ -231,6 +254,19 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
       time: m.time,
       slotId: m.slot_id,
     } satisfies Measure);
+
+  const byProgram: Record<string, Exercise[]> = {};
+  for (const e of exercises)
+    (byProgram[e.program_id] ??= []).push({
+      id: e.id,
+      name: e.name,
+      kind: e.kind,
+      sets: e.sets,
+      target: e.target,
+      restSec: e.rest_sec,
+      measureTypeId: e.measure_type_id,
+    });
+  data.programs = programs.map((p): Program => ({ id: p.id, name: p.name, archived: p.archived === 1, exercises: byProgram[p.id] ?? [] }));
 
   return data;
 }
