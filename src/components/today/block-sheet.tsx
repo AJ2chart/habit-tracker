@@ -198,7 +198,8 @@ export function BlockEditor({
   const ok = d.title.trim().length > 0 && timesOk && (d.repeat !== 'custom' || d.days.length > 0);
   const types = data.measureTypes.filter((t) => !t.archived);
   const habits = data.habits.filter((h) => !h.archived || h.id === d.habitId);
-  const programs = data.programs.filter((p) => !p.archived || p.id === d.programId);
+  // Copies « juste aujourd'hui » et modèles archivés : proposés seulement s'ils sont déjà liés au bloc.
+  const programs = data.programs.filter((p) => (!p.archived && !p.sourceId) || p.id === d.programId);
   const categories = categoryChoices(data, d.categoryId);
   // Ancien délai de rappel (10 min, 1 h) : gardé et affiché tant qu'on n'en choisit pas un autre.
   const reminders = REMINDER_CHOICES.includes(d.reminderMin) ? REMINDER_CHOICES : [...REMINDER_CHOICES, d.reminderMin];
@@ -256,7 +257,7 @@ export function BlockEditor({
 
       {program && onStartSession ? (
         <View style={styles.group}>
-          <Muted>{`Programme : ${program.name}`}</Muted>
+          <Muted>{`Modèle : ${program.name}`}</Muted>
           <Button
             label={editing!.done ? 'Voir la séance' : setsDoneForSlot(program, data.measures[editing!.date] ?? [], editing!.id) > 0 ? 'Reprendre la séance' : 'Commencer la séance'}
             onPress={onStartSession}
@@ -407,16 +408,16 @@ export function BlockEditor({
 
           {d.kind === 'seance' ? (
             <View style={styles.group}>
-              <Muted>Programme</Muted>
+              <Muted>Modèle de séance</Muted>
               {programs.length ? (
                 <View style={styles.wrap}>
-                  <Chip label="Aucun" accessibilityLabel="Programme : aucun" selected={d.programId === null} onPress={() => set({ programId: null })} style={styles.chip} />
+                  <Chip label="Aucun" accessibilityLabel="Modèle : aucun" selected={d.programId === null} onPress={() => set({ programId: null })} style={styles.chip} />
                   {programs.map((p) => (
-                    <Chip key={p.id} label={p.name} accessibilityLabel={`Programme : ${p.name}`} selected={d.programId === p.id} onPress={() => set({ programId: p.id })} style={styles.chip} />
+                    <Chip key={p.id} label={p.name} accessibilityLabel={`Modèle : ${p.name}`} selected={d.programId === p.id} onPress={() => set({ programId: p.id })} style={styles.chip} />
                   ))}
                 </View>
               ) : (
-                <Muted>Aucun programme pour l’instant : crée-le dans Réglages, puis lie-le ici.</Muted>
+                <Muted>Aucun modèle de séance pour l’instant : crée-le dans Réglages (Sport), puis lie-le ici.</Muted>
               )}
             </View>
           ) : null}

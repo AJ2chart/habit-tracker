@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import * as L from "../src/logic";
 import type { Data } from "../src/logic";
@@ -9,7 +10,7 @@ const t = (name: string, fn: () => void) => {
   console.log("ok -", name);
 };
 
-const empty = (): Data => ({ habits: [], checks: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {}, daysOff: {}, measureTypes: [], measures: {}, skipped: {}, programs: [], categories: [] });
+const empty = (): Data => ({ habits: [], checks: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {}, daysOff: {}, measureTypes: [], measures: {}, skipped: {}, programs: [], categories: [], workouts: [], imports: [] });
 
 t("dates", () => {
   assert.equal(L.mondayOf("2026-11-23"), "2026-11-23"); // lundi
@@ -801,8 +802,8 @@ t("saisie d'un programme : durées tapées, erreurs simples, aller-retour", () =
   const ok = L.checkProgramDraft({
     name: " Haut ",
     exercises: [
-      { name: " Pompes ", kind: "reps", sets: "4", target: "15", rest: "1:30" },
-      { name: "Gainage", kind: "duree", sets: "3", target: "0:45", rest: "" },
+      { ...L.NEW_EXERCISE, name: " Pompes ", kind: "reps", sets: "4", target: "15", rest: "1:30" },
+      { ...L.NEW_EXERCISE, name: "Gainage", kind: "duree", sets: "3", target: "0:45", rest: "" },
     ],
   });
   assert.deepEqual(ok, {
@@ -810,8 +811,8 @@ t("saisie d'un programme : durées tapées, erreurs simples, aller-retour", () =
     value: {
       name: "Haut",
       exercises: [
-        { name: "Pompes", kind: "reps", sets: 4, target: 15, restSec: 90 },
-        { name: "Gainage", kind: "duree", sets: 3, target: 45, restSec: 0 },
+        { name: "Pompes", kind: "reps", sets: 4, target: 15, restSec: 90, load: null, note: "", intervals: null },
+        { name: "Gainage", kind: "duree", sets: 3, target: 45, restSec: 0, load: null, note: "", intervals: null },
       ],
     },
   });
@@ -819,7 +820,7 @@ t("saisie d'un programme : durées tapées, erreurs simples, aller-retour", () =
     const r = L.checkProgramDraft({ name: "P", exercises: [{ ...L.NEW_EXERCISE, name: "A", ...ex }], ...d });
     return r.ok ? "" : r.error;
   };
-  assert.equal(err({ name: " " }), "Donne un nom au programme.");
+  assert.equal(err({ name: " " }), "Donne un nom au modèle.");
   assert.equal(err({ exercises: [] }), "Ajoute au moins un exercice.");
   assert.equal(err({}, { name: "" }), "Exercice 1 : donne-lui un nom.");
   assert.equal(err({}, { sets: "0" }), "Exercice 1 : nombre de séries entre 1 et 20.");
@@ -1313,4 +1314,237 @@ t("lot 3 : « Ressenti au réveil », question fixe en tête", () => {
   assert.deepEqual(L.topTags(d, "2026-12-06", 2), ["fatigue", "mal-de-tête"]);
 });
 
-console.log(`${passed} groupes au total (avec lot 3)`);
+t("lot 4 : intervalles à plat, position dans le temps, résumé, préréglages, séquence abîmée refusée", () => {
+  const plan: L.IntervalPlan = { warmupSec: 60, groups: [{ repeat: 2, steps: [{ name: "Effort", sec: 30 }, { name: "Récup", sec: 15 }] }], cooldownSec: 0, sound: "bip" };
+  const flat = L.flattenPlan(plan);
+  assert.deepEqual(flat.map((i) => [i.name, i.sec, i.startSec, i.round]), [
+    ["Échauffement", 60, 0, undefined],
+    ["Effort", 30, 60, "1/2"],
+    ["Récup", 15, 90, "1/2"],
+    ["Effort", 30, 105, "2/2"],
+    ["Récup", 15, 135, "2/2"],
+  ]);
+  assert.equal(L.planTotalSec(plan), 150);
+  assert.deepEqual(L.intervalAt(flat, 0), { index: 0, leftSec: 60 });
+  assert.deepEqual(L.intervalAt(flat, 59.5), { index: 0, leftSec: 0.5 });
+  assert.deepEqual(L.intervalAt(flat, 60), { index: 1, leftSec: 30 });
+  assert.deepEqual(L.intervalAt(flat, 149), { index: 4, leftSec: 1 });
+  assert.equal(L.intervalAt(flat, 150), null);
+  assert.equal(L.planSummary(plan), "échauffement 1 min, 2 × (Effort 30 s · Récup 15 s)");
+  const totals = Object.fromEntries(L.INTERVAL_PRESETS.map((p) => [p.id, [L.planTotalSec(p.plan), L.flattenPlan(p.plan).length, p.plan.sound]]));
+  assert.deepEqual(totals, { "hiit-30-30": [600, 20, "bip"], "hiit-45-15": [720, 24, "bip"], stretching: [360, 8, "bip"], meditation: [600, 1, "gong"] });
+  assert.deepEqual(L.parsePlan(JSON.parse(JSON.stringify(plan))), plan);
+  for (const bad of [null, {}, { groups: [] }, { groups: [{ repeat: 0, steps: [{ name: "A", sec: 1 }] }] }, { groups: [{ repeat: 1, steps: [{ name: " ", sec: 5 }] }] }, { groups: [{ repeat: 1, steps: [{ name: "A", sec: 0 }] }] }, { groups: [{ repeat: 99, steps: [{ name: "A", sec: 1 }, { name: "B", sec: 1 }, { name: "C", sec: 1 }] }] }])
+    assert.equal(L.parsePlan(bad), null, JSON.stringify(bad));
+  assert.equal(L.readPlan("{pas du json"), null);
+  assert.equal(L.presetById("meditation")?.name, "Méditation 10 min");
+});
+
+t("lot 4 : chrono raccourci (−15 s) sans passer sous zéro, et saut à un intervalle", () => {
+  const t0 = 1_000_000;
+  let c = L.startCountdown(t0, 60);
+  c = L.addSeconds(c, t0 + 10_000, -15);
+  assert.equal(L.remainingSec(c, t0 + 10_000), 35);
+  assert.equal(L.countdownProgress(c, t0 + 10_000), 10 / 45);
+  c = L.addSeconds(c, t0 + 10_000, -60);
+  assert.ok(L.isFinished(c, t0 + 10_000));
+  const p = L.pauseCountdown(L.startCountdown(t0, 20), t0 + 5_000);
+  assert.equal(L.remainingSec(L.addSeconds(p, t0, -30), t0), 0);
+  const s = L.setRemaining(L.startCountdown(t0, 150), t0 + 10_000, 90_000);
+  assert.equal(L.remainingSec(s, t0 + 10_000), 90);
+  assert.equal(L.elapsedMs(s, t0 + 10_000), 60_000);
+  assert.equal(L.remainingSec(L.setRemaining(L.pauseCountdown(L.startCountdown(t0, 150), t0), t0, 45_000), t0 + 99_999), 45);
+});
+
+t("lot 4 : modes charge, distance et intervalles dans l'éditeur ; résumés, allure", () => {
+  const ex = (e: Partial<L.ExerciseDraft>) => L.checkProgramDraft({ name: "M", exercises: [{ ...L.NEW_EXERCISE, name: "A", ...e }] });
+  const r = ex({ load: "12,5", note: "  Banc incliné  " });
+  assert.ok(r.ok && r.value.exercises[0].load === 12.5 && r.value.exercises[0].note === "Banc incliné");
+  const zero = ex({ load: "0" });
+  assert.ok(zero.ok && zero.value.exercises[0].load === null);
+  assert.deepEqual(ex({ load: "lourd" }), { ok: false, error: "Exercice 1 : charge invalide, en kg (ex. 12,5)." });
+  const d = ex({ kind: "distance", target: "0,4", sets: "6" });
+  assert.ok(d.ok && d.value.exercises[0].target === 400);
+  assert.deepEqual(ex({ kind: "distance", target: "loin" }), { ok: false, error: "Exercice 1 : distance invalide, en km (ex. 5 ou 0,4)." });
+  const iv = ex({ kind: "intervalles", sets: "9", rest: "2:00" });
+  assert.ok(iv.ok);
+  if (iv.ok) assert.deepEqual([iv.value.exercises[0].sets, iv.value.exercises[0].target, iv.value.exercises[0].restSec], [1, 600, 0]);
+  const ivErr = (intervals: Partial<L.IntervalDraft>) => {
+    const res = ex({ kind: "intervalles", intervals: { ...L.NEW_INTERVALS, ...intervals } });
+    return res.ok ? "" : res.error;
+  };
+  assert.equal(ivErr({ warmup: "x" }), "Exercice 1 : échauffement invalide (ex. 0:30 ou 30).");
+  assert.equal(ivErr({ groups: [] }), "Exercice 1 : ajoute au moins un groupe d’intervalles.");
+  assert.equal(ivErr({ groups: [{ repeat: "0", steps: [{ name: "E", dur: "30" }] }] }), "Exercice 1 : nombre de répétitions entre 1 et 99.");
+  assert.equal(ivErr({ groups: [{ repeat: "2", steps: [{ name: " ", dur: "30" }] }] }), "Exercice 1 : donne un nom à l’intervalle 1.");
+  assert.equal(ivErr({ groups: [{ repeat: "2", steps: [{ name: "E", dur: "0" }] }] }), "Exercice 1 : durée de « E » invalide (ex. 0:30 ou 30).");
+  // Modèle enregistré → brouillon → vérifié : mêmes valeurs dans les 4 modes.
+  const plan = L.INTERVAL_PRESETS[2].plan;
+  const prog: L.Program = {
+    id: "p",
+    name: "Mix",
+    exercises: [
+      { id: "1", name: "Squat", kind: "reps", sets: 3, target: 10, restSec: 90, measureTypeId: null, load: 42.5, note: "Lent" },
+      { id: "2", name: "Course", kind: "distance", sets: 1, target: 5250, restSec: 0, measureTypeId: null },
+      { id: "3", name: "Planche", kind: "duree", sets: 3, target: 45, restSec: 30, measureTypeId: null },
+      { id: "4", name: "Stretching", kind: "intervalles", sets: 1, target: 360, restSec: 0, measureTypeId: null, intervals: plan },
+    ],
+  };
+  const back = L.checkProgramDraft(L.programToDraft(prog));
+  assert.ok(back.ok);
+  if (back.ok)
+    assert.deepEqual(
+      back.value.exercises.map((e) => [e.kind, e.sets, e.target, e.restSec, e.load, e.note, e.intervals]),
+      prog.exercises.map((e) => [e.kind, e.sets, e.target, e.restSec, e.load ?? null, e.note ?? "", e.intervals ?? null]),
+    );
+  assert.equal(L.exerciseSummary(prog.exercises[0]), "3 × 10 · 42,5 kg");
+  assert.equal(L.exerciseSummary(prog.exercises[1]), "5,25 km");
+  assert.equal(L.exerciseSummary({ kind: "distance", sets: 6, target: 400 }), "6 × 400 m");
+  assert.equal(L.exerciseSummary(prog.exercises[3]), "Chat-vache 45 s · Enfant 45 s · Chien tête en bas 45 s · Fente basse gauche 45 s · Fente basse droite 45 s · Pigeon gauche 45 s · Pigeon droite 45 s · Pince assise 45 s");
+  assert.equal(L.paceSecPerKm(1500, 5000), 300);
+  assert.equal(L.paceSecPerKm(null, 5000), null);
+  assert.equal(L.formatPace(312), "5:12 /km");
+  assert.equal(L.valueStep("distance"), 100);
+  assert.equal(L.parseDecimal("12,5", 0, 999), 12.5);
+  assert.equal(L.parseDecimal("1e3", 0, 9999), null);
+});
+
+t("lot 4 : lecture JSON avec lignes, identique à JSON.parse sur un texte valide", () => {
+  const txt = '{\n  "a": [1, -2.5e1, "x\\u00e9\\n"],\n  "b": { "c": true, "d": null, "e": false }\n}';
+  const { value, lines } = L.readJsonWithLines(txt);
+  assert.deepEqual(value, JSON.parse(txt));
+  assert.equal(lines.get("a.2"), 2);
+  assert.equal(lines.get("b.c"), 3);
+  const errLine = (t: string) => {
+    try {
+      L.readJsonWithLines(t);
+      return "ok";
+    } catch (e) {
+      return `${(e as { line: number }).line}: ${(e as Error).message}`;
+    }
+  };
+  assert.equal(errLine('{\n "a": 1,\n}'), "3: virgule en trop avant « } »");
+  assert.equal(errLine('[1,\n2,\n]'), "3: virgule en trop avant « ] »");
+  assert.equal(errLine('{\n "a": “x”\n}'), "2: guillemets typographiques (“ ” ou « ») : il faut des guillemets droits \"");
+  assert.equal(errLine('{"a" 1}'), "1: « : » attendu après \"a\"");
+  assert.equal(errLine('{"a": 1} x'), "1: texte en trop après la fin du programme : « x »");
+  assert.equal(errLine('{"a": "x'), "1: guillemet fermant manquant");
+  assert.equal(errLine('{"a": tru}'), "1: valeur attendue, trouvé « t »");
+});
+
+t("lot 4 : import d'un programme — erreurs lisibles avec la ligne, dates des séances, aperçu", () => {
+  const prog = (over: string) => `{
+  "version": 1,
+  "nom": "Test",
+  "semaines": 2,
+  "modeles": [
+    {
+      "id": "a",
+      "nom": "Haut",
+      "exercices": [
+        { "nom": "Pompes", "mode": "reps", "series": 3, "reps": 12, "charge": 0, "repos": "1:00", "note": "Lent" },
+        { "nom": "Course", "mode": "distance", "distance": 5 },
+        { "nom": "Gainage", "mode": "duree", "series": 3, "duree": "0:45", "repos": 30 }
+      ]
+    }
+  ],
+  "seances": [
+    { "semaine": 1, "jour": "lundi", "modele": "a", "heure": "18h30" },
+    { "semaine": 2, "jour": 7, "modele": "a" }${over}
+  ]
+}`;
+  const ok = L.parseProgram(prog(""));
+  assert.ok(ok.ok, JSON.stringify(ok));
+  if (!ok.ok) return;
+  assert.deepEqual(ok.program.models[0].exercises.map((e) => [e.name, e.kind, e.sets, e.target, e.restSec, e.load, e.note]), [
+    ["Pompes", "reps", 3, 12, 60, null, "Lent"],
+    ["Course", "distance", 1, 5000, 0, null, ""],
+    ["Gainage", "duree", 3, 45, 30, null, ""],
+  ]);
+  assert.deepEqual(L.datedSessions(ok.program, "2026-12-07").map((s) => [s.date, s.start, s.end]), [
+    ["2026-12-07", "18:30", "19:30"],
+    ["2026-12-20", "", ""],
+  ]);
+  assert.deepEqual(L.planPreview(ok.program, "2026-12-10"), { sessions: 2, models: 1, from: "2026-12-07", to: "2026-12-20" });
+  assert.equal(L.defaultPlanStart("2026-12-07"), "2026-12-07"); // lundi
+  assert.equal(L.defaultPlanStart("2026-12-06"), "2026-12-07"); // dimanche → lendemain
+  assert.equal(L.defaultPlanStart("2026-12-08"), "2026-12-14");
+
+  const errs = (t: string) => {
+    const r = L.parseProgram(t);
+    return r.ok ? [] : r.errors;
+  };
+  assert.deepEqual(errs(prog(',\n    { "semaine": 3, "jour": "lundi", "modele": "a" }')), ["Ligne 19 : séance 3 : « semaine » doit être un nombre entier entre 1 et 2."]);
+  assert.deepEqual(errs(prog(',\n    { "semaine": 1, "jour": "lunid", "modele": "b", "serie": 1 }')), [
+    "Ligne 19 : séance 3 : champ inconnu « serie » (champs possibles : semaine, jour, modele, heure, duree).",
+    "Ligne 19 : séance 3 : « jour » doit être un jour de la semaine (\"lundi\" … \"dimanche\") ou un nombre de 1 (lundi) à 7.",
+    "Ligne 19 : séance 3 : « modele » \"b\" ne correspond à aucun « id » de « modeles ».",
+  ]);
+  assert.deepEqual(errs(prog(",")), ["Ligne 19 : virgule en trop avant « ] »."]);
+  assert.deepEqual(errs(prog("").replace('"reps": 12', '"reps": "douze"')), [
+    "Ligne 10 : modèle « Haut », exercice 1 (« Pompes ») : « reps » (répétitions par série) doit être un nombre entier positif.",
+  ]);
+  assert.deepEqual(errs(prog("").replace('"mode": "distance"', '"mode": "velo"')), [
+    "Ligne 11 : modèle « Haut », exercice 2 (« Course ») : « mode » doit valoir \"reps\", \"duree\", \"distance\" ou \"intervalles\".",
+  ]);
+  assert.deepEqual(errs(prog("").replace('"version": 1', '"version": 2')), ["Ligne 2 : « version » doit valoir 1 (seule version connue)."]);
+  assert.deepEqual(errs(prog("").replace('"heure": "18h30"', '"heure": "23:30", "duree": 90')), ["Ligne 17 : séance 1 : la séance finirait après minuit : avance l’heure ou raccourcis la durée."]);
+  assert.deepEqual(errs(""), ["Colle le texte du programme (il commence par « { »)."]);
+  assert.deepEqual(errs("[]"), ["Ligne 1 : le programme doit être un objet entre { }."]);
+  const iv = L.parseProgram(prog("").replace('{ "nom": "Course", "mode": "distance", "distance": 5 }', '{ "nom": "HIIT", "mode": "intervalles", "intervalles": { "echauffement": "5:00", "groupes": [ { "repetitions": 10, "etapes": [ { "nom": "Effort", "duree": 30 }, { "nom": "Récup", "duree": "0:30" } ] } ] } }'));
+  assert.ok(iv.ok && iv.program.models[0].exercises[1].target === 900 && iv.program.models[0].exercises[1].intervals?.warmupSec === 300);
+  assert.deepEqual(errs(prog("").replace('{ "nom": "Course", "mode": "distance", "distance": 5 }', '{ "nom": "HIIT", "mode": "intervalles", "intervalles": { "groupes": [ { "repetitions": 10, "etapes": [ { "nom": "Effort", "duree": "trente" } ] } ] } }')), [
+    "Ligne 11 : modèle « Haut », exercice 2 (« HIIT ») : durée de « Effort » invalide (ex. 0:30 ou 30).",
+  ]);
+});
+
+t("lot 4 : étape du matin liée à un préréglage d'intervalles (prime sur la durée), réglage relu et nettoyé", () => {
+  const m = L.parseMorningSettings({ morning_steps: JSON.stringify({ steps: [], habits: ["h1", "h2"], durations: { h1: 10 }, sequences: { h1: "stretching", h2: "inconnu", h3: "meditation" } }) });
+  assert.deepEqual(m.sequences, { h1: "stretching", h3: "meditation" });
+  const saved = JSON.parse(L.serializeMorningSettings(m).morning_steps) as { sequences: Record<string, string> };
+  assert.deepEqual(saved.sequences, { h1: "stretching" }); // h3 n'est plus dans la routine
+  const data = empty();
+  data.habits = [{ id: "h1", name: "Étirements", perWeek: 7 }];
+  const item = L.morningChecklist(data, "2026-12-07", m)[0];
+  assert.deepEqual([item.preset, item.durationMin], ["stretching", undefined]);
+  assert.deepEqual(L.parseMorningSettings({}).sequences, {});
+});
+
+t("lot 4 : glisser-déposer — place d'arrivée et déplacement dans la liste", () => {
+  const rows = [0, 1, 2, 3].map((i) => ({ y: i * 70, height: 64 }));
+  assert.equal(L.dropIndex(rows, 0, 0), 0);
+  assert.equal(L.dropIndex(rows, 0, 38), 0); // bord bas pas encore au milieu du 2e (102)
+  assert.equal(L.dropIndex(rows, 0, 40), 1); // bord bas passé sous le milieu du 2e : une demi-ligne suffit
+  assert.equal(L.dropIndex(rows, 0, 80), 1);
+  assert.equal(L.dropIndex(rows, 2, -36), 2); // bord haut (104) pas encore au-dessus du milieu du 2e (102)
+  assert.equal(L.dropIndex(rows, 2, -40), 1);
+  assert.equal(L.dropIndex(rows, 0, 500), 3);
+  assert.equal(L.dropIndex(rows, 3, -500), 0);
+  assert.equal(L.dropIndex(rows, 2, -80), 1);
+  assert.equal(L.dropIndex([], 0, 10), 0);
+  assert.deepEqual(L.moveItem(["a", "b", "c", "d"], 0, 2), ["b", "c", "a", "d"]);
+  assert.deepEqual(L.moveItem(["a", "b", "c", "d"], 3, 0), ["d", "a", "b", "c"]);
+  assert.deepEqual(L.moveItem(["a", "b"], 1, 9), ["a", "b"]);
+  assert.deepEqual(L.moveItem(["a", "b"], 5, 0), ["a", "b"]);
+});
+
+t("lot 4 : l'exemple de docs/format-programme.md est accepté tel quel (4 modèles, 8 séances)", () => {
+  const doc = readFileSync(new URL("../docs/format-programme.md", import.meta.url), "utf8");
+  const json = /```json\n([\s\S]*?)\n```/.exec(doc)?.[1];
+  assert.ok(json, "bloc ```json absent de la documentation");
+  const r = L.parseProgram(json);
+  assert.ok(r.ok, r.ok ? "" : r.errors.join(" / "));
+  if (!r.ok) return;
+  assert.equal(r.program.models.length, 4);
+  assert.equal(r.program.sessions.length, 8);
+  const squat = r.program.models[0].exercises[0];
+  assert.deepEqual([squat.sets, squat.target, squat.load, squat.restSec, squat.note], [4, 8, 40, 90, "Dos droit, talons au sol"]);
+  assert.equal(r.program.models[1].exercises[0].target, 300 + 600 + 300);
+  assert.equal(r.program.models[2].exercises[0].target, 5000);
+  assert.equal(r.program.models[3].exercises[0].intervals?.sound, "gong");
+  const p = L.planPreview(r.program, "2026-12-07");
+  assert.equal(p.sessions, 8);
+  assert.equal(p.from, "2026-12-07");
+});
+
+console.log(`${passed} groupes au total (avec lots 3 et 4)`);

@@ -38,7 +38,14 @@ import {
   endRuleAfter,
   makeSlotRepeat,
   updateCategory,
+  finishWorkout,
+  importPlan,
+  removePlan,
+  saveProgramForSlot,
+  setWorkoutRpe,
+  startWorkout,
 } from "../src/db/actions";
+import { INTERVAL_PRESETS, parseProgram, sessionsBetween, weeklyVolume, exerciseProgress } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -141,8 +148,39 @@ function toV7(db: ReturnType<typeof fakeDb>) {
 }
 
 /** Remet une base à jour dans sa forme v9 : sans la priorité épinglée (priority_slot), données gardées. */
+/**
+ * Remet une base à jour dans sa forme v11 : exercices en répétitions ou durée seulement (table telle que
+ * publiée en v9), sans copies, programmes importés, séances réalisées ni charge des mesures.
+ */
+function toV11(db: ReturnType<typeof fakeDb>) {
+  db.raw.exec(`
+    DROP TABLE program_plans; DROP TABLE workouts;
+    ALTER TABLE programs DROP COLUMN source_id; ALTER TABLE programs DROP COLUMN plan_id;
+    ALTER TABLE measures DROP COLUMN load; ALTER TABLE measures DROP COLUMN seconds;
+    ALTER TABLE slots DROP COLUMN plan_id;
+    DELETE FROM program_exercises WHERE kind NOT IN ('reps', 'duree');
+    CREATE TABLE pe9 (
+      id TEXT PRIMARY KEY NOT NULL,
+      program_id TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('reps', 'duree')),
+      sets INTEGER NOT NULL CHECK (sets >= 1),
+      target INTEGER NOT NULL CHECK (target >= 1),
+      rest_sec INTEGER NOT NULL DEFAULT 0 CHECK (rest_sec >= 0),
+      measure_type_id TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    INSERT INTO pe9 SELECT id, program_id, position, name, kind, sets, target, rest_sec, measure_type_id, created_at FROM program_exercises;
+    DROP TABLE program_exercises;
+    ALTER TABLE pe9 RENAME TO program_exercises;
+    CREATE INDEX idx_exercises_program ON program_exercises (program_id, position);
+    PRAGMA user_version = 11;`);
+}
+
 /** Remet une base à jour dans sa forme v10 : sans catégories, report ni description de répétition, données gardées. */
 function toV10(db: ReturnType<typeof fakeDb>) {
+  toV11(db);
   db.raw.exec(`
     DROP TABLE categories;
     ALTER TABLE slots DROP COLUMN category_id; ALTER TABLE slots DROP COLUMN carried;
@@ -1131,6 +1169,180 @@ async function main() {
     assert.equal((await loadData(dst2 as never)).categories.length, 4);
 
     assert.deepEqual(data.notes["2026-12-06"].map((n) => ({ ...n })), [{ id: nid, date: "2026-12-06", time: "07:05", text: "Ressenti à chaud #mal-de-tête" }]);
+  });
+
+  await t("lot 4 : migration v11 → v12 sans perte (exercices recopiés, mesures, blocs liés)", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const pid = await saveProgram(db as never, {
+      name: "Haut",
+      exercises: [
+        { name: "Pompes", kind: "reps", sets: 4, target: 15, restSec: 90 },
+        { name: "Gainage", kind: "duree", sets: 3, target: 45, restSec: 30 },
+      ],
+    });
+    const data0 = await loadData(db as never);
+    await addSlot(db as never, { date: "2026-12-04", start: "18:00", end: "19:00", title: "Haut", habitId: null, kind: "seance", programId: pid }, data0);
+    toV11(db);
+    const sid = (db.raw.prepare("SELECT id FROM slots").get() as { id: string }).id;
+    const before = db.raw.prepare("SELECT * FROM program_exercises ORDER BY position").all();
+    const typeId = (before[0] as { measure_type_id: string }).measure_type_id;
+    db.raw.exec(`INSERT INTO measures (id, date, type_id, value, time, slot_id) VALUES ('m1', '2026-12-04', '${typeId}', 14, '18:05', '${sid}')`);
+    assert.equal(version(db), 11);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    const after = db.raw.prepare("SELECT id, program_id, position, name, kind, sets, target, rest_sec, measure_type_id, created_at FROM program_exercises ORDER BY position").all();
+    assert.deepEqual(after, before);
+    const data = await loadData(db as never);
+    assert.deepEqual(data.programs[0].exercises.map((e) => [e.name, e.kind, e.load, e.note, e.intervals]), [
+      ["Pompes", "reps", null, "", null],
+      ["Gainage", "duree", null, "", null],
+    ]);
+    assert.deepEqual(data.measures["2026-12-04"].map((m) => [m.value, m.load, m.seconds, m.slotId]), [[14, null, null, sid]]);
+    assert.equal(data.slots["2026-12-04"][0].programId, pid);
+    assert.deepEqual([data.workouts, data.imports], [[], []]);
+    // Le CHECK élargi accepte les nouveaux modes.
+    await saveProgram(db as never, { id: pid, name: "Haut", exercises: [{ name: "Footing", kind: "distance", sets: 1, target: 5000, restSec: 0 }] });
+  });
+
+  await t("lot 4 : modes distance et intervalles, charge et note ; types de mesure séparés par genre", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const plan = INTERVAL_PRESETS[0].plan;
+    await saveProgram(db as never, {
+      name: "Mix",
+      exercises: [
+        { name: "Développé", kind: "reps", sets: 3, target: 10, restSec: 90, load: 12.5, note: " Banc incliné " },
+        { name: "Course", kind: "distance", sets: 1, target: 5000, restSec: 0 },
+        { name: "Course", kind: "reps", sets: 1, target: 20, restSec: 0 },
+        { name: "Fractionné", kind: "intervalles", sets: 5, target: 1, restSec: 60, intervals: plan },
+      ],
+    });
+    const data = await loadData(db as never);
+    const [dev, run, runReps, hiit] = data.programs[0].exercises;
+    assert.deepEqual([dev.load, dev.note], [12.5, "Banc incliné"]);
+    assert.deepEqual([hiit.sets, hiit.target, hiit.restSec, hiit.intervals], [1, 600, 0, plan]);
+    const unit = (id: string | null) => data.measureTypes.find((m) => m.id === id)!;
+    assert.deepEqual([unit(run.measureTypeId).kind, unit(run.measureTypeId).unit], ["nombre", "m"]);
+    assert.notEqual(run.measureTypeId, runReps.measureTypeId);
+    assert.equal(unit(hiit.measureTypeId).kind, "duree");
+    await assert.rejects(saveProgram(db as never, { name: "X", exercises: [{ name: "I", kind: "intervalles", sets: 1, target: 1, restSec: 0, intervals: null }] }));
+    await assert.rejects(saveProgram(db as never, { name: "X", exercises: [{ name: "I", kind: "nage" as never, sets: 1, target: 1, restSec: 0 }] }));
+    // Séquence abîmée en base : lue comme absente, sans planter.
+    db.raw.exec("UPDATE program_exercises SET intervals = '{abîmé' WHERE kind = 'intervalles'");
+    assert.equal((await loadData(db as never)).programs[0].exercises[3].intervals, null);
+  });
+
+  await t("lot 4 : « Juste aujourd'hui » crée une copie liée au bloc, le modèle et les autres blocs ne changent pas", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const pid = await saveProgram(db as never, { name: "Haut", exercises: [{ name: "Pompes", kind: "reps", sets: 4, target: 15, restSec: 90 }] });
+    let data = await loadData(db as never);
+    const a = await addSlot(db as never, { date: "2026-12-07", start: "18:00", end: "19:00", title: "Haut", habitId: null, kind: "seance", programId: pid }, data);
+    const b = await addSlot(db as never, { date: "2026-12-09", start: "18:00", end: "19:00", title: "Haut", habitId: null, kind: "seance", programId: pid }, data);
+    const copy = await saveProgramForSlot(db as never, a, { name: "Haut (court)", exercises: [{ name: "Pompes", kind: "reps", sets: 2, target: 10, restSec: 60 }] });
+    data = await loadData(db as never);
+    const slot = (id: string) => Object.values(data.slots).flat().find((s) => s.id === id)!;
+    assert.equal(slot(a).programId, copy);
+    assert.equal(slot(b).programId, pid);
+    const model = data.programs.find((p) => p.id === pid)!;
+    const cp = data.programs.find((p) => p.id === copy)!;
+    assert.deepEqual([model.exercises[0].sets, cp.exercises[0].sets, cp.sourceId], [4, 2, pid]);
+    assert.equal(cp.exercises[0].measureTypeId, model.exercises[0].measureTypeId); // historique groupé
+    // Deuxième modification du même jour : la copie est réécrite, pas recopiée.
+    assert.equal(await saveProgramForSlot(db as never, a, { name: "Haut", exercises: [{ name: "Pompes", kind: "reps", sets: 3, target: 10, restSec: 60 }] }), copy);
+    data = await loadData(db as never);
+    assert.equal(data.programs.length, 2);
+    await assert.rejects(saveProgramForSlot(db as never, "inconnu", { name: "X", exercises: [{ name: "A", kind: "reps", sets: 1, target: 1, restSec: 0 }] }));
+  });
+
+  await t("lot 4 : séance réalisée (début, fin, durée, ressenti), séries avec charge et temps, lectures sport", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const pid = await saveProgram(db as never, {
+      name: "Mix",
+      exercises: [
+        { name: "Squat", kind: "reps", sets: 2, target: 10, restSec: 90, load: 40 },
+        { name: "Course", kind: "distance", sets: 1, target: 2000, restSec: 0 },
+      ],
+    });
+    let data = await loadData(db as never);
+    const sid = await addSlot(db as never, { date: "2026-12-07", start: "18:00", end: "19:00", title: "Mix", habitId: null, kind: "seance", programId: pid }, data);
+    const [squat, run] = data.programs[0].exercises;
+    const t0 = Date.UTC(2026, 11, 7, 17, 0, 0);
+    await startWorkout(db as never, { id: sid, date: "2026-12-07", programId: pid }, t0);
+    await startWorkout(db as never, { id: sid, date: "2026-12-07", programId: pid }, t0 + 60_000); // sans effet
+    await addMeasures(db as never, [
+      { date: "2026-12-07", typeId: squat.measureTypeId!, value: 10, time: "18:01", slotId: sid, load: 40 },
+      { date: "2026-12-07", typeId: squat.measureTypeId!, value: 8, time: "18:04", slotId: sid, load: 42.5 },
+      { date: "2026-12-07", typeId: run.measureTypeId!, value: 2000, time: "18:20", slotId: sid, seconds: 600 },
+    ]);
+    await finishWorkout(db as never, sid, t0 + 25 * 60_000 + 400);
+    await setWorkoutRpe(db as never, sid, 7);
+    await assert.rejects(setWorkoutRpe(db as never, sid, 11));
+    data = await loadData(db as never);
+    assert.deepEqual(data.workouts.map((w) => [w.slotId, w.programId, w.durationSec, w.rpe]), [[sid, pid, 1500, 7]]);
+    const [s] = sessionsBetween(data, "2026-12-01", "2026-12-31");
+    assert.equal(s.programName, "Mix");
+    const sq = s.exercises.find((e) => e.name === "Squat")!;
+    assert.deepEqual([sq.sets, sq.reps, sq.maxLoad, sq.volumeKg], [2, 18, 42.5, 740]);
+    const rn = s.exercises.find((e) => e.name === "Course")!;
+    assert.deepEqual([rn.meters, rn.seconds, rn.pace], [2000, 600, 300]);
+    assert.deepEqual(exerciseProgress(data, squat.measureTypeId!).map((p) => [p.date, p.best]), [["2026-12-07", 42.5]]);
+    const weeks = weeklyVolume(data, "2026-11-30", "2026-12-13");
+    assert.deepEqual(weeks.map((w) => [w.week, w.sessions, w.durationSec, w.volumeKg, w.meters]), [
+      ["2026-11-30", 0, 0, 0, 0],
+      ["2026-12-07", 1, 1500, 740, 2000],
+    ]);
+    // Séance commencée mais pas finie : pas comptée.
+    const sid2 = await addSlot(db as never, { date: "2026-12-08", start: "18:00", end: "19:00", title: "Mix", habitId: null, kind: "seance", programId: pid }, data);
+    await startWorkout(db as never, { id: sid2, date: "2026-12-08", programId: pid }, t0);
+    assert.equal(sessionsBetween(await loadData(db as never), "2026-12-01", "2026-12-31").length, 1);
+  });
+
+  await t("lot 4 : import d'un programme (modèles, blocs Séance Sport datés), retrait sans toucher aux séances faites", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const r = parseProgram(`{
+      "version": 1, "nom": "Remise en forme", "semaines": 2,
+      "modeles": [
+        { "id": "haut", "nom": "Haut du corps", "exercices": [ { "nom": "Pompes", "mode": "reps", "series": 3, "reps": 12, "repos": "1:00" } ] },
+        { "id": "cardio", "nom": "Cardio", "exercices": [ { "nom": "Fractionné", "mode": "intervalles", "intervalles": { "groupes": [ { "repetitions": 8, "etapes": [ { "nom": "Effort", "duree": 30 }, { "nom": "Récup", "duree": 30 } ] } ] } } ] }
+      ],
+      "seances": [
+        { "semaine": 1, "jour": "lundi", "modele": "haut", "heure": "18:30" },
+        { "semaine": 1, "jour": "jeudi", "modele": "cardio" },
+        { "semaine": 2, "jour": "lundi", "modele": "haut", "heure": "7:00", "duree": 45 }
+      ]
+    }`);
+    assert.ok(r.ok, JSON.stringify(r));
+    if (!r.ok) return;
+    const planId = await importPlan(db as never, r.program, "2026-12-09"); // un mercredi : ramené au lundi 7
+    let data = await loadData(db as never);
+    assert.deepEqual(data.imports.map((p) => [p.name, p.weeks, p.start, p.removed]), [["Remise en forme", 2, "2026-12-07", false]]);
+    assert.deepEqual(data.programs.map((p) => [p.name, p.planId]), [["Haut du corps", planId], ["Cardio", planId]]);
+    const all = Object.values(data.slots).flat();
+    assert.deepEqual(all.map((s) => [s.date, s.start, s.end, s.untimed, s.title, s.kind, s.categoryId, s.reminderMin]), [
+      ["2026-12-07", "18:30", "19:30", false, "Haut du corps", "seance", "cat-sport", 15],
+      ["2026-12-10", "", "", true, "Cardio", "seance", "cat-sport", null],
+      ["2026-12-14", "07:00", "07:45", false, "Haut du corps", "seance", "cat-sport", 15],
+    ]);
+    // Séance du 7 faite, celle du 10 commencée : le retrait (le 10) ne supprime que le 14.
+    const [d7, d10] = all;
+    await setSlotDone(db as never, d7, true);
+    await startWorkout(db as never, { id: d10.id, date: d10.date, programId: d10.programId }, Date.now());
+    assert.equal(await removePlan(db as never, planId, "2026-12-07"), 1);
+    data = await loadData(db as never);
+    assert.deepEqual(Object.values(data.slots).flat().map((s) => s.date), ["2026-12-07", "2026-12-10"]);
+    assert.equal(data.imports[0].removed, true);
+    assert.ok(data.programs.every((p) => p.archived));
+    // Sauvegarde et restauration : programmes importés et séances réalisées compris.
+    const dump = await dumpDatabase(db as never);
+    const dst = fakeDb();
+    await migrate(dst as never);
+    await restoreDatabase(dst as never, JSON.parse(JSON.stringify(dump)));
+    const back = await loadData(dst as never);
+    assert.deepEqual([back.imports.length, back.workouts.length, back.programs[1].exercises[0].intervals?.groups[0].repeat], [1, 1, 8]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

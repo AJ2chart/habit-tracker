@@ -6,8 +6,9 @@ import { TimeField } from '@/components/time-field';
 import { Button, Card, Chip, Muted, Row } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { MORNING_STEP_LABELS, type Habit, type MorningSettings, type MorningStep } from '@/logic';
-import { hasReminderPermission, requestReminderPermission } from '@/notifications/reminders';
+import { INTERVAL_PRESETS, MORNING_STEP_LABELS, type Habit, type MorningSettings, type MorningStep, type PresetId } from '@/logic';
+import { openBatterySettings } from '@/components/today/alarm-sheet';
+import { hasExactAlarmPermission, hasReminderPermission, requestExactAlarmPermission, requestReminderPermission } from '@/notifications/reminders';
 
 /** Durées proposées pour une étape minutée ; 0 = pas de minuteur. */
 const STEP_MINUTES = [0, 5, 10, 15, 20, 30];
@@ -16,9 +17,12 @@ const STEP_MINUTES = [0, 5, 10, 15, 20, 30];
 export function MorningCard({ settings, habits, onChange }: { settings: MorningSettings; habits: Habit[]; onChange: (s: MorningSettings) => void }) {
   const c = useTheme();
   const [denied, setDenied] = useState(false);
+  const [inexact, setInexact] = useState(false);
 
   useEffect(() => {
-    if (settings.enabled) void hasReminderPermission().then((ok) => setDenied(!ok));
+    if (!settings.enabled) return;
+    void hasReminderPermission().then((ok) => setDenied(!ok));
+    void hasExactAlarmPermission().then((ok) => setInexact(!ok));
   }, [settings.enabled]);
 
   const enable = async () => {
@@ -41,6 +45,16 @@ export function MorningCard({ settings, habits, onChange }: { settings: MorningS
             Les notifications sont bloquées pour l’appli. Autorise-les dans les réglages du téléphone pour recevoir le rappel ; la routine ci-dessous compte quand même dans Volt.
           </Text>
           <Button label="Ouvrir les réglages du téléphone" variant="small" onPress={() => void Linking.openSettings()} />
+        </View>
+      ) : null}
+
+      {settings.enabled && !denied && inexact ? (
+        <View style={{ gap: Spacing.one }}>
+          <Muted>« Alarmes et rappels » n’est pas autorisé : le rappel peut arriver quelques minutes en retard en veille.</Muted>
+          <Row style={{ flexWrap: 'wrap' }}>
+            <Button label="Autoriser les alarmes" variant="small" onPress={() => void requestExactAlarmPermission().then((ok) => setInexact(!ok))} />
+            <Button label="Réglage de la batterie" variant="small" onPress={() => void openBatterySettings()} />
+          </Row>
         </View>
       ) : null}
 
@@ -99,6 +113,27 @@ export function MorningCard({ settings, habits, onChange }: { settings: MorningS
                               if (m) durations[h.id] = m;
                               else delete durations[h.id];
                               onChange({ ...settings, durations });
+                            }}
+                          />
+                        );
+                      })}
+                    </Row>
+                    <Muted>{`${h.name} : ou une séquence d’intervalles`}</Muted>
+                    <Row style={{ flexWrap: 'wrap' }}>
+                      {([null, ...INTERVAL_PRESETS.map((p) => p.id)] as (PresetId | null)[]).map((id) => {
+                        const on = (settings.sequences[h.id] ?? null) === id;
+                        const name = id ? INTERVAL_PRESETS.find((p) => p.id === id)!.name : 'Aucune';
+                        return (
+                          <Chip
+                            key={id ?? 'aucune'}
+                            label={name}
+                            accessibilityLabel={`Séquence de ${h.name} : ${name}`}
+                            selected={on}
+                            onPress={() => {
+                              const sequences = { ...settings.sequences };
+                              if (id) sequences[h.id] = id;
+                              else delete sequences[h.id];
+                              onChange({ ...settings, sequences });
                             }}
                           />
                         );

@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { parseAnswers } from '@/logic';
+import { parseAnswers, readPlan } from '@/logic';
 import type {
   BlockKind,
   Category,
@@ -14,6 +14,8 @@ import type {
   Exercise,
   ExerciseKind,
   Program,
+  Plan,
+  Workout,
   JournalEntry,
   Mood,
   MorningEntry,
@@ -92,7 +94,7 @@ type ReviewRow = { week_start: string; good: string; hard: string; change: strin
 type DayOffRow = { date: string; kind: DayOffKind };
 type MeasureTypeRow = { id: string; name: string; unit: string; kind: MeasureKind; archived: number };
 type CategoryRow = { id: string; name: string; color: string; position: number; archived: number };
-type ProgramRow = { id: string; name: string; archived: number };
+type ProgramRow = { id: string; name: string; archived: number; source_id: string | null; plan_id: string | null };
 type ExerciseRow = {
   id: string;
   program_id: string;
@@ -102,8 +104,13 @@ type ExerciseRow = {
   target: number;
   rest_sec: number;
   measure_type_id: string | null;
+  load: number | null;
+  note: string;
+  intervals: string | null;
 };
-type MeasureRow = { id: string; date: string; type_id: string; value: number; time: string; slot_id: string | null };
+type MeasureRow = { id: string; date: string; type_id: string; value: number; time: string; slot_id: string | null; load: number | null; seconds: number | null };
+type WorkoutRow = { id: string; slot_id: string; date: string; program_id: string | null; plan_id: string | null; duration_sec: number | null; rpe: number | null };
+type PlanImportRow = { id: string; name: string; weeks: number; start_date: string; removed: number };
 
 /** Liste d'identifiants enregistrée en JSON ; un contenu abîmé donne une liste vide. */
 export function parseIds(raw: string | null | undefined): string[] {
@@ -117,7 +124,7 @@ export function parseIds(raw: string | null | undefined): string[] {
 
 /** Charge toutes les données nécessaires aux calculs. */
 export async function loadData(db: SQLiteDatabase): Promise<Data> {
-  const [habits, checks, rules, slots, journal, goals, reviews, sleep, morning, plans, notes, daysOff, measureTypes, measures, programs, exercises, categories] = await Promise.all([
+  const [habits, checks, rules, slots, journal, goals, reviews, sleep, morning, plans, notes, daysOff, measureTypes, measures, programs, exercises, categories, workouts, imports] = await Promise.all([
     db.getAllAsync<HabitRow>('SELECT id, name, per_week, archived FROM habits ORDER BY created_at'),
     db.getAllAsync<CheckRow>('SELECT habit_id, date FROM habit_checks'),
     db.getAllAsync<RuleRow>('SELECT * FROM recurring_rules'),
@@ -131,12 +138,14 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
     db.getAllAsync<NoteRow>('SELECT id, date, time, text FROM day_notes ORDER BY date, time, created_at'),
     db.getAllAsync<DayOffRow>('SELECT date, kind FROM days_off'),
     db.getAllAsync<MeasureTypeRow>('SELECT id, name, unit, kind, archived FROM measure_types ORDER BY created_at, rowid'),
-    db.getAllAsync<MeasureRow>('SELECT id, date, type_id, value, time, slot_id FROM measures ORDER BY date, time, created_at, rowid'),
-    db.getAllAsync<ProgramRow>('SELECT id, name, archived FROM programs ORDER BY created_at, rowid'),
+    db.getAllAsync<MeasureRow>('SELECT id, date, type_id, value, time, slot_id, load, seconds FROM measures ORDER BY date, time, created_at, rowid'),
+    db.getAllAsync<ProgramRow>('SELECT id, name, archived, source_id, plan_id FROM programs ORDER BY created_at, rowid'),
     db.getAllAsync<ExerciseRow>(
-      'SELECT id, program_id, name, kind, sets, target, rest_sec, measure_type_id FROM program_exercises ORDER BY program_id, position, rowid',
+      'SELECT id, program_id, name, kind, sets, target, rest_sec, measure_type_id, load, note, intervals FROM program_exercises ORDER BY program_id, position, rowid',
     ),
     db.getAllAsync<CategoryRow>('SELECT id, name, color, position, archived FROM categories ORDER BY position, created_at, rowid'),
+    db.getAllAsync<WorkoutRow>('SELECT id, slot_id, date, program_id, plan_id, duration_sec, rpe FROM workouts ORDER BY date, created_at, rowid'),
+    db.getAllAsync<PlanImportRow>('SELECT id, name, weeks, start_date, removed FROM program_plans ORDER BY created_at, rowid'),
   ]);
 
   const data: Data = {
@@ -157,6 +166,8 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
     skipped: {},
     programs: [],
     categories: [],
+    workouts: [],
+    imports: [],
   };
 
   data.habits = habits.map(
@@ -266,6 +277,8 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
       value: m.value,
       time: m.time,
       slotId: m.slot_id,
+      load: m.load,
+      seconds: m.seconds,
     } satisfies Measure);
 
   const byProgram: Record<string, Exercise[]> = {};
@@ -278,8 +291,17 @@ export async function loadData(db: SQLiteDatabase): Promise<Data> {
       target: e.target,
       restSec: e.rest_sec,
       measureTypeId: e.measure_type_id,
+      load: e.load,
+      note: e.note,
+      intervals: readPlan(e.intervals),
     });
-  data.programs = programs.map((p): Program => ({ id: p.id, name: p.name, archived: p.archived === 1, exercises: byProgram[p.id] ?? [] }));
+  data.programs = programs.map(
+    (p): Program => ({ id: p.id, name: p.name, archived: p.archived === 1, exercises: byProgram[p.id] ?? [], sourceId: p.source_id, planId: p.plan_id }),
+  );
+  data.workouts = workouts.map(
+    (w): Workout => ({ id: w.id, slotId: w.slot_id, date: w.date, programId: w.program_id, planId: w.plan_id, durationSec: w.duration_sec, rpe: w.rpe }),
+  );
+  data.imports = imports.map((p): Plan => ({ id: p.id, name: p.name, weeks: p.weeks, start: p.start_date, removed: p.removed === 1 }));
 
   data.categories = categories.map((c): Category => ({ id: c.id, name: c.name, color: c.color, position: c.position, archived: c.archived === 1 }));
 

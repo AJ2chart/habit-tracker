@@ -34,14 +34,27 @@ export const elapsedMs = (c: Countdown, now: number) => Math.max(0, c.totalMs - 
 export const countdownProgress = (c: Countdown, now: number) => (c.totalMs > 0 ? Math.min(1, elapsedMs(c, now) / c.totalMs) : 1);
 
 /**
- * Rallonge (« +15 s ») : ajoutée au temps restant ; un chrono déjà fini repart pour cette durée.
- * Le temps déjà écoulé reste compté dans l'avancement.
+ * Rallonge (« +15 s ») ou raccourci (« −15 s », secondes négatives) du temps restant ; un chrono déjà
+ * fini repart pour la rallonge. Le temps déjà écoulé reste compté dans l'avancement ; jamais sous zéro.
  */
 export function addSeconds(c: Countdown, now: number, seconds: number): Countdown {
   const ms = Math.round(seconds * 1000);
-  if (c.pausedLeft != null) return { ...c, pausedLeft: c.pausedLeft + ms, totalMs: c.totalMs + ms };
+  if (c.pausedLeft != null) {
+    const left = Math.max(0, c.pausedLeft + ms);
+    return { ...c, pausedLeft: left, totalMs: Math.max(0, c.totalMs + left - c.pausedLeft) };
+  }
+  if (ms < 0) {
+    const left = Math.max(0, c.endAt - now + ms);
+    return { ...c, endAt: now + left, totalMs: Math.max(0, c.totalMs - (Math.max(0, c.endAt - now) - left)) };
+  }
   const late = Math.max(0, now - c.endAt);
   return { ...c, endAt: Math.max(c.endAt, now) + ms, totalMs: c.totalMs + ms + late };
+}
+
+/** Place le chrono à `leftMs` du terme (passer à l'intervalle suivant), en pause ou non ; la durée totale ne change pas. */
+export function setRemaining(c: Countdown, now: number, leftMs: number): Countdown {
+  const left = Math.max(0, Math.min(c.totalMs, leftMs));
+  return c.pausedLeft != null ? { ...c, pausedLeft: left } : { ...c, endAt: now + left };
 }
 
 export function pauseCountdown(c: Countdown, now: number): Countdown {

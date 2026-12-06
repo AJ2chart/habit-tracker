@@ -1,10 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BigButton, FocusScreen, RoundButton, useNow } from '@/components/session/focus';
+import { Button, Field, Row, Sheet } from '@/components/ui';
 import { Display, Spacing } from '@/constants/theme';
-import { addMeasure, setSlotDone } from '@/db/actions';
+import { addMeasure, finishWorkout, setSlotDone, setWorkoutRpe, startWorkout } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -13,9 +14,23 @@ import {
   addSeconds,
   countdownAlarm,
   countdownProgress,
+  decimalInput,
   formatClock,
+  formatClockInput,
+  formatDistance,
+  formatLoad,
+  formatPace,
+  formatSeconds,
   isFinished,
+  LOAD_STEP,
+  MAX_DISTANCE_KM,
+  MAX_LOAD_KG,
   nowHM,
+  paceSecPerKm,
+  parseCount,
+  parseDecimal,
+  parseDuration,
+  planSummary,
   positionAfter,
   remainingSec,
   restAfter,
@@ -25,24 +40,34 @@ import {
   upNextLabel,
   valueStep,
   type Countdown,
+  type Exercise,
   type Program,
   type Slot,
 } from '@/logic';
 import { cancelTimerEnd, requestTimerPermission, scheduleTimerEnd } from '@/notifications/timer';
 
-const MORE_SEC = 15;
+const REST_STEP = 15;
 
 /** Taille du très gros chiffre selon sa longueur : il tient toujours entre − et + (petit écran compris). */
 const bigSize = (text: string, roomy = false) => {
   const n = text.length;
-  const size = n <= 2 ? 96 : n === 3 ? 80 : n === 4 ? 64 : 52;
+  const size = n <= 2 ? 96 : n === 3 ? 80 : n === 4 ? 64 : n <= 6 ? 52 : 40;
   return roomy ? Math.min(96, size + 32) : size;
 };
 
+/** Réalisé d'une série : valeur principale (reps, secondes ou mètres), charge (kg) et temps (distance). */
+interface Done {
+  value: number;
+  load: number;
+  seconds: number | null;
+}
+const planned = (ex: Exercise): Done => ({ value: ex.target, load: ex.load ?? 0, seconds: null });
+
 /**
- * Écran Séance : un seul geste principal à la fois. En série : répétitions (ou durée) en très gros,
- * − / +, « Valider la série ». En repos : le chrono qui décompte, « +15 s » et « Passer ».
- * Chaque série validée est notée comme mesure du bloc ; à la fin, le bloc est coché.
+ * Écran Séance : un seul geste principal à la fois. En série : le réalisé en très gros (prérempli avec le
+ * prévu), − / +, « Saisir » au clavier, « Valider la série ». En repos : le chrono qui décompte, −15 s / +15 s
+ * et « Passer ». Un exercice en intervalles se lance dans son écran. Chaque série est notée comme mesure du
+ * bloc ; la séance réalisée garde sa durée, et le ressenti (1 à 10) est demandé à la fin.
  */
 export default function SessionScreen() {
   const { slot: slotId } = useLocalSearchParams<{ slot?: string }>();
@@ -54,23 +79,25 @@ export default function SessionScreen() {
 
   /** Séries validées ; null tant que les données ne sont pas chargées (reprise d'après les mesures déjà notées). */
   const [done, setDone] = useState<number | null>(null);
-  const [value, setValue] = useState(0);
+  const [val, setVal] = useState<Done>({ value: 0, load: 0, seconds: null });
+  const [typing, setTyping] = useState(false);
   const [rest, setRest] = useState<Countdown | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const now = useNow(!!rest);
   useKeepScreenOn('seance');
 
-  // Les données arrivent après le premier rendu : la reprise est calculée dès qu'elles sont là.
-  useOnChange(`${slotId}|${!!program}`, () => {
+  // Les données arrivent après le premier rendu (et reviennent de l'écran Intervalles) : la reprise est recalculée.
+  const measuresKey = data ? Object.values(data.measures).flat().filter((m) => m.slotId === slotId).length : -1;
+  useOnChange(`${slotId}|${program?.id}|${measuresKey}`, () => {
     if (!program || !slot || !data) return setDone(null);
     setDone(setsDoneForSlot(program, Object.values(data.measures).flat(), slot.id));
   });
 
   const pos = program && done !== null ? positionAfter(program, done) : null;
   const ex = program && pos ? program.exercises[pos.ex] : undefined;
-  useOnChange(pos ? `${pos.ex}-${pos.set}` : '', () => {
-    if (ex) setValue(ex.target);
+  useOnChange(pos ? `${program?.id}-${pos.ex}-${pos.set}` : '', () => {
+    if (ex) setVal(planned(ex));
   });
 
   // Une seule autorisation demandée, au début ; la notification de fin est annulée en quittant l'écran.
@@ -87,14 +114,37 @@ export default function SessionScreen() {
     wasResting.current = resting;
   }, [resting]);
 
+  // Toutes les séries notées (y compris par l'écran Intervalles) : bloc coché et durée de la séance enregistrée.
+  const complete = !!program && done !== null && done >= totalSets(program) && totalSets(program) > 0;
+  useEffect(() => {
+    if (!complete || !slot || slot.done) return;
+    void (async () => {
+      await cancelTimerEnd();
+      await finishWorkout(db, slot.id, Date.now());
+      await setSlotDone(db, slot, true);
+      await reload();
+    })();
+  }, [complete, slot, db, reload]);
+
+  const edit = slot && program ? (
+    <Pressable
+      onPress={() => router.push({ pathname: '/modele', params: { slot: slot.id } })}
+      accessibilityRole="button"
+      accessibilityLabel="Modifier la séance"
+      hitSlop={8}
+      style={({ pressed }) => [styles.edit, { borderColor: c.line }, pressed && { opacity: 0.6 }]}>
+      <Text style={[styles.editText, { color: c.text }]}>Modifier</Text>
+    </Pressable>
+  ) : undefined;
+
   if (!data) return <FocusScreen title={<Text style={[styles.top, { color: c.textSecondary }]}>Séance</Text>}>{null}</FocusScreen>;
 
   if (!slot || !program || !program.exercises.length)
     return (
       <FocusScreen title={<Text style={[styles.top, { color: c.textSecondary }]}>Séance</Text>}>
         <View style={styles.center}>
-          <Text style={[styles.empty, { color: c.text }]}>{!slot ? 'Bloc introuvable.' : 'Ce bloc n’a pas de programme avec des exercices.'}</Text>
-          <Text style={[styles.hint, { color: c.textSecondary }]}>Crée ou modifie un programme dans Réglages, puis lie-le au bloc Séance.</Text>
+          <Text style={[styles.empty, { color: c.text }]}>{!slot ? 'Bloc introuvable.' : 'Ce bloc n’a pas de modèle de séance avec des exercices.'}</Text>
+          <Text style={[styles.hint, { color: c.textSecondary }]}>Crée ou modifie un modèle dans Réglages, puis lie-le au bloc Séance.</Text>
         </View>
         <BigButton label="Retour" variant="ghost" onPress={() => (router.canGoBack() ? router.back() : router.navigate('/'))} />
       </FocusScreen>
@@ -108,7 +158,7 @@ export default function SessionScreen() {
     </Text>
   );
 
-  if (!pos || !ex) return <Finished program={program} slot={slot} data={data} header={header} />;
+  if (!pos || !ex) return <Finished program={program} slot={slot} data={data} header={header} onRpe={(n) => void setWorkoutRpe(db, slot.id, n).then(reload)} />;
 
   const schedule = (cd: Countdown) => {
     const at = countdownAlarm(cd, Date.now());
@@ -122,18 +172,24 @@ export default function SessionScreen() {
     setBusy(true);
     setError('');
     try {
-      if (ex.measureTypeId) await addMeasure(db, { date: slot.date, typeId: ex.measureTypeId, value, time: nowHM(), slotId: slot.id });
+      await startWorkout(db, slot, Date.now()); // sans effet si la séance est déjà commencée
+      if (ex.measureTypeId)
+        await addMeasure(db, {
+          date: slot.date,
+          typeId: ex.measureTypeId,
+          value: val.value,
+          time: nowHM(),
+          slotId: slot.id,
+          load: ex.kind === 'reps' ? val.load : null,
+          seconds: ex.kind === 'distance' ? val.seconds : null,
+        });
       const pause = restAfter(program, pos);
-      const n = done + 1;
-      if (n >= total) {
-        await setSlotDone(db, slot, true);
-        await cancelTimerEnd();
-      } else if (pause > 0) {
+      if (done + 1 < total && pause > 0) {
         const cd = startCountdown(Date.now(), pause);
         setRest(cd);
         schedule(cd);
       }
-      setDone(n);
+      setDone(done + 1);
       await reload();
     } catch {
       setError('La série n’a pas pu être enregistrée. Réessaie.');
@@ -142,11 +198,12 @@ export default function SessionScreen() {
     }
   };
 
-  const more = () => {
+  const changeRest = (sec: number) => {
     if (!rest) return;
-    const cd = addSeconds(rest, Date.now(), MORE_SEC);
+    const cd = addSeconds(rest, Date.now(), sec);
     setRest(cd);
-    schedule(cd); // remplace la notification précédente
+    if (isFinished(cd, Date.now())) void cancelTimerEnd();
+    else schedule(cd); // remplace la notification précédente
   };
   const skip = () => {
     setRest(null);
@@ -154,23 +211,28 @@ export default function SessionScreen() {
   };
 
   const step = valueStep(ex.kind);
-  const shown = ex.kind === 'duree' ? formatClock(value) : String(value);
-  const unit = ex.kind === 'duree' ? 'durée' : 'répétitions';
+  const shown = ex.kind === 'duree' ? formatClock(val.value) : ex.kind === 'distance' ? formatDistance(val.value) : String(val.value);
+  const unit = ex.kind === 'duree' ? 'durée' : ex.kind === 'distance' ? 'distance' : 'répétitions';
+  const goal = ex.kind === 'duree' ? formatClock(ex.target) : ex.kind === 'distance' ? formatDistance(ex.target) : String(ex.target);
   const left = rest ? remainingSec(rest, now) : 0;
+  const pace = ex.kind === 'distance' ? paceSecPerKm(val.seconds, val.value) : null;
 
   return (
-    <FocusScreen title={header}>
+    <FocusScreen title={header} right={edit}>
       <View style={styles.head}>
         <Text style={[styles.exercise, { color: c.text }]} numberOfLines={2} adjustsFontSizeToFit accessibilityRole="header">
           {ex.name}
         </Text>
-        <View style={styles.dots} accessible accessibilityLabel={`Série ${pos.set + 1} sur ${ex.sets}`}>
-          {Array.from({ length: ex.sets }, (_, i) => (
-            <View key={i} style={[styles.dot, { backgroundColor: i < pos.set ? c.text : i === pos.set ? c.accent : c.faint }]} />
-          ))}
-        </View>
-        <Text style={[styles.hint, { color: c.textSecondary }]}>
-          {resting ? `Prochaine série : ${pos.set + 1} sur ${ex.sets}` : `Série ${pos.set + 1} sur ${ex.sets}`}
+        {ex.kind !== 'intervalles' ? (
+          <View style={styles.dots} accessible accessibilityLabel={`Série ${pos.set + 1} sur ${ex.sets}`}>
+            {Array.from({ length: ex.sets }, (_, i) => (
+              <View key={i} style={[styles.dot, { backgroundColor: i < pos.set ? c.text : i === pos.set ? c.accent : c.faint }]} />
+            ))}
+          </View>
+        ) : null}
+        <Text style={[styles.hint, { color: c.textSecondary }]} numberOfLines={2}>
+          {ex.kind === 'intervalles' ? 'Intervalles' : resting ? `Prochaine série : ${pos.set + 1} sur ${ex.sets}` : `Série ${pos.set + 1} sur ${ex.sets}`}
+          {ex.note ? ` · ${ex.note}` : ''}
         </Text>
       </View>
 
@@ -187,29 +249,53 @@ export default function SessionScreen() {
               <View style={[styles.barFill, { width: `${Math.round(countdownProgress(rest, now) * 100)}%`, backgroundColor: c.accent }]} />
             </View>
           </>
+        ) : ex.kind === 'intervalles' ? (
+          <>
+            <Text style={[styles.huge, { color: c.text, fontSize: bigSize(formatClock(ex.target)), lineHeight: bigSize(formatClock(ex.target)) + 8 }]}>{formatClock(ex.target)}</Text>
+            <Text style={[styles.hint, { color: c.textSecondary }]} numberOfLines={4}>
+              {ex.intervals ? planSummary(ex.intervals) : ''}
+            </Text>
+          </>
         ) : (
           <>
             <View style={styles.counter}>
               <RoundButton
                 glyph="−"
-                label={ex.kind === 'duree' ? `${step} secondes de moins` : 'Une répétition de moins'}
-                onPress={() => setValue(Math.max(0, value - step))}
+                label={ex.kind === 'duree' ? `${step} secondes de moins` : ex.kind === 'distance' ? `${step} mètres de moins` : 'Une répétition de moins'}
+                onPress={() => setVal({ ...val, value: Math.max(0, val.value - step) })}
               />
-              <Text
-                style={[styles.huge, styles.value, { color: c.text, fontSize: bigSize(shown), lineHeight: bigSize(shown) + 8 }]}
-                accessibilityLabel={`${shown} ${unit}`}>
+              <Text style={[styles.huge, styles.value, { color: c.text, fontSize: bigSize(shown), lineHeight: bigSize(shown) + 8 }]} accessibilityLabel={`${shown} ${unit}`}>
                 {shown}
               </Text>
               <RoundButton
                 glyph="+"
-                label={ex.kind === 'duree' ? `${step} secondes de plus` : 'Une répétition de plus'}
-                onPress={() => setValue(value + step)}
+                label={ex.kind === 'duree' ? `${step} secondes de plus` : ex.kind === 'distance' ? `${step} mètres de plus` : 'Une répétition de plus'}
+                onPress={() => setVal({ ...val, value: val.value + step })}
               />
             </View>
             <Text style={[styles.hint, { color: c.textSecondary }]}>
               {`${unit} · objectif `}
-              <Text style={styles.num}>{ex.kind === 'duree' ? formatClock(ex.target) : ex.target}</Text>
+              <Text style={styles.num}>{goal}</Text>
             </Text>
+            {ex.kind === 'reps' ? (
+              <View style={styles.small}>
+                <RoundButton glyph="−" label={`${decimalInput(LOAD_STEP)} kg de moins`} onPress={() => setVal({ ...val, load: Math.max(0, val.load - LOAD_STEP) })} />
+                <Text style={[styles.load, { color: c.text }]} accessibilityLabel={val.load ? `Charge ${formatLoad(val.load)}` : 'Sans charge'}>
+                  {val.load ? formatLoad(val.load) : 'sans charge'}
+                </Text>
+                <RoundButton glyph="+" label={`${decimalInput(LOAD_STEP)} kg de plus`} onPress={() => setVal({ ...val, load: val.load + LOAD_STEP })} />
+              </View>
+            ) : null}
+            {ex.kind === 'distance' ? (
+              <Text style={[styles.hint, { color: c.textSecondary }]}>
+                {'temps '}
+                <Text style={[styles.num, { color: c.text }]}>{val.seconds ? formatClock(val.seconds) : '—'}</Text>
+                {pace ? ` · allure ${formatPace(pace)}` : ''}
+              </Text>
+            ) : null}
+            <Pressable onPress={() => setTyping(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Saisir le réalisé au clavier">
+              <Text style={[styles.type, { color: c.goal }]}>Saisir au clavier</Text>
+            </Pressable>
           </>
         )}
       </View>
@@ -218,9 +304,12 @@ export default function SessionScreen() {
         {error ? <Text style={[styles.hint, { color: c.warn, textAlign: 'center' }]} accessibilityRole="alert">{error}</Text> : null}
         {resting ? (
           <View style={styles.pair}>
-            <BigButton label={`+${MORE_SEC} s`} accessibilityLabel={`Ajouter ${MORE_SEC} secondes de repos`} variant="ghost" onPress={more} style={styles.flex} />
+            <BigButton label={`−${REST_STEP} s`} accessibilityLabel={`Retirer ${REST_STEP} secondes de repos`} variant="ghost" onPress={() => changeRest(-REST_STEP)} style={styles.flex} />
+            <BigButton label={`+${REST_STEP} s`} accessibilityLabel={`Ajouter ${REST_STEP} secondes de repos`} variant="ghost" onPress={() => changeRest(REST_STEP)} style={styles.flex} />
             <BigButton label="Passer" accessibilityLabel="Passer le repos" variant="light" onPress={skip} style={styles.flex} />
           </View>
+        ) : ex.kind === 'intervalles' ? (
+          <BigButton label="Lancer les intervalles" onPress={() => router.push({ pathname: '/intervalles', params: { slot: slot.id, ex: String(pos.ex) } })} />
         ) : (
           <BigButton label="Valider la série" onPress={() => void validate()} disabled={busy} />
         )}
@@ -228,16 +317,92 @@ export default function SessionScreen() {
           {upNextLabel(program, pos)}
         </Text>
       </View>
+
+      <DoneSheet visible={typing} exercise={ex} value={val} onClose={() => setTyping(false)} onSave={(v) => setVal(v)} />
     </FocusScreen>
   );
 }
 
-/** Fin de séance : le bloc est coché ; récapitulatif des séries notées. */
-function Finished({ program, slot, data, header }: { program: Program; slot: Slot; data: NonNullable<ReturnType<typeof useAppData>['data']>; header: ReactNode }) {
+/** Saisie au clavier du réalisé d'une série (feuille : le clavier ne cache jamais le champ). */
+function DoneSheet({ visible, exercise: ex, value, onClose, onSave }: { visible: boolean; exercise: Exercise; value: Done; onClose: () => void; onSave: (v: Done) => void }) {
   const c = useTheme();
+  const [main, setMain] = useState('');
+  const [load, setLoad] = useState('');
+  const [time, setTime] = useState('');
+  const [error, setError] = useState('');
+  useOnChange(visible, () => {
+    if (!visible) return;
+    setMain(ex.kind === 'duree' ? formatClockInput(value.value) : ex.kind === 'distance' ? decimalInput(value.value / 1000) : String(value.value));
+    setLoad(value.load ? decimalInput(value.load) : '');
+    setTime(value.seconds ? formatClockInput(value.seconds) : '');
+    setError('');
+  });
+  const save = () => {
+    let v: number | null;
+    if (ex.kind === 'duree') v = parseDuration(main);
+    else if (ex.kind === 'distance') {
+      const km = parseDecimal(main, 0, MAX_DISTANCE_KM);
+      v = km == null ? null : Math.round(km * 1000);
+    } else v = parseCount(main, 0, 9999);
+    if (v == null) return setError(ex.kind === 'duree' ? 'Durée invalide (ex. 0:45 ou 45).' : ex.kind === 'distance' ? 'Distance invalide, en km (ex. 5 ou 0,4).' : 'Nombre de répétitions invalide.');
+    const kg = load.trim() ? parseDecimal(load, 0, MAX_LOAD_KG) : 0;
+    if (kg == null) return setError('Charge invalide, en kg (ex. 12,5).');
+    const sec = time.trim() ? parseDuration(time) : null;
+    if (time.trim() && sec == null) return setError('Temps invalide (ex. 25:30).');
+    onSave({ value: v, load: kg, seconds: sec || null });
+    onClose();
+  };
+  return (
+    <Sheet visible={visible} onClose={onClose} title="Réalisé">
+      <Field
+        label={ex.kind === 'duree' ? 'DURÉE' : ex.kind === 'distance' ? 'DISTANCE (KM)' : 'RÉPÉTITIONS'}
+        accessibilityLabel={ex.kind === 'duree' ? 'Durée réalisée' : ex.kind === 'distance' ? 'Distance réalisée en km' : 'Répétitions réalisées'}
+        value={main}
+        onChangeText={setMain}
+        keyboardType={ex.kind === 'reps' ? 'number-pad' : ex.kind === 'distance' ? 'decimal-pad' : 'default'}
+        maxLength={8}
+        style={styles.num}
+      />
+      {ex.kind === 'reps' ? (
+        <Field label="CHARGE (KG)" accessibilityLabel="Charge en kg" value={load} onChangeText={setLoad} keyboardType="decimal-pad" placeholder="sans" maxLength={6} style={styles.num} />
+      ) : null}
+      {ex.kind === 'distance' ? (
+        <Field label="TEMPS" accessibilityLabel="Temps de la série" value={time} onChangeText={setTime} placeholder="25:30" maxLength={8} style={styles.num} />
+      ) : null}
+      {error ? <Text style={[styles.hint, { color: c.warn, textAlign: 'left' }]} accessibilityRole="alert">{error}</Text> : null}
+      <Row>
+        <Button label="Annuler" variant="ghost" onPress={onClose} style={styles.flex} />
+        <Button label="OK" onPress={save} style={styles.flex} />
+      </Row>
+    </Sheet>
+  );
+}
+
+/** Fin de séance : le bloc est coché ; récapitulatif des séries notées, durée et ressenti de l'effort (facultatif). */
+function Finished({
+  program,
+  slot,
+  data,
+  header,
+  onRpe,
+}: {
+  program: Program;
+  slot: Slot;
+  data: NonNullable<ReturnType<typeof useAppData>['data']>;
+  header: ReactNode;
+  onRpe: (n: number | null) => void;
+}) {
+  const c = useTheme();
+  const workout = data.workouts.find((w) => w.slotId === slot.id);
+  const [rpe, setRpe] = useState<number | null>(workout?.rpe ?? null);
   const measures = Object.values(data.measures)
     .flat()
     .filter((m) => m.slotId === slot.id);
+  const pick = (n: number) => {
+    const next = rpe === n ? null : n;
+    setRpe(next);
+    onRpe(next);
+  };
   return (
     <FocusScreen title={header}>
       <View style={styles.center}>
@@ -245,9 +410,23 @@ function Finished({ program, slot, data, header }: { program: Program; slot: Slo
         <Text style={[styles.exercise, { color: c.text }]} accessibilityRole="header">
           Séance terminée
         </Text>
+        {workout?.durationSec != null ? (
+          <Text style={[styles.hint, { color: c.textSecondary }]}>
+            {'Durée : '}
+            <Text style={[styles.num, { color: c.text }]}>{formatSeconds(workout.durationSec)}</Text>
+          </Text>
+        ) : null}
         <View style={styles.recap}>
           {program.exercises.map((e) => {
-            const vals = measures.filter((m) => m.typeId === e.measureTypeId).map((m) => (e.kind === 'duree' ? formatClock(m.value) : String(m.value)));
+            const vals = measures
+              .filter((m) => m.typeId === e.measureTypeId)
+              .map((m) =>
+                e.kind === 'duree' || e.kind === 'intervalles'
+                  ? formatClock(m.value)
+                  : e.kind === 'distance'
+                    ? `${formatDistance(m.value)}${m.seconds ? ` en ${formatClock(m.seconds)}` : ''}`
+                    : `${m.value}${m.load ? ` × ${formatLoad(m.load)}` : ''}`,
+              );
             return (
               <Text key={e.id} style={[styles.hint, { color: c.textSecondary }]}>
                 {`${e.name} : `}
@@ -256,6 +435,26 @@ function Finished({ program, slot, data, header }: { program: Program; slot: Slo
             );
           })}
         </View>
+        <Text style={[styles.kicker, { color: c.textSecondary, marginTop: Spacing.three }]}>RESSENTI DE L’EFFORT (FACULTATIF)</Text>
+        <View style={styles.rpe}>
+          {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+            <Pressable
+              key={n}
+              onPress={() => pick(n)}
+              accessibilityRole="button"
+              accessibilityLabel={`Effort ${n} sur 10`}
+              accessibilityState={{ selected: rpe === n }}
+              aria-selected={rpe === n}
+              style={({ pressed }) => [
+                styles.rpeDot,
+                { borderColor: rpe === n ? c.accent : c.line, backgroundColor: rpe === n ? c.accent : 'transparent' },
+                pressed && { opacity: 0.6 },
+              ]}>
+              <Text style={[styles.rpeText, { color: rpe === n ? c.onAccent : c.text }]}>{n}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={[styles.hint, { color: c.textSecondary }]}>1 = très facile · 10 = maximal</Text>
       </View>
       <BigButton label="Retour à Aujourd’hui" onPress={() => router.navigate('/')} />
     </FocusScreen>
@@ -266,6 +465,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   top: { fontSize: 14 },
   num: { fontFamily: Display.medium, fontVariant: ['tabular-nums'] },
+  edit: { minHeight: 44, borderWidth: 1, borderRadius: 22, paddingHorizontal: 12, justifyContent: 'center' },
+  editText: { fontSize: 13, fontWeight: '600' },
   head: { alignItems: 'center', gap: 14, marginTop: Spacing.four },
   exercise: { fontFamily: Display.bold, fontSize: 36, letterSpacing: -0.7, textAlign: 'center' },
   dots: { flexDirection: 'row', gap: 10, flexWrap: 'wrap', justifyContent: 'center' },
@@ -278,9 +479,15 @@ const styles = StyleSheet.create({
   bar: { width: 200, height: 3, borderRadius: 2, overflow: 'hidden', marginTop: 10 },
   barFill: { height: 3 },
   counter: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', gap: 12 },
+  small: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: Spacing.one },
+  load: { fontFamily: Display.medium, fontSize: 20, minWidth: 110, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  type: { fontSize: 14, fontWeight: '600', marginTop: Spacing.one },
   bottom: { gap: Spacing.three },
   pair: { flexDirection: 'row', gap: 10 },
   next: { fontSize: 13, textAlign: 'center' },
   recap: { gap: 6, marginTop: Spacing.two },
   empty: { fontSize: 18, fontWeight: '600', textAlign: 'center' },
+  rpe: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6, maxWidth: 320 },
+  rpeDot: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  rpeText: { fontFamily: Display.semibold, fontSize: 15 },
 });

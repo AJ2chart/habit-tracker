@@ -43,6 +43,7 @@ import {
   updateSlotBlock,
 } from '@/db/actions';
 import { addQuickNote } from '@/db/quick-note';
+import { ExactAlarmSheet } from '@/components/today/alarm-sheet';
 import { loadSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -79,6 +80,7 @@ import {
   type MorningItem,
   type Slot,
   type VoltNext,
+  presetById,
 } from '@/logic';
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -384,6 +386,8 @@ export default function TodayScreen() {
             <Muted style={styles.flex}>Fait ✓</Muted>
             <TextButton label="Décocher" onPress={() => run(() => setHabitChecked(db, day, habitId, false))} accessibilityLabel={`Décocher ${item.label}`} />
           </View>
+        ) : item.preset ? (
+          <Button label={`Go · ${presetById(item.preset)?.name ?? 'Intervalles'}`} onPress={() => router.navigate({ pathname: '/intervalles', params: { habit: habitId } })} />
         ) : item.durationMin ? (
           <Button label={`Go · ${item.durationMin} min`} onPress={() => router.navigate({ pathname: '/meditation', params: { habit: habitId } })} />
         ) : (
@@ -492,6 +496,7 @@ export default function TodayScreen() {
 
   return (
     <View style={styles.flex}>
+      <ExactAlarmSheet db={db} morningEnabled={morning.enabled} />
       <Screen header={header} scrollRef={scrollRef}>
         {!isToday ? (
           <View style={{ alignItems: 'flex-start' }}>

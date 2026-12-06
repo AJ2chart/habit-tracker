@@ -24,10 +24,11 @@ const BLOCK = 'bloc-';
 
 /** Affiche les notifications même quand l'appli est ouverte. (Version web : reminders.web.ts.) */
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
+  // Changement d'intervalle, appli ouverte : l'écran l'affiche déjà ; on garde le son et la vibration, sans bandeau.
+  handleNotification: async (n) => ({
     shouldPlaySound: true,
     shouldSetBadge: false,
-    shouldShowBanner: true,
+    shouldShowBanner: n.request.content.data?.kind !== 'intervalle',
     shouldShowList: true,
   }),
 });
@@ -59,6 +60,21 @@ export async function requestReminderPermission(): Promise<boolean> {
 
 export async function hasReminderPermission(): Promise<boolean> {
   return (await Notifications.getPermissionsAsync()).granted;
+}
+
+/**
+ * Android 12+ : « Alarmes et rappels », pour que le rappel du matin et les bips d'intervalles sonnent à
+ * l'heure même en veille (refusée par défaut depuis Android 14). Toujours vrai ailleurs.
+ */
+export async function hasExactAlarmPermission(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  return (await Notifications.getExactAlarmPermissionsAsync()).granted;
+}
+
+/** Ouvre la page Android « Alarmes et rappels » de l'appli ; renvoie l'état au retour (ou au prochain lancement). */
+export async function requestExactAlarmPermission(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  return (await Notifications.requestExactAlarmPermissionsAsync()).granted;
 }
 
 let running: Promise<void> | null = null;

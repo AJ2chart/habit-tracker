@@ -42,6 +42,7 @@ export function Screen({
   back,
   header,
   scrollRef,
+  scrollEnabled,
   children,
 }: {
   title?: string;
@@ -51,6 +52,8 @@ export function Screen({
   back?: Href;
   header?: ReactNode;
   scrollRef?: Ref<ScreenScroll>;
+  /** false pendant un glisser-déposer : le doigt déplace l'élément, pas la page */
+  scrollEnabled?: boolean;
   children?: ReactNode;
 }) {
   const c = useTheme();
@@ -65,6 +68,7 @@ export function Screen({
       {/* Défile tout seul pour garder le champ touché au-dessus du clavier (et de sa barre de suggestions). */}
       <KeyboardAwareScrollView
         ref={scrollRef}
+        scrollEnabled={scrollEnabled}
         bottomOffset={Spacing.five}
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled">

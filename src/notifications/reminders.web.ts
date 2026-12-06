@@ -14,3 +14,11 @@ export async function hasReminderPermission(): Promise<boolean> {
 export function syncReminders(_data: Data, _settings: ReminderSettings, _morning: MorningSettings): Promise<void> {
   return Promise.resolve();
 }
+
+export async function hasExactAlarmPermission(): Promise<boolean> {
+  return true;
+}
+
+export async function requestExactAlarmPermission(): Promise<boolean> {
+  return true;
+}

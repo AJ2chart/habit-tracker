@@ -16,3 +16,6 @@ export * from "./blocks";
 export * from "./timer";
 export * from "./workout";
 export * from "./planning";
+export * from "./intervals";
+export * from "./sport";
+export * from "./program-import";

@@ -1,6 +1,7 @@
 import { addDays } from './dates';
 import { plannedOccurrences, sortSlots } from './recurring';
 import { parseQuestions, serializeQuestions, DEFAULT_QUESTIONS, type MorningQuestion } from './questions';
+import { presetById, type PresetId } from './intervals';
 import type { Data, DayKey } from './types';
 
 /** Ce qui compte comme une journée « remplie ». */
@@ -94,11 +95,13 @@ export interface MorningSettings {
   habits: string[];
   /** Durée d'une étape « habitude » (minutes) : elle s'ouvre alors en minuteur (méditation…) */
   durations: Record<string, number>;
+  /** Étape « habitude » qui lance un préréglage d'intervalles (stretching, méditation…) ; prime sur la durée */
+  sequences: Record<string, PresetId>;
   /** Questions guidées réglables (« Ma priorité du jour » passe toujours devant, hors liste) */
   questions: MorningQuestion[];
 }
 
-export const DEFAULT_MORNING: MorningSettings = { enabled: false, time: '08:00', sticky: true, steps: ['sleep'], habits: [], durations: {}, questions: DEFAULT_QUESTIONS };
+export const DEFAULT_MORNING: MorningSettings = { enabled: false, time: '08:00', sticky: true, steps: ['sleep'], habits: [], durations: {}, sequences: {}, questions: DEFAULT_QUESTIONS };
 
 export const MORNING_STEP_LABELS: Record<MorningStep, string> = {
   sleep: 'Nuit notée',
@@ -117,6 +120,7 @@ export function parseMorningSettings(s: Record<string, string>): MorningSettings
   let steps: MorningStep[] = DEFAULT_MORNING.steps;
   let habits: string[] = [];
   const durations: Record<string, number> = {};
+  const sequences: Record<string, PresetId> = {};
   try {
     if (s.morning_steps) {
       const parsed = JSON.parse(s.morning_steps) as { steps?: unknown; habits?: unknown };
@@ -125,6 +129,9 @@ export function parseMorningSettings(s: Record<string, string>): MorningSettings
       const d = (parsed as { durations?: unknown }).durations;
       if (d && typeof d === 'object')
         for (const [k, v] of Object.entries(d)) if (isStepDuration(v)) durations[k] = v;
+      const q = (parsed as { sequences?: unknown }).sequences;
+      if (q && typeof q === 'object')
+        for (const [k, v] of Object.entries(q)) if (typeof v === 'string' && presetById(v)) sequences[k] = v as PresetId;
     } else if (s.morning_criteria === 'sleep_plan') {
       // Ancien réglage « nuit notée + un créneau prévu ».
       steps = ['sleep', 'plan'];
@@ -132,7 +139,7 @@ export function parseMorningSettings(s: Record<string, string>): MorningSettings
   } catch {
     // réglage illisible : valeurs par défaut
   }
-  return { enabled: s.morning_enabled === '1', time, sticky: s.morning_sticky !== '0', steps, habits, durations, questions: parseQuestions(s.morning_questions) };
+  return { enabled: s.morning_enabled === '1', time, sticky: s.morning_sticky !== '0', steps, habits, durations, sequences, questions: parseQuestions(s.morning_questions) };
 }
 
 /** Réglages à enregistrer (table settings). */
@@ -145,6 +152,7 @@ export const serializeMorningSettings = (m: MorningSettings): Record<string, str
     habits: m.habits,
     // Seules les durées des habitudes encore dans la routine sont gardées.
     durations: Object.fromEntries(Object.entries(m.durations).filter(([k, v]) => m.habits.includes(k) && isStepDuration(v))),
+    sequences: Object.fromEntries(Object.entries(m.sequences).filter(([k, v]) => m.habits.includes(k) && presetById(v))),
   }),
   morning_questions: serializeQuestions(m.questions),
 });
@@ -166,6 +174,8 @@ export interface MorningItem {
   habitId?: string;
   /** Étape minutée (méditation…) : durée en minutes */
   durationMin?: number;
+  /** Étape qui lance un préréglage d'intervalles */
+  preset?: PresetId;
 }
 
 /** Liste des étapes de la routine, dans l'ordre : nuit, planning, humeur, puis habitudes. */
@@ -183,7 +193,7 @@ export function morningChecklist(data: Data, day: DayKey, m: MorningSettings): M
         label: h.name,
         done: (data.checks[day] ?? []).includes(h.id),
         habitId: h.id,
-        ...(m.durations[h.id] ? { durationMin: m.durations[h.id] } : {}),
+        ...(m.sequences[h.id] ? { preset: m.sequences[h.id] } : m.durations[h.id] ? { durationMin: m.durations[h.id] } : {}),
       });
   }
   return items;

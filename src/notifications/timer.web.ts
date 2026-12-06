@@ -11,3 +11,21 @@ export function cancelTimerEnd(): Promise<void> {
 export async function requestTimerPermission(): Promise<boolean> {
   return false;
 }
+
+export interface IntervalChange {
+  at: Date;
+  title: string;
+  body: string;
+}
+
+export function scheduleIntervalChanges(_changes: IntervalChange[], _sound: 'bip' | 'gong'): Promise<void> {
+  return Promise.resolve();
+}
+
+export function cancelIntervalChanges(): Promise<void> {
+  return Promise.resolve();
+}
+
+export async function hasTimerPermission(): Promise<boolean> {
+  return false;
+}

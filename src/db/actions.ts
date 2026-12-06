@@ -2,6 +2,12 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import {
   addDays,
+  datedSessions,
+  EXERCISE_KINDS,
+  mondayOf,
+  NOTE_MAX,
+  parsePlan,
+  planTotalSec,
   isChecked,
   plannedOccurrences,
   parseAnswers,
@@ -17,6 +23,8 @@ import {
   type PriorityKept,
   type RecurringRule,
   type Slot,
+  type ExerciseValue,
+  type ImportedProgram,
   CATEGORY_NAME_MAX,
 } from '@/logic';
 
@@ -613,22 +621,30 @@ export interface MeasureInput {
   value: number;
   time: string;
   slotId?: string | null;
+  /** Sport : charge (kg) et temps (secondes) d'une série */
+  load?: number | null;
+  seconds?: number | null;
 }
+
+/** Valeur facultative : nombre fini positif ou nul, sinon rien. */
+const optional = (v: number | null | undefined) => (v == null ? null : Math.max(0, finite(v)));
 
 /** Enregistre plusieurs mesures d'un coup (une séance, par exemple) : toutes ou aucune. */
 export async function addMeasures(db: SQLiteDatabase, list: MeasureInput[]): Promise<string[]> {
-  const rows = list.map((m) => ({ ...m, id: newId(), value: finite(m.value) }));
+  const rows = list.map((m) => ({ ...m, id: newId(), value: finite(m.value), load: optional(m.load), seconds: m.seconds == null ? null : Math.round(optional(m.seconds)!) }));
   if (!rows.length) return [];
   await inTransaction(db, async () => {
     for (const m of rows)
       await db.runAsync(
-        'INSERT INTO measures (id, date, type_id, value, time, slot_id) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO measures (id, date, type_id, value, time, slot_id, load, seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         m.id,
         m.date,
         m.typeId,
         m.value,
         m.time,
         m.slotId ?? null,
+        m.load || null,
+        m.seconds || null,
       );
   });
   return rows.map((m) => m.id);
@@ -646,76 +662,208 @@ export async function deleteMeasure(db: SQLiteDatabase, id: string) {
   await db.runAsync('DELETE FROM measures WHERE id = ?', id);
 }
 
-// ——— Programmes de séance ———
+// ——— Modèles de séance ———
 
-export interface ExerciseInput {
-  name: string;
-  kind: ExerciseKind;
-  sets: number;
-  target: number;
-  restSec: number;
-}
+export type ExerciseInput = Pick<ExerciseValue, 'name' | 'kind' | 'sets' | 'target' | 'restSec'> & Partial<Pick<ExerciseValue, 'load' | 'note' | 'intervals'>>;
 
 const whole = (v: number, min: number, what: string) => {
   if (!Number.isInteger(v) || v < min) throw new Error(`${what} invalide.`);
   return v;
 };
 
+/** Genre et unité du type de mesure où un exercice note ses séries. */
+const measureOf = (kind: ExerciseKind): { kind: MeasureKind; unit: string } =>
+  kind === 'reps' ? { kind: 'nombre', unit: 'répétitions' } : kind === 'distance' ? { kind: 'nombre', unit: 'm' } : { kind: 'duree', unit: '' };
+
+function checkExercises(list: ExerciseInput[]) {
+  const out = list.map((e) => {
+    if (!EXERCISE_KINDS.includes(e.kind)) throw new Error("Type d'exercice invalide.");
+    const intervals = e.kind === 'intervalles' ? parsePlan(e.intervals) : null;
+    if (e.kind === 'intervalles' && !intervals) throw new Error("Séquence d'intervalles invalide.");
+    return {
+      name: e.name.trim(),
+      kind: e.kind,
+      sets: e.kind === 'intervalles' ? 1 : whole(e.sets, 1, 'Nombre de séries'),
+      target: intervals ? planTotalSec(intervals) : whole(e.target, 1, 'Objectif'),
+      restSec: e.kind === 'intervalles' ? 0 : whole(e.restSec, 0, 'Temps de repos'),
+      load: e.kind === 'reps' && e.load ? optional(e.load) : null,
+      note: (e.note ?? '').trim().slice(0, NOTE_MAX),
+      intervals,
+    };
+  });
+  if (out.some((e) => !e.name)) throw new Error("Nom d'exercice attendu.");
+  return out;
+}
+
 /**
- * Crée (id absent) ou modifie un programme et remplace sa liste d'exercices, dans l'ordre donné.
- * Chaque exercice note ses séries dans un type de mesure du même nom (répétitions, ou durée),
- * repris s'il existe déjà, créé sinon : l'historique d'un exercice reste groupé d'une séance à l'autre.
- * Tout passe ou rien ne change. Renvoie l'id du programme.
+ * Écrit un modèle et remplace sa liste d'exercices, dans l'ordre donné. À appeler dans une transaction.
+ * Chaque exercice note ses séries dans un type de mesure du même nom et du même genre (répétitions,
+ * durée, distance en mètres), repris s'il existe déjà, créé sinon : l'historique d'un exercice reste
+ * groupé d'une séance à l'autre, copies « juste aujourd'hui » et programmes importés compris.
  */
+async function writeProgram(
+  db: SQLiteDatabase,
+  p: { id: string; isNew: boolean; name: string; exercises: ReturnType<typeof checkExercises>; sourceId?: string | null; planId?: string | null },
+) {
+  if (p.isNew) await db.runAsync('INSERT INTO programs (id, name, source_id, plan_id) VALUES (?, ?, ?, ?)', p.id, p.name, p.sourceId ?? null, p.planId ?? null);
+  else await db.runAsync("UPDATE programs SET name = ?, updated_at = datetime('now') WHERE id = ?", p.name, p.id);
+  await db.runAsync('DELETE FROM program_exercises WHERE program_id = ?', p.id);
+  for (const [i, e] of p.exercises.entries()) {
+    const m = measureOf(e.kind);
+    const found = await db.getFirstAsync<{ id: string }>(
+      `SELECT id FROM measure_types WHERE archived = 0 AND kind = ? AND lower(name) = lower(?) AND ${m.unit === 'm' ? "unit = 'm'" : "unit <> 'm'"} ORDER BY created_at, rowid LIMIT 1`,
+      m.kind,
+      e.name,
+    );
+    let typeId = found?.id;
+    if (!typeId) {
+      typeId = newId();
+      await db.runAsync('INSERT INTO measure_types (id, name, unit, kind) VALUES (?, ?, ?, ?)', typeId, e.name, m.unit, m.kind);
+    }
+    await db.runAsync(
+      'INSERT INTO program_exercises (id, program_id, position, name, kind, sets, target, rest_sec, measure_type_id, load, note, intervals) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      newId(),
+      p.id,
+      i,
+      e.name,
+      e.kind,
+      e.sets,
+      e.target,
+      e.restSec,
+      typeId,
+      e.load,
+      e.note,
+      e.intervals ? JSON.stringify(e.intervals) : null,
+    );
+  }
+}
+
+/** Crée (id absent) ou modifie un modèle de séance. Tout passe ou rien ne change. Renvoie l'id du modèle. */
 export async function saveProgram(db: SQLiteDatabase, p: { id?: string; name: string; exercises: ExerciseInput[] }): Promise<string> {
   const name = p.name.trim();
-  if (!name) throw new Error('Nom du programme attendu.');
-  const list = p.exercises.map((e) => ({
-    name: e.name.trim(),
-    kind: e.kind,
-    sets: whole(e.sets, 1, 'Nombre de séries'),
-    target: whole(e.target, 1, 'Objectif'),
-    restSec: whole(e.restSec, 0, 'Temps de repos'),
-  }));
-  if (list.some((e) => !e.name)) throw new Error("Nom d'exercice attendu.");
-  if (list.some((e) => e.kind !== 'reps' && e.kind !== 'duree')) throw new Error("Type d'exercice invalide.");
+  if (!name) throw new Error('Nom du modèle attendu.');
+  const exercises = checkExercises(p.exercises);
   const id = p.id ?? newId();
+  await inTransaction(db, () => writeProgram(db, { id, isNew: !p.id, name, exercises }));
+  return id;
+}
+
+/**
+ * « Juste aujourd'hui » : la séance de ce bloc seulement est modifiée. Le bloc reçoit une copie cachée du
+ * modèle (source_id = modèle d'origine), réécrite si elle existe déjà ; le modèle et les autres blocs ne
+ * changent pas. Renvoie l'id de la copie.
+ */
+export async function saveProgramForSlot(db: SQLiteDatabase, slotId: string, p: { name: string; exercises: ExerciseInput[] }): Promise<string> {
+  const name = p.name.trim();
+  if (!name) throw new Error('Nom du modèle attendu.');
+  const exercises = checkExercises(p.exercises);
+  let id = '';
   await inTransaction(db, async () => {
-    if (p.id) await db.runAsync("UPDATE programs SET name = ?, updated_at = datetime('now') WHERE id = ?", name, id);
-    else await db.runAsync('INSERT INTO programs (id, name) VALUES (?, ?)', id, name);
-    await db.runAsync('DELETE FROM program_exercises WHERE program_id = ?', id);
-    for (const [i, e] of list.entries()) {
-      const kind: MeasureKind = e.kind === 'reps' ? 'nombre' : 'duree';
-      const found = await db.getFirstAsync<{ id: string }>(
-        'SELECT id FROM measure_types WHERE archived = 0 AND kind = ? AND lower(name) = lower(?) ORDER BY created_at, rowid LIMIT 1',
-        kind,
-        e.name,
-      );
-      let typeId = found?.id;
-      if (!typeId) {
-        typeId = newId();
-        await db.runAsync('INSERT INTO measure_types (id, name, unit, kind) VALUES (?, ?, ?, ?)', typeId, e.name, e.kind === 'reps' ? 'répétitions' : '', kind);
-      }
-      await db.runAsync(
-        'INSERT INTO program_exercises (id, program_id, position, name, kind, sets, target, rest_sec, measure_type_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        newId(),
-        id,
-        i,
-        e.name,
-        e.kind,
-        e.sets,
-        e.target,
-        e.restSec,
-        typeId,
-      );
+    const cur = await db.getFirstAsync<{ id: string; source_id: string | null; plan_id: string | null }>(
+      'SELECT p.id, p.source_id, p.plan_id FROM slots s JOIN programs p ON p.id = s.program_id WHERE s.id = ?',
+      slotId,
+    );
+    if (!cur) throw new Error('Bloc sans modèle de séance.');
+    if (cur.source_id) {
+      id = cur.id;
+      await writeProgram(db, { id, isNew: false, name, exercises });
+    } else {
+      id = newId();
+      await writeProgram(db, { id, isNew: true, name, exercises, sourceId: cur.id, planId: cur.plan_id });
+      await db.runAsync("UPDATE slots SET program_id = ?, updated_at = datetime('now') WHERE id = ?", id, slotId);
     }
   });
   return id;
 }
 
-/** Archive un programme : il n'est plus proposé ; les blocs liés et les mesures restent. */
+/** Archive un modèle : il n'est plus proposé ; les blocs liés et les mesures restent. */
 export async function archiveProgram(db: SQLiteDatabase, id: string) {
   await db.runAsync("UPDATE programs SET archived = 1, updated_at = datetime('now') WHERE id = ?", id);
+}
+
+// ——— Séance réalisée ———
+
+/** Note le début de la séance d'un bloc (première série validée) ; sans effet si elle est déjà commencée. */
+export async function startWorkout(db: SQLiteDatabase, slot: { id: string; date: DayKey; programId?: string | null }, nowMs: number) {
+  await db.runAsync(
+    'INSERT OR IGNORE INTO workouts (id, slot_id, date, program_id, plan_id, started_ms) SELECT ?, ?, ?, ?, (SELECT plan_id FROM slots WHERE id = ?), ?',
+    newId(),
+    slot.id,
+    slot.date,
+    slot.programId ?? null,
+    slot.id,
+    Math.round(finite(nowMs)),
+  );
+}
+
+/** Fin de séance : la durée totale est calculée depuis le début noté. */
+export async function finishWorkout(db: SQLiteDatabase, slotId: string, nowMs: number) {
+  await db.runAsync('UPDATE workouts SET duration_sec = MAX(0, CAST((? - started_ms) / 1000 AS INTEGER)) WHERE slot_id = ?', Math.round(finite(nowMs)), slotId);
+}
+
+/** Ressenti de l'effort (1 à 10), ou null pour l'effacer. */
+export async function setWorkoutRpe(db: SQLiteDatabase, slotId: string, rpe: number | null) {
+  if (rpe != null && (!Number.isInteger(rpe) || rpe < 1 || rpe > 10)) throw new Error('Ressenti invalide (1 à 10).');
+  await db.runAsync('UPDATE workouts SET rpe = ? WHERE slot_id = ?', rpe, slotId);
+}
+
+// ——— Programmes importés ———
+
+/**
+ * Importe un programme : ses modèles de séance, puis un bloc Séance (catégorie Sport, rappel 15 min si
+ * l'heure est donnée) par séance, aux dates calculées depuis le lundi de la semaine 1. Tout ou rien.
+ */
+export async function importPlan(db: SQLiteDatabase, p: ImportedProgram, start: DayKey): Promise<string> {
+  const planId = newId();
+  const monday = mondayOf(start);
+  const models = p.models.map((m) => ({ key: m.key, id: newId(), name: m.name.trim(), exercises: checkExercises(m.exercises) }));
+  const sessions = datedSessions(p, monday);
+  if (sessions.some((s) => !models.some((m) => m.key === s.model))) throw new Error('Séance liée à un modèle inconnu.');
+  await inTransaction(db, async () => {
+    await db.runAsync('INSERT INTO program_plans (id, name, weeks, start_date) VALUES (?, ?, ?, ?)', planId, p.name.trim(), p.weeks, monday);
+    for (const m of models) await writeProgram(db, { id: m.id, isNew: true, name: m.name, exercises: m.exercises, planId });
+    const sport = await db.getFirstAsync<{ id: string }>("SELECT id FROM categories WHERE id = 'cat-sport' AND archived = 0");
+    for (const s of sessions) {
+      const m = models.find((x) => x.key === s.model)!;
+      await db.runAsync(
+        `INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, program_id, category_id, plan_id)
+         VALUES (?, ?, ?, ?, ?, NULL, NULL, 0, 'seance', ?, ?, ?, ?, ?)`,
+        newId(),
+        s.date,
+        s.start,
+        s.end,
+        m.name,
+        s.time ? 0 : 1,
+        s.time ? 15 : null,
+        m.id,
+        sport?.id ?? null,
+        planId,
+      );
+    }
+  });
+  return planId;
+}
+
+/**
+ * Retire un programme : ses blocs à venir (à partir d'aujourd'hui) qui ne sont ni cochés ni commencés
+ * sont supprimés ; les séances faites, leurs mesures et ses modèles (archivés) restent pour l'historique.
+ * Renvoie le nombre de blocs supprimés.
+ */
+export async function removePlan(db: SQLiteDatabase, planId: string, today: DayKey): Promise<number> {
+  let removed = 0;
+  await inTransaction(db, async () => {
+    const r = await db.runAsync(
+      `DELETE FROM slots WHERE plan_id = ? AND date >= ? AND done = 0
+         AND id NOT IN (SELECT slot_id FROM measures WHERE slot_id IS NOT NULL)
+         AND id NOT IN (SELECT slot_id FROM workouts)`,
+      planId,
+      today,
+    );
+    removed = r.changes;
+    await db.runAsync('UPDATE program_plans SET removed = 1 WHERE id = ?', planId);
+    await db.runAsync("UPDATE programs SET archived = 1, updated_at = datetime('now') WHERE plan_id = ?", planId);
+  });
+  return removed;
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { addDays, mondayOf, range, toKey, type BlockKind, type DayKey, type Mood } from '@/logic';
+import { addDays, defaultPlanStart, mondayOf, parseProgram, range, toKey, type BlockKind, type DayKey, type Mood } from '@/logic';
 
 import {
   addGoal,
@@ -11,6 +11,7 @@ import {
   addRule,
   addSlot,
   ensureOccurrences,
+  importPlan,
   saveJournal,
   saveSlotNote,
   saveMorning,
@@ -155,9 +156,40 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
       { name: 'Planche', kind: 'duree', sets: 1, target: 5400, restSec: 0 },
     ],
   });
+  // Lot 4 : un modèle dans les autres modes (charge et note, distance, intervalles courts pour le contrôle).
+  const mixed = await saveProgram(db, {
+    name: 'Course et force',
+    exercises: [
+      { name: 'Squat', kind: 'reps', sets: 2, target: 8, restSec: 60, load: 60, note: 'Dos droit' },
+      { name: 'Footing', kind: 'distance', sets: 1, target: 5000, restSec: 0 },
+      {
+        name: 'Fractionné',
+        kind: 'intervalles',
+        sets: 1,
+        target: 1,
+        restSec: 0,
+        intervals: { warmupSec: 60, groups: [{ repeat: 2, steps: [{ name: 'Effort', sec: 20 }, { name: 'Récup', sec: 10 }] }], cooldownSec: 30, sound: 'bip' },
+      },
+    ],
+  });
   data = await loadData(db);
   await addSlot(db, { date: today, start: '', end: '', untimed: true, habitId: null, kind: 'seance', title: 'Séance haut du corps', programId: upper }, data);
   await addSlot(db, { date: today, start: '', end: '', untimed: true, habitId: null, kind: 'seance', title: 'Séance extrême', programId: extreme }, data);
+  await addSlot(db, { date: today, start: '', end: '', untimed: true, habitId: null, kind: 'seance', title: 'Séance course et force', programId: mixed }, data);
+  // Programme importé, à partir de lundi prochain (rien aujourd'hui) : listé dans Réglages, avec « Retirer ce programme ».
+  const plan = parseProgram(
+    JSON.stringify({
+      version: 1,
+      nom: `Programme importé ${word}`,
+      semaines: 2,
+      modeles: [{ id: 'a', nom: 'Séance A importée', exercices: [{ nom: 'Fentes', mode: 'reps', series: 3, reps: 10, repos: 60 }] }],
+      seances: [
+        { semaine: 1, jour: 'lundi', modele: 'a', heure: '18:30' },
+        { semaine: 2, jour: 'jeudi', modele: 'a' },
+      ],
+    }),
+  );
+  if (plan.ok) await importPlan(db, plan.program, defaultPlanStart(addDays(today, 1)));
 
   // Bloc répété avec des mesures à noter (résumé « à noter : km · répétitions » dans sa feuille),
   // et bloc répété retiré « juste aujourd'hui » : il ne doit jamais apparaître aujourd'hui.
@@ -175,7 +207,8 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     morning_time: '08:00',
     morning_sticky: '1',
     // L'étape « Méditation du matin… » a un minuteur de 10 min : Volt ouvre l'écran Méditation.
-    morning_steps: JSON.stringify({ steps: ['sleep', 'plan', 'journal'], habits: habits.slice(0, 8).map((h) => h.id), durations: { [habits[4].id]: 10 } }),
+    // L'étape « Habitude numéro 6… » a le préréglage Stretching : « Go » ouvre l'écran Intervalles.
+    morning_steps: JSON.stringify({ steps: ['sleep', 'plan', 'journal'], habits: habits.slice(0, 8).map((h) => h.id), durations: { [habits[4].id]: 10 }, sequences: { [habits[5].id]: 'stretching' } }),
     reminder_enabled: '1',
     // Anciens libellés de départ : mis à jour à la lecture (« dérailler », « motive »).
     morning_questions: JSON.stringify([

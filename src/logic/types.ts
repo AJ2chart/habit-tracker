@@ -178,31 +178,94 @@ export interface Measure {
   time: string;
   /** Bloc d'origine, s'il y en a un */
   slotId: string | null;
+  /** Sport (base v12) : charge en kg de la série ; null ou absent = sans charge */
+  load?: number | null;
+  /** Sport (base v12) : temps (secondes) d'une série en distance, pour l'allure ; null ou absent = non noté */
+  seconds?: number | null;
 }
 
-/** Exercice d'un programme : répétitions ou durée (secondes) par série. */
-export type ExerciseKind = "reps" | "duree";
+/**
+ * Mode d'un exercice : charge et répétitions, durée (secondes), distance (mètres) ou intervalles
+ * (séquence minutée, une seule « série »).
+ */
+export type ExerciseKind = "reps" | "duree" | "distance" | "intervalles";
+export const EXERCISE_KINDS: readonly ExerciseKind[] = ["reps", "duree", "distance", "intervalles"];
+
+/** Intervalle nommé (Effort, Récup, une posture…) et sa durée en secondes. */
+export interface IntervalStep {
+  name: string;
+  sec: number;
+}
+
+/** Groupe répété : `repeat` × [étapes]. */
+export interface IntervalGroup {
+  repeat: number;
+  steps: IntervalStep[];
+}
+
+/** Séquence d'intervalles : échauffement et retour au calme facultatifs (0 = aucun). */
+export interface IntervalPlan {
+  warmupSec: number;
+  groups: IntervalGroup[];
+  cooldownSec: number;
+  /** Son des changements : bip (sport) ou gong (méditation) */
+  sound: "bip" | "gong";
+}
 
 export interface Exercise {
   id: string;
   name: string;
   kind: ExerciseKind;
-  /** Nombre de séries (au moins 1) */
+  /** Nombre de séries (au moins 1 ; toujours 1 en intervalles) */
   sets: number;
-  /** Objectif par série : répétitions, ou secondes pour une durée */
+  /** Objectif par série : répétitions, secondes (durée et intervalles) ou mètres (distance) */
   target: number;
   /** Repos après chaque série, en secondes */
   restSec: number;
   /** Type de mesure où les séries sont notées */
   measureTypeId: string | null;
+  /** Charge prévue (kg) en mode répétitions ; null ou absent = sans charge */
+  load?: number | null;
+  /** Note libre (consigne, réglage de machine…) */
+  note?: string;
+  /** Séquence du mode intervalles */
+  intervals?: IntervalPlan | null;
 }
 
-/** Programme de séance : un nom et une liste ordonnée d'exercices. */
+/** Modèle de séance : un nom et une liste ordonnée d'exercices. */
 export interface Program {
   id: string;
   name: string;
   exercises: Exercise[];
   archived?: boolean;
+  /** Copie « juste aujourd'hui » d'un modèle : identifiant du modèle d'origine (copie cachée des listes) */
+  sourceId?: string | null;
+  /** Programme importé qui a créé ce modèle */
+  planId?: string | null;
+}
+
+/** Séance réalisée (une par bloc) : commencée à la première série, finie à la dernière. */
+export interface Workout {
+  id: string;
+  slotId: string;
+  date: DayKey;
+  programId: string | null;
+  planId: string | null;
+  /** Durée totale en secondes ; null tant que la séance n'est pas finie */
+  durationSec: number | null;
+  /** Ressenti de l'effort, de 1 à 10 ; null = non noté */
+  rpe: number | null;
+}
+
+/** Programme importé : plan de plusieurs semaines qui a créé des blocs Séance. */
+export interface Plan {
+  id: string;
+  name: string;
+  weeks: number;
+  /** Lundi de la semaine 1 */
+  start: DayKey;
+  /** Retiré : ses blocs à venir ont été supprimés */
+  removed?: boolean;
 }
 
 /** Instantané des données nécessaire aux calculs. */
@@ -236,4 +299,8 @@ export interface Data {
   programs: Program[];
   /** Catégories des blocs, archivées comprises, dans l'ordre */
   categories: Category[];
+  /** Séances réalisées ou en cours (base v12) */
+  workouts: Workout[];
+  /** Programmes importés, retirés compris (base v12) */
+  imports: Plan[];
 }

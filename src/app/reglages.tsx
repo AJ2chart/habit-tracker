@@ -9,7 +9,7 @@ import { MorningCard } from '@/components/settings/morning-card';
 import { ProgramsCard } from '@/components/settings/programs-card';
 import { ReminderCard } from '@/components/settings/reminder-card';
 import { RulesCard } from '@/components/settings/rules-card';
-import { addCategory, archiveCategory, archiveProgram, saveProgram, stopRule, updateCategory } from '@/db/actions';
+import { addCategory, archiveCategory, removePlan, stopRule, updateCategory } from '@/db/actions';
 import { loadSettings, saveSettings } from '@/db/settings';
 import {
   cleanFirstName,
@@ -103,12 +103,9 @@ export default function SettingsScreen() {
       {data ? (
         <ProgramsCard
           programs={data.programs}
-          onSave={async (id, p) => {
-            await saveProgram(db, { id, ...p });
-            await reload();
-          }}
-          onArchive={async (id) => {
-            await archiveProgram(db, id);
+          imports={data.imports}
+          onRemovePlan={async (id) => {
+            await removePlan(db, id, today);
             await reload();
           }}
         />

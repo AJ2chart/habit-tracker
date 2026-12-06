@@ -21,6 +21,8 @@ export const BACKUP_TABLES = [
   'programs',
   'program_exercises',
   'categories',
+  'program_plans',
+  'workouts',
   'settings',
 ] as const;
 

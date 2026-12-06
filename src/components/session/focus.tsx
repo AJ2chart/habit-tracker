@@ -31,15 +31,18 @@ export function useNow(active: boolean, everyMs = 250) {
   return now;
 }
 
-/** Écran plein, sans défilement (aucun champ de saisie) : en-tête avec retour, puis contenu en colonne. */
-export function FocusScreen({ title, children }: { title: ReactNode; children: ReactNode }) {
+/**
+ * Écran plein, sans défilement (aucun champ de saisie : une saisie au clavier passe par une feuille) :
+ * en-tête avec retour et action facultative à droite, puis contenu en colonne.
+ */
+export function FocusScreen({ title, right, children }: { title: ReactNode; right?: ReactNode; children: ReactNode }) {
   const c = useTheme();
   return (
     <SafeAreaView edges={['top', 'bottom']} style={[styles.flex, { backgroundColor: c.background, backgroundImage: Gradients.screen }]}>
       <View style={styles.header}>
         <BackButton fallback="/" />
         <View style={styles.title}>{title}</View>
-        <View style={styles.spacer} />
+        {right ?? <View style={styles.spacer} />}
       </View>
       <View style={styles.body}>{children}</View>
     </SafeAreaView>

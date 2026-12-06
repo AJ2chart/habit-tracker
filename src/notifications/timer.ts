@@ -56,3 +56,72 @@ export async function requestTimerPermission(): Promise<boolean> {
   if ((await Notifications.getPermissionsAsync()).granted) return true;
   return (await Notifications.requestPermissionsAsync()).granted;
 }
+
+// ——— Intervalles : une notification par changement, programmée d'avance ———
+// Bip (ou gong) et vibration à chaque changement, sur le téléphone verrouillé comme sur la montre qui
+// relaie les notifications. Canaux à part : le son d'un canal Android ne change plus une fois créé.
+const INTERVAL = 'intervalle-';
+const SOUND_CHANNEL = { bip: 'intervalles-bip', gong: 'intervalles-gong' } as const;
+
+async function ensureIntervalChannels() {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync(SOUND_CHANNEL.bip, {
+    name: 'Changements d’intervalle',
+    description: 'Bip et vibration à chaque changement d’intervalle (fractionné, stretching).',
+    // eslint-disable-next-line import/namespace -- voir plus haut.
+    importance: Notifications.AndroidImportance.HIGH,
+    sound: 'bip.wav',
+    vibrationPattern: [0, 300, 150, 300],
+  });
+  await Notifications.setNotificationChannelAsync(SOUND_CHANNEL.gong, {
+    name: 'Début et fin de méditation',
+    description: 'Gong au début et à la fin d’une méditation minutée.',
+    // eslint-disable-next-line import/namespace -- voir plus haut.
+    importance: Notifications.AndroidImportance.HIGH,
+    sound: 'gong.wav',
+    vibrationPattern: [0, 500],
+  });
+}
+
+const clearIntervals = async () => {
+  const ids = (await Notifications.getAllScheduledNotificationsAsync()).map((n) => n.identifier);
+  const shown = (await Notifications.getPresentedNotificationsAsync()).map((n) => n.request.identifier);
+  await Promise.all([
+    ...ids.filter((id) => id.startsWith(INTERVAL)).map((id) => Notifications.cancelScheduledNotificationAsync(id)),
+    ...shown.filter((id) => id.startsWith(INTERVAL)).map((id) => Notifications.dismissNotificationAsync(id)),
+  ]);
+};
+
+export interface IntervalChange {
+  at: Date;
+  title: string;
+  body: string;
+}
+
+/** Remplace les notifications de changement d'intervalle par celles-ci (celles déjà passées sont ignorées). */
+export function scheduleIntervalChanges(changes: IntervalChange[], sound: 'bip' | 'gong'): Promise<void> {
+  return enqueue(async () => {
+    await clearIntervals();
+    if (!(await Notifications.getPermissionsAsync()).granted) return;
+    await ensureIntervalChannels();
+    const now = Date.now();
+    for (const [i, c] of changes.entries()) {
+      if (c.at.getTime() <= now) continue;
+      await Notifications.scheduleNotificationAsync({
+        identifier: `${INTERVAL}${i}`,
+        content: { title: c.title, body: c.body, data: { kind: 'intervalle' } },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: c.at, channelId: SOUND_CHANNEL[sound] },
+      });
+    }
+  });
+}
+
+/** Annule les changements à venir et retire ceux affichés (pause, arrêt, écran quitté). */
+export function cancelIntervalChanges(): Promise<void> {
+  return enqueue(clearIntervals);
+}
+
+/** Notifications autorisées : sinon l'écran vibre lui-même aux changements (appli ouverte seulement). */
+export async function hasTimerPermission(): Promise<boolean> {
+  return (await Notifications.getPermissionsAsync()).granted;
+}

@@ -6,7 +6,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 11;
+export const DB_VERSION = 12;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -305,6 +305,68 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
 
         INSERT OR IGNORE INTO settings (key, value) VALUES ('carry_from', date('now', 'localtime'));
         PRAGMA user_version = 11;
+      `);
+    });
+  }
+
+  if (version < 12) {
+    // Lot 4, sport : exercices en charge et répétitions, durée, distance (mètres) ou intervalles (séquence JSON),
+    // avec charge prévue et note. SQLite ne sait pas élargir une contrainte CHECK : la table des exercices est
+    // reconstruite, chaque ligne recopiée telle quelle (mêmes identifiants, mêmes types de mesure).
+    // Copie « juste aujourd'hui » d'un modèle (source_id) ; programmes importés (program_plans, plan_id) ;
+    // charge et temps d'une série dans les mesures ; séance réalisée (workouts, une par bloc).
+    await inTransaction(db, async () => {
+      await db.execAsync(`
+        CREATE TABLE program_exercises_v12 (
+          id TEXT PRIMARY KEY NOT NULL,
+          program_id TEXT NOT NULL,
+          position INTEGER NOT NULL,
+          name TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK (kind IN ('reps', 'duree', 'distance', 'intervalles')),
+          sets INTEGER NOT NULL CHECK (sets >= 1),
+          target INTEGER NOT NULL CHECK (target >= 1),
+          rest_sec INTEGER NOT NULL DEFAULT 0 CHECK (rest_sec >= 0),
+          measure_type_id TEXT,
+          load REAL CHECK (load IS NULL OR load >= 0),
+          note TEXT NOT NULL DEFAULT '',
+          intervals TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        INSERT INTO program_exercises_v12 (id, program_id, position, name, kind, sets, target, rest_sec, measure_type_id, created_at)
+          SELECT id, program_id, position, name, kind, sets, target, rest_sec, measure_type_id, created_at FROM program_exercises ORDER BY rowid;
+        DROP TABLE program_exercises;
+        ALTER TABLE program_exercises_v12 RENAME TO program_exercises;
+        CREATE INDEX IF NOT EXISTS idx_exercises_program ON program_exercises (program_id, position);
+
+        ALTER TABLE programs ADD COLUMN source_id TEXT;
+        ALTER TABLE programs ADD COLUMN plan_id TEXT;
+        ALTER TABLE measures ADD COLUMN load REAL;
+        ALTER TABLE measures ADD COLUMN seconds INTEGER;
+        ALTER TABLE slots ADD COLUMN plan_id TEXT;
+
+        CREATE TABLE IF NOT EXISTS program_plans (
+          id TEXT PRIMARY KEY NOT NULL,
+          name TEXT NOT NULL,
+          weeks INTEGER NOT NULL CHECK (weeks >= 1),
+          start_date TEXT NOT NULL,
+          removed INTEGER NOT NULL DEFAULT 0 CHECK (removed IN (0, 1)),
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS workouts (
+          id TEXT PRIMARY KEY NOT NULL,
+          slot_id TEXT NOT NULL UNIQUE,
+          date TEXT NOT NULL,
+          program_id TEXT,
+          plan_id TEXT,
+          started_ms INTEGER NOT NULL,
+          duration_sec INTEGER CHECK (duration_sec IS NULL OR duration_sec >= 0),
+          rpe INTEGER CHECK (rpe IS NULL OR rpe BETWEEN 1 AND 10),
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_workouts_date ON workouts (date);
+
+        PRAGMA user_version = 12;
       `);
     });
   }

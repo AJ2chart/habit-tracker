@@ -46,3 +46,7 @@ export const range = (a: DayKey, b: DayKey): DayKey[] => {
 
 /** « 1 jour », « 3 jours », « 0 jour » (en français, 0 et 1 s'accordent au singulier). */
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${Math.abs(n) >= 2 ? many : one}`;
+
+/** « 7 déc. » (programmes de séance) ; « lun. 7 déc. » avec le jour. */
+export const formatDayShort = (k: DayKey, weekday = false) =>
+  fromKey(k).toLocaleDateString("fr-FR", { ...(weekday ? { weekday: "short" as const } : {}), day: "numeric", month: "short" });
