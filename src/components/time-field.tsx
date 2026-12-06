@@ -181,11 +181,14 @@ export function TimeField({ label, value, onChange }: { label: string; value: st
         <StepButton dir={-1} label={`${label} : 15 minutes plus tôt`} onStep={step} />
         <Pressable
           onPress={() => setOpen(!open)}
+          // Appui long : ouvre les roues aussi (le relâcher ne les referme pas : onPress n'est pas appelé après un appui long).
+          onLongPress={() => setOpen(true)}
+          delayLongPress={350}
           accessibilityRole="button"
           aria-expanded={open}
           accessibilityState={{ expanded: open }}
           accessibilityLabel={`${label} : ${value}`}
-          accessibilityHint={open ? 'Touche pour fermer les roues' : "Touche pour choisir l'heure avec les roues"}
+          accessibilityHint={open ? 'Touche pour fermer les roues' : "Touche ou maintiens le doigt pour choisir l'heure avec les roues"}
           style={styles.timeBox}>
           <Text style={[styles.time, { color: c.text }]}>{value}</Text>
         </Pressable>

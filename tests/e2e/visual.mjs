@@ -420,6 +420,19 @@ async function timedPass(browser, slow) {
   await page.waitForTimeout(500);
   if ((await timeOf()) !== '22:45') report(where.current, '−/+ sans effet', `22:30 puis +, heure lue : ${await timeOf()}`);
   await page.getByRole('button', { name: /^Coucher : \d\d:\d\d$/ }).click(); // referme
+  await page.waitForTimeout(400);
+  // Appui long sur l'heure : ouvre la roue, et le relâcher ne la referme pas (pas de toucher en plus au relâcher).
+  const timeBtn = page.getByRole('button', { name: /^Coucher : \d\d:\d\d$/ });
+  if ((await timeBtn.getAttribute('aria-expanded')) === 'true') report(where.current, 'roue non refermée', 'toucher l’heure, roue ouverte, ne la referme pas');
+  const tb = await timeBtn.boundingBox();
+  await page.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(800);
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  if ((await timeBtn.getAttribute('aria-expanded')) !== 'true') report(where.current, 'appui long sans effet', 'maintenir le doigt sur l’heure n’ouvre pas la roue (ou le relâcher la referme)');
+  if ((await timeOf()) !== '22:45') report(where.current, 'heure changée', `l’appui long a changé l’heure : ${await timeOf()}`);
+  await timeBtn.click(); // referme
   // Pastilles de la nuit : même hauteur, pastilles de couleur alignées (« Très mauvaise » passe sur 2 lignes).
   const quality = [];
   for (const q of ['Très mauvaise', 'Mauvaise', 'Moyenne', 'Bonne', 'Excellente'])
