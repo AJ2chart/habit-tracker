@@ -10,6 +10,7 @@ import {
   PARADE,
   PRIORITY_KEPT_LABELS,
   PRIORITY_QUESTION,
+  WAKE_QUESTION,
   answerLabel,
   cleanTag,
   searchTags,
@@ -120,13 +121,27 @@ export function JournalCard({
 }
 
 /** Une question guidée du matin : libellé en petit au-dessus, réponse facultative. */
-function QuestionField({ day, label, value, onSave, children }: { day: string; label: string; value: string; onSave: (t: string) => void; children?: (text: string, set: (t: string) => void) => ReactNode }) {
+function QuestionField({
+  day,
+  label,
+  value,
+  onSave,
+  placeholder = 'Facultatif',
+  children,
+}: {
+  day: string;
+  label: string;
+  value: string;
+  onSave: (t: string) => void;
+  placeholder?: string;
+  children?: (text: string, set: (t: string) => void) => ReactNode;
+}) {
   const c = useTheme();
   const f = useAutosaveText(day, value, onSave);
   return (
     <View style={styles.question}>
       <Text style={[styles.label, { color: c.textSecondary }]}>{label}</Text>
-      <NoteInput value={f.text} onChangeText={f.change} onBlur={f.blur} placeholder="Facultatif" label={label} />
+      <NoteInput value={f.text} onChangeText={f.change} onBlur={f.blur} placeholder={placeholder} label={label} />
       {children?.(f.text, f.set)}
     </View>
   );
@@ -441,9 +456,10 @@ function ShortField({ day, label, value, onSave }: { day: string; label: string;
 export type MorningPatch = { energy?: Energy | null; answers?: Record<string, string>; prioritySlot?: string | null };
 
 /**
- * Matin : l'énergie (batterie à 5 crans), la priorité du jour (un bloc épinglé), puis les questions guidées,
- * toutes facultatives et les mêmes chaque jour. Sous « Ce qui pourrait faire dérailler ma journée » : ses
- * #étiquettes et « Ma parade ». Les réponses à des questions retirées restent affichées, en lecture.
+ * Matin, dans un ordre fixe (pour l'analyse) : l'énergie (batterie à 5 crans), « Ressenti au réveil » avec
+ * ses #étiquettes, la priorité du jour (un bloc épinglé), puis les questions guidées (« dérailler » suivie
+ * de « Ma parade », « Ce qui me motive »…), toutes facultatives et les mêmes chaque jour.
+ * Les réponses à des questions retirées restent affichées, en lecture.
  */
 export function MorningMoodCard({
   day,
@@ -480,7 +496,7 @@ export function MorningMoodCard({
   const answers = entry?.answers ?? {};
   const legacy = entry?.note.trim() ?? '';
   const priority = slots.find((s) => s.id === pinnedId)?.title ?? legacy;
-  const ids = new Set(questions.map((q) => q.id));
+  const ids = new Set([...questions.map((q) => q.id), WAKE_QUESTION.id]);
   const hasParade = ids.has(PARADE.parentId);
   // Réponses à des questions qui ne sont plus posées : lisibles, pas modifiables.
   const old = Object.entries(answers).filter(([id, a]) => a.trim() && !ids.has(id) && !(id === PARADE.id && hasParade));
@@ -508,12 +524,18 @@ export function MorningMoodCard({
         <Card title="Ce matin">
           <EnergyBattery value={energy} onChange={(e) => onSave({ energy: e })} />
           {mood != null ? <Text style={[styles.legacy, { color: c.textSecondary }]}>{`Humeur notée ce matin : ${MoodLabels[mood].toLowerCase()}`}</Text> : null}
+          <QuestionField
+            day={day}
+            label={WAKE_QUESTION.label}
+            value={answers[WAKE_QUESTION.id] ?? ''}
+            placeholder="En quelques mots (facultatif)"
+            onSave={(t) => onSave({ answers: { [WAKE_QUESTION.id]: t } })}>
+            {tags.length ? (text, set) => <TagPicker text={text} tags={tags} all={allTags} onToggle={(tag) => set(toggleTag(text, tag))} /> : undefined}
+          </QuestionField>
           <PriorityPicker slots={slots} pinnedId={pinnedId} legacy={legacy} onPin={(id) => onSave({ prioritySlot: id })} onNewTask={onNewTask} />
           {questions.map((q) => (
             <View key={q.id} style={styles.question}>
-              <QuestionField day={day} label={q.label} value={answers[q.id] ?? ''} onSave={(t) => onSave({ answers: { [q.id]: t } })}>
-                {q.id === PARADE.parentId && tags.length ? (text, set) => <TagPicker text={text} tags={tags} all={allTags} onToggle={(tag) => set(toggleTag(text, tag))} /> : undefined}
-              </QuestionField>
+              <QuestionField day={day} label={q.label} value={answers[q.id] ?? ''} onSave={(t) => onSave({ answers: { [q.id]: t } })} />
               {q.id === PARADE.parentId ? <ShortField day={day} label={PARADE.label} value={answers[PARADE.id] ?? ''} onSave={(t) => onSave({ answers: { [PARADE.id]: t } })} /> : null}
             </View>
           ))}

@@ -12,8 +12,8 @@ export const KIND_LABELS: Record<BlockKind, string> = {
   tache: "Tâche",
 };
 
-/** Délais de rappel proposés, en minutes ; null = pas de rappel. */
-export const REMINDER_CHOICES: (number | null)[] = [null, 10, 15, 30, 60];
+/** Délais de rappel proposés, en minutes ; null = pas de rappel, 0 = à l'heure du bloc. */
+export const REMINDER_CHOICES: (number | null)[] = [null, 0, 5, 15, 30];
 
 /** Rappel proposé par défaut selon le type de bloc (modifiable dans « Options »). */
 export const DEFAULT_REMINDER_BY_KIND: Record<BlockKind, number | null> = {
@@ -25,7 +25,11 @@ export const DEFAULT_REMINDER_BY_KIND: Record<BlockKind, number | null> = {
 };
 
 /** « Aucun », « 10 min », « 1 h ». */
-export const reminderLabel = (m: number | null | undefined) => (m == null ? "Aucun" : m >= 60 && m % 60 === 0 ? `${m / 60} h` : `${m} min`);
+export const reminderLabel = (m: number | null | undefined) =>
+  m == null ? "Aucun" : m === 0 ? "À l’heure" : m >= 60 && m % 60 === 0 ? `${m / 60} h` : `${m} min`;
+
+/** Rappel dans le détail d'un bloc : « rappel à l'heure », « rappel 15 min avant », ou "" sans rappel. */
+export const reminderText = (m: number | null | undefined) => (m == null ? "" : m === 0 ? "rappel à l’heure" : `rappel ${reminderLabel(m)} avant`);
 
 /**
  * Détail d'un bloc sous son titre dans le planning : horaire, type (sauf « Tâche », le type par défaut),
@@ -35,7 +39,7 @@ export function blockDetail(slot: Slot, habitName?: string): string {
   return [
     slot.untimed || !slot.start ? "" : `${slot.start}–${slot.end}`,
     slot.kind && slot.kind !== "tache" ? KIND_LABELS[slot.kind] : "",
-    slot.reminderMin != null && !slot.untimed ? `rappel ${reminderLabel(slot.reminderMin)} avant` : "",
+    slot.untimed ? "" : reminderText(slot.reminderMin),
     slot.ruleId ? "↻" : "",
     habitName ?? "",
     slot.note?.split("\n")[0].trim() ?? "",
@@ -75,7 +79,7 @@ export function optionsSummary(b: Pick<NewBlock, "repeat" | "untimed" | "reminde
   const measures = b.measureIds.map((id) => data.measureTypes.find((t) => t.id === id)).filter((t) => !!t);
   return [
     REPEAT_LABELS[b.repeat],
-    b.untimed ? "" : b.reminderMin == null ? "sans rappel" : `rappel ${reminderLabel(b.reminderMin)} avant`,
+    b.untimed ? "" : b.reminderMin == null ? "sans rappel" : reminderText(b.reminderMin),
     b.work && b.repeat !== "once" ? "lié au travail" : "",
     measures.length ? `à noter : ${measures.map((t) => t.unit || t.name).join(" · ")}` : "",
   ]
@@ -137,7 +141,7 @@ export function plannedBlockReminders(data: Data, now: Date, days = 2): BlockRem
         day,
         block: s.ruleId ?? s.id,
         at,
-        title: `${s.title} dans ${reminderLabel(s.reminderMin)}`,
+        title: s.reminderMin === 0 ? `${s.title} : c’est l’heure` : `${s.title} dans ${reminderLabel(s.reminderMin)}`,
         body: `${s.start}–${s.end}`,
       });
     }

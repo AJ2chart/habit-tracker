@@ -24,6 +24,17 @@ export interface BlockFields {
   measureIds?: string[];
   /** Programme de séance lié (blocs de type Séance) ; null ou absent = aucun */
   programId?: string | null;
+  /** Catégorie colorée (base v11) ; null ou absent = sans catégorie */
+  categoryId?: string | null;
+}
+
+/** Catégorie d'un bloc (Travail, Sport…), avec sa couleur ("#RRGGBB"). */
+export interface Category {
+  id: string;
+  name: string;
+  color: string;
+  position: number;
+  archived?: boolean;
 }
 
 /** 0 = Difficile … 4 = Super */
@@ -52,6 +63,8 @@ export interface RecurringRule extends BlockFields {
   until?: DayKey | null;
   /** Lié au travail : pas de bloc les jours off et de vacances */
   work?: boolean;
+  /** Description commune à toutes les occurrences (base v11) ; une occurrence peut avoir la sienne */
+  note?: string;
 }
 
 export interface Slot extends BlockFields {
@@ -66,6 +79,8 @@ export interface Slot extends BlockFields {
   note?: string;
   /** Bloc répété retiré « juste aujourd'hui » : gardé en base pour que la répétition ne le recrée pas */
   skipped?: boolean;
+  /** Tâche sans heure reportée : nombre de jours de report (absent ou 0 = jamais reportée) */
+  carried?: number;
 }
 
 export interface JournalEntry {
@@ -219,4 +234,6 @@ export interface Data {
   skipped: Record<DayKey, Slot[]>;
   /** Programmes de séance, archivés compris (un bloc peut encore en dépendre) */
   programs: Program[];
+  /** Catégories des blocs, archivées comprises, dans l'ordre */
+  categories: Category[];
 }

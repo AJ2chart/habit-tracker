@@ -21,7 +21,7 @@ export function NotesCard({
   notes: DayNote[];
   /** Note ouverte directement en modification (touchée dans l'aperçu d'Aujourd'hui) */
   editId?: string | null;
-  /** Ouvre le clavier sur « Nouvelle note » (bouton flottant « + Note ») */
+  /** Ouvre le clavier sur « Nouvelle note » (bouton « + Note ») */
   autoFocus?: boolean;
   onAdd: (text: string) => void;
   onUpdate: (id: string, text: string) => void;
@@ -114,20 +114,24 @@ const PREVIEW = 3;
  * Aperçu des notes du jour sous le planning : les 3 dernières (la plus récente en haut), heure et début du texte
  * sur une ligne. Toucher une note l'ouvre en modification ; « Tout voir » ouvre la liste complète.
  */
-export function NotesPreview({ notes, onOpen }: { notes: DayNote[]; onOpen: (id?: string) => void }) {
+export function NotesPreview({ notes, onOpen, onNew }: { notes: DayNote[]; onOpen: (id?: string) => void; onNew: () => void }) {
   const c = useTheme();
   const shown = notes.slice(-PREVIEW).reverse();
   const more = notes.length - shown.length;
   return (
     <View style={styles.section}>
       <View style={styles.head}>
-        <Text style={[styles.kicker, { color: c.textSecondary }]}>NOTES</Text>
-        <Text style={[styles.count, { color: c.text }]} accessibilityLabel={`${notes.length} note${notes.length > 1 ? 's' : ''}`}>
-          {notes.length}
-        </Text>
+        <Text style={[styles.kicker, { color: c.textSecondary }]}>NOTES DU JOUR</Text>
+        {notes.length ? (
+          <Text style={[styles.count, { color: c.text }]} accessibilityLabel={`${notes.length} note${notes.length > 1 ? 's' : ''}`}>
+            {notes.length}
+          </Text>
+        ) : null}
         <View style={styles.flex} />
-        <TextButton label="Tout voir" onPress={() => onOpen()} accessibilityLabel="Voir toutes les notes" />
+        {notes.length ? <TextButton label="Tout voir" onPress={() => onOpen()} accessibilityLabel="Voir toutes les notes" /> : null}
+        <TextButton label="+ Note" onPress={onNew} accessibilityLabel="Ajouter une note du jour" />
       </View>
+      {!notes.length ? <Muted>Aucune note pour ce jour.</Muted> : null}
       {shown.map((n) => (
         <Pressable
           key={n.id}
@@ -150,7 +154,7 @@ export function NotesPreview({ notes, onOpen }: { notes: DayNote[]; onOpen: (id?
   );
 }
 
-/** Feuille des notes du jour : bouton flottant « + Note » (clavier ouvert), « Tout voir » ou une note de l'aperçu. */
+/** Feuille des notes du jour : bouton « + Note » de l'en-tête ou de la zone des notes (clavier ouvert), « Tout voir » ou une note de l'aperçu. */
 export function NotesSheet({
   visible,
   onClose,

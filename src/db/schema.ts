@@ -6,7 +6,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 10;
+export const DB_VERSION = 11;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -266,6 +266,45 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       await db.execAsync(`
         ALTER TABLE morning_entries ADD COLUMN priority_slot TEXT;
         PRAGMA user_version = 10;
+      `);
+    });
+  }
+
+  if (version < 11) {
+    // Lot 3, planning du jour : catégories colorées (Travail, Sport, Perso, TSSR, éditables) pour les blocs
+    // et les blocs répétés ; description commune d'un bloc répété (note) ; tâches sans heure reportées au
+    // lendemain (carried = nombre de jours de report). carry_from : seules les tâches datées d'après cette
+    // mise à jour sont reportées (sinon toutes les vieilles tâches oubliées arriveraient d'un coup).
+    // Les blocs existants de type TSSR et Séance reçoivent la catégorie TSSR et Sport.
+    await inTransaction(db, async () => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS categories (
+          id TEXT PRIMARY KEY NOT NULL,
+          name TEXT NOT NULL,
+          color TEXT NOT NULL,
+          position INTEGER NOT NULL DEFAULT 0,
+          archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        INSERT OR IGNORE INTO categories (id, name, color, position) VALUES
+          ('cat-travail', 'Travail', '#4F8EF7', 0),
+          ('cat-sport', 'Sport', '#3DDC84', 1),
+          ('cat-perso', 'Perso', '#B57BFF', 2),
+          ('cat-tssr', 'TSSR', '#FF8A3D', 3);
+
+        ALTER TABLE slots ADD COLUMN category_id TEXT;
+        ALTER TABLE slots ADD COLUMN carried INTEGER NOT NULL DEFAULT 0 CHECK (carried >= 0);
+        ALTER TABLE recurring_rules ADD COLUMN category_id TEXT;
+        ALTER TABLE recurring_rules ADD COLUMN note TEXT NOT NULL DEFAULT '';
+
+        UPDATE slots SET category_id = 'cat-tssr' WHERE kind = 'tssr';
+        UPDATE slots SET category_id = 'cat-sport' WHERE kind = 'seance';
+        UPDATE recurring_rules SET category_id = 'cat-tssr' WHERE kind = 'tssr';
+        UPDATE recurring_rules SET category_id = 'cat-sport' WHERE kind = 'seance';
+
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('carry_from', date('now', 'localtime'));
+        PRAGMA user_version = 11;
       `);
     });
   }

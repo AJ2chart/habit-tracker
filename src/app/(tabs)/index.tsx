@@ -2,16 +2,16 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { BlockSheet } from '@/components/today/block-sheet';
+import { BlockEditor, type BlockDraft, type EditorTarget, type EditScope } from '@/components/today/block-sheet';
 import { CheckInCard } from '@/components/today/check-in-card';
 import { DayArcView } from '@/components/today/day-arc';
 import { Fold } from '@/components/today/fold';
-import { HabitsCard } from '@/components/today/habits-card';
 import { EveningMoodCard, MorningMoodCard } from '@/components/today/journal-card';
 import { NotesPreview, NotesSheet } from '@/components/today/notes-card';
-import { AddHabitSheet, ManageHabitsSheet, SlotDetailSheet } from '@/components/today/sheets';
+import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
 import { SleepCard } from '@/components/today/sleep-card';
-import { DayList, Timeline, type FixedRow, type RemoveMode } from '@/components/today/timeline';
+import { Timeline, type FixedRow, type RemoveMode } from '@/components/today/timeline';
+import { TodoCard } from '@/components/today/todo-card';
 import { VoltCard } from '@/components/today/volt-card';
 import { Button, Card, IconButton, Muted, Screen, TextButton, type ScreenScroll } from '@/components/ui';
 import { Display, EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
@@ -22,13 +22,16 @@ import {
   addRule,
   addSlot,
   archiveHabit,
+  carryOverTasks,
   deleteNote,
+  duplicateSlot,
+  endRuleAfter,
+  makeSlotRepeat,
   deleteSleep,
   ensureOccurrences,
   saveJournal,
   saveMorning,
   saveSleep,
-  saveSlotNote,
   setHabitChecked,
   setPlanValidated,
   setSlotDone,
@@ -37,10 +40,11 @@ import {
   updateHabit,
   updateNote,
   updateRule,
+  updateSlotBlock,
 } from '@/db/actions';
+import { addQuickNote } from '@/db/quick-note';
 import { loadSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
-import { useKeyboardHeight } from '@/hooks/use-keyboard';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
 import { requestReminderPermission } from '@/notifications/reminders';
@@ -68,10 +72,11 @@ import {
   topTags,
   priorityId,
   priorityText,
+  ruleShape,
+  todoItems,
   voltState,
+  type Habit,
   type MorningItem,
-  type NewBlock,
-  type RecurringRule,
   type Slot,
   type VoltNext,
 } from '@/logic';
@@ -87,13 +92,11 @@ export default function TodayScreen() {
   const c = useTheme();
   const { db, data, today, reload } = useAppData();
   const scrollRef = useRef<ScreenScroll>(null);
-  const keyboard = useKeyboardHeight();
   const [picked, setPicked] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  /** Éditeur de bloc ouvert : nouveau bloc, ou bloc existant */
+  const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [addingHabit, setAddingHabit] = useState(false);
-  const [detailId, setDetailId] = useState<string | null>(null);
   const [managing, setManaging] = useState(false);
-  const [editingRule, setEditingRule] = useState<RecurringRule | null>(null);
   const [open, setOpen] = useState<Partial<Record<OpenRow, boolean>>>({});
   /** Check-in déplié en modification (lien « Modifier ») */
   const [checkInEditing, setCheckInEditing] = useState(false);
@@ -108,6 +111,8 @@ export default function TodayScreen() {
   const sectionY = useRef(0);
   const flowY = useRef(0);
   const journalY = useRef(0);
+  /** Jour pour lequel la frise a déjà défilé jusqu'à « maintenant » (une fois par ouverture) */
+  const scrolledFor = useRef<string | null>(null);
   const [settings, setSettings] = useState<Record<string, string>>({});
   useEffect(() => {
     void loadSettings(db).then(setSettings);
@@ -134,6 +139,16 @@ export default function TodayScreen() {
     setPlanMenu(false);
   });
 
+  // Tâches sans heure non cochées des jours passés : reportées à aujourd'hui (une fois par jour).
+  const carriedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!data || carriedFor.current === today) return;
+    carriedFor.current = today;
+    void (async () => {
+      if (await carryOverTasks(db, today)) await reload();
+    })();
+  }, [data, today, db, reload]);
+
   // Crée les occurrences des blocs répétés du jour affiché, puis recharge.
   useEffect(() => {
     if (!data) return;
@@ -157,8 +172,8 @@ export default function TodayScreen() {
   const now = nowHM();
   const slots = sortSlots(data.slots[day] ?? []);
   const timed = slots.filter((s) => !s.untimed);
-  const untimed = slots.filter((s) => s.untimed);
-  const detail: Slot | null = detailId ? slots.find((s) => s.id === detailId) ?? null : null;
+  const todo = todoItems(data, day);
+  const editingSlot = editor?.mode === 'edit' ? editor.slot : null;
 
   const sleep = data.sleep[day];
   const morningEntry = data.morning[day];
@@ -172,6 +187,7 @@ export default function TodayScreen() {
   const tags = topTags(data, today);
   const allTags = suggestTags(data);
   const pinnedId = priorityId(data, day);
+  const pinnedSlot = pinnedId ? slots.find((s) => s.id === pinnedId) : undefined;
   const priority = priorityText(data, day);
   const morningDone = morningEntry?.energy != null || morningEntry?.mood != null;
 
@@ -197,6 +213,12 @@ export default function TodayScreen() {
   const validated = !!data.plans[day];
   const canValidate = (morning.steps.includes('plan') && day >= today) || validated;
 
+  // À l'ouverture d'aujourd'hui, la frise défile jusqu'à la ligne « maintenant » (pas pendant le check-in du matin, en haut).
+  const scrollToNow = (y: number) => {
+    if (!isToday || showCheckIn || scrolledFor.current === day) return;
+    scrolledFor.current = day;
+    setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, sectionY.current + flowY.current + y - 160), animated: true }), 120);
+  };
   const toggle = (k: OpenRow) => setOpen({ ...open, [k]: !open[k] });
   const openJournal = () => {
     setOpen({ ...open, journal: true });
@@ -205,7 +227,7 @@ export default function TodayScreen() {
   };
 
   const onGo = (next: VoltNext) => {
-    if (next.kind === 'add') return setAdding(true);
+    if (next.kind === 'add') return setEditor({ mode: 'new', day });
     if (next.kind === 'journal') return openJournal();
     if (next.kind === 'step') return setPin(next.item.key);
     if (opensSession(next.slot)) return router.navigate({ pathname: '/seance', params: { slot: next.slot.id } });
@@ -216,24 +238,73 @@ export default function TodayScreen() {
     run(async () => {
       if (mode === 'stop') await stopRepeating(db, s);
       else await skipSlot(db, s);
-      setDetailId(null);
+      setEditor(null);
     });
 
-  const submitBlock = (b: NewBlock) =>
+  /**
+   * Enregistre l'éditeur. Nouveau bloc : ponctuel ou répété à partir de sa date. Bloc existant : « cette
+   * occurrence » ne change que lui (une date changée le détache de sa répétition) ; « toutes » change la
+   * répétition à partir de ce jour (ou l'arrête après ce jour si « Aucune » est choisie).
+   */
+  const saveBlock = (b: BlockDraft, scope: EditScope) =>
     run(async () => {
       // Un rappel demandé : l'autorisation d'envoyer des notifications est demandée si besoin (une seule fois).
       if (b.reminderMin != null && !b.untimed) await requestReminderPermission();
-      const fields = { title: b.title, start: b.start, end: b.end, habitId: b.habitId, kind: b.kind, untimed: b.untimed, reminderMin: b.reminderMin, measureIds: b.measureIds, programId: b.programId };
-      const days = b.repeat === 'custom' ? b.days : [];
-      if (editingRule) {
-        if (b.repeat !== 'once') await updateRule(db, editingRule.id, { ...fields, type: b.repeat, days, work: b.work }, today);
-        setEditingRule(null);
+      const fields = {
+        title: b.title,
+        start: b.start,
+        end: b.end,
+        habitId: b.habitId,
+        kind: b.kind,
+        untimed: b.untimed,
+        reminderMin: b.reminderMin,
+        measureIds: b.measureIds,
+        programId: b.programId,
+        categoryId: b.categoryId,
+      };
+      const shape = ruleShape(b.repeat, b.days, b.date);
+      const s = editingSlot;
+      setEditor(null);
+      if (!s) {
+        if (!shape) await addSlot(db, { date: b.date, ...fields, note: b.note }, data);
+        else await addRule(db, { ...fields, ...shape, from: b.date, work: b.work, note: b.note });
         return;
       }
-      if (b.repeat === 'once') await addSlot(db, { date: day, ...fields }, data);
-      else await addRule(db, { ...fields, type: b.repeat, days, from: day, work: b.work });
-      setAdding(false);
+      const rule = s.ruleId ? data.rules.find((r) => r.id === s.ruleId && !r.until) : undefined;
+      if (!rule) {
+        await updateSlotBlock(db, s.id, { ...fields, date: b.date, note: b.note });
+        if (shape) await makeSlotRepeat(db, s.id, { ...fields, ...shape, from: b.date, work: b.work, note: b.note });
+        return;
+      }
+      if (scope === 'one') return void (await updateSlotBlock(db, s.id, { ...fields, date: b.date, note: b.note }));
+      // « Toutes » : la description va sur la répétition ; une description propre à ce jour est gardée si elle existait.
+      await updateSlotBlock(db, s.id, { ...fields, ...(s.note ? { note: b.note } : {}) });
+      if (!shape) return void (await endRuleAfter(db, rule.id, s.date));
+      const from = s.date >= today ? addDays(s.date, 1) : today;
+      await updateRule(db, rule.id, { ...fields, ...shape, work: b.work, note: b.note }, from);
     });
+
+  const deleteBlock = (scope: EditScope) => {
+    const s = editingSlot;
+    if (!s) return;
+    void remove(s, scope === 'all' ? 'stop' : 'today');
+  };
+
+  const duplicateBlock = () => {
+    const s = editingSlot;
+    if (!s) return;
+    const ruleNote = s.ruleId ? data.rules.find((r) => r.id === s.ruleId)?.note ?? '' : '';
+    void run(async () => {
+      const id = await duplicateSlot(db, s, data, ruleNote);
+      setEditor(null);
+      // Ouvre la copie, pour la modifier aussitôt (laisse la feuille se fermer avant).
+      const copy = { ...s, id, ruleId: null, done: false, carried: 0, note: s.note || ruleNote };
+      setTimeout(() => setEditor({ mode: 'edit', slot: copy }), 350);
+    });
+  };
+
+  const addTask = (title: string) => run(() => addSlot(db, { date: day, title, start: '', end: '', habitId: null, kind: 'tache', untimed: true }, data));
+  const planHabit = (h: Habit) => setEditor({ mode: 'new', day, prefill: { title: h.name, habitId: h.id, repeat: 'daily' } });
 
   // ——— Cartes de saisie (check-in en haut, check-in et journal dépliés dans la frise) ———
   const previousSleep = Object.keys(data.sleep).filter((k) => k < day).sort().map((k) => data.sleep[k]).pop();
@@ -395,6 +466,13 @@ export default function TodayScreen() {
           {isToday ? greeting(settings.first_name) : capitalize(longDate(day))}
           <Text style={{ color: c.accent }}>.</Text>
         </Text>
+        <Pressable
+          onPress={() => setNotesOpen('new')}
+          accessibilityRole="button"
+          accessibilityLabel="Nouvelle note rapide"
+          style={({ pressed }) => [styles.noteBtn, { backgroundColor: c.accent }, pressed && { opacity: 0.8 }]}>
+          <Text style={[styles.noteBtnText, { color: c.onAccent }]}>+ Note</Text>
+        </Pressable>
         <IconButton label="Réglages" glyph={'⚙︎'} onPress={() => router.navigate('/reglages')} />
       </View>
       <View style={styles.metaRow}>
@@ -461,7 +539,7 @@ export default function TodayScreen() {
                 </Pressable>
               ) : null}
             </View>
-            <TextButton label="+ Ajouter" onPress={() => setAdding(true)} accessibilityLabel="Ajouter un bloc" />
+            <TextButton label="+ Ajouter" onPress={() => setEditor({ mode: 'new', day })} accessibilityLabel="Ajouter un bloc" />
           </View>
           {planMenu && validated ? (
             <View style={styles.stepRow}>
@@ -476,6 +554,34 @@ export default function TodayScreen() {
               />
             </View>
           ) : null}
+          {pinnedSlot ? (
+            <Pressable
+              onPress={() => setEditor({ mode: 'edit', slot: pinnedSlot })}
+              accessibilityRole="button"
+              accessibilityLabel={`Priorité du jour : ${pinnedSlot.title}. Ouvrir`}
+              style={({ pressed }) => [styles.priority, { borderColor: c.accent }, pressed && { opacity: 0.7 }]}>
+              <Text style={[styles.priorityStar, { color: c.accent }]}>★</Text>
+              <View style={styles.flex}>
+                <Text style={[styles.priorityKicker, { color: c.accent }]}>PRIORITÉ DU JOUR</Text>
+                <Text numberOfLines={2} style={[styles.priorityTitle, { color: pinnedSlot.done ? c.textSecondary : c.text, textDecorationLine: pinnedSlot.done ? 'line-through' : 'none' }]}>
+                  {pinnedSlot.title}
+                </Text>
+              </View>
+              <Text style={[styles.priorityTime, { color: c.textSecondary }]}>{pinnedSlot.done ? 'Fait ✓' : pinnedSlot.untimed ? 'à faire' : pinnedSlot.start}</Text>
+            </Pressable>
+          ) : null}
+          <TodoCard
+            items={todo}
+            data={data}
+            priorityId={pinnedId}
+            onAdd={addTask}
+            onToggleSlot={(s) => run(() => setSlotDone(db, s, !s.done))}
+            onToggleHabit={(h, on) => run(() => setHabitChecked(db, day, h.id, on))}
+            onOpen={(s) => setEditor({ mode: 'edit', slot: s })}
+            onRemove={remove}
+            onPlanSlot={(s) => setEditor({ mode: 'edit', slot: s, timed: true })}
+            onPlanHabit={planHabit}
+          />
           {flow.length ? (
             <View onLayout={(e) => (flowY.current = e.nativeEvent.layout.y)}>
               <Timeline
@@ -486,31 +592,29 @@ export default function TodayScreen() {
                 evening={journalRow}
                 onJournalLayout={(y) => (journalY.current = y)}
                 onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
-                onOpen={(s) => setDetailId(s.id)}
+                onOpen={(s) => setEditor({ mode: 'edit', slot: s })}
                 onRemove={remove}
                 priorityId={pinnedId}
+                now={isToday ? now : undefined}
+                onNowLayout={(y) => scrollToNow(y)}
               />
             </View>
           ) : null}
-          {!timed.length ? <Muted>{untimed.length ? 'Rien à heure fixe.' : 'Rien de prévu. Ajoute un bloc, avec ou sans heure.'}</Muted> : null}
+          {!timed.length ? <Muted>{todo.length ? 'Rien à heure fixe.' : 'Rien de prévu. Ajoute un bloc, avec ou sans heure.'}</Muted> : null}
         </View>
 
-        {untimed.length ? (
-          <View style={styles.section}>
-            <Text style={[styles.kicker, { color: c.textSecondary }]}>DANS LA JOURNÉE</Text>
-            <DayList slots={untimed} data={data} onToggle={(s) => run(() => setSlotDone(db, s, !s.done))} onOpen={(s) => setDetailId(s.id)} onRemove={remove} priorityId={pinnedId} />
-          </View>
-        ) : null}
-
-        <HabitsCard
-          key={day}
-          data={data}
-          day={day}
-          today={today}
-          onToggle={(id, on) => run(() => setHabitChecked(db, day, id, on))}
-          onAdd={() => setAddingHabit(true)}
-          onManage={() => setManaging(true)}
-        />
+        {/* Habitudes : cochées dans « À faire » ou dans la frise ; ici le compteur et la gestion. */}
+        <View style={styles.habitsLine}>
+          <Text style={[styles.kicker, { color: c.textSecondary }]}>HABITUDES</Text>
+          {activeHabits.length ? (
+            <Text style={[styles.habitsCount, { color: checked === activeHabits.length ? c.accent : c.text }]} accessibilityLabel={`${checked} sur ${activeHabits.length} cochées`}>
+              {`${checked}/${activeHabits.length}`}
+            </Text>
+          ) : null}
+          <View style={styles.flex} />
+          <TextButton label="+ Nouvelle" onPress={() => setAddingHabit(true)} accessibilityLabel="Nouvelle habitude" />
+          {activeHabits.length ? <TextButton label="Gérer" onPress={() => setManaging(true)} accessibilityLabel="Gérer les habitudes" /> : null}
+        </View>
 
         {lastYear && (lastYear.text || lastYear.mood !== null) ? (
           <Fold
@@ -525,29 +629,15 @@ export default function TodayScreen() {
           </Fold>
         ) : null}
 
-        {notes.length ? (
-          <NotesPreview
-            notes={notes}
-            onOpen={(id) => {
-              setNotesEdit(id ?? null);
-              setNotesOpen('list');
-            }}
-          />
-        ) : null}
-        {/* Place du bouton flottant : le bas du contenu peut toujours défiler au-dessus de lui. */}
-        <View style={styles.fabSpace} />
+        <NotesPreview
+          notes={notes}
+          onNew={() => setNotesOpen('new')}
+          onOpen={(id) => {
+            setNotesEdit(id ?? null);
+            setNotesOpen('list');
+          }}
+        />
       </Screen>
-
-      {/* Bouton flottant « + Note », au-dessus de la barre d'onglets ; caché clavier ouvert (il ne doit rien recouvrir). */}
-      {!keyboard ? (
-        <Pressable
-          onPress={() => setNotesOpen('new')}
-          accessibilityRole="button"
-          accessibilityLabel="Nouvelle note rapide"
-          style={({ pressed }) => [styles.fab, { backgroundColor: c.accent, boxShadow: `0 4px 14px rgba(0,0,0,0.5)` }, pressed && { opacity: 0.8 }]}>
-          <Text style={[styles.fabText, { color: c.onAccent }]}>+ Note</Text>
-        </Pressable>
-      ) : null}
 
       <NotesSheet
         visible={!!notesOpen}
@@ -555,43 +645,28 @@ export default function TodayScreen() {
         editId={notesOpen === 'list' ? notesEdit : null}
         onClose={() => setNotesOpen(null)}
         notes={notes}
-        onAdd={(text) => run(() => addNote(db, day, nowHM(), text))}
+        onAdd={(text) => run(() => (isToday ? addQuickNote(db, text) : addNote(db, day, nowHM(), text)))}
         onUpdate={(id, text) => run(() => updateNote(db, id, text))}
         onDelete={(id) => run(() => deleteNote(db, id))}
       />
-      <BlockSheet
-        visible={adding || !!editingRule}
-        day={day}
+      <BlockEditor
+        target={editor}
         data={data}
-        rule={editingRule}
-        onClose={() => {
-          setAdding(false);
-          setEditingRule(null);
-        }}
-        onSubmit={submitBlock}
+        onClose={() => setEditor(null)}
+        onSave={saveBlock}
+        onDuplicate={duplicateBlock}
+        onDelete={deleteBlock}
         onAddMeasureType={async (name, unit) => {
           const id = await addMeasureType(db, { name, unit, kind: 'nombre' });
           await reload();
           return id;
         }}
-      />
-      <SlotDetailSheet
-        slot={detail}
-        data={data}
-        onClose={() => setDetailId(null)}
-        onSaveNote={(note) => detail && run(() => saveSlotNote(db, detail.id, note))}
-        onRemove={(mode) => detail && remove(detail, mode)}
-        pinned={!!detail && detail.id === pinnedId}
-        onPin={detail && !detail.skipped ? (on) => run(() => saveMorning(db, day, { prioritySlot: on ? detail.id : null })) : undefined}
+        pinned={!!editingSlot && editingSlot.id === pinnedId}
+        onPin={editingSlot && !editingSlot.skipped ? (on) => run(() => saveMorning(db, editingSlot.date, { prioritySlot: on ? editingSlot.id : null })) : undefined}
         onStartSession={() => {
-          if (!detail) return;
-          setDetailId(null);
-          router.navigate({ pathname: '/seance', params: { slot: detail.id } });
-        }}
-        onEditRule={(rule) => {
-          setDetailId(null);
-          // Laisse la première feuille se fermer avant d'ouvrir la suivante (iOS n'en affiche qu'une à la fois).
-          setTimeout(() => setEditingRule(rule), 350);
+          if (!editingSlot) return;
+          setEditor(null);
+          router.navigate({ pathname: '/seance', params: { slot: editingSlot.id } });
         }}
       />
       <ManageHabitsSheet
@@ -651,8 +726,13 @@ const styles = StyleSheet.create({
   alertText: { flex: 1, fontSize: 14, fontWeight: '500' },
   lastYear: { flexDirection: 'row', gap: Spacing.two, alignItems: 'flex-start', minHeight: 44 },
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 6 },
-  fabSpace: { height: 48 },
-  // L'écran s'arrête déjà au-dessus de la barre d'onglets (Android, iPhone, web) : pas de marge en plus.
-  fab: { position: 'absolute', right: Spacing.three, bottom: Spacing.three, minHeight: 48, paddingHorizontal: 20, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-  fabText: { fontSize: 15, fontWeight: '700' },
+  noteBtn: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+  noteBtnText: { fontSize: 14, fontWeight: '700' },
+  priority: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, borderWidth: 1, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10 },
+  priorityStar: { fontSize: 22 },
+  priorityKicker: { fontSize: 10, fontWeight: '700', letterSpacing: 1.2 },
+  priorityTitle: { fontSize: 16, fontWeight: '600' },
+  priorityTime: { fontSize: 13, fontFamily: Display.medium },
+  habitsLine: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44 },
+  habitsCount: { fontFamily: Display.bold, fontSize: 15, fontVariant: ['tabular-nums'] },
 });

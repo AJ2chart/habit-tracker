@@ -282,9 +282,10 @@ export const SHEET_CLOSE_SPEED = 900;
 
 /**
  * Feuille qui monte du bas de l'écran. Se ferme par un toucher en dehors, ou en la glissant vers le bas
- * depuis sa poignée ou son titre (le contenu, lui, garde son défilement).
+ * depuis sa poignée ou son titre (le contenu, lui, garde son défilement). `full` : presque tout l'écran
+ * (éditeur de bloc), une bande reste en haut pour la fermer d'un toucher.
  */
-export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title: string; children: ReactNode }) {
+export function Sheet({ visible, onClose, title, full, children }: { visible: boolean; onClose: () => void; title: string; full?: boolean; children: ReactNode }) {
   const c = useTheme();
   const kb = useKeyboardHeight();
   const insets = useSafeAreaInsets();
@@ -322,7 +323,8 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
         <Animated.View
           style={[
             styles.sheet,
-            { backgroundColor: c.backgroundElement, backgroundImage: Gradients.sheet, borderColor: c.line, marginBottom: lift, maxHeight: lift ? Dimensions.get('window').height - lift - 48 : '85%' },
+            { backgroundColor: c.backgroundElement, backgroundImage: Gradients.sheet, borderColor: c.line, marginBottom: lift, maxHeight: lift ? Dimensions.get('window').height - lift - 48 : full ? '94%' : '85%' },
+            full && { height: lift ? Dimensions.get('window').height - lift - 48 : '94%' },
             moved,
           ]}>
           <GestureDetector gesture={pan}>

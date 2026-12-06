@@ -20,6 +20,7 @@ export const BACKUP_TABLES = [
   'measures',
   'programs',
   'program_exercises',
+  'categories',
   'settings',
 ] as const;
 
@@ -65,6 +66,8 @@ export async function restoreDatabase(db: SQLiteDatabase, dump: Dump) {
     for (const t of BACKUP_TABLES) {
       const cols = (await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${t})`)).map((c) => c.name);
       if (!cols.length) continue; // table absente de cette base
+      // Sauvegarde d'avant la v11 : sans catégories, celles de départ restent (sinon les blocs perdraient leurs couleurs).
+      if (t === 'categories' && !dump.tables[t]) continue;
       await db.runAsync(`DELETE FROM ${t}`);
       for (const row of dump.tables[t] ?? []) {
         const keys = Object.keys(row).filter((k) => cols.includes(k));

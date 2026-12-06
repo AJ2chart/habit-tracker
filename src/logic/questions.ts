@@ -11,6 +11,12 @@ export interface MorningQuestion {
   label: string;
 }
 
+/**
+ * « Ressenti au réveil » : toujours posée en premier, juste après l'énergie (texte court facultatif,
+ * avec ses #étiquettes). Réponse rangée dans `answers` sous cet identifiant. Question fixe : pas réglable.
+ */
+export const WAKE_QUESTION: MorningQuestion = { id: "wake", label: "Ressenti au réveil" };
+
 /** « Ma priorité du jour » : toujours présente, réponse dans la colonne `note`. */
 export const PRIORITY_QUESTION: MorningQuestion = { id: "priority", label: "Ma priorité du jour" };
 
@@ -33,6 +39,7 @@ export const RETIRED_QUESTIONS: Record<string, string> = { [OLD_GRATITUDE.id]: O
 /** Libellé à afficher pour une réponse enregistrée : question actuelle, question retirée, sinon « Autre question ». */
 export function answerLabel(id: string, questions: MorningQuestion[]): string {
   if (id === PARADE.id) return PARADE.label;
+  if (id === WAKE_QUESTION.id) return WAKE_QUESTION.label;
   return questions.find((q) => q.id === id)?.label ?? RETIRED_QUESTIONS[id] ?? "Autre question";
 }
 
@@ -71,7 +78,7 @@ export function parseQuestions(raw: string | undefined): MorningQuestion[] {
   for (const q of parsed) {
     if (!q || typeof q !== "object") continue;
     const { id, label } = q as { id?: unknown; label?: unknown };
-    if (typeof id !== "string" || !id.trim() || id === PRIORITY_QUESTION.id || typeof label !== "string") continue;
+    if (typeof id !== "string" || !id.trim() || id === PRIORITY_QUESTION.id || id === WAKE_QUESTION.id || typeof label !== "string") continue;
     const l = label.trim().slice(0, MAX_QUESTION_LENGTH);
     if (!l || out.some((x) => x.id === id)) continue;
     out.push({ id, label: l });
@@ -86,7 +93,7 @@ export const serializeQuestions = (qs: MorningQuestion[]) => JSON.stringify(qs.s
 export function newQuestionId(existing: MorningQuestion[], seed = Date.now()): string {
   let n = seed;
   let id = `q${n.toString(36)}`;
-  while (existing.some((q) => q.id === id) || id === PRIORITY_QUESTION.id || id in RETIRED_QUESTIONS) id = `q${(++n).toString(36)}`;
+  while (existing.some((q) => q.id === id) || id === PRIORITY_QUESTION.id || id === WAKE_QUESTION.id || id in RETIRED_QUESTIONS) id = `q${(++n).toString(36)}`;
   return id;
 }
 

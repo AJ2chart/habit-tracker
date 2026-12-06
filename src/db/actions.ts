@@ -16,6 +16,8 @@ import {
   type Mood,
   type PriorityKept,
   type RecurringRule,
+  type Slot,
+  CATEGORY_NAME_MAX,
 } from '@/logic';
 
 import { newId } from './repo';
@@ -57,13 +59,13 @@ const reminder = (m: number | null | undefined) => {
 
 export async function addSlot(
   db: SQLiteDatabase,
-  s: { date: DayKey; start: string; end: string; title: string; habitId: string | null } & BlockFields,
+  s: { date: DayKey; start: string; end: string; title: string; habitId: string | null; note?: string } & BlockFields,
   data: Data,
 ) {
   const done = s.habitId ? isChecked(data, s.date, s.habitId) : false;
   const id = newId();
   await db.runAsync(
-    'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids, program_id) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids, program_id, category_id, note) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     s.date,
     ...times(s),
@@ -75,6 +77,8 @@ export async function addSlot(
     reminder(s.reminderMin),
     ids(s.measureIds),
     s.programId ?? null,
+    s.categoryId ?? null,
+    s.note ?? '',
   );
   return id;
 }
@@ -82,7 +86,7 @@ export async function addSlot(
 export async function addRule(db: SQLiteDatabase, r: Omit<RecurringRule, 'id'>) {
   const id = newId();
   await db.runAsync(
-    'INSERT INTO recurring_rules (id, title, start_time, end_time, habit_id, type, days, from_date, until_date, kind, untimed, reminder_min, work, measure_ids, program_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO recurring_rules (id, title, start_time, end_time, habit_id, type, days, from_date, until_date, kind, untimed, reminder_min, work, measure_ids, program_id, category_id, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     r.title,
     ...times(r),
@@ -97,6 +101,8 @@ export async function addRule(db: SQLiteDatabase, r: Omit<RecurringRule, 'id'>) 
     r.work ? 1 : 0,
     ids(r.measureIds),
     r.programId ?? null,
+    r.categoryId ?? null,
+    r.note ?? '',
   );
   return id;
 }
@@ -108,7 +114,7 @@ export async function ensureOccurrences(db: SQLiteDatabase, data: Data, day: Day
   await inTransaction(db, async () => {
     for (const s of missing)
       await db.runAsync(
-        'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids, program_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids, program_id, category_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         s.id,
         s.date,
         s.start,
@@ -122,6 +128,7 @@ export async function ensureOccurrences(db: SQLiteDatabase, data: Data, day: Day
         s.reminderMin ?? null,
         ids(s.measureIds),
         s.programId ?? null,
+        s.categoryId ?? null,
       );
   });
   return missing.length;
@@ -132,36 +139,154 @@ export async function saveSlotNote(db: SQLiteDatabase, slotId: string, note: str
 }
 
 /**
- * Modifie le type, l'heure, le rappel ou le programme d'un bloc : seuls les champs fournis changent.
- * Passer untimed: true vide les heures ; untimed: false demande start et end.
+ * Modifie un bloc (éditeur, « cette occurrence ») : seuls les champs fournis changent.
+ * Changer la date d'une occurrence d'un bloc répété la détache de la répétition, et laisse à sa
+ * place d'origine une occurrence retirée, pour que la répétition ne la recrée pas.
  */
 export async function updateSlotBlock(
   db: SQLiteDatabase,
   id: string,
-  patch: BlockFields & { start?: string; end?: string },
+  patch: BlockFields & { start?: string; end?: string; title?: string; date?: DayKey; habitId?: string | null; note?: string },
 ) {
   const has = (k: keyof typeof patch) => Object.prototype.hasOwnProperty.call(patch, k);
   if (patch.untimed === false && (!patch.start || !patch.end)) throw new Error('Heure de début et de fin attendues.');
+  if (patch.title != null && !patch.title.trim()) throw new Error('Titre attendu.');
   const [start, end] = patch.untimed ? ['', ''] : [patch.start ?? null, patch.end ?? null];
-  await db.runAsync(
-    `UPDATE slots SET kind = COALESCE(?, kind), untimed = COALESCE(?, untimed),
-       start_time = CASE WHEN ? THEN ? ELSE start_time END, end_time = CASE WHEN ? THEN ? ELSE end_time END,
-       reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, measure_ids = COALESCE(?, measure_ids),
-       program_id = CASE WHEN ? THEN ? ELSE program_id END,
-       updated_at = datetime('now') WHERE id = ?`,
-    patch.kind ?? null,
-    patch.untimed == null ? null : patch.untimed ? 1 : 0,
-    start != null ? 1 : 0,
-    start,
-    end != null ? 1 : 0,
-    end,
-    has('reminderMin') ? 1 : 0,
-    reminder(patch.reminderMin),
-    patch.measureIds ? ids(patch.measureIds) : null,
-    has('programId') ? 1 : 0,
-    patch.programId ?? null,
-    id,
+  const rem = has('reminderMin') ? reminder(patch.reminderMin) : null;
+  await inTransaction(db, async () => {
+    if (patch.date) {
+      const cur = await db.getFirstAsync<{ date: string; rule_id: string | null; title: string }>('SELECT date, rule_id, title FROM slots WHERE id = ?', id);
+      if (cur && cur.date !== patch.date && cur.rule_id) {
+        await db.runAsync(
+          "INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, skipped) VALUES (?, ?, '', '', ?, NULL, ?, 0, 1)",
+          newId(),
+          cur.date,
+          cur.title,
+          cur.rule_id,
+        );
+        await db.runAsync('UPDATE slots SET rule_id = NULL WHERE id = ?', id);
+      }
+    }
+    await db.runAsync(
+      `UPDATE slots SET kind = COALESCE(?, kind), untimed = COALESCE(?, untimed),
+         start_time = CASE WHEN ? THEN ? ELSE start_time END, end_time = CASE WHEN ? THEN ? ELSE end_time END,
+         reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, measure_ids = COALESCE(?, measure_ids),
+         program_id = CASE WHEN ? THEN ? ELSE program_id END,
+         category_id = CASE WHEN ? THEN ? ELSE category_id END,
+         habit_id = CASE WHEN ? THEN ? ELSE habit_id END,
+         title = COALESCE(?, title), date = COALESCE(?, date), note = COALESCE(?, note),
+         updated_at = datetime('now') WHERE id = ?`,
+      patch.kind ?? null,
+      patch.untimed == null ? null : patch.untimed ? 1 : 0,
+      start != null ? 1 : 0,
+      start,
+      end != null ? 1 : 0,
+      end,
+      has('reminderMin') ? 1 : 0,
+      rem,
+      patch.measureIds ? ids(patch.measureIds) : null,
+      has('programId') ? 1 : 0,
+      patch.programId ?? null,
+      has('categoryId') ? 1 : 0,
+      patch.categoryId ?? null,
+      has('habitId') ? 1 : 0,
+      patch.habitId ?? null,
+      patch.title?.trim() ?? null,
+      patch.date ?? null,
+      patch.note ?? null,
+      id,
+    );
+  });
+}
+
+/** Copie d'un bloc le même jour (bloc ponctuel, pas coché, sans report). Renvoie l'identifiant de la copie. */
+export async function duplicateSlot(db: SQLiteDatabase, slot: Slot, data: Data, ruleNote = '') {
+  return addSlot(
+    db,
+    {
+      date: slot.date,
+      start: slot.start,
+      end: slot.end,
+      title: slot.title,
+      habitId: slot.habitId,
+      kind: slot.kind,
+      untimed: slot.untimed,
+      reminderMin: slot.reminderMin,
+      measureIds: slot.measureIds,
+      programId: slot.programId,
+      categoryId: slot.categoryId,
+      note: slot.note || ruleNote,
+    },
+    data,
   );
+}
+
+/**
+ * Transforme un bloc ponctuel en bloc répété à partir de son jour : la répétition est créée et ce bloc
+ * en devient l'occurrence du jour (pas de doublon, ses mesures et sa coche restent).
+ */
+export async function makeSlotRepeat(db: SQLiteDatabase, slotId: string, r: Omit<RecurringRule, 'id'>) {
+  const ruleId = await addRule(db, r);
+  await db.runAsync("UPDATE slots SET rule_id = ?, updated_at = datetime('now') WHERE id = ?", ruleId, slotId);
+  return ruleId;
+}
+
+/** Arrête une répétition après ce jour : les occurrences suivantes non faites et sans description disparaissent, ce jour reste. */
+export async function endRuleAfter(db: SQLiteDatabase, ruleId: string, day: DayKey) {
+  await inTransaction(db, async () => {
+    await clearFutureOccurrences(db, ruleId, addDays(day, 1));
+    await db.runAsync("UPDATE recurring_rules SET until_date = ?, updated_at = datetime('now') WHERE id = ?", day, ruleId);
+  });
+}
+
+/**
+ * Report des tâches : chaque tâche sans heure, ponctuelle, non cochée d'un jour passé passe à `today`,
+ * avec le nombre de jours de report. Seules les tâches datées d'après la mise à jour (réglage carry_from)
+ * sont concernées. Renvoie le nombre de tâches reportées.
+ */
+export async function carryOverTasks(db: SQLiteDatabase, today: DayKey): Promise<number> {
+  return serial(async () => {
+    const row = await db.getFirstAsync<{ value: string }>("SELECT value FROM settings WHERE key = 'carry_from'");
+    if (!row) {
+      await db.runAsync("INSERT OR IGNORE INTO settings (key, value) VALUES ('carry_from', ?)", today);
+      return 0;
+    }
+    const r = await db.runAsync(
+      `UPDATE slots SET carried = carried + CAST(julianday(?) - julianday(date) AS INTEGER), date = ?, updated_at = datetime('now')
+       WHERE date < ? AND date >= ? AND untimed = 1 AND rule_id IS NULL AND habit_id IS NULL AND done = 0 AND skipped = 0 AND kind = 'tache'`,
+      today,
+      today,
+      today,
+      row.value,
+    );
+    return r.changes;
+  });
+}
+
+// ——— Catégories ———
+
+export async function addCategory(db: SQLiteDatabase, name: string, color: string) {
+  const id = newId();
+  const n = name.trim();
+  if (!n) throw new Error('Nom attendu.');
+  await db.runAsync(
+    'INSERT INTO categories (id, name, color, position) VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM categories))',
+    id,
+    n.slice(0, CATEGORY_NAME_MAX),
+    color,
+  );
+  return id;
+}
+
+export async function updateCategory(db: SQLiteDatabase, id: string, name: string, color: string) {
+  const n = name.trim();
+  if (!n) throw new Error('Nom attendu.');
+  await db.runAsync("UPDATE categories SET name = ?, color = ?, updated_at = datetime('now') WHERE id = ?", n.slice(0, CATEGORY_NAME_MAX), color, id);
+}
+
+/** Archive une catégorie : elle n'est plus proposée ; les blocs qui l'ont la gardent (couleur toujours affichée). */
+export async function archiveCategory(db: SQLiteDatabase, id: string) {
+  await db.runAsync("UPDATE categories SET archived = 1, updated_at = datetime('now') WHERE id = ?", id);
 }
 
 /** Supprime un bloc ; ses mesures restent (détachées du bloc). */
@@ -223,6 +348,7 @@ export async function updateRule(db: SQLiteDatabase, id: string, r: Omit<Recurri
          kind = COALESCE(?, kind), untimed = COALESCE(?, untimed), work = COALESCE(?, work),
          reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, measure_ids = COALESCE(?, measure_ids),
          program_id = CASE WHEN ? THEN ? ELSE program_id END,
+         category_id = CASE WHEN ? THEN ? ELSE category_id END, note = COALESCE(?, note),
          updated_at = datetime('now') WHERE id = ?`,
       r.title,
       ...times(r),
@@ -237,6 +363,9 @@ export async function updateRule(db: SQLiteDatabase, id: string, r: Omit<Recurri
       r.measureIds ? ids(r.measureIds) : null,
       has('programId') ? 1 : 0,
       r.programId ?? null,
+      has('categoryId') ? 1 : 0,
+      r.categoryId ?? null,
+      r.note ?? null,
       id,
     );
   });

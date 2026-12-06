@@ -51,6 +51,9 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 6 déc. 2026 — Notes rapides : aperçu des 3 dernières sous le planning (heure et début du texte), « Tout voir » pour la liste ; toucher une note l'ouvre en modification. Préféré à des notes dans la frise, qui la chargeraient.
 - 6 déc. 2026 — Fenêtres du bas : le voile sombre couvre tout l'écran et s'éclaircit quand on glisse la fenêtre vers le bas (une bande claire apparaissait en bas).
 - 6 déc. 2026 — Roue d'heure : elle s'ouvre aussi en maintenant le doigt sur l'heure (le toucher simple garde son effet).
+- 6 déc. 2026 — Bouton « + Note » : il quitte le bas de l'écran (bouton flottant qui recouvrait le bouton jaune du check-in) pour l'en-tête, à côté des réglages, et la zone des notes garde le sien : plus aucun chevauchement possible.
+- 6 déc. 2026 — Lot 3 : chaque bloc reçoit une catégorie colorée (Travail, Sport, Perso, TSSR, éditables dans Réglages) ; le « type » (Séance, RDV…) reste, rangé dans les options, car il pilote l'écran Séance et le rappel par défaut.
+- 6 déc. 2026 — Check-in du matin dans un ordre fixe : énergie, « Ressenti au réveil » (texte court, qui porte désormais les #tags du matin), priorité, « dérailler » + « Ma parade », « Ce qui me motive ». Les tags déjà posés sur « dérailler » restent dans leur texte.
 
 ## Confidentialité
 - Nov. 2026 — Données très sensibles : toute la chaîne (gestion, stockage) doit être protégée. Base chiffrée sur le téléphone dès la V1.

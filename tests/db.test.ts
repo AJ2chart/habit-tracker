@@ -31,7 +31,15 @@ import {
   updateNote,
   updateRule,
   updateSlotBlock,
+  addCategory,
+  archiveCategory,
+  carryOverTasks,
+  duplicateSlot,
+  endRuleAfter,
+  makeSlotRepeat,
+  updateCategory,
 } from "../src/db/actions";
+import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
 import { loadData } from "../src/db/repo";
@@ -56,8 +64,8 @@ function fakeDb() {
       return d.prepare(sql).all(...(p as never[])) as T[];
     },
     async runAsync(sql: string, ...p: unknown[]) {
-      d.prepare(sql).run(...(p as never[]));
-      return { lastInsertRowId: 0, changes: 0 };
+      const r = d.prepare(sql).run(...(p as never[]));
+      return { lastInsertRowId: Number(r.lastInsertRowid), changes: Number(r.changes) };
     },
     async execAsync(sql: string) {
       d.exec(sql);
@@ -133,7 +141,18 @@ function toV7(db: ReturnType<typeof fakeDb>) {
 }
 
 /** Remet une base à jour dans sa forme v9 : sans la priorité épinglée (priority_slot), données gardées. */
+/** Remet une base à jour dans sa forme v10 : sans catégories, report ni description de répétition, données gardées. */
+function toV10(db: ReturnType<typeof fakeDb>) {
+  db.raw.exec(`
+    DROP TABLE categories;
+    ALTER TABLE slots DROP COLUMN category_id; ALTER TABLE slots DROP COLUMN carried;
+    ALTER TABLE recurring_rules DROP COLUMN category_id; ALTER TABLE recurring_rules DROP COLUMN note;
+    DELETE FROM settings WHERE key = 'carry_from';
+    PRAGMA user_version = 10;`);
+}
+
 function toV9(db: ReturnType<typeof fakeDb>) {
+  toV10(db);
   db.raw.exec(`ALTER TABLE morning_entries DROP COLUMN priority_slot; PRAGMA user_version = 9;`);
 }
 
@@ -404,16 +423,17 @@ async function main() {
     const data = await loadData(db as never);
     // Blocs et règles : mêmes données, avec les valeurs par défaut des nouveaux champs.
     assert.deepEqual(data.slots["2026-11-30"], [
-      { id: "s1", date: "2026-11-30", start: "09:00", end: "17:00", title: "Bureau", habitId: null, ruleId: "r1", done: true, note: "Dossier fini", kind: "tache", untimed: false, reminderMin: null, measureIds: [], programId: null },
-      { id: "s2", date: "2026-11-30", start: "12:00", end: "13:00", title: "Déjeuner", habitId: null, ruleId: null, done: false, note: "", kind: "tache", untimed: false, reminderMin: null, measureIds: [], programId: null },
+      { id: "s1", date: "2026-11-30", start: "09:00", end: "17:00", title: "Bureau", habitId: null, ruleId: "r1", done: true, note: "Dossier fini", kind: "tache", untimed: false, reminderMin: null, measureIds: [], programId: null, categoryId: null, carried: 0 },
+      { id: "s2", date: "2026-11-30", start: "12:00", end: "13:00", title: "Déjeuner", habitId: null, ruleId: null, done: false, note: "", kind: "tache", untimed: false, reminderMin: null, measureIds: [], programId: null, categoryId: null, carried: 0 },
     ]);
     assert.deepEqual(data.rules.find((r) => r.id === "r2"), {
-      id: "r2", title: "Lire", start: "21:00", end: "21:30", habitId: "h1", type: "custom", days: [1, 3], from: "2026-11-01", until: "2026-11-29", kind: "tache", untimed: false, reminderMin: null, work: false, measureIds: [], programId: null,
+      id: "r2", title: "Lire", start: "21:00", end: "21:30", habitId: "h1", type: "custom", days: [1, 3], from: "2026-11-01", until: "2026-11-29", kind: "tache", untimed: false, reminderMin: null, work: false, measureIds: [], programId: null, categoryId: null, note: "",
     });
     // Tout le reste est identique, ligne par ligne, à avant la migration ; blocs, règles et matins gardent toutes leurs colonnes.
     const after = JSON.parse(JSON.stringify((await dumpDatabase(db as never)).tables)) as Record<string, Record<string, unknown>[]>;
     for (const [k, rows] of Object.entries(before)) {
       if (k === "slots" || k === "recurring_rules" || k === "morning_entries") assert.deepEqual(after[k].map((r) => Object.fromEntries(Object.keys(rows[0]).map((c) => [c, r[c]]))), rows, k);
+      else if (k === "settings") assert.deepEqual(after[k].filter((r) => r.key !== "carry_from"), rows, k); // seul ajout : date de départ du report (v11)
       else assert.deepEqual(after[k], rows, k);
     }
     assert.ok(before.habits.length && before.slots.length && before.morning_entries.length && before.day_notes.length);
@@ -962,6 +982,155 @@ async function main() {
     assert.equal((await loadData(dst as never)).morning[day].prioritySlot, id);
     await migrate(db as never); // relancée : rien ne bouge
     assert.equal(version(db), DB_VERSION);
+  });
+
+  await t("lot 3 : migration v11 sans perte, catégories de départ, TSSR et Séance classés", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    // Repart d'une base v10 avec un bloc TSSR, une séance répétée et une tâche.
+    toV10(db);
+    db.raw.exec(`
+      INSERT INTO slots (id, date, start_time, end_time, title, kind, note) VALUES ('t', '2026-12-01', '08:00', '12:00', 'Cours', 'tssr', 'Salle 4');
+      INSERT INTO slots (id, date, start_time, end_time, title, kind, untimed) VALUES ('x', '2026-12-01', '', '', 'Courses', 'tache', 1);
+      INSERT INTO recurring_rules (id, title, start_time, end_time, type, days, from_date, kind) VALUES ('r', 'Muscu', '18:00', '19:00', 'daily', '[]', '2026-12-01', 'seance');
+    `);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    const data = await loadData(db as never);
+    assert.deepEqual(data.categories.map((c) => c.name), ["Travail", "Sport", "Perso", "TSSR"]);
+    const t1 = data.slots["2026-12-01"].find((s) => s.id === "t")!;
+    assert.equal(t1.categoryId, "cat-tssr");
+    assert.equal(t1.note, "Salle 4"); // rien de perdu
+    assert.equal(t1.carried, 0);
+    assert.equal(data.slots["2026-12-01"].find((s) => s.id === "x")!.categoryId, null);
+    assert.equal(data.rules[0].categoryId, "cat-sport");
+    assert.equal(data.rules[0].note, "");
+    assert.ok((await loadSettings(db as never)).carry_from); // date de départ du report posée
+    await migrate(db as never); // relancée : rien ne bouge
+    assert.equal((await loadData(db as never)).categories.length, 4);
+  });
+
+  await t("lot 3 : report des tâches non cochées au lendemain (reportée ×N)", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    await saveSettings(db as never, { carry_from: "2026-12-03" });
+    let data = await loadData(db as never);
+    const task = (date: string, title: string, extra: Record<string, unknown> = {}) =>
+      addSlot(db as never, { date, start: "", end: "", title, habitId: null, untimed: true, kind: "tache", ...extra }, data);
+    const old = await task("2026-11-20", "Vieille tâche"); // avant la mise à jour : jamais reportée
+    const a = await task("2026-12-04", "Appeler le garage");
+    const b = await task("2026-12-05", "Facture");
+    const done = await task("2026-12-05", "Faite");
+    await setSlotDone(db as never, { id: done, date: "2026-12-05", habitId: null }, true);
+    const rdv = await task("2026-12-05", "Anniversaire", { kind: "rdv" }); // pas une tâche : reste à sa date
+    const timed = await addSlot(db as never, { date: "2026-12-05", start: "10:00", end: "11:00", title: "Réunion", habitId: null }, data);
+    const ruleId = await addRule(db as never, { title: "Répétée", start: "", end: "", untimed: true, habitId: null, type: "daily", days: [], from: "2026-12-05" });
+    await ensureOccurrences(db as never, await loadData(db as never), "2026-12-05");
+    await saveMorning(db as never, "2026-12-06", { energy: 2 });
+    await addMeasure(db as never, { date: "2026-12-05", typeId: await addMeasureType(db as never, { name: "km", unit: "km", kind: "nombre" }), value: 3, time: "09:00", slotId: b });
+
+    assert.equal(await carryOverTasks(db as never, "2026-12-06"), 2);
+    data = await loadData(db as never);
+    const today = data.slots["2026-12-06"] ?? [];
+    assert.deepEqual(today.map((s) => s.title).sort(), ["Appeler le garage", "Facture"]);
+    assert.equal(today.find((s) => s.id === a)!.carried, 2); // deux jours de report
+    assert.equal(today.find((s) => s.id === b)!.carried, 1);
+    assert.ok(data.slots["2026-11-20"].some((s) => s.id === old));
+    const left = data.slots["2026-12-05"].map((s) => s.id);
+    for (const id of [done, rdv, timed]) assert.ok(left.includes(id));
+    assert.ok(data.slots["2026-12-05"].some((s) => s.ruleId === ruleId));
+    assert.equal(data.measures["2026-12-05"][0].slotId, b); // la mesure suit la tâche (même identifiant)
+    // Relancé le même jour : rien de plus ; le lendemain, le compteur monte.
+    assert.equal(await carryOverTasks(db as never, "2026-12-06"), 0);
+    assert.equal(await carryOverTasks(db as never, "2026-12-07"), 2);
+    assert.equal((await loadData(db as never)).slots["2026-12-07"].find((s) => s.id === a)!.carried, 3);
+    // Base sans date de départ (version web neuve) : posée, rien n'est reporté.
+    const fresh = fakeDb();
+    await migrate(fresh as never);
+    fresh.raw.exec("DELETE FROM settings WHERE key = 'carry_from'");
+    assert.equal(await carryOverTasks(fresh as never, "2026-12-06"), 0);
+    assert.equal((await loadSettings(fresh as never)).carry_from, "2026-12-06");
+  });
+
+  await t("lot 3 : éditeur de bloc (tout modifier, déplacer une occurrence, dupliquer, répéter, arrêter)", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    let data = await loadData(db as never);
+    const id = await addSlot(db as never, { date: "2026-12-06", start: "09:00", end: "10:00", title: "Dossier", habitId: null, categoryId: "cat-travail", note: "Pièces" }, data);
+    await updateSlotBlock(db as never, id, { title: "  Dossier TSSR ", date: "2026-12-07", categoryId: "cat-tssr", note: "Pièces + photo", reminderMin: 0 });
+    data = await loadData(db as never);
+    const s = data.slots["2026-12-07"][0];
+    assert.deepEqual([s.title, s.categoryId, s.note, s.reminderMin, s.start], ["Dossier TSSR", "cat-tssr", "Pièces + photo", 0, "09:00"]);
+    await assert.rejects(updateSlotBlock(db as never, id, { title: "  " })); // titre vide refusé
+
+    // Dupliquer : copie ponctuelle, pas cochée.
+    await setSlotDone(db as never, s, true);
+    const copy = await duplicateSlot(db as never, { ...s, done: true }, data);
+    data = await loadData(db as never);
+    const c2 = data.slots["2026-12-07"].find((x) => x.id === copy)!;
+    assert.deepEqual([c2.title, c2.done, c2.categoryId, c2.note, c2.ruleId], ["Dossier TSSR", false, "cat-tssr", "Pièces + photo", null]);
+
+    // Bloc ponctuel → répété : il devient l'occurrence du jour, sans doublon.
+    const ruleId = await makeSlotRepeat(db as never, copy, { title: "Dossier TSSR", start: "09:00", end: "10:00", habitId: null, type: "daily", days: [], from: "2026-12-07", note: "Commune" });
+    data = await loadData(db as never);
+    assert.equal(await ensureOccurrences(db as never, data, "2026-12-07"), 0);
+    assert.equal(data.slots["2026-12-07"].filter((x) => x.ruleId === ruleId).length, 1);
+    assert.equal(data.rules.find((r) => r.id === ruleId)!.note, "Commune");
+
+    // Déplacer une occurrence : elle quitte la répétition, la date d'origine n'est pas recréée.
+    await ensureOccurrences(db as never, data, "2026-12-08");
+    data = await loadData(db as never);
+    const occ = data.slots["2026-12-08"].find((x) => x.ruleId === ruleId)!;
+    await updateSlotBlock(db as never, occ.id, { date: "2026-12-09" });
+    data = await loadData(db as never);
+    assert.equal(await ensureOccurrences(db as never, data, "2026-12-08"), 0);
+    assert.equal((data.slots["2026-12-08"] ?? []).length, 0);
+    assert.equal(data.slots["2026-12-09"].find((x) => x.id === occ.id)!.ruleId, null);
+
+    // Catégorie et description de « toutes » : modifiées sur la répétition.
+    await updateRule(db as never, ruleId, { title: "Dossier", start: "09:00", end: "10:00", habitId: null, type: "daily", days: [], categoryId: "cat-perso", note: "Nouvelle" }, "2026-12-10");
+    data = await loadData(db as never);
+    assert.deepEqual([data.rules[0].categoryId, data.rules[0].note], ["cat-perso", "Nouvelle"]);
+
+    // Arrêter après ce jour : ce jour reste, le lendemain n'est plus créé.
+    await ensureOccurrences(db as never, data, "2026-12-10");
+    await endRuleAfter(db as never, ruleId, "2026-12-10");
+    data = await loadData(db as never);
+    assert.equal(data.slots["2026-12-10"].filter((x) => x.ruleId === ruleId).length, 1);
+    assert.equal(await ensureOccurrences(db as never, data, "2026-12-11"), 0);
+  });
+
+  await t("lot 3 : catégories éditables et note rapide réutilisable (widget)", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const id = await addCategory(db as never, "  Maison ", "#FF5C8A");
+    await updateCategory(db as never, "cat-perso", "Perso & famille", "#2EC4C9");
+    await assert.rejects(updateCategory(db as never, "cat-perso", " ", "#2EC4C9"));
+    await archiveCategory(db as never, "cat-travail");
+    let data = await loadData(db as never);
+    assert.deepEqual(data.categories.map((c) => [c.name, c.archived]), [["Travail", true], ["Sport", false], ["Perso & famille", false], ["TSSR", false], ["Maison", false]]);
+    assert.equal(data.categories.find((c) => c.id === id)!.position, 4);
+
+    // Note rapide : jour et heure du moment, texte nettoyé, texte vide ignoré.
+    const nid = await addQuickNote(db as never, "  Ressenti à chaud #mal-de-tête  ", new Date(2026, 11, 6, 7, 5));
+    assert.ok(nid);
+    assert.equal(await addQuickNote(db as never, "   ", new Date(2026, 11, 6, 7, 6)), null);
+    data = await loadData(db as never);
+    // Sauvegarde : catégories gardées ; une sauvegarde d'avant la v11 (sans catégories) laisse celles de départ.
+    const dump = await dumpDatabase(db as never);
+    const dst = fakeDb();
+    await migrate(dst as never);
+    await restoreDatabase(dst as never, JSON.parse(JSON.stringify(dump)));
+    assert.equal((await loadData(dst as never)).categories.find((c) => c.id === "cat-perso")!.name, "Perso & famille");
+    const old = JSON.parse(JSON.stringify(dump));
+    delete old.tables.categories;
+    old.schemaVersion = 10;
+    const dst2 = fakeDb();
+    await migrate(dst2 as never);
+    await restoreDatabase(dst2 as never, old);
+    assert.equal((await loadData(dst2 as never)).categories.length, 4);
+
+    assert.deepEqual(data.notes["2026-12-06"].map((n) => ({ ...n })), [{ id: nid, date: "2026-12-06", time: "07:05", text: "Ressenti à chaud #mal-de-tête" }]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

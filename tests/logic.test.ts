@@ -9,7 +9,7 @@ const t = (name: string, fn: () => void) => {
   console.log("ok -", name);
 };
 
-const empty = (): Data => ({ habits: [], checks: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {}, daysOff: {}, measureTypes: [], measures: {}, skipped: {}, programs: [] });
+const empty = (): Data => ({ habits: [], checks: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {}, daysOff: {}, measureTypes: [], measures: {}, skipped: {}, programs: [], categories: [] });
 
 t("dates", () => {
   assert.equal(L.mondayOf("2026-11-23"), "2026-11-23"); // lundi
@@ -1059,7 +1059,7 @@ t("rappels avant les blocs : délai, blocs faits, retirés, sans heure, passés,
   // Juste après le rappel du dentiste : il n'est plus reprogrammé.
   assert.ok(!L.plannedBlockReminders(d, new Date(2026, 11, 3, 17, 16), 1).some((x) => x.title.startsWith("Dentiste")));
   // Libellés et valeurs par défaut.
-  assert.deepEqual(L.REMINDER_CHOICES.map(L.reminderLabel), ["Aucun", "10 min", "15 min", "30 min", "1 h"]);
+  assert.deepEqual(L.REMINDER_CHOICES.map(L.reminderLabel), ["Aucun", "À l’heure", "5 min", "15 min", "30 min"]);
   assert.equal(L.reminderLabel(90), "90 min");
   assert.deepEqual(L.BLOCK_KINDS.map((k) => L.KIND_LABELS[k]), ["Routine", "Séance", "RDV", "TSSR", "Tâche"]);
   assert.deepEqual(L.BLOCK_KINDS.map((k) => L.DEFAULT_REMINDER_BY_KIND[k]), [null, 15, 30, 15, null]);
@@ -1104,7 +1104,7 @@ t("feuille Nouveau bloc : résumé des options et rappel par défaut", () => {
   assert.equal(L.optionsSummary({ ...b, untimed: true }, data), "Une fois"); // sans heure : pas de rappel
   assert.equal(L.DEFAULT_REMINDER_BY_KIND.rdv, 30);
   assert.equal(L.DEFAULT_REMINDER_BY_KIND.tache, null);
-  assert.deepEqual(L.REMINDER_CHOICES.map(L.reminderLabel), ["Aucun", "10 min", "15 min", "30 min", "1 h"]);
+  assert.deepEqual(L.REMINDER_CHOICES.map(L.reminderLabel), ["Aucun", "À l’heure", "5 min", "15 min", "30 min"]);
 });
 
 t("bonjour : avec ou sans prénom", () => {
@@ -1215,4 +1215,102 @@ t("rappel du matin insistant : répété toutes les 20 min, 6 fois", () => {
   assert.equal(L.plannedMorning(empty(), m, new Date(2026, 11, 7, 11, 0), 1).length, 0);
 });
 
-console.log(`${passed} groupes au total (avec lot 2)`);
+// ——— Lot 3 : planning du jour ———
+
+t("lot 3 : rappels à l'heure, 5, 15, 30 min ; anciens rappels lisibles", () => {
+  assert.equal(L.reminderText(0), "rappel à l’heure");
+  assert.equal(L.reminderText(5), "rappel 5 min avant");
+  assert.equal(L.reminderText(60), "rappel 1 h avant"); // ancien choix, toujours affiché
+  assert.equal(L.reminderText(null), "");
+  const base = { id: "s", date: "2026-12-03", start: "18:00", end: "19:00", title: "Course", habitId: null, ruleId: null, done: false };
+  assert.equal(L.blockDetail({ ...base, reminderMin: 0 }), "18:00–19:00 · rappel à l’heure");
+  // Notification « à l'heure » : pas de « dans À l'heure ».
+  const d = empty();
+  d.slots["2026-12-03"] = [{ ...base, reminderMin: 0 }];
+  const [r] = L.plannedBlockReminders(d, new Date(2026, 11, 3, 17, 0), 1);
+  assert.equal(r.title, "Course : c’est l’heure");
+  assert.equal(r.at.getHours(), 18);
+});
+
+t("lot 3 : répétition choisie dans l'éditeur (chaque semaine = jour du bloc)", () => {
+  assert.deepEqual(L.REPEAT_CHOICES.map((r) => r.label), ["Aucune", "Chaque jour", "Jours de semaine", "Chaque semaine", "Jours au choix"]);
+  assert.equal(L.ruleShape("once", [], "2026-12-07"), null);
+  assert.deepEqual(L.ruleShape("weekly", [3, 4], "2026-12-07"), { type: "custom", days: [1] }); // lundi
+  assert.deepEqual(L.ruleShape("custom", [5, 1, 5], "2026-12-07"), { type: "custom", days: [1, 5] });
+  assert.deepEqual(L.ruleShape("weekdays", [2], "2026-12-07"), { type: "weekdays", days: [] });
+  assert.equal(L.repeatChoiceOf(null), "once");
+  assert.equal(L.repeatChoiceOf({ type: "custom", days: [2] }), "weekly");
+  assert.equal(L.repeatChoiceOf({ type: "custom", days: [2, 4] }), "custom");
+  assert.equal(L.repeatChoiceOf({ type: "daily", days: [] }), "daily");
+});
+
+t("lot 3 : liste À faire (tâches sans heure, habitudes sans bloc, cochées en bas)", () => {
+  const d = empty();
+  const day = "2026-12-06";
+  d.habits = [
+    { id: "h1", name: "Lecture", perWeek: 7 },
+    { id: "h2", name: "Méditer", perWeek: 7 },
+    { id: "h3", name: "Archivée", perWeek: 7, archived: true },
+    { id: "h4", name: "Sport du soir", perWeek: 3 },
+  ];
+  const s = (id: string, extra: Partial<L.Slot>): L.Slot => ({ id, date: day, start: "", end: "", title: id, habitId: null, ruleId: null, done: false, untimed: true, ...extra });
+  d.slots[day] = [
+    s("Courses", { done: true }),
+    s("Appeler", { carried: 2 }),
+    s("Sport", { untimed: false, start: "18:00", end: "19:00", habitId: "h4" }), // habitude planifiée à une heure : dans la frise
+  ];
+  d.checks[day] = ["h2"];
+  const items = L.todoItems(d, day);
+  const names = items.map((i) => (i.kind === "slot" ? i.slot.title : i.habit.name));
+  assert.deepEqual(names, ["Appeler", "Lecture", "Courses", "Méditer"]);
+  const med = items.find((i) => i.kind === "habit" && i.habit.id === "h2");
+  assert.ok(med?.kind === "habit" && med.done); // habitude cochée : même donnée que les stats
+  assert.equal(L.carriedLabel(2), "reportée ×2");
+  assert.equal(L.carriedLabel(0), "");
+  assert.equal(L.carriedLabel(undefined), "");
+  // Base vide : rien.
+  assert.deepEqual(L.todoItems(empty(), day), []);
+});
+
+t("lot 3 : ligne « maintenant » dans la frise", () => {
+  const f = [
+    { kind: "checkin" as const, time: "07:00" },
+    { kind: "journal" as const, time: "21:00" },
+  ];
+  assert.equal(L.nowIndex(f, "06:00"), 0);
+  assert.equal(L.nowIndex(f, "07:00"), 1); // le check-in de 07:00 est commencé : au-dessus
+  assert.equal(L.nowIndex(f, "12:30"), 1);
+  assert.equal(L.nowIndex(f, "22:00"), 2);
+  assert.equal(L.nowIndex([], "12:00"), 0);
+});
+
+t("lot 3 : description et catégorie d'un bloc répété", () => {
+  const d = empty();
+  d.rules = [{ id: "r", title: "Sport", start: "18:00", end: "19:00", habitId: null, type: "daily", days: [], from: "2026-12-01", note: "Gourde", categoryId: "cat-sport" }];
+  d.categories = [
+    { id: "cat-sport", name: "Sport", color: "#3DDC84", position: 0 },
+    { id: "old", name: "Ancienne", color: "#E8E8E8", position: 1, archived: true },
+  ];
+  const [o] = L.plannedOccurrences(d, "2026-12-03", () => "o");
+  assert.equal(o.categoryId, "cat-sport"); // catégorie recopiée
+  assert.equal(L.slotNote(d, o), "Gourde"); // description de la répétition
+  assert.equal(L.slotNote(d, { ...o, note: "Juste ce jour" }), "Juste ce jour");
+  assert.equal(L.categoryOf(d, "cat-sport")!.name, "Sport");
+  assert.equal(L.categoryOf(d, null), undefined);
+  assert.deepEqual(L.categoryChoices(d).map((c) => c.id), ["cat-sport"]);
+  assert.deepEqual(L.categoryChoices(d, "old").map((c) => c.id), ["cat-sport", "old"]); // celle du bloc reste proposée
+});
+
+t("lot 3 : « Ressenti au réveil », question fixe en tête", () => {
+  assert.equal(L.WAKE_QUESTION.label, "Ressenti au réveil");
+  assert.equal(L.answerLabel("wake", []), "Ressenti au réveil");
+  // Jamais dans les questions réglables (même si une ancienne liste l'y mettait).
+  assert.deepEqual(L.parseQuestions(JSON.stringify([{ id: "wake", label: "x" }, { id: "obstacle", label: "Ce qui pourrait me freiner" }])).map((q) => q.id), ["obstacle"]);
+  assert.notEqual(L.newQuestionId([], 0), "wake");
+  // Ses tags comptent comme les autres (accents, tirets, majuscules).
+  const d = empty();
+  d.morning["2026-12-06"] = { date: "2026-12-06", mood: null, energy: 2, note: "", answers: { wake: "Groggy #Mal-de-tête #fatigue" }, priorityKept: null };
+  assert.deepEqual(L.topTags(d, "2026-12-06", 2), ["fatigue", "mal-de-tête"]);
+});
+
+console.log(`${passed} groupes au total (avec lot 3)`);

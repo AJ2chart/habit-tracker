@@ -6,7 +6,7 @@ import Swipeable, {
 
 import { Display } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
-import { blockDetail, type Data, type FlowItem, type Slot } from "@/logic";
+import { blockDetail, categoryOf, nowIndex, slotNote, type Data, type FlowItem, type Slot } from "@/logic";
 
 /** Ce qu'on fait d'un bloc retiré : seulement ce jour-là, ou toute la répétition à partir de ce jour. */
 export type RemoveMode = "today" | "stop";
@@ -21,17 +21,17 @@ type RowActions = {
 };
 
 /** Étoile jaune devant le nom du bloc prioritaire. */
-function Star({ on }: { on: boolean }) {
+export function Star({ on }: { on: boolean }) {
   const c = useTheme();
   return on ? <Text style={{ color: c.accent }}>{"★ "}</Text> : null;
 }
-const prioLabel = (on: boolean) => (on ? ", priorité du jour" : "");
+export const prioLabel = (on: boolean) => (on ? ", priorité du jour" : "");
 
 /**
  * Ligne qu'on glisse vers la gauche pour la retirer : « Juste aujourd'hui » ou « Ne plus répéter »
  * pour un bloc répété, « Retirer » pour un bloc ponctuel.
  */
-function SwipeToRemove({
+export function SwipeToRemove({
   slot,
   onRemove,
   children,
@@ -118,8 +118,24 @@ function SwipeToRemove({
   );
 }
 
-const habitOf = (data: Data, s: Slot) =>
-  s.habitId ? data.habits.find((h) => h.id === s.habitId)?.name : undefined;
+/** Détail d'un bloc sous son titre (description de sa répétition comprise ; l'habitude a sa propre marque). */
+const detailOf = (data: Data, s: Slot) => blockDetail({ ...s, note: slotNote(data, s) });
+
+/** Marque discrète « habitude » d'un bloc ou d'une ligne liée à une habitude. */
+export function HabitBadge() {
+  const c = useTheme();
+  return (
+    <View style={[styles.badge, { borderColor: c.faint }]} accessibilityLabel="habitude">
+      <Text style={[styles.badgeText, { color: c.textSecondary }]}>habitude</Text>
+    </View>
+  );
+}
+
+/** Pastille de couleur de la catégorie, devant le titre. */
+export function CategoryDot({ data, slot }: { data: Data; slot: Slot }) {
+  const cat = categoryOf(data, slot.categoryId);
+  return cat ? <View style={[styles.catDot, { backgroundColor: cat.color }]} accessibilityLabel={`Catégorie ${cat.name}`} /> : null;
+}
 
 /** Ligne fixe de la frise (check-in du matin, journal du soir) : un toucher la déplie. */
 export interface FixedRow {
@@ -164,6 +180,8 @@ export function Timeline({
   checkIn,
   evening,
   onJournalLayout,
+  now,
+  onNowLayout,
   ...a
 }: RowActions & {
   items: FlowItem[];
@@ -172,8 +190,20 @@ export function Timeline({
   evening?: FixedRow;
   /** Position de la ligne du journal dans la frise, pour y défiler (« Écrire maintenant ») */
   onJournalLayout?: (y: number) => void;
+  /** Heure actuelle "HH:MM" (aujourd'hui seulement) : ligne « maintenant » jaune à sa place */
+  now?: string;
+  /** Position de la ligne « maintenant », pour y défiler à l'ouverture */
+  onNowLayout?: (y: number) => void;
 }) {
   const c = useTheme();
+  const nowAt = now ? nowIndex(items, now) : -1;
+  const nowLine = (
+    <View key="now" style={styles.nowRow} onLayout={onNowLayout ? (e) => onNowLayout(e.nativeEvent.layout.y) : undefined} accessibilityLabel={`Maintenant, ${now}`}>
+      <Text style={[styles.nowTime, { color: c.accent }]}>{now}</Text>
+      <View style={[styles.nowDot, { backgroundColor: c.accent, boxShadow: `0 0 8px ${c.accent}` }]} />
+      <View style={[styles.nowLine, { backgroundColor: c.accent }]} />
+    </View>
+  );
   const rail = (i: number, done: boolean, current: boolean, onPress: (() => void) | undefined, label: string, checked: boolean | undefined) => {
     const line = <View style={[styles.line, { backgroundColor: c.line }, i === 0 && styles.lineFirst, i === items.length - 1 && styles.lineLast]} />;
     if (!onPress)
@@ -197,6 +227,14 @@ export function Timeline({
   return (
     <View>
       {items.map((item, i) => {
+        const row = renderItem(item, i);
+        return i === nowAt ? [nowLine, row] : row;
+      })}
+      {nowAt === items.length ? nowLine : null}
+    </View>
+  );
+
+  function renderItem(item: FlowItem, i: number) {
         if (item.kind !== 'slot') {
           const f = item.kind === 'checkin' ? checkIn : evening;
           if (!f) return null;
@@ -230,7 +268,7 @@ export function Timeline({
         }
         const s = item.slot;
         const current = s.id === currentId;
-        const detail = blockDetail(s, habitOf(a.data, s));
+        const detail = detailOf(a.data, s);
         return (
           <SwipeToRemove key={s.id} slot={s} onRemove={a.onRemove}>
             {(guard) => (
@@ -238,10 +276,14 @@ export function Timeline({
                 {timeText(s.start, s.done, current)}
                 {rail(i, s.done, current, guard(() => a.onToggle(s)), `Marquer ${s.title} comme fait`, s.done)}
                 <Pressable style={styles.main} onPress={guard(() => a.onOpen(s))} accessibilityRole="button" accessibilityLabel={`${s.title}, ${s.start} à ${s.end}${prioLabel(s.id === a.priorityId)}. Ouvrir`}>
-                  <Text numberOfLines={2} style={[styles.title, { color: s.done ? c.textSecondary : c.text }]}>
-                    <Star on={s.id === a.priorityId} />
-                    {s.title}
-                  </Text>
+                  <View style={styles.titleRow}>
+                    <CategoryDot data={a.data} slot={s} />
+                    <Text numberOfLines={2} style={[styles.title, styles.flex, { color: s.done ? c.textSecondary : c.text }]}>
+                      <Star on={s.id === a.priorityId} />
+                      {s.title}
+                    </Text>
+                    {s.habitId ? <HabitBadge /> : null}
+                  </View>
                   {detail ? (
                     <Text numberOfLines={1} style={[styles.detail, { color: current ? c.accent : c.textSecondary }]}>
                       {detail}
@@ -252,81 +294,7 @@ export function Timeline({
             )}
           </SwipeToRemove>
         );
-      })}
-    </View>
-  );
-}
-
-/** Blocs « dans la journée » (sans heure) : une case à cocher et le titre. */
-export function DayList({ slots, ...a }: RowActions & { slots: Slot[] }) {
-  const c = useTheme();
-  return (
-    <View>
-      {slots.map((s) => {
-        const detail = blockDetail(s, habitOf(a.data, s));
-        return (
-          <SwipeToRemove key={s.id} slot={s} onRemove={a.onRemove}>
-            {(guard) => (
-              <View style={styles.row}>
-                <Pressable
-                  onPress={guard(() => a.onToggle(s))}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: s.done }}
-                  aria-checked={s.done}
-                  accessibilityLabel={`Marquer ${s.title} comme fait`}
-                  style={styles.checkHit}
-                >
-                  <View
-                    style={[
-                      styles.check,
-                      {
-                        borderColor: s.done ? c.accent : c.faint,
-                        backgroundColor: s.done ? c.accent : "transparent",
-                      },
-                    ]}
-                  >
-                    {s.done ? (
-                      <Text style={[styles.checkMark, { color: c.onAccent }]}>
-                        ✓
-                      </Text>
-                    ) : null}
-                  </View>
-                </Pressable>
-                <Pressable
-                  style={styles.main}
-                  onPress={guard(() => a.onOpen(s))}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${s.title}, dans la journée${prioLabel(s.id === a.priorityId)}. Ouvrir`}
-                >
-                  <Text
-                    numberOfLines={2}
-                    style={[
-                      styles.title,
-                      {
-                        color: s.done ? c.textSecondary : c.text,
-                        textDecorationLine: s.done ? "line-through" : "none",
-                      },
-                    ]}
-                  >
-                    <Star on={s.id === a.priorityId} />
-                    {s.title}
-                  </Text>
-                  {detail ? (
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.detail, { color: c.textSecondary }]}
-                    >
-                      {detail}
-                    </Text>
-                  ) : null}
-                </Pressable>
-              </View>
-            )}
-          </SwipeToRemove>
-        );
-      })}
-    </View>
-  );
+  }
 }
 
 const styles = StyleSheet.create({
@@ -387,4 +355,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   actionText: { fontSize: 13, fontWeight: "600", textAlign: "center" },
+  badge: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1 },
+  badgeText: { fontSize: 10, fontWeight: "600", letterSpacing: 0.4 },
+  catDot: { width: 8, height: 8, borderRadius: 4 },
+  nowRow: { flexDirection: "row", alignItems: "center", height: 22 },
+  nowTime: { width: 46, fontFamily: Display.bold, fontSize: 12, fontVariant: ["tabular-nums"] },
+  nowDot: { width: 10, height: 10, borderRadius: 5, marginLeft: 17, marginRight: -2 },
+  nowLine: { flex: 1, height: 2, borderRadius: 1 },
 });
