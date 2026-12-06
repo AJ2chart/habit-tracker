@@ -111,12 +111,12 @@ export interface SleepEntry {
   awakenings: number | null;
 }
 
-/** Humeur du matin, notée au réveil ; l'entrée du journal (JournalEntry) est celle du soir. */
+/** Matin, noté au réveil : énergie (avant déc. 2026 : humeur), priorité, questions ; l'entrée du journal (JournalEntry) est celle du soir. */
 export interface MorningEntry {
   date: DayKey;
   mood: Mood | null;
   energy: Energy | null;
-  /** Réponse à « Ma priorité du jour » (anciennement « intention ») */
+  /** Priorité écrite (avant déc. 2026 ; anciennement « intention ») : lue seulement si aucun bloc n'est épinglé */
   note: string;
   /** Réponses aux autres questions du matin : identifiant de la question → texte */
   answers: Record<string, string>;
@@ -203,7 +203,7 @@ export interface Data {
   reviews: Record<DayKey, WeeklyReview>;
   /** date du réveil → nuit */
   sleep: Record<DayKey, SleepEntry>;
-  /** date → humeur du matin */
+  /** date → matin (énergie, priorité, réponses) */
   morning: Record<DayKey, MorningEntry>;
   /** date → heure de validation du planning du jour ("YYYY-MM-DD HH:MM:SS") */
   plans: Record<DayKey, string>;

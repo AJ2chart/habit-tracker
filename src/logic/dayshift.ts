@@ -37,7 +37,7 @@ export interface DayShift {
 const pct = (list: DayKey[], f: (k: DayKey) => boolean) => (list.length ? Math.round((list.filter(f).length / list.length) * 100) : 0);
 
 /**
- * Compare l'humeur du matin et celle du soir sur les `windowDays` derniers jours (aujourd'hui compris),
+ * Compare la forme du matin et celle du soir (énergie, ou humeur pour les anciens jours) sur les `windowDays` derniers jours (aujourd'hui compris),
  * et cherche ce qui accompagne les journées où elle baisse. null avec moins de 5 jours notés matin et soir.
  */
 export function computeDayShift(data: Data, today: DayKey, windowDays = 30): DayShift | null {
