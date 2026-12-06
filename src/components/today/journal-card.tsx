@@ -28,7 +28,7 @@ function MoodEnergy({ mood, energy, onChange }: { mood: Mood | null; energy: Ene
     <>
       <View style={styles.row} accessibilityLabel="Humeur">
         {MoodLabels.map((l, i) => (
-          <Chip key={l} label={l} selected={mood === i} style={styles.flex} onPress={() => onChange(mood === i ? null : (i as Mood), energy)}>
+          <Chip key={l} label={l} selected={mood === i} style={styles.flex} fixed onPress={() => onChange(mood === i ? null : (i as Mood), energy)}>
             <View style={[styles.dot, { backgroundColor: MoodColors[i] }]} />
           </Chip>
         ))}
@@ -36,7 +36,7 @@ function MoodEnergy({ mood, energy, onChange }: { mood: Mood | null; energy: Ene
       <Text style={[styles.label, { color: c.textSecondary }]}>Énergie</Text>
       <View style={styles.row} accessibilityLabel="Énergie">
         {EnergyLabels.map((l, i) => (
-          <Chip key={l} label={l} selected={energy === i} style={styles.flex} onPress={() => onChange(mood, energy === i ? null : (i as Energy))}>
+          <Chip key={l} label={l} selected={energy === i} style={styles.flex} fixed onPress={() => onChange(mood, energy === i ? null : (i as Energy))}>
             <View style={[styles.batt, { borderColor: c.textSecondary }]}>
               <View style={{ width: `${(i + 1) * 20}%` as `${number}%`, height: '100%', backgroundColor: c.text, borderRadius: 1 }} />
             </View>

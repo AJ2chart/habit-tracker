@@ -50,3 +50,13 @@ export function stepTime(value: string, dir: 1 | -1, step = 15): string {
   return shiftTime('00:00', snapped);
 }
 
+
+/** Roue d'heure : index de la valeur la plus proche (« 12 » tombe sur « 10 » parmi 00, 05, 10…). */
+export function nearestIndex(values: string[], v: string): number {
+  const n = Number(v);
+  let best = 0;
+  values.forEach((x, i) => {
+    if (Math.abs(Number(x) - n) < Math.abs(Number(values[best]) - n)) best = i;
+  });
+  return best;
+}

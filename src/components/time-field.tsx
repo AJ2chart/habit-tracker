@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Display, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { isValidTime, normalizeTime, stepTime } from '@/logic';
+import { isValidTime, nearestIndex, stepTime } from '@/logic';
 
 export { shiftTime, splitTime } from '@/logic';
 
@@ -75,71 +75,129 @@ function StepButton({ dir, label, onStep }: { dir: 1 | -1; label: string; onStep
   );
 }
 
+/** Hauteur d'une ligne de roue ; la roue en montre trois, celle du milieu est la valeur choisie. */
+const ITEM = 36;
+const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+const MINUTES = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
+
 /**
- * Champ d'heure : −/+ par pas de 15 min (garder le doigt pour défiler),
- * toucher l'heure pour la taper directement au clavier.
+ * Roue de sélection : on la fait défiler (elle s'aimante sur une valeur) ou on touche une valeur.
+ * Rien ne change tant que la roue n'a pas quitté la valeur affichée au départ : une heure à 07:12
+ * reste 07:12 si on ne touche pas aux minutes.
+ */
+function Wheel({ values, selected, label, onSelect }: { values: string[]; selected: string; label: string; onSelect: (v: string) => void }) {
+  const c = useTheme();
+  const ref = useRef<ComponentRef<typeof ScrollView>>(null);
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const current = nearestIndex(values, selected);
+  const latest = useRef({ current, onSelect });
+  useEffect(() => {
+    latest.current = { current, onSelect };
+  });
+  // Place la roue sur la valeur (à l'ouverture, ou quand l'heure change par −/+).
+  useEffect(() => {
+    ref.current?.scrollTo({ y: current * ITEM, animated: false });
+  }, [current]);
+  useEffect(() => () => {
+    if (settle.current) clearTimeout(settle.current);
+  }, []);
+
+  const pick = (i: number) => {
+    const k = Math.max(0, Math.min(values.length - 1, i));
+    if (k !== latest.current.current) latest.current.onSelect(values[k]);
+  };
+
+  return (
+    <View style={[styles.wheel, { borderColor: c.line }]}>
+      <View pointerEvents="none" style={[styles.band, { backgroundColor: c.backgroundSelected, borderColor: c.accent }]} />
+      <ScrollView
+        ref={ref}
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+        snapToInterval={ITEM}
+        decelerationRate="fast"
+        scrollEventThrottle={32}
+        contentContainerStyle={{ paddingVertical: ITEM }}
+        onScroll={(e) => {
+          const y = e.nativeEvent.contentOffset.y;
+          if (settle.current) clearTimeout(settle.current);
+          // La roue est arrêtée depuis un instant : la valeur du milieu est choisie.
+          settle.current = setTimeout(() => pick(Math.round(y / ITEM)), 140);
+        }}>
+        {values.map((v, i) => {
+          const on = i === current;
+          return (
+            <Pressable
+              key={v}
+              onPress={() => {
+                ref.current?.scrollTo({ y: i * ITEM, animated: true });
+                pick(i);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              aria-selected={on}
+              accessibilityLabel={`${label} ${v}`}
+              style={styles.item}>
+              <Text style={[styles.itemText, { color: on ? c.accent : c.textSecondary }, on && styles.itemOn]}>{v}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+}
+
+/**
+ * Champ d'heure : −/+ par pas de 15 min (garder le doigt pour défiler) pour l'ajustement fin ;
+ * toucher l'heure ouvre deux roues juste en dessous (heures, puis minutes par pas de 5).
+ * Pas de clavier : rien ne peut être recouvert.
  */
 export function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   const c = useTheme();
-  const [typing, setTyping] = useState(false);
-  const [text, setText] = useState('');
+  const [open, setOpen] = useState(false);
   const latest = useRef(value);
   useEffect(() => {
     latest.current = value;
   }, [value]);
 
   const step = (dir: 1 | -1) => {
-    // Utiliser −/+ quitte la saisie au clavier.
-    if (typing) {
-      setTyping(false);
-      Keyboard.dismiss();
-    }
     const next = stepTime(latest.current, dir);
     latest.current = next;
     onChange(next);
   };
-
-  const commit = () => {
-    const parsed = normalizeTime(text);
-    if (isValidTime(parsed) && parsed !== value) onChange(parsed);
-    setTyping(false);
+  const set = (h: string, m: string) => {
+    const next = `${h}:${m}`;
+    if (isValidTime(next) && next !== latest.current) {
+      latest.current = next;
+      onChange(next);
+    }
   };
+  const [h, m] = isValidTime(value) ? value.split(':') : ['00', '00'];
 
   return (
     <View style={{ gap: 4, flex: 1 }}>
       <Text style={{ color: c.textSecondary, fontSize: 13 }}>{label}</Text>
-      <View style={[styles.field, { backgroundColor: c.background, borderColor: typing ? c.text : c.line, borderWidth: typing ? 2 : 1 }]}>
+      <View style={[styles.field, { backgroundColor: c.background, borderColor: open ? c.accent : c.line, borderWidth: open ? 2 : 1 }]}>
         <StepButton dir={-1} label={`${label} : 15 minutes plus tôt`} onStep={step} />
-        {typing ? (
-          <TextInput
-            autoFocus
-            value={text}
-            onChangeText={setText}
-            onBlur={commit}
-            onSubmitEditing={commit}
-            keyboardType="numbers-and-punctuation"
-            returnKeyType="done"
-            maxLength={5}
-            placeholder={value}
-            placeholderTextColor={c.textSecondary}
-            accessibilityLabel={`${label}, tape l'heure`}
-            style={[styles.time, styles.input, { color: c.text }]}
-          />
-        ) : (
-          <Pressable
-            onPress={() => {
-              setText('');
-              setTyping(true);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`${label} : ${value}`}
-            accessibilityHint="Touche pour taper l'heure"
-            style={styles.timeBox}>
-            <Text style={[styles.time, { color: c.text }]}>{value}</Text>
-          </Pressable>
-        )}
+        <Pressable
+          onPress={() => setOpen(!open)}
+          accessibilityRole="button"
+          aria-expanded={open}
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={`${label} : ${value}`}
+          accessibilityHint={open ? 'Touche pour fermer les roues' : "Touche pour choisir l'heure avec les roues"}
+          style={styles.timeBox}>
+          <Text style={[styles.time, { color: c.text }]}>{value}</Text>
+        </Pressable>
         <StepButton dir={1} label={`${label} : 15 minutes plus tard`} onStep={step} />
       </View>
+      {open ? (
+        <View style={styles.wheels}>
+          <Wheel values={HOURS} selected={h} label={`${label}, heure`} onSelect={(v) => set(v, latest.current.split(':')[1] ?? '00')} />
+          <Text style={[styles.colon, { color: c.textSecondary }]}>:</Text>
+          <Wheel values={MINUTES} selected={m} label={`${label}, minutes`} onSelect={(v) => set(latest.current.split(':')[0] ?? '00', v)} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -169,10 +227,17 @@ export function TimeRange({
 }
 
 const styles = StyleSheet.create({
-  field: { borderRadius: Radius.control, padding: 4, flexDirection: 'row', alignItems: 'center', gap: 4 },
-  step: { width: 44, height: 44, borderRadius: Radius.control - 2, alignItems: 'center', justifyContent: 'center' },
+  field: { borderRadius: Radius.control, padding: 3, flexDirection: 'row', alignItems: 'center', gap: 2 },
+  // 38 px de large (44 de haut) : l'heure tient entière entre − et + même au petit écran (360 px, deux champs côte à côte).
+  step: { width: 38, height: 44, borderRadius: Radius.control - 2, alignItems: 'center', justifyContent: 'center' },
   stepText: { fontSize: 22, fontWeight: '500', lineHeight: 26 },
   timeBox: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 44 },
-  time: { fontSize: 20, fontFamily: Display.semibold, fontVariant: ['tabular-nums'], textAlign: 'center' },
-  input: { flex: 1, height: 44, padding: 0 },
+  time: { fontSize: 18, fontFamily: Display.semibold, fontVariant: ['tabular-nums'], textAlign: 'center' },
+  wheels: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  colon: { fontSize: 18, fontFamily: Display.semibold },
+  wheel: { flex: 1, height: ITEM * 3, borderWidth: 1, borderRadius: Radius.control, overflow: 'hidden' },
+  band: { position: 'absolute', left: 4, right: 4, top: ITEM, height: ITEM, borderRadius: 8, borderWidth: 1 },
+  item: { height: ITEM, alignItems: 'center', justifyContent: 'center' },
+  itemText: { fontSize: 17, fontFamily: Display.medium, fontVariant: ['tabular-nums'] },
+  itemOn: { fontFamily: Display.semibold, fontSize: 19 },
 });

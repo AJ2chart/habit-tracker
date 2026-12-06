@@ -282,6 +282,15 @@ async function visualPass(browser, data) {
       if (!(await page.getByText(text, { exact: false }).count())) report(where.current, 'texte absent', `« ${text} » absent d'Aujourd'hui`);
     if (!(await page.getByText(/^\d+ notes? aujourd’hui$/).count())) report(where.current, 'texte absent', 'ligne « N notes aujourd’hui » absente');
     if (await page.getByText('VOLT · ROUTINE').count()) report(where.current, 'Volt affiché', 'Volt affiché alors que le check-in du matin n’est pas fait');
+    // Champs d'heure de la nuit (check-in) : l'heure tient entière entre − et + au petit écran (vu coupée : « 23:1 »).
+    for (const f of await page.getByRole('button', { name: /^(Coucher|Lever) : \d\d:\d\d$/ }).all()) {
+      const fit = await f.evaluate((e) => {
+        const r = document.createRange();
+        r.selectNodeContents(e);
+        return { text: Math.ceil(r.getBoundingClientRect().width), box: Math.floor(e.getBoundingClientRect().width) };
+      });
+      if (fit.text > fit.box) report(where.current, 'heure coupée', `${await f.getAttribute('aria-label')} : texte ${fit.text} px dans ${fit.box} px`);
+    }
     // Chips d'habitudes : au moins 44 px de haut.
     for (const chip of await page.getByRole('checkbox').all()) {
       const box = await chip.boundingBox();
@@ -373,6 +382,31 @@ async function timedPass(browser, slow) {
   const [h2, m2] = (await timeOf()).split(':').map(Number);
   const diff = (h2 * 60 + m2 - (h1 * 60 + m1) + 1440) % 1440;
   if (diff < 1 || diff > 15) report(where.current, 'pas faux', `${one} → ${String(h2).padStart(2, '0')}:${String(m2).padStart(2, '0')} (${diff} min)`);
+
+  // a2) Roue d'heure : toucher l'heure ouvre heures + minutes (pas de 5) ; pas de clavier.
+  where.current = `interactions ${tag} · roue d'heure`;
+  await page.getByRole('button', { name: /^Coucher : \d\d:\d\d$/ }).click();
+  await page.waitForTimeout(400);
+  if (await page.getByRole('textbox', { name: /tape l'heure/ }).count()) report(where.current, 'clavier ouvert', 'toucher l’heure ouvre encore un champ à taper');
+  await page.getByRole('button', { name: 'Coucher, heure 22', exact: true }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Coucher, minutes 30', exact: true }).click();
+  await page.waitForTimeout(500);
+  if ((await timeOf()) !== '22:30') report(where.current, 'roue sans effet', `22 puis 30 choisis, heure lue : ${await timeOf()}`);
+  if ((await page.getByRole('button', { name: 'Coucher, minutes 30', exact: true }).getAttribute('aria-selected')) !== 'true') report(where.current, 'roue mal placée', '« 30 » n’est pas la valeur choisie de la roue');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/roue-heure-${slow ? 'ralenti' : 'normal'}.png` });
+  // Les −/+ restent pour l'ajustement fin, roue ouverte.
+  await plus.click();
+  await page.waitForTimeout(500);
+  if ((await timeOf()) !== '22:45') report(where.current, '−/+ sans effet', `22:30 puis +, heure lue : ${await timeOf()}`);
+  await page.getByRole('button', { name: /^Coucher : \d\d:\d\d$/ }).click(); // referme
+  // Pastilles de la nuit : même hauteur, pastilles de couleur alignées (« Très mauvaise » passe sur 2 lignes).
+  const quality = [];
+  for (const q of ['Très mauvaise', 'Mauvaise', 'Moyenne', 'Bonne', 'Excellente'])
+    quality.push(await page.getByRole('button', { name: q, exact: true }).first().evaluate((e) => ({ h: Math.round(e.getBoundingClientRect().height), dot: Math.round(e.firstElementChild.getBoundingClientRect().top) })));
+  if (new Set(quality.map((q) => q.h)).size > 1 || new Set(quality.map((q) => q.dot)).size > 1)
+    report(where.current, 'pastilles désalignées', `hauteurs ${quality.map((q) => q.h).join('/')}, pastilles à ${quality.map((q) => q.dot).join('/')}`);
 
   // b) Note du matin tapée puis « Terminé » aussitôt : elle doit être enregistrée.
   where.current = `interactions ${tag} · note du matin puis Terminé`;
@@ -484,8 +518,21 @@ async function timedPass(browser, slow) {
     await page.waitForTimeout(600);
     if (!(await page.getByText('Ressenti modifié').count())) report(where.current, 'note rapide perdue', 'la modification n’a pas été gardée');
     await check(page, `${where.current} · feuille des notes`);
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(500);
+    // Glisser la feuille vers le bas depuis son titre : elle se ferme.
+    const head = await page.getByText('Notes du jour', { exact: true }).boundingBox();
+    await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2);
+    await page.mouse.down();
+    for (let i = 1; i <= 10; i++) {
+      await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2 + i * 20);
+      await page.waitForTimeout(25);
+    }
+    await page.mouse.up();
+    await page.waitForTimeout(900);
+    if (await page.getByLabel('Nouvelle note', { exact: true }).count()) {
+      report(where.current, 'feuille non fermée', 'glisser la feuille vers le bas ne la ferme pas');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(500);
+    }
   }
 
   // d) Revue de la semaine tapée puis changement d'onglet aussitôt : elle doit être gardée.
@@ -586,6 +633,11 @@ async function timedPass(browser, slow) {
 
   // Bloc répété : « Juste aujourd'hui », puis le lendemain « Ne plus répéter ».
   await swipeLeft(page, rdv);
+  // Boutons du glisser : jaune (accent), plus d'orange.
+  for (const [name, prop] of [['Juste aujourd’hui : Rdv éclair', 'backgroundColor'], ['Ne plus répéter : Rdv éclair', 'borderTopColor']]) {
+    const color = await page.getByRole('button', { name }).evaluate((e, p) => getComputedStyle(e)[p], prop);
+    if (color !== 'rgb(255, 210, 63)') report(where.current, 'couleur du glisser', `« ${name} » : ${color} au lieu du jaune de l’appli`);
+  }
   await page.getByRole('button', { name: 'Juste aujourd’hui : Rdv éclair' }).click();
   await page.waitForTimeout(1000);
   if (await rdv.count()) report(where.current, 'bloc non retiré', '« Rdv éclair » encore là après « Juste aujourd’hui »');

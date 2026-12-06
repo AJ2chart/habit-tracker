@@ -50,7 +50,8 @@ function SwipeToRemove({
     ref.current?.close();
     onRemove(slot, mode);
   };
-  const action = (label: string, mode: RemoveMode, strong: boolean) => (
+  /** `filled` : bouton jaune plein ; sinon contour jaune (« Ne plus répéter », l'action la plus forte, se distingue). */
+  const action = (label: string, mode: RemoveMode, filled: boolean) => (
     <Pressable
       key={mode}
       onPress={() => act(mode)}
@@ -58,15 +59,11 @@ function SwipeToRemove({
       accessibilityLabel={`${label} : ${slot.title}`}
       style={({ pressed }) => [
         styles.action,
-        { backgroundColor: strong ? c.warn : c.backgroundSelected },
+        filled ? { backgroundColor: c.accent } : { backgroundColor: c.backgroundElement, borderWidth: 1.5, borderColor: c.accent },
         pressed && { opacity: 0.7 },
       ]}
     >
-      <Text
-        style={[styles.actionText, { color: strong ? c.onAccent : c.text }]}
-      >
-        {label}
-      </Text>
+      <Text style={[styles.actionText, { color: filled ? c.onAccent : c.accent }]}>{label}</Text>
     </Pressable>
   );
   return (
@@ -90,14 +87,24 @@ function SwipeToRemove({
         >
           {slot.ruleId
             ? [
-                action("Juste aujourd’hui", "today", false),
-                action("Ne plus répéter", "stop", true),
+                action("Juste aujourd’hui", "today", true),
+                action("Ne plus répéter", "stop", false),
               ]
             : action("Retirer", "today", true)}
         </View>
       )}
     >
-      {children(guard)}
+      {/* Ligne glissée : contour jaune et légère ombre, comme soulevée (bordure transparente sinon : rien ne bouge). */}
+      <View
+        style={[
+          styles.lift,
+          revealed
+            ? { borderColor: c.accent, backgroundColor: c.backgroundElement, boxShadow: `0 4px 14px rgba(0,0,0,0.45), 0 0 8px ${c.accent}55` }
+            : { borderColor: "transparent" },
+        ]}
+      >
+        {children(guard)}
+      </View>
     </Swipeable>
   );
 }
@@ -358,10 +365,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   checkMark: { fontSize: 14, fontWeight: "700" },
-  actions: { flexDirection: "row" },
+  actions: { flexDirection: "row", gap: 4, paddingLeft: 6 },
+  lift: { borderWidth: 1, borderRadius: 12 },
   hidden: { opacity: 0, pointerEvents: "none" },
   action: {
     width: 104,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 8,

@@ -1,5 +1,5 @@
 import { router, type Href } from 'expo-router';
-import { useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
   Dimensions,
   Modal,
@@ -14,7 +14,9 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomTabInset, Display, Gradients, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
@@ -194,12 +196,15 @@ export function Chip({
   children,
   style,
   accessibilityLabel,
+  fixed,
 }: {
   label: string;
   selected?: boolean;
   onPress: () => void;
   children?: ReactNode;
   style?: ViewStyle;
+  /** Hauteur fixe, contenu aligné en haut : les pastilles d'une rangée restent alignées même si un libellé passe sur 2 lignes */
+  fixed?: boolean;
   /** Nom lu par le lecteur d'écran, si le libellé seul ne suffit pas */
   accessibilityLabel?: string;
 }) {
@@ -219,6 +224,7 @@ export function Chip({
       onLayout={Platform.OS === 'web' ? (e) => setWidth(e.nativeEvent.layout.width) : undefined}
       style={({ pressed }) => [
         styles.chip,
+        fixed && styles.chipFixed,
         { borderColor: selected ? c.accent : c.line, backgroundColor: selected ? c.goalSoft : 'transparent' },
         pressed && { opacity: 0.7 },
         style,
@@ -270,7 +276,14 @@ export function Field({ label, style, secureTextEntry, ...props }: TextInputProp
   );
 }
 
-/** Feuille qui monte du bas de l'écran. */
+/** Distance (px) ou vitesse (px/s) vers le bas au-delà de laquelle une feuille glissée se ferme. */
+export const SHEET_CLOSE_DISTANCE = 90;
+export const SHEET_CLOSE_SPEED = 900;
+
+/**
+ * Feuille qui monte du bas de l'écran. Se ferme par un toucher en dehors, ou en la glissant vers le bas
+ * depuis sa poignée ou son titre (le contenu, lui, garde son défilement).
+ */
 export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const c = useTheme();
   const kb = useKeyboardHeight();
@@ -280,16 +293,40 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const offset = useRef(0);
   useKeepFocusedInputVisible(lift, scrollRef as never, offset);
+  const drag = useSharedValue(0);
+  // Rouverte : repart de sa place.
+  useEffect(() => {
+    if (visible) drag.set(0);
+  }, [visible, drag]);
+  const pan = Gesture.Pan()
+    .runOnJS(true)
+    .activeOffsetY(6)
+    .onUpdate((e) => {
+      drag.set(Math.max(0, e.translationY));
+    })
+    .onEnd((e) => {
+      if (e.translationY > SHEET_CLOSE_DISTANCE || e.velocityY > SHEET_CLOSE_SPEED) onClose();
+      else drag.set(withTiming(0, { duration: 160 }));
+    });
+  const moved = useAnimatedStyle(() => ({ transform: [{ translateY: drag.get() }] }));
   return (
     <Modal visible={visible} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      <View style={styles.flex}>
+      {/* Les gestes d'une fenêtre Modal ont besoin de leur propre racine sur Android. */}
+      <GestureHandlerRootView style={styles.flex}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Fermer" />
         {/* La feuille remonte au-dessus du clavier, sur iPhone comme sur Android. */}
-        <View
+        <Animated.View
           style={[
             styles.sheet,
             { backgroundColor: c.backgroundElement, backgroundImage: Gradients.sheet, borderColor: c.line, marginBottom: lift, maxHeight: lift ? Dimensions.get('window').height - lift - 48 : '85%' },
+            moved,
           ]}>
+          <GestureDetector gesture={pan}>
+            <View style={styles.sheetHead} accessibilityHint="Glisser vers le bas pour fermer">
+              <View style={[styles.grabber, { backgroundColor: c.faint }]} />
+              <Text style={[styles.sheetTitle, { color: c.text }]}>{title}</Text>
+            </View>
+          </GestureDetector>
           <ScrollView
             ref={scrollRef}
             onScroll={(e) => {
@@ -297,14 +334,12 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
             }}
             scrollEventThrottle={32}
             keyboardShouldPersistTaps="handled"
-                // Clavier fermé : laisse la place à la barre de navigation du téléphone (ou à la barre d'accueil de l'iPhone).
+            // Clavier fermé : laisse la place à la barre de navigation du téléphone (ou à la barre d'accueil de l'iPhone).
             contentContainerStyle={[styles.sheetContent, { paddingBottom: Spacing.five + (lift ? 0 : insets.bottom) }]}>
-              <View style={[styles.grabber, { backgroundColor: c.faint }]} />
-              <Text style={[styles.sheetTitle, { color: c.text }]}>{title}</Text>
-              {children}
-              </ScrollView>
-        </View>
-      </View>
+            {children}
+          </ScrollView>
+        </Animated.View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -335,7 +370,7 @@ const styles = StyleSheet.create({
   cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   cardTitle: { fontSize: 17, fontFamily: Display.semibold },
   sheetTitle: { fontSize: 24, fontFamily: Display.bold, letterSpacing: -0.4 },
-  grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: -Spacing.two },
+  grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: -Spacing.one },
   muted: { fontSize: 13, lineHeight: 18 },
   body: { fontSize: 15, lineHeight: 21 },
   btn: { minHeight: 44, borderRadius: 22, paddingVertical: 11, paddingHorizontal: Spacing.four, alignItems: 'center', justifyContent: 'center' },
@@ -345,6 +380,7 @@ const styles = StyleSheet.create({
   iconBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   iconGlyph: { fontSize: 20, lineHeight: 22 },
   chip: { maxWidth: '100%', minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingVertical: 8, paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  chipFixed: { height: 64, justifyContent: 'flex-start', paddingTop: 10 },
   chipText: { fontSize: 12, textAlign: 'center' },
   field: { gap: 4 },
   fieldLabel: { fontSize: 13 },
@@ -355,6 +391,7 @@ const styles = StyleSheet.create({
   input: { minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
   sheet: { borderTopLeftRadius: 26, borderTopRightRadius: 26, borderTopWidth: 1, maxHeight: '85%', overflow: 'hidden' },
-  sheetContent: { padding: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.five, gap: Spacing.four },
+  sheetHead: { paddingHorizontal: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.two, gap: Spacing.three },
+  sheetContent: { padding: Spacing.four, paddingTop: Spacing.two, paddingBottom: Spacing.five, gap: Spacing.four },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
 });

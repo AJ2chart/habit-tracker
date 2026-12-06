@@ -978,6 +978,15 @@ t("Volt : habitudes comptées dans la charge, journal du soir à 21:00", () => {
   assert.equal(L.isEveningDue("2026-12-02", "2026-12-03", "22:00", false), false);
 });
 
+t("roue d'heure : valeur la plus proche", () => {
+  const mins = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0"));
+  assert.equal(L.nearestIndex(mins, "00"), 0);
+  assert.equal(L.nearestIndex(mins, "12"), 2); // 07:12 : la roue montre 10 sans changer l'heure
+  assert.equal(L.nearestIndex(mins, "13"), 3);
+  assert.equal(L.nearestIndex(mins, "59"), 11);
+  assert.equal(L.nearestIndex(["00", "01", "23"], "23"), 2);
+});
+
 t("frise du jour : check-in au réveil, blocs, journal du soir", () => {
   const s = (id: string, start: string, untimed = false) => ({ id, date: "2026-12-03", start, end: start, title: id, habitId: null, ruleId: null, done: false, untimed });
   const order = (f: ReturnType<typeof L.dayFlow>) => f.map((i) => (i.kind === "slot" ? i.slot.id : `${i.kind}@${i.time}`));

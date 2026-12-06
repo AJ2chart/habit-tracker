@@ -77,7 +77,7 @@ export function SleepCard({
       <Text style={[styles.label, { color: c.textSecondary }]}>Qualité</Text>
       <Row>
         {SleepQualityLabels.map((l, i) => (
-          <Chip key={l} label={l} selected={quality === i} onPress={() => setQuality(quality === i ? null : i)} style={{ flex: 1 }}>
+          <Chip key={l} label={l} selected={quality === i} onPress={() => setQuality(quality === i ? null : i)} style={{ flex: 1 }} fixed>
             <View style={[styles.dot, { backgroundColor: MoodColors[i] }]} />
           </Chip>
         ))}
