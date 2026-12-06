@@ -62,3 +62,4 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 3 déc. 2026 — Contrôle béton : tout texte qui n'apparaît que dans certains cas doit être affiché au moins une fois par le contrôle visuel (données de test + fiche ouverte), car un texte jamais affiché n'est jamais vérifié.
 - 4 déc. 2026 — Contrôle béton : tout geste (glisser…) est joué par le contrôle visuel, en vérifiant qu'il ne déclenche pas un toucher au relâcher ; et le contrôle attend un repère de l'écran plutôt qu'une pause fixe. Deux pièges vus au chantier 2.
 - 6 déc. 2026 — Le contrôle visuel peut être lancé en partie (`ONLY=timed`, `ONLY=extreme,volt`…) pour corriger vite ; le Contrôle béton lance toujours tout.
+- 6 déc. 2026 — Deux règles ajoutées au Contrôle béton (`AGENTS.md`) : tester toute recherche avec tirets, accents et majuscules ; ne jamais prendre comme repère une donnée que le contrôle supprime lui-même.

@@ -65,3 +65,7 @@ Tout nouveau texte qui n'apparaît que dans certains cas (bloc sans heure, jour 
 Tout geste (glisser, appui long…) est joué par le contrôle visuel, et on vérifie qu'il ne déclenche pas en plus un toucher au relâcher (vu au chantier 2 : relâcher un glisser ouvrait la fiche du bloc).
 
 Le contrôle visuel attend un repère de l'écran (un texte qui n'existe qu'une fois les données chargées, ex. `gotoToday`) plutôt qu'une pause fixe : une pause trop courte fait vérifier l'écran de chargement et donne de fausses alertes, ou en cache de vraies (vu au chantier 2).
+
+Tout texte transformé en recherche (expression régulière, filtre, tag) est testé avec des tirets, des accents et des majuscules (vu au lot 2 : un tag avec tiret, #mal-de-tête, faisait planter l'appli).
+
+Un repère du contrôle visuel ne dépend jamais d'une donnée que le contrôle lui-même modifie ou supprime plus tôt (vu au lot 2 : le rappel de la priorité servait de repère alors que la priorité venait d'être retirée).
