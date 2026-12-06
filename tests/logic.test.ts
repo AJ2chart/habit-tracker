@@ -1187,6 +1187,10 @@ t("étiquettes : 6 plus utilisées, recherche, nettoyage", () => {
   assert.equal(L.cleanTag("  #Mal de tête! "), "mal-de-tête");
   assert.equal(L.cleanTag("##"), "");
   assert.equal(L.cleanTag("x".repeat(50)).length, 30);
+  // Tag avec tiret (créé depuis « Chercher ou créer un tag ») : ajouté puis retiré sans planter (bug vu au contrôle visuel).
+  assert.equal(L.toggleTag("Les réunions", "zz-éclair"), "Les réunions #zz-éclair");
+  assert.equal(L.toggleTag("Les réunions #zz-éclair", "zz-éclair"), "Les réunions");
+  assert.equal(L.toggleTag("#mal-de-tête-forte", "mal-de-tête"), "#mal-de-tête-forte #mal-de-tête");
 });
 
 t("rappel du matin insistant : répété toutes les 20 min, 6 fois", () => {

@@ -40,6 +40,14 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 4 déc. 2026 — Le message d'erreur d'enregistrement d'une série (panne de la base) reste hors du contrôle visuel, faute de pouvoir provoquer la panne.
 - 4 déc. 2026 — Refonte de l'agencement d'Aujourd'hui (style et données inchangés) : en-tête compact (≈ 150 px, arc aplati avec un soleil), check-in du matin qui remplace Volt tant qu'il n'est pas fait, sinon Volt compact (bloc en cours, %, « Fait », et « Journal du soir » à 21:00) ; frise de toute la journée (check-in au réveil, blocs, journal à 21:00), habitudes en chips cochables, notes via un bouton flottant « + Note » ; les sections Nuit / Ce matin / Ce soir / Notes disparaissent. Pour un écran plus court où tout se fait en un toucher.
 - 4 déc. 2026 — La charge de Volt compte les blocs et les habitudes du jour ; le check-in et le journal du soir n'y comptent pas.
+- 6 déc. 2026 — Glisser un bloc pour le retirer : boutons jaunes (« Juste aujourd’hui » et « Retirer » pleins, « Ne plus répéter » en contour) et bloc « soulevé » (contour jaune + ombre), pour rester dans le style électrique.
+- 6 déc. 2026 — Heure de la nuit choisie avec une roue rapide (heures, puis minutes de 5 en 5), les boutons −/+ 15 min gardés : plus rapide que taper l'heure.
+- 6 déc. 2026 — Les feuilles (fenêtres du bas) se ferment en les glissant vers le bas et en touchant à côté.
+- 6 déc. 2026 — Le matin, l'énergie (batterie de 1 à 5 façon Volt) remplace l'humeur ; l'humeur reste notée le soir seulement. L'analyse compare l'énergie du matin à celle du soir ; les anciennes humeurs du matin restent lisibles.
+- 6 déc. 2026 — « Ma priorité du jour » devient un bloc ou une tâche du planning, épinglé avec une étoile (ou une nouvelle tâche créée depuis le matin) ; le bilan du soir est gardé. Bloc retiré ou supprimé = plus de priorité. Les priorités écrites avant restent lisibles.
+- 6 déc. 2026 — Questions du matin : « Ce qui pourrait me freiner » devient « Ce qui pourrait faire dérailler ma journée », suivie d'un champ court « Ma parade » ; « Une chose pour laquelle je suis reconnaissant » est remplacée par « Ce qui me motive aujourd’hui ». Les anciennes réponses restent affichées en lecture.
+- 6 déc. 2026 — Tags : 6 pastilles (les plus utilisés ou récents), un champ « Chercher ou créer un tag », la liste complète dans la feuille « Tous les tags ». Le matin, les tags vont sur « dérailler » ; le soir, sur la note.
+- 6 déc. 2026 — Rappel du matin insistant faisable sans nouvelle version : il revient toutes les 20 min (6 fois) tant que le check-in n'est pas fait, en priorité « réveil ». L'écran plein (comme une alarme) demande un module natif et une nouvelle version Android : reporté à un chantier séparé.
 
 ## Confidentialité
 - Nov. 2026 — Données très sensibles : toute la chaîne (gestion, stockage) doit être protégée. Base chiffrée sur le téléphone dès la V1.
@@ -53,3 +61,4 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 2 déc. 2026 — Alerte expo-doctor (bibliothèques Expo en retard, passage à Expo 58.1) traitée tout de suite plutôt qu'à la prochaine version : mise à jour, Contrôle béton puis nouvelle version Android 1.4.0, pour garder zéro alerte.
 - 3 déc. 2026 — Contrôle béton : tout texte qui n'apparaît que dans certains cas doit être affiché au moins une fois par le contrôle visuel (données de test + fiche ouverte), car un texte jamais affiché n'est jamais vérifié.
 - 4 déc. 2026 — Contrôle béton : tout geste (glisser…) est joué par le contrôle visuel, en vérifiant qu'il ne déclenche pas un toucher au relâcher ; et le contrôle attend un repère de l'écran plutôt qu'une pause fixe. Deux pièges vus au chantier 2.
+- 6 déc. 2026 — Le contrôle visuel peut être lancé en partie (`ONLY=timed`, `ONLY=extreme,volt`…) pour corriger vite ; le Contrôle béton lance toujours tout.

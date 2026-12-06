@@ -90,7 +90,7 @@ function PriorityCard({ data, today }: { data: Data; today: string }) {
   const c = useTheme();
   const s = priorityStats(data, today);
   if (!s.answered) {
-    // Rien tant qu'aucune priorité n'est écrite ; ensuite, une explication.
+    // Rien tant qu'aucune priorité n'est choisie ; ensuite, une explication.
     if (!s.set) return null;
     return (
       <Card title="Priorité du jour">
@@ -102,7 +102,7 @@ function PriorityCard({ data, today }: { data: Data; today: string }) {
   const moodName = (m: number) => MoodLabels[Math.round(m)].toLowerCase();
   return (
     <Card title="Priorité du jour">
-      <Muted>{`30 derniers jours · ${s.rate} % de priorités tenues · ${s.answered} bilan${s.answered > 1 ? 's' : ''} sur ${s.set} priorité${s.set > 1 ? 's' : ''} écrite${s.set > 1 ? 's' : ''}`}</Muted>
+      <Muted>{`30 derniers jours · ${s.rate} % de priorités tenues · ${s.answered} bilan${s.answered > 1 ? 's' : ''} sur ${s.set} priorité${s.set > 1 ? 's' : ''} choisie${s.set > 1 ? 's' : ''}`}</Muted>
       <View style={[styles.split, { backgroundColor: c.backgroundSelected }]}>
         {seg(s.kept, '#2C7A68')}
         {seg(s.partial, c.textSecondary)}

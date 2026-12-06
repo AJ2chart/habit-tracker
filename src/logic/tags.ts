@@ -93,7 +93,8 @@ export const cleanTag = (s: string) =>
     .toLowerCase()
     .slice(0, 30);
 
-const tagRe = (tag: string) => new RegExp(`(^|\\s)#${tag.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&")}(?![\\p{L}\\p{N}_-])`, "iu");
+// « - » n'est pas échappé : avec le drapeau « u », « \- » hors crochets est refusé (plantait sur #mal-de-tête).
+const tagRe = (tag: string) => new RegExp(`(^|\\s)#${tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_-])`, "iu");
 
 /** Ajoute l'étiquette à la fin de la note, ou la retire si elle y est déjà. */
 export function toggleTag(text: string, tag: string): string {

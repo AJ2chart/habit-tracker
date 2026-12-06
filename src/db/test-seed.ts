@@ -96,7 +96,9 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     mood: 3,
     energy: 3,
     note: `${word} ${long.repeat(6)}#travail`,
-    answers: { obstacle: long.repeat(12), gratitude: word, q4: long.repeat(3), q5: 'Court' },
+    // Humeur du matin et priorité écrite : anciennes saisies (avant déc. 2026), affichées en lecture.
+    // « gratitude » (question retirée) et « ancienne » (question supprimée) : réponses d'avant, en lecture.
+    answers: { obstacle: long.repeat(12), 'obstacle.parade': word, gratitude: word, q4: long.repeat(3), q5: 'Court', ancienne: 'Réponse à une question supprimée' },
   });
 
   // Objectifs aux titres longs, un challenge.
@@ -166,6 +168,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     // L'étape « Méditation du matin… » a un minuteur de 10 min : Volt ouvre l'écran Méditation.
     morning_steps: JSON.stringify({ steps: ['sleep', 'plan', 'journal'], habits: habits.slice(0, 8).map((h) => h.id), durations: { [habits[4].id]: 10 } }),
     reminder_enabled: '1',
+    // Anciens libellés de départ : mis à jour à la lecture (« dérailler », « motive »).
     morning_questions: JSON.stringify([
       { id: 'obstacle', label: 'Ce qui pourrait me freiner' },
       { id: 'gratitude', label: 'Une chose pour laquelle je suis reconnaissant' },
