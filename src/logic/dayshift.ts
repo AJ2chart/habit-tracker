@@ -4,11 +4,16 @@ import { tagsOf } from "./search";
 import { sleepMinutes } from "./sleep";
 import type { Data, DayKey } from "./types";
 
-/** Écart d'humeur entre le matin et le soir : négatif = la journée a fait baisser l'humeur. */
+/**
+ * Écart de forme entre le matin et le soir : négatif = la journée l'a fait baisser.
+ * Depuis déc. 2026, le matin note l'énergie : on compare l'énergie du matin à celle du soir ;
+ * pour les jours plus anciens (humeur notée le matin), l'humeur du matin à celle du soir.
+ */
 export const moodShift = (data: Data, k: DayKey): number | null => {
-  const m = data.morning[k]?.mood;
-  const e = data.journal[k]?.mood;
-  return m != null && e != null ? e - m : null;
+  const m = data.morning[k];
+  const e = data.journal[k];
+  if (m?.energy != null && e?.energy != null) return e.energy - m.energy;
+  return m?.mood != null && e?.mood != null ? e.mood - m.mood : null;
 };
 
 export interface DayShiftCause {
@@ -57,7 +62,7 @@ export function computeDayShift(data: Data, today: DayKey, windowDays = 30): Day
       const d = pct(drop, (k) => tagsFor(k).has(tag));
       const r = pct(rest, (k) => tagsFor(k).has(tag));
       if (drop.filter((k) => tagsFor(k).has(tag)).length >= 2 && d - r >= 25)
-        causes.push({ weight: d - r, text: `#${tag} revient ${d} % des journées où l'humeur baisse, contre ${r} % sinon.` });
+        causes.push({ weight: d - r, text: `#${tag} revient ${d} % des journées où la forme baisse, contre ${r} % sinon.` });
     }
 
     // Emploi du temps respecté.

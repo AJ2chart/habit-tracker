@@ -186,7 +186,7 @@ export interface VoltExtras {
   eveningDue?: boolean;
 }
 
-const STEP_ACTIONS: Record<string, string> = { sleep: "Noter la nuit", plan: "Valider le planning", journal: "Humeur du matin" };
+const STEP_ACTIONS: Record<string, string> = { sleep: "Noter la nuit", plan: "Valider le planning", journal: "Énergie du matin" };
 export const voltStepLabel = (item: MorningItem) => STEP_ACTIONS[item.key] ?? item.label;
 
 /** Journal du soir dû : aujourd'hui, à partir de 21:00, tant qu'il n'est pas écrit. */

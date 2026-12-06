@@ -925,7 +925,7 @@ t("Volt : charge de la routine, puis de la journée", () => {
   v = L.voltState([item("sleep", false), item("plan", false), item("journal", true)], [], "07:00");
   assert.deepEqual([v.percent, v.message, v.next?.label], [33, "Encore 2 étapes pour charger la routine à bloc.", "Noter la nuit"]);
   assert.equal(L.voltStepLabel(item("plan", false)), "Valider le planning");
-  assert.equal(L.voltStepLabel(item("journal", false)), "Humeur du matin");
+  assert.equal(L.voltStepLabel(item("journal", false)), "Énergie du matin");
   // Rien de fait : 0 %.
   assert.equal(L.voltState([item("sleep", false)], [], "07:00").percent, 0);
 

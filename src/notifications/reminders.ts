@@ -6,6 +6,7 @@ import {
   isDayFilled,
   isMorningDone,
   morningMessage,
+  morningRepeats,
   plannedBlockReminders,
   plannedMorning,
   plannedReminders,
@@ -102,11 +103,16 @@ export function syncReminders(data: Data, settings: ReminderSettings, morning: M
       }
       for (const { day, at } of plannedMorning(data, morning, new Date())) {
         const msg = morningMessage(data, day, morning);
-        await Notifications.scheduleNotificationAsync({
-          identifier: `${MORNING}${day}`,
-          content: { title: msg.title, body: msg.body, data: { day }, sticky: morning.sticky, autoDismiss: !morning.sticky },
-          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: CHANNEL },
-        });
+        // Mode insistant : non balayable (Android 13 et avant) et reposté toutes les 20 min pendant 2 h, car
+        // depuis Android 14 une notification « en cours » peut être balayée. Toutes disparaissent une fois le check-in fait.
+        for (const r of morningRepeats(at, morning.sticky, new Date())) {
+          await Notifications.scheduleNotificationAsync({
+            identifier: r.repeat ? `${MORNING}${day}-r${r.repeat}` : `${MORNING}${day}`,
+            content: { title: msg.title, body: msg.body, data: { day }, sticky: morning.sticky, autoDismiss: !morning.sticky },
+            // « alarmClock » : à l'heure exacte même en veille, si Android l'autorise (sinon livraison normale).
+            trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: r.at, channelId: CHANNEL, delivery: 'alarmClock' },
+          });
+        }
       }
       for (const { day, at } of plannedReminders(data, settings, new Date())) {
         await Notifications.scheduleNotificationAsync({

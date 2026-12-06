@@ -32,17 +32,17 @@ function Compare({ label, bad, good, badText, goodText }: { label: string; bad: 
   );
 }
 
-/** Matin → soir : comment l'humeur évolue dans la journée, et ce qui accompagne les baisses. */
+/** Matin → soir : comment la forme (énergie) évolue dans la journée, et ce qui accompagne les baisses. */
 function DayShiftCard({ data, today }: { data: Data; today: string }) {
   const c = useTheme();
   const shift = computeDayShift(data, today);
   if (!shift) {
     const n = dayShiftReadiness(data, today);
-    // Rien à montrer tant que l'humeur du matin n'est pas utilisée.
+    // Rien à montrer tant que le matin et le soir ne sont pas notés.
     if (!Object.keys(data.morning).length) return null;
     return (
       <Card title="Matin → soir">
-        <Muted>{`Note ton humeur le matin et le soir pour voir comment tes journées la font évoluer. Il faut 5 jours notés les deux fois ; pour l'instant : ${n}.`}</Muted>
+        <Muted>{`Note ton énergie le matin et le soir pour voir comment tes journées la font évoluer. Il faut 5 jours notés les deux fois ; pour l'instant : ${n}.`}</Muted>
       </Card>
     );
   }
@@ -51,10 +51,10 @@ function DayShiftCard({ data, today }: { data: Data; today: string }) {
   const avg = shift.average;
   const trend =
     Math.abs(avg) < 0.25
-      ? 'En moyenne, ton humeur reste stable entre le matin et le soir.'
+      ? 'En moyenne, ta forme reste stable entre le matin et le soir.'
       : avg < 0
-        ? "En moyenne, ton humeur baisse au fil de la journée."
-        : "En moyenne, ton humeur monte au fil de la journée.";
+        ? "En moyenne, ta forme baisse au fil de la journée."
+        : "En moyenne, ta forme monte au fil de la journée.";
   return (
     <Card title="Matin → soir">
       <Muted>{`${total} jours notés matin et soir · ${trend}`}</Muted>

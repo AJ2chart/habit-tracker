@@ -368,6 +368,8 @@ export interface MorningPatch {
   /** Réponses à modifier (les autres restent) ; un texte vide efface la réponse */
   answers?: Record<string, string>;
   priorityKept?: PriorityKept | null;
+  /** Bloc épinglé comme priorité du jour (null : aucun) */
+  prioritySlot?: string | null;
 }
 
 /**
@@ -376,8 +378,8 @@ export interface MorningPatch {
  */
 export function saveMorning(db: SQLiteDatabase, date: DayKey, patch: MorningPatch): Promise<void> {
   const run = async () => {
-    const row = await db.getFirstAsync<{ mood: number | null; energy: number | null; note: string; answers: string; priority_kept: number | null }>(
-      'SELECT mood, energy, note, answers, priority_kept FROM morning_entries WHERE date = ?',
+    const row = await db.getFirstAsync<{ mood: number | null; energy: number | null; note: string; answers: string; priority_kept: number | null; priority_slot: string | null }>(
+      'SELECT mood, energy, note, answers, priority_kept, priority_slot FROM morning_entries WHERE date = ?',
       date,
     );
     const answers = parseAnswers(row?.answers);
@@ -387,15 +389,16 @@ export function saveMorning(db: SQLiteDatabase, date: DayKey, patch: MorningPatc
     }
     const has = <K extends keyof MorningPatch>(k: K) => Object.prototype.hasOwnProperty.call(patch, k);
     await db.runAsync(
-      `INSERT INTO morning_entries (date, mood, energy, note, answers, priority_kept) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO morning_entries (date, mood, energy, note, answers, priority_kept, priority_slot) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(date) DO UPDATE SET mood = excluded.mood, energy = excluded.energy, note = excluded.note,
-         answers = excluded.answers, priority_kept = excluded.priority_kept, updated_at = datetime('now')`,
+         answers = excluded.answers, priority_kept = excluded.priority_kept, priority_slot = excluded.priority_slot, updated_at = datetime('now')`,
       date,
       has('mood') ? (patch.mood ?? null) : (row?.mood ?? null),
       has('energy') ? (patch.energy ?? null) : (row?.energy ?? null),
       has('note') ? (patch.note ?? '') : (row?.note ?? ''),
       JSON.stringify(answers),
       has('priorityKept') ? (patch.priorityKept ?? null) : (row?.priority_kept ?? null),
+      has('prioritySlot') ? (patch.prioritySlot ?? null) : (row?.priority_slot ?? null),
     );
   };
   // File commune : deux champs enregistrés en même temps ne s'écrasent pas.

@@ -16,9 +16,39 @@ export const PRIORITY_QUESTION: MorningQuestion = { id: "priority", label: "Ma p
 
 /** Questions réglables proposées au départ. */
 export const DEFAULT_QUESTIONS: MorningQuestion[] = [
-  { id: "obstacle", label: "Ce qui pourrait me freiner" },
-  { id: "gratitude", label: "Une chose pour laquelle je suis reconnaissant" },
+  { id: "obstacle", label: "Ce qui pourrait faire dérailler ma journée" },
+  { id: "motivation", label: "Ce qui me motive aujourd’hui" },
 ];
+
+/** Champ court qui suit « Ce qui pourrait faire dérailler ma journée » (réponse rangée sous cet identifiant). */
+export const PARADE = { parentId: "obstacle", id: "obstacle.parade", label: "Ma parade" } as const;
+
+/** Libellés de départ remplacés (déc. 2026) : mis à jour s'ils n'ont pas été personnalisés. */
+const OLD_OBSTACLE_LABEL = "Ce qui pourrait me freiner";
+const OLD_GRATITUDE = { id: "gratitude", label: "Une chose pour laquelle je suis reconnaissant" };
+
+/** Questions retirées : leurs anciennes réponses restent lisibles sous ce libellé. */
+export const RETIRED_QUESTIONS: Record<string, string> = { [OLD_GRATITUDE.id]: OLD_GRATITUDE.label };
+
+/** Libellé à afficher pour une réponse enregistrée : question actuelle, question retirée, sinon « Autre question ». */
+export function answerLabel(id: string, questions: MorningQuestion[]): string {
+  if (id === PARADE.id) return PARADE.label;
+  return questions.find((q) => q.id === id)?.label ?? RETIRED_QUESTIONS[id] ?? "Autre question";
+}
+
+/**
+ * Met à jour les questions enregistrées avant déc. 2026 : « freiner » devient « faire dérailler ma journée »
+ * (même identifiant, réponses gardées) et « reconnaissant » laisse sa place à « Ce qui me motive aujourd’hui »
+ * (nouvel identifiant ; les anciennes réponses restent lisibles). Une question renommée à la main n'est pas touchée.
+ */
+export function upgradeQuestions(qs: MorningQuestion[]): MorningQuestion[] {
+  const hasMotivation = qs.some((q) => q.id === "motivation");
+  return qs.map((q) => {
+    if (q.id === "obstacle" && q.label === OLD_OBSTACLE_LABEL) return { ...q, label: DEFAULT_QUESTIONS[0].label };
+    if (q.id === OLD_GRATITUDE.id && q.label === OLD_GRATITUDE.label && !hasMotivation) return { ...DEFAULT_QUESTIONS[1] };
+    return q;
+  });
+}
 
 /** Questions réglables au plus : les 2 de départ + 3 en plus. */
 export const MAX_QUESTIONS = 5;
@@ -47,7 +77,7 @@ export function parseQuestions(raw: string | undefined): MorningQuestion[] {
     out.push({ id, label: l });
     if (out.length >= MAX_QUESTIONS) break;
   }
-  return out;
+  return upgradeQuestions(out);
 }
 
 export const serializeQuestions = (qs: MorningQuestion[]) => JSON.stringify(qs.slice(0, MAX_QUESTIONS).map(({ id, label }) => ({ id, label })));
@@ -56,7 +86,7 @@ export const serializeQuestions = (qs: MorningQuestion[]) => JSON.stringify(qs.s
 export function newQuestionId(existing: MorningQuestion[], seed = Date.now()): string {
   let n = seed;
   let id = `q${n.toString(36)}`;
-  while (existing.some((q) => q.id === id) || id === PRIORITY_QUESTION.id) id = `q${(++n).toString(36)}`;
+  while (existing.some((q) => q.id === id) || id === PRIORITY_QUESTION.id || id in RETIRED_QUESTIONS) id = `q${(++n).toString(36)}`;
   return id;
 }
 
@@ -75,6 +105,26 @@ export function parseAnswers(raw: string | null | undefined): Record<string, str
 }
 
 export const PRIORITY_KEPT_LABELS: Record<PriorityKept, string> = { 2: "Tenue", 1: "En partie", 0: "Non" };
+
+/**
+ * Priorité du jour à afficher : le nom du bloc épinglé s'il est encore au planning (pas retiré ni supprimé),
+ * sinon l'ancienne priorité écrite (avant déc. 2026), sinon "".
+ */
+export function priorityText(data: Data, k: DayKey): string {
+  const m = data.morning[k];
+  if (!m) return "";
+  if (m.prioritySlot) {
+    const s = (data.slots[k] ?? []).find((x) => x.id === m.prioritySlot && !x.skipped);
+    if (s) return s.title;
+  }
+  return m.note.trim();
+}
+
+/** Bloc épinglé comme priorité ce jour-là, s'il est encore au planning. */
+export function priorityId(data: Data, k: DayKey): string | null {
+  const id = data.morning[k]?.prioritySlot;
+  return id && (data.slots[k] ?? []).some((x) => x.id === id && !x.skipped) ? id : null;
+}
 
 export interface PriorityStats {
   /** Jours avec une priorité écrite le matin */
@@ -100,7 +150,7 @@ export function priorityStats(data: Data, today: DayKey, windowDays = 30): Prior
   for (let i = 0; i < windowDays; i++) {
     const k = addDays(today, -i);
     const m = data.morning[k];
-    if (!m?.note.trim()) continue;
+    if (!m || !priorityText(data, k)) continue;
     set++;
     if (m.priorityKept == null) continue;
     if (m.priorityKept === 2) kept++;

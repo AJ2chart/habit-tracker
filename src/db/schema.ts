@@ -6,7 +6,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 9;
+export const DB_VERSION = 10;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -255,6 +255,17 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
         ALTER TABLE slots ADD COLUMN program_id TEXT;
         ALTER TABLE recurring_rules ADD COLUMN program_id TEXT;
         PRAGMA user_version = 9;
+      `);
+    });
+  }
+
+  if (version < 10) {
+    // Priorité du jour épinglée sur un bloc du planning (identifiant du créneau) ; l'ancienne priorité
+    // écrite reste dans `note` et reste lisible.
+    await inTransaction(db, async () => {
+      await db.execAsync(`
+        ALTER TABLE morning_entries ADD COLUMN priority_slot TEXT;
+        PRAGMA user_version = 10;
       `);
     });
   }

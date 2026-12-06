@@ -122,6 +122,8 @@ export interface MorningEntry {
   answers: Record<string, string>;
   /** Priorité tenue, noté le soir */
   priorityKept: PriorityKept | null;
+  /** Priorité du jour épinglée : identifiant du bloc (créneau) du planning */
+  prioritySlot?: string | null;
 }
 
 /** Bilan du soir sur la priorité du matin : 0 = non, 1 = en partie, 2 = tenue. */

@@ -103,7 +103,7 @@ export const DEFAULT_MORNING: MorningSettings = { enabled: false, time: '08:00',
 export const MORNING_STEP_LABELS: Record<MorningStep, string> = {
   sleep: 'Nuit notée',
   plan: 'Planning validé',
-  journal: 'Humeur du matin',
+  journal: 'Énergie du matin',
 };
 
 const ALL_STEPS: MorningStep[] = ['sleep', 'plan', 'journal'];
@@ -173,7 +173,8 @@ export function morningChecklist(data: Data, day: DayKey, m: MorningSettings): M
   const items: MorningItem[] = [];
   if (m.steps.includes('sleep')) items.push({ key: 'sleep', label: MORNING_STEP_LABELS.sleep, done: !!data.sleep[day] });
   if (m.steps.includes('plan')) items.push({ key: 'plan', label: MORNING_STEP_LABELS.plan, done: !!data.plans[day] });
-  if (m.steps.includes('journal')) items.push({ key: 'journal', label: MORNING_STEP_LABELS.journal, done: data.morning[day]?.mood != null });
+  // Énergie du matin (avant déc. 2026 : humeur du matin, toujours comptée pour les anciens jours).
+  if (m.steps.includes('journal')) items.push({ key: 'journal', label: MORNING_STEP_LABELS.journal, done: data.morning[day]?.energy != null || data.morning[day]?.mood != null });
   for (const id of m.habits) {
     const h = data.habits.find((x) => x.id === id && !x.archived);
     if (h)
@@ -202,6 +203,23 @@ export function morningMessage(data: Data, day: DayKey, m: MorningSettings): { t
   return { title: 'Bonjour ! Ta routine du matin', body: `${todo}${plan}`.trim() || 'Prends une minute pour préparer ta journée.' };
 }
 
+/** Rappel du matin qui s'impose : reposté toutes les 20 min pendant 2 h tant que le check-in n'est pas fait. */
+export const MORNING_REPEAT_EVERY_MIN = 20;
+export const MORNING_REPEATS = 6;
+
+/**
+ * Heures des rappels du matin pour un jour : l'heure réglée, puis (mode insistant) les rappels suivants,
+ * pour le cas où la notification a été balayée (possible depuis Android 14). Seules les heures à venir restent.
+ */
+export function morningRepeats(at: Date, sticky: boolean, now: Date): { at: Date; repeat: number }[] {
+  const out: { at: Date; repeat: number }[] = [];
+  for (let k = 0; k <= (sticky ? MORNING_REPEATS : 0); k++) {
+    const t = new Date(at.getTime() + k * MORNING_REPEAT_EVERY_MIN * 60_000);
+    if (t > now) out.push({ at: t, repeat: k });
+  }
+  return out;
+}
+
 export function plannedMorning(data: Data, m: MorningSettings, now: Date, days = 7): { day: DayKey; at: Date }[] {
   if (!m.enabled) return [];
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -211,7 +229,9 @@ export function plannedMorning(data: Data, m: MorningSettings, now: Date, days =
     if (isMorningDone(data, day, m)) continue;
     const [y, mo, d] = day.split('-').map(Number);
     const at = new Date(y, mo - 1, d, Number(m.time.slice(0, 2)), Number(m.time.slice(3, 5)));
-    if (at > now) out.push({ day, at });
+    // Mode insistant : la journée reste tant qu'un rappel répété est encore à venir.
+    const last = new Date(at.getTime() + (m.sticky ? MORNING_REPEATS * MORNING_REPEAT_EVERY_MIN : 0) * 60_000);
+    if (last > now) out.push({ day, at });
   }
   return out;
 }
