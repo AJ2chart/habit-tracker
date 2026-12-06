@@ -8,7 +8,7 @@ import { DayArcView } from '@/components/today/day-arc';
 import { Fold } from '@/components/today/fold';
 import { HabitsCard } from '@/components/today/habits-card';
 import { EveningMoodCard, MorningMoodCard } from '@/components/today/journal-card';
-import { NotesSheet } from '@/components/today/notes-card';
+import { NotesPreview, NotesSheet } from '@/components/today/notes-card';
 import { AddHabitSheet, ManageHabitsSheet, SlotDetailSheet } from '@/components/today/sheets';
 import { SleepCard } from '@/components/today/sleep-card';
 import { DayList, Timeline, type FixedRow, type RemoveMode } from '@/components/today/timeline';
@@ -61,7 +61,6 @@ import {
   opensSession,
   nowHM,
   parseMorningSettings,
-  plural,
   sameDayLastYear,
   sleepMinutes,
   sortSlots,
@@ -104,6 +103,8 @@ export default function TodayScreen() {
   const [planMenu, setPlanMenu] = useState(false);
   /** Feuille des notes : ouverte par « + Note » (clavier sur la nouvelle note) ou par la ligne du bas */
   const [notesOpen, setNotesOpen] = useState<'new' | 'list' | null>(null);
+  /** Note ouverte en modification depuis l'aperçu */
+  const [notesEdit, setNotesEdit] = useState<string | null>(null);
   const sectionY = useRef(0);
   const flowY = useRef(0);
   const journalY = useRef(0);
@@ -525,9 +526,13 @@ export default function TodayScreen() {
         ) : null}
 
         {notes.length ? (
-          <Pressable onPress={() => setNotesOpen('list')} accessibilityRole="button" style={styles.notesLine}>
-            <Muted>{`${plural(notes.length, 'note')} ${isToday ? 'aujourd’hui' : 'ce jour-là'}`}</Muted>
-          </Pressable>
+          <NotesPreview
+            notes={notes}
+            onOpen={(id) => {
+              setNotesEdit(id ?? null);
+              setNotesOpen('list');
+            }}
+          />
         ) : null}
         {/* Place du bouton flottant : le bas du contenu peut toujours défiler au-dessus de lui. */}
         <View style={styles.fabSpace} />
@@ -547,6 +552,7 @@ export default function TodayScreen() {
       <NotesSheet
         visible={!!notesOpen}
         focusNew={notesOpen === 'new'}
+        editId={notesOpen === 'list' ? notesEdit : null}
         onClose={() => setNotesOpen(null)}
         notes={notes}
         onAdd={(text) => run(() => addNote(db, day, nowHM(), text))}
@@ -645,7 +651,6 @@ const styles = StyleSheet.create({
   alertText: { flex: 1, fontSize: 14, fontWeight: '500' },
   lastYear: { flexDirection: 'row', gap: Spacing.two, alignItems: 'flex-start', minHeight: 44 },
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 6 },
-  notesLine: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   fabSpace: { height: 48 },
   // L'écran s'arrête déjà au-dessus de la barre d'onglets (Android, iPhone, web) : pas de marge en plus.
   fab: { position: 'absolute', right: Spacing.three, bottom: Spacing.three, minHeight: 48, paddingHorizontal: 20, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },

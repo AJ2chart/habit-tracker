@@ -280,7 +280,10 @@ async function visualPass(browser, data) {
     // Les lignes dépliables (check-in, journal du soir, il y a un an) ont été ouvertes par openFolds.
     for (const text of ['PLANNING DU JOUR', 'DANS LA JOURNÉE', 'HABITUDES', 'CHECK-IN DU MATIN', 'Check-in', 'Journal du soir', 'Priorité', 'Modifier', 'réveil', 'coucher', 'Bonjour Maximilien-Alexandre', 'Séance · rappel 1 h avant', 'RDV · rappel 10 min avant', 'Il y a un an'])
       if (!(await page.getByText(text, { exact: false }).count())) report(where.current, 'texte absent', `« ${text} » absent d'Aujourd'hui`);
-    if (!(await page.getByText(/^\d+ notes? aujourd’hui$/).count())) report(where.current, 'texte absent', 'ligne « N notes aujourd’hui » absente');
+    // Aperçu des notes : les 3 dernières, puis « + 9 autres notes » (12 notes ce jour-là).
+    if ((await page.getByRole('button', { name: /^Note de \d\d:\d\d : / }).count()) !== 3) report(where.current, 'aperçu des notes', `${await page.getByRole('button', { name: /^Note de \d\d:\d\d : / }).count()} note(s) dans l’aperçu (3 attendues)`);
+    for (const text of ['NOTES', '+ 9 autres notes', 'Tout voir'])
+      if (!(await page.getByText(text, { exact: true }).count())) report(where.current, 'texte absent', `« ${text} » absent de l’aperçu des notes`);
     if (await page.getByText('VOLT · ROUTINE').count()) report(where.current, 'Volt affiché', 'Volt affiché alors que le check-in du matin n’est pas fait');
     // Champs d'heure de la nuit (check-in) : l'heure tient entière entre − et + au petit écran (vu coupée : « 23:1 »).
     for (const f of await page.getByRole('button', { name: /^(Coucher|Lever) : \d\d:\d\d$/ }).all()) {
@@ -560,27 +563,35 @@ async function timedPass(browser, slow) {
   await page.getByLabel('Nouvelle note', { exact: true }).fill('Ressenti à chaud #test');
   await page.getByRole('button', { name: 'Ajouter la note' }).click();
   await page.waitForTimeout(800);
-  await page.getByText('Ressenti à chaud #test').click();
+  // La note de la feuille (l'aperçu d'Aujourd'hui, derrière, a son propre libellé « Note de … »).
+  await page.getByRole('button', { name: 'Ressenti à chaud #test', exact: true }).click();
   await page.getByLabel(/^Modifier la note de /).fill('Ressenti modifié');
   await page.getByLabel('Nouvelle note', { exact: true }).click(); // quitte le champ : enregistre
   await page.waitForTimeout(1200);
   await page.reload();
   await waitReady(page);
-  // Ligne discrète en bas d'Aujourd'hui, qui rouvre la feuille.
-  const line = page.getByText('1 note aujourd’hui', { exact: true });
-  if (!(await line.count())) report(where.current, 'texte absent', '« 1 note aujourd’hui » absent du bas d’Aujourd’hui');
+  // Aperçu sous le planning : toucher la note l'ouvre directement en modification.
+  const line = page.getByRole('button', { name: /^Note de \d\d:\d\d : Ressenti modifié\. Modifier$/ });
+  if (!(await line.count())) report(where.current, 'aperçu des notes', '« Ressenti modifié » absent de l’aperçu des notes (ou modification perdue)');
   else {
     await line.click();
     await page.waitForTimeout(600);
-    if (!(await page.getByText('Ressenti modifié').count())) report(where.current, 'note rapide perdue', 'la modification n’a pas été gardée');
+    const edit = page.getByLabel(/^Modifier la note de /);
+    if (!(await edit.count()) || (await edit.inputValue()) !== 'Ressenti modifié') report(where.current, 'note non ouverte', 'toucher la note de l’aperçu ne l’ouvre pas en modification');
     await check(page, `${where.current} · feuille des notes`);
     // Glisser la feuille vers le bas depuis son titre : elle se ferme.
     const head = await page.getByText('Notes du jour', { exact: true }).boundingBox();
     await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2);
     await page.mouse.down();
+    const vh = page.viewportSize().height;
     for (let i = 1; i <= 10; i++) {
       await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2 + i * 20);
       await page.waitForTimeout(25);
+      // En plein glisser, le voile sombre couvre tout l'écran (vu : bande claire en bas, sous la feuille qui descend).
+      if (i === 4) {
+        const veil = await page.getByLabel('Fermer', { exact: true }).last().boundingBox({ timeout: 3000 }).catch(() => null);
+        if (!veil || veil.y > 1 || veil.y + veil.height < vh - 1) report(where.current, 'voile incomplet', `voile de ${veil ? Math.round(veil.y) : '?'} à ${veil ? Math.round(veil.y + veil.height) : '?'} px, écran de ${vh} px`);
+      }
     }
     await page.mouse.up();
     await page.waitForTimeout(900);

@@ -48,6 +48,8 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 6 déc. 2026 — Questions du matin : « Ce qui pourrait me freiner » devient « Ce qui pourrait faire dérailler ma journée », suivie d'un champ court « Ma parade » ; « Une chose pour laquelle je suis reconnaissant » est remplacée par « Ce qui me motive aujourd’hui ». Les anciennes réponses restent affichées en lecture.
 - 6 déc. 2026 — Tags : 6 pastilles (les plus utilisés ou récents), un champ « Chercher ou créer un tag », la liste complète dans la feuille « Tous les tags ». Le matin, les tags vont sur « dérailler » ; le soir, sur la note.
 - 6 déc. 2026 — Rappel du matin insistant faisable sans nouvelle version : il revient toutes les 20 min (6 fois) tant que le check-in n'est pas fait, en priorité « réveil ». L'écran plein (comme une alarme) demande un module natif et une nouvelle version Android : reporté à un chantier séparé.
+- 6 déc. 2026 — Notes rapides : aperçu des 3 dernières sous le planning (heure et début du texte), « Tout voir » pour la liste ; toucher une note l'ouvre en modification. Préféré à des notes dans la frise, qui la chargeraient.
+- 6 déc. 2026 — Fenêtres du bas : le voile sombre couvre tout l'écran et s'éclaircit quand on glisse la fenêtre vers le bas (une bande claire apparaissait en bas).
 
 ## Confidentialité
 - Nov. 2026 — Données très sensibles : toute la chaîne (gestion, stockage) doit être protégée. Base chiffrée sur le téléphone dès la V1.

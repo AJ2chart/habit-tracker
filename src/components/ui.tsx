@@ -309,11 +309,15 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
       else drag.set(withTiming(0, { duration: 160 }));
     });
   const moved = useAnimatedStyle(() => ({ transform: [{ translateY: drag.get() }] }));
+  // Le voile couvre tout l'écran (même la bande libérée sous la feuille qu'on glisse) et s'éclaircit à mesure qu'elle descend.
+  const veil = useAnimatedStyle(() => ({ opacity: Math.max(0.2, 1 - drag.get() / 400) }));
   return (
     <Modal visible={visible} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       {/* Les gestes d'une fenêtre Modal ont besoin de leur propre racine sur Android. */}
-      <GestureHandlerRootView style={styles.flex}>
-        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Fermer" />
+      <GestureHandlerRootView style={styles.sheetRoot}>
+        <Animated.View style={[StyleSheet.absoluteFill, veil]}>
+          <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Fermer" />
+        </Animated.View>
         {/* La feuille remonte au-dessus du clavier, sur iPhone comme sur Android. */}
         <Animated.View
           style={[
@@ -389,6 +393,7 @@ const styles = StyleSheet.create({
   toggle: { position: 'absolute', right: 12 },
   toggleText: { fontSize: 13, fontWeight: '500' },
   input: { minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
+  sheetRoot: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
   sheet: { borderTopLeftRadius: 26, borderTopRightRadius: 26, borderTopWidth: 1, maxHeight: '85%', overflow: 'hidden' },
   sheetHead: { paddingHorizontal: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.two, gap: Spacing.three },

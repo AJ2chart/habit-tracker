@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Card, Sheet } from '@/components/ui';
-import { Radius } from '@/constants/theme';
+import { Card, Muted, Sheet, TextButton } from '@/components/ui';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { DayNote } from '@/logic';
 
@@ -16,8 +16,11 @@ export function NotesCard({
   onUpdate,
   onDelete,
   autoFocus,
+  editId,
 }: {
   notes: DayNote[];
+  /** Note ouverte directement en modification (touchée dans l'aperçu d'Aujourd'hui) */
+  editId?: string | null;
   /** Ouvre le clavier sur « Nouvelle note » (bouton flottant « + Note ») */
   autoFocus?: boolean;
   onAdd: (text: string) => void;
@@ -26,8 +29,8 @@ export function NotesCard({
 }) {
   const c = useTheme();
   const [draft, setDraft] = useState('');
-  const [editing, setEditing] = useState<string | null>(null);
-  const [editText, setEditText] = useState('');
+  const [editing, setEditing] = useState<string | null>(editId ?? null);
+  const [editText, setEditText] = useState(() => notes.find((n) => n.id === editId)?.text ?? '');
 
   const add = () => {
     const t = draft.trim();
@@ -104,7 +107,50 @@ export function NotesCard({
   );
 }
 
-/** Feuille des notes du jour : bouton flottant « + Note » (clavier ouvert) ou ligne « N notes aujourd'hui ». */
+/** Nombre de notes montrées dans l'aperçu d'Aujourd'hui. */
+const PREVIEW = 3;
+
+/**
+ * Aperçu des notes du jour sous le planning : les 3 dernières (la plus récente en haut), heure et début du texte
+ * sur une ligne. Toucher une note l'ouvre en modification ; « Tout voir » ouvre la liste complète.
+ */
+export function NotesPreview({ notes, onOpen }: { notes: DayNote[]; onOpen: (id?: string) => void }) {
+  const c = useTheme();
+  const shown = notes.slice(-PREVIEW).reverse();
+  const more = notes.length - shown.length;
+  return (
+    <View style={styles.section}>
+      <View style={styles.head}>
+        <Text style={[styles.kicker, { color: c.textSecondary }]}>NOTES</Text>
+        <Text style={[styles.count, { color: c.text }]} accessibilityLabel={`${notes.length} note${notes.length > 1 ? 's' : ''}`}>
+          {notes.length}
+        </Text>
+        <View style={styles.flex} />
+        <TextButton label="Tout voir" onPress={() => onOpen()} accessibilityLabel="Voir toutes les notes" />
+      </View>
+      {shown.map((n) => (
+        <Pressable
+          key={n.id}
+          onPress={() => onOpen(n.id)}
+          accessibilityRole="button"
+          accessibilityLabel={`Note de ${n.time} : ${n.text}. Modifier`}
+          style={({ pressed }) => [styles.previewRow, { borderColor: c.line }, pressed && { opacity: 0.6 }]}>
+          <Text style={[styles.time, { color: c.textSecondary, paddingTop: 0 }]}>{n.time}</Text>
+          <Text numberOfLines={1} style={[styles.text, styles.flex, { color: c.text }]}>
+            {n.text}
+          </Text>
+        </Pressable>
+      ))}
+      {more > 0 ? (
+        <Pressable onPress={() => onOpen()} accessibilityRole="button" hitSlop={6} style={styles.moreLine}>
+          <Muted>{`+ ${more} autre${more > 1 ? 's' : ''} note${more > 1 ? 's' : ''}`}</Muted>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/** Feuille des notes du jour : bouton flottant « + Note » (clavier ouvert), « Tout voir » ou une note de l'aperçu. */
 export function NotesSheet({
   visible,
   onClose,
@@ -120,6 +166,12 @@ export function NotesSheet({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  section: { gap: Spacing.two },
+  head: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.two },
+  kicker: { fontSize: 11, fontWeight: '600', letterSpacing: 1.4 },
+  count: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  previewRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, borderBottomWidth: StyleSheet.hairlineWidth },
+  moreLine: { minHeight: 32, justifyContent: 'center', alignSelf: 'flex-start' },
   note: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   time: { fontSize: 13, fontVariant: ['tabular-nums'], paddingTop: 2, width: 40 },
   text: { fontSize: 15, lineHeight: 21 },
