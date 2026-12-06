@@ -52,7 +52,7 @@ export function MorningQuestions({ questions, onChange }: { questions: MorningQu
       <Muted>Questions du matin (toutes facultatives, les mêmes chaque jour pour comparer tes réponses)</Muted>
       <View style={[styles.fixed, { borderColor: c.line }]}>
         <Text style={[styles.fixedText, { color: c.text }]}>{PRIORITY_QUESTION.label}</Text>
-        <Muted>Toujours présente</Muted>
+        <Muted>Toujours présente : un bloc du planning, marqué d’une étoile</Muted>
       </View>
       {questions.map((q) => (
         <QuestionRow

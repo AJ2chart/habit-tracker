@@ -85,6 +85,7 @@ const columns = (db: ReturnType<typeof fakeDb>, t: string) => (db.raw.prepare(`P
  * jusqu'en v6, sans les tables v7), pour tester les migrations depuis une vraie base ancienne.
  */
 function toV6(db: ReturnType<typeof fakeDb>) {
+  toV9(db);
   db.raw.exec(`DROP TABLE programs; DROP TABLE program_exercises; DROP TABLE days_off; DROP TABLE measure_types; DROP TABLE measures;
     DROP TABLE recurring_rules;
     CREATE TABLE recurring_rules (
@@ -131,8 +132,14 @@ function toV7(db: ReturnType<typeof fakeDb>) {
     PRAGMA user_version = 7;`);
 }
 
+/** Remet une base à jour dans sa forme v9 : sans la priorité épinglée (priority_slot), données gardées. */
+function toV9(db: ReturnType<typeof fakeDb>) {
+  db.raw.exec(`ALTER TABLE morning_entries DROP COLUMN priority_slot; PRAGMA user_version = 9;`);
+}
+
 /** Remet une base à jour dans sa forme v8 : sans programmes de séance ni lien program_id, données gardées. */
 function toV8(db: ReturnType<typeof fakeDb>) {
+  toV9(db);
   db.raw.exec(`
     DROP TABLE programs;
     DROP TABLE program_exercises;
@@ -245,7 +252,7 @@ async function main() {
     await migrate(db as never);
     assert.equal(version(db), DB_VERSION);
     const data = await loadData(db as never);
-    assert.deepEqual(data.morning["2026-11-20"], { date: "2026-11-20", mood: 2, energy: 1, note: "Intention #calme", answers: {}, priorityKept: null });
+    assert.deepEqual(data.morning["2026-11-20"], { date: "2026-11-20", mood: 2, energy: 1, note: "Intention #calme", answers: {}, priorityKept: null, prioritySlot: null });
     assert.deepEqual(data.morning["2026-11-21"].answers, {});
     assert.equal(data.journal["2026-11-20"].text, "soir");
     await migrate(db as never); // relancée : rien ne bouge
@@ -261,19 +268,19 @@ async function main() {
     await saveMorning(db as never, day, { answers: { obstacle: "Les réunions" } });
     await saveMorning(db as never, day, { answers: { gratitude: "Le café" } });
     let m = (await loadData(db as never)).morning[day];
-    assert.deepEqual(m, { date: day, mood: 3, energy: 2, note: "Finir le dossier #travail", answers: { obstacle: "Les réunions", gratitude: "Le café" }, priorityKept: null });
+    assert.deepEqual(m, { date: day, mood: 3, energy: 2, note: "Finir le dossier #travail", answers: { obstacle: "Les réunions", gratitude: "Le café" }, priorityKept: null, prioritySlot: null });
     // Humeur changée : la priorité et les réponses restent.
     await saveMorning(db as never, day, { mood: 1, energy: null });
     await saveMorning(db as never, day, { priorityKept: 1 });
     // Réponse vidée : effacée ; les autres restent.
     await saveMorning(db as never, day, { answers: { obstacle: "" } });
     m = (await loadData(db as never)).morning[day];
-    assert.deepEqual(m, { date: day, mood: 1, energy: null, note: "Finir le dossier #travail", answers: { gratitude: "Le café" }, priorityKept: 1 });
+    assert.deepEqual(m, { date: day, mood: 1, energy: null, note: "Finir le dossier #travail", answers: { gratitude: "Le café" }, priorityKept: 1, prioritySlot: null });
     await saveMorning(db as never, day, { priorityKept: null });
     assert.equal((await loadData(db as never)).morning[day].priorityKept, null);
     // Bilan du soir sur un jour sans entrée du matin : ligne créée sans rien perdre.
     await saveMorning(db as never, "2026-11-27", { priorityKept: 2 });
-    assert.deepEqual((await loadData(db as never)).morning["2026-11-27"], { date: "2026-11-27", mood: null, energy: null, note: "", answers: {}, priorityKept: 2 });
+    assert.deepEqual((await loadData(db as never)).morning["2026-11-27"], { date: "2026-11-27", mood: null, energy: null, note: "", answers: {}, priorityKept: 2, prioritySlot: null });
     // Valeur hors limites refusée par la base.
     await assert.rejects(saveMorning(db as never, day, { priorityKept: 3 as never }));
     assert.equal((await loadData(db as never)).morning[day].note, "Finir le dossier #travail");
@@ -332,7 +339,7 @@ async function main() {
     await restoreDatabase(dst as never, JSON.parse(JSON.stringify(dump)));
     const data = await loadData(dst as never);
     assert.deepEqual(Object.keys(data.morning), ["2026-11-20"]);
-    assert.deepEqual(data.morning["2026-11-20"], { date: "2026-11-20", mood: 2, energy: 1, note: "Ancienne intention", answers: {}, priorityKept: null });
+    assert.deepEqual(data.morning["2026-11-20"], { date: "2026-11-20", mood: 2, energy: 1, note: "Ancienne intention", answers: {}, priorityKept: null, prioritySlot: null });
     assert.equal(data.journal["2026-11-20"].text, "soir");
 
     // Et une sauvegarde v6 garde réponses et bilans.
@@ -403,10 +410,10 @@ async function main() {
     assert.deepEqual(data.rules.find((r) => r.id === "r2"), {
       id: "r2", title: "Lire", start: "21:00", end: "21:30", habitId: "h1", type: "custom", days: [1, 3], from: "2026-11-01", until: "2026-11-29", kind: "tache", untimed: false, reminderMin: null, work: false, measureIds: [], programId: null,
     });
-    // Tout le reste est identique, ligne par ligne, à avant la migration ; les blocs et règles gardent toutes leurs colonnes.
+    // Tout le reste est identique, ligne par ligne, à avant la migration ; blocs, règles et matins gardent toutes leurs colonnes.
     const after = JSON.parse(JSON.stringify((await dumpDatabase(db as never)).tables)) as Record<string, Record<string, unknown>[]>;
     for (const [k, rows] of Object.entries(before)) {
-      if (k === "slots" || k === "recurring_rules") assert.deepEqual(after[k].map((r) => Object.fromEntries(Object.keys(rows[0]).map((c) => [c, r[c]]))), rows, k);
+      if (k === "slots" || k === "recurring_rules" || k === "morning_entries") assert.deepEqual(after[k].map((r) => Object.fromEntries(Object.keys(rows[0]).map((c) => [c, r[c]]))), rows, k);
       else assert.deepEqual(after[k], rows, k);
     }
     assert.ok(before.habits.length && before.slots.length && before.morning_entries.length && before.day_notes.length);
@@ -920,6 +927,41 @@ async function main() {
     data = await loadData(again as never);
     assert.deepEqual(data.programs.map((p) => [p.name, p.exercises.map((e) => e.name)]), [["Haut", ["Pompes"]]]);
     assert.equal(data.slots["2026-12-01"][0].programId, prog);
+  });
+
+  await t("v10 : priorité épinglée (bloc du planning), anciennes entrées intactes", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    // Base v9 : sans la colonne priority_slot, avec une priorité écrite et une réponse « reconnaissant ».
+    toV9(db);
+    db.raw.exec(`INSERT INTO morning_entries (date, mood, energy, note, answers, priority_kept) VALUES ('2026-12-01', 3, 2, 'Finir le rapport', '{"gratitude":"Le soleil"}', 2);`);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    assert.ok(columns(db, "morning_entries").includes("priority_slot"));
+    let data = await loadData(db as never);
+    assert.deepEqual(data.morning["2026-12-01"], { date: "2026-12-01", mood: 3, energy: 2, note: "Finir le rapport", answers: { gratitude: "Le soleil" }, priorityKept: 2, prioritySlot: null });
+
+    // Épingler, changer, retirer ; les autres champs ne bougent pas.
+    const day = "2026-12-06";
+    const id = await addSlot(db as never, { date: day, start: "", end: "", title: "Dossier", habitId: null, untimed: true, kind: "tache" }, data);
+    await saveMorning(db as never, day, { prioritySlot: id });
+    await saveMorning(db as never, day, { energy: 3 });
+    data = await loadData(db as never);
+    assert.deepEqual(data.morning[day], { date: day, mood: null, energy: 3, note: "", answers: {}, priorityKept: null, prioritySlot: id });
+    await saveMorning(db as never, day, { prioritySlot: null });
+    data = await loadData(db as never);
+    assert.equal(data.morning[day].prioritySlot, null);
+    assert.equal(data.morning[day].energy, 3);
+
+    // Sauvegarde et restauration gardent la priorité épinglée.
+    await saveMorning(db as never, day, { prioritySlot: id });
+    const dump = await dumpDatabase(db as never);
+    const dst = fakeDb();
+    await migrate(dst as never);
+    await restoreDatabase(dst as never, JSON.parse(JSON.stringify(dump)));
+    assert.equal((await loadData(dst as never)).morning[day].prioritySlot, id);
+    await migrate(db as never); // relancée : rien ne bouge
+    assert.equal(version(db), DB_VERSION);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

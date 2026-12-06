@@ -16,7 +16,16 @@ type RowActions = {
   onToggle: (s: Slot) => void;
   onOpen: (s: Slot) => void;
   onRemove: (s: Slot, mode: RemoveMode) => void;
+  /** Bloc épinglé comme priorité du jour (étoile devant son nom) */
+  priorityId?: string | null;
 };
+
+/** Étoile jaune devant le nom du bloc prioritaire. */
+function Star({ on }: { on: boolean }) {
+  const c = useTheme();
+  return on ? <Text style={{ color: c.accent }}>{"★ "}</Text> : null;
+}
+const prioLabel = (on: boolean) => (on ? ", priorité du jour" : "");
 
 /**
  * Ligne qu'on glisse vers la gauche pour la retirer : « Juste aujourd'hui » ou « Ne plus répéter »
@@ -228,8 +237,9 @@ export function Timeline({
               <View style={styles.row}>
                 {timeText(s.start, s.done, current)}
                 {rail(i, s.done, current, guard(() => a.onToggle(s)), `Marquer ${s.title} comme fait`, s.done)}
-                <Pressable style={styles.main} onPress={guard(() => a.onOpen(s))} accessibilityRole="button" accessibilityLabel={`${s.title}, ${s.start} à ${s.end}. Ouvrir`}>
+                <Pressable style={styles.main} onPress={guard(() => a.onOpen(s))} accessibilityRole="button" accessibilityLabel={`${s.title}, ${s.start} à ${s.end}${prioLabel(s.id === a.priorityId)}. Ouvrir`}>
                   <Text numberOfLines={2} style={[styles.title, { color: s.done ? c.textSecondary : c.text }]}>
+                    <Star on={s.id === a.priorityId} />
                     {s.title}
                   </Text>
                   {detail ? (
@@ -286,7 +296,7 @@ export function DayList({ slots, ...a }: RowActions & { slots: Slot[] }) {
                   style={styles.main}
                   onPress={guard(() => a.onOpen(s))}
                   accessibilityRole="button"
-                  accessibilityLabel={`${s.title}, dans la journée. Ouvrir`}
+                  accessibilityLabel={`${s.title}, dans la journée${prioLabel(s.id === a.priorityId)}. Ouvrir`}
                 >
                   <Text
                     numberOfLines={2}
@@ -298,6 +308,7 @@ export function DayList({ slots, ...a }: RowActions & { slots: Slot[] }) {
                       },
                     ]}
                   >
+                    <Star on={s.id === a.priorityId} />
                     {s.title}
                   </Text>
                   {detail ? (

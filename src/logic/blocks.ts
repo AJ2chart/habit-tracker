@@ -250,8 +250,8 @@ export function dayFlow(timed: Slot[], wake: string, day: DayKey, today: DayKey)
 }
 
 /** Résumé du check-in dans la frise : « nuit 7 h 30 · bien » (ce qui manque est dit « à noter »). */
-export function checkInSummary(sleepDuration: string | null, moodLabel: string | null): string {
-  return [sleepDuration ? `nuit ${sleepDuration}` : "nuit à noter", moodLabel ? moodLabel.toLowerCase() : "humeur à noter"].join(" · ");
+export function checkInSummary(sleepDuration: string | null, energy: string | null): string {
+  return [sleepDuration ? `nuit ${sleepDuration}` : "nuit à noter", energy ? energy.toLowerCase() : "énergie à noter"].join(" · ");
 }
 
 // ——— Arc de la journée, du réveil au coucher ———

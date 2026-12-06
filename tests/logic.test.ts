@@ -999,8 +999,8 @@ t("frise du jour : check-in au réveil, blocs, journal du soir", () => {
   assert.equal(L.dayFlow([], "07:00", "2026-12-01", "2026-12-03").length, 2);
   assert.deepEqual(order(L.dayFlow(slots, "07:00", "2026-12-05", "2026-12-03")), ["a", "c", "nine", "late"]);
   // Résumé du check-in.
-  assert.equal(L.checkInSummary("7 h 30", "Bien"), "nuit 7 h 30 · bien");
-  assert.equal(L.checkInSummary(null, null), "nuit à noter · humeur à noter");
+  assert.equal(L.checkInSummary("7 h 30", "Énergie 4/5"), "nuit 7 h 30 · énergie 4/5");
+  assert.equal(L.checkInSummary(null, null), "nuit à noter · énergie à noter");
 });
 
 t("arc de la journée : du réveil au coucher", () => {
@@ -1118,3 +1118,97 @@ t("bonjour : avec ou sans prénom", () => {
 
 
 console.log(`${passed} groupes au total (avec séances)`);
+
+// ——— Lot 2 (déc. 2026) : questions renommées, priorité épinglée, étiquettes, rappels répétés, énergie ———
+
+t("questions du matin : anciens libellés mis à jour, réponses gardées", () => {
+  const old = L.parseQuestions(JSON.stringify([
+    { id: "obstacle", label: "Ce qui pourrait me freiner" },
+    { id: "gratitude", label: "Une chose pour laquelle je suis reconnaissant" },
+  ]));
+  assert.deepEqual(old, L.DEFAULT_QUESTIONS);
+  // Renommées à la main : pas touchées.
+  const mine = L.parseQuestions(JSON.stringify([{ id: "obstacle", label: "Mes pièges" }, { id: "gratitude", label: "Merci pour…" }]));
+  assert.deepEqual(mine.map((q) => q.label), ["Mes pièges", "Merci pour…"]);
+  // « motivation » déjà là : la question reconnaissance n'est pas remplacée (pas de doublon).
+  const both = L.upgradeQuestions([{ id: "motivation", label: "Ce qui me motive aujourd’hui" }, { id: "gratitude", label: "Une chose pour laquelle je suis reconnaissant" }]);
+  assert.deepEqual(both.map((q) => q.id), ["motivation", "gratitude"]);
+  // Libellés des réponses enregistrées.
+  assert.equal(L.answerLabel("gratitude", L.DEFAULT_QUESTIONS), "Une chose pour laquelle je suis reconnaissant");
+  assert.equal(L.answerLabel("obstacle", L.DEFAULT_QUESTIONS), "Ce qui pourrait faire dérailler ma journée");
+  assert.equal(L.answerLabel("obstacle.parade", L.DEFAULT_QUESTIONS), "Ma parade");
+  assert.equal(L.answerLabel("xyz", L.DEFAULT_QUESTIONS), "Autre question");
+  // Un nouvel identifiant n'en reprend jamais un retiré.
+  assert.notEqual(L.newQuestionId([], parseInt("gratitude".slice(1), 36)), "gratitude");
+});
+
+t("priorité épinglée : bloc du planning, sinon ancienne priorité écrite", () => {
+  const d = empty();
+  const k = "2026-12-04";
+  const slot = { id: "s1", date: k, start: "", end: "", title: "Dossier Martin", habitId: null, ruleId: null, done: false, untimed: true, kind: "tache" } as never;
+  d.slots[k] = [slot];
+  d.morning[k] = { date: k, mood: null, energy: 3, note: "", answers: {}, priorityKept: null, prioritySlot: "s1" };
+  assert.equal(L.priorityText(d, k), "Dossier Martin");
+  assert.equal(L.priorityId(d, k), "s1");
+  assert.equal(L.priorityStats(d, k).set, 1);
+  // Bloc retiré ce jour-là : plus de priorité.
+  d.slots[k] = [{ ...(slot as object), skipped: true } as never];
+  assert.equal(L.priorityText(d, k), "");
+  assert.equal(L.priorityId(d, k), null);
+  // Bloc supprimé : pareil.
+  d.slots[k] = [];
+  assert.equal(L.priorityText(d, k), "");
+  // Ancienne priorité écrite (avant déc. 2026) : toujours lue.
+  d.morning[k] = { date: k, mood: 2, energy: null, note: "  Finir le rapport ", answers: {}, priorityKept: 2, prioritySlot: null };
+  assert.equal(L.priorityText(d, k), "Finir le rapport");
+  assert.equal(L.priorityId(d, k), null);
+  assert.equal(L.priorityText(d, "2026-12-05"), "");
+});
+
+t("étiquettes : 6 plus utilisées, recherche, nettoyage", () => {
+  const d = empty();
+  const today = "2026-12-06";
+  d.journal[today] = { date: today, mood: 2, energy: null, text: "#stress #rush #stress" } as never;
+  d.journal["2026-12-01"] = { date: "2026-12-01", mood: 2, energy: null, text: "#stress #nature" } as never;
+  d.morning[today] = { date: today, mood: null, energy: 2, note: "", answers: { obstacle: "réunion #réunions" }, priorityKept: null };
+  d.journal["2026-08-01"] = { date: "2026-08-01", mood: 2, energy: null, text: "#vieux #vieux #vieux #vieux" } as never;
+  const top = L.topTags(d, today);
+  assert.equal(top.length, 6);
+  assert.equal(top[0], "stress");
+  // À égalité, la plus récente d'abord ; une étiquette vieille de plus de 60 jours ne passe pas devant.
+  assert.ok(top.indexOf("rush") < top.indexOf("nature"));
+  assert.ok(!top.slice(0, 4).includes("vieux"));
+  assert.ok(L.tagCounts(d).get("réunions") === 1, "les réponses du matin comptent");
+  // Recherche : commence par, puis contient, accents ignorés.
+  assert.deepEqual(L.searchTags(["mistral", "stress", "sport"], "st"), ["stress", "mistral"]);
+  assert.deepEqual(L.searchTags(["stress", "anxiété", "détresse"], "RESS"), ["stress", "détresse"]);
+  assert.deepEqual(L.searchTags(["anxiété"], "#ANXIETE"), ["anxiété"]);
+  assert.deepEqual(L.searchTags(["stress"], "   "), []);
+  assert.equal(L.cleanTag("  #Mal de tête! "), "mal-de-tête");
+  assert.equal(L.cleanTag("##"), "");
+  assert.equal(L.cleanTag("x".repeat(50)).length, 30);
+});
+
+t("rappel du matin insistant : répété toutes les 20 min, 6 fois", () => {
+  const at = new Date(2026, 11, 7, 8, 0);
+  const all = L.morningRepeats(at, true, new Date(2026, 11, 7, 7, 0));
+  assert.equal(all.length, 1 + L.MORNING_REPEATS);
+  assert.equal(all[1].at.getMinutes(), L.MORNING_REPEAT_EVERY_MIN);
+  assert.equal(all.at(-1)!.repeat, L.MORNING_REPEATS);
+  // Seules les heures à venir restent.
+  assert.deepEqual(L.morningRepeats(at, true, new Date(2026, 11, 7, 8, 30)).map((r) => r.repeat), [2, 3, 4, 5, 6]);
+  // Mode non insistant : une seule fois.
+  assert.equal(L.morningRepeats(at, false, new Date(2026, 11, 7, 7, 0)).length, 1);
+  // Check-in fait (énergie notée) : plus de rappel ce jour-là.
+  const d = empty();
+  const m = { ...L.DEFAULT_MORNING, enabled: true, steps: ["journal"] as L.MorningStep[] };
+  const now = new Date(2026, 11, 7, 7, 0);
+  assert.equal(L.plannedMorning(d, m, now, 1).length, 1);
+  d.morning["2026-12-07"] = { date: "2026-12-07", mood: null, energy: 2, note: "", answers: {}, priorityKept: null };
+  assert.equal(L.plannedMorning(d, m, now, 1).length, 0);
+  // Après l'heure, le jour reste prévu tant qu'un rappel répété est à venir.
+  assert.equal(L.plannedMorning(empty(), m, new Date(2026, 11, 7, 9, 30), 1).length, 1);
+  assert.equal(L.plannedMorning(empty(), m, new Date(2026, 11, 7, 11, 0), 1).length, 0);
+});
+
+console.log(`${passed} groupes au total (avec lot 2)`);

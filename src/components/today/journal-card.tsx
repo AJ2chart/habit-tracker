@@ -1,14 +1,18 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Button, Card, Chip } from '@/components/ui';
-import { EnergyLabels, MoodColors, MoodLabels, Radius } from '@/constants/theme';
+import { Button, Card, Chip, Sheet, TextButton } from '@/components/ui';
+import { Display, EnergyLabels, MoodColors, MoodLabels, Radius } from '@/constants/theme';
 import { useAutoGrow } from '@/hooks/use-auto-grow';
 import { useAutosaveText } from '@/hooks/use-autosave-text';
 import { useTheme } from '@/hooks/use-theme';
 import {
+  PARADE,
   PRIORITY_KEPT_LABELS,
   PRIORITY_QUESTION,
+  answerLabel,
+  cleanTag,
+  searchTags,
   tagsOf,
   toggleTag,
   type Energy,
@@ -16,6 +20,7 @@ import {
   type MorningEntry,
   type MorningQuestion,
   type PriorityKept,
+  type Slot,
 } from '@/logic';
 import { useOnChange } from '@/hooks/use-on-change';
 
@@ -81,6 +86,7 @@ export function JournalCard({
   title = 'Journal',
   placeholder = 'Une note sur ta journée… #étiquettes',
   tags = [],
+  allTags,
   header,
   footer,
 }: {
@@ -91,6 +97,8 @@ export function JournalCard({
   placeholder?: string;
   /** Étiquettes proposées sous la note, dans l'ordre */
   tags?: string[];
+  /** Toutes les étiquettes (recherche, « Tous les tags ») */
+  allTags?: string[];
   /** Haut de carte (rappel de la priorité du matin, le soir) */
   header?: ReactNode;
   /** Bas de carte (bouton « Terminé », par exemple) */
@@ -105,7 +113,7 @@ export function JournalCard({
       {header}
       <MoodEnergy mood={mood} energy={energy} onChange={(m, e) => onSave({ mood: m, energy: e, text: note.text })} />
       <NoteInput value={note.text} onChangeText={note.change} onBlur={note.blur} placeholder={placeholder} label={`${title} : note`} />
-      {tags.length ? <TagPicker text={note.text} tags={tags} onToggle={(tag) => note.set(toggleTag(note.text, tag))} /> : null}
+      {tags.length ? <TagPicker text={note.text} tags={tags} all={allTags} onToggle={(tag) => note.set(toggleTag(note.text, tag))} /> : null}
       {footer}
     </Card>
   );
@@ -124,98 +132,128 @@ function QuestionField({ day, label, value, onSave, children }: { day: string; l
   );
 }
 
-/** Nombre d'étiquettes visibles avant « + ». */
-const VISIBLE_TAGS = 8;
+/** Nombre de pastilles d'étiquettes proposées (les plus utilisées ou récentes). */
+const TOP_TAGS = 6;
 
 /**
- * Étiquettes à toucher pour les ajouter à la note (ou les retirer). Celles déjà dans la note
- * passent devant, en surbrillance ; « + » montre toutes les autres.
+ * Étiquettes à toucher pour les ajouter à la note (ou les retirer) : celles déjà dans la note,
+ * puis les 6 plus utilisées. Un champ de recherche propose les autres au fil de la frappe
+ * (ou en crée une nouvelle) ; la liste complète est dans la feuille « Tous les tags ».
  */
-function TagPicker({ text, tags, onToggle }: { text: string; tags: string[]; onToggle: (tag: string) => void }) {
+function TagPicker({ text, tags, all = tags, onToggle }: { text: string; tags: string[]; all?: string[]; onToggle: (tag: string) => void }) {
   const c = useTheme();
-  const [all, setAll] = useState(false);
+  const [query, setQuery] = useState('');
+  const [sheet, setSheet] = useState(false);
   const used = tagsOf(text);
-  const rest = tags.filter((t) => !used.includes(t.toLowerCase()));
-  const shown = all ? rest : rest.slice(0, Math.max(0, VISIBLE_TAGS - used.length));
-  const hidden = rest.length - shown.length;
-  const pill = (tag: string, on: boolean) => (
+  const isUsed = (t: string) => used.includes(t.toLowerCase());
+  const top = tags.filter((t) => !isUsed(t)).slice(0, Math.max(0, TOP_TAGS - used.length));
+  const found = searchTags([...new Set([...all, ...tags])], query);
+  const created = cleanTag(query);
+  const canCreate = !!created && !found.some((t) => t.toLowerCase() === created);
+  const pick = (tag: string) => {
+    onToggle(tag);
+    setQuery('');
+  };
+  const pill = (tag: string, on: boolean, onPress = () => onToggle(tag)) => (
     <Pressable
       key={tag}
-      onPress={() => onToggle(tag)}
+      onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
       accessibilityLabel={on ? `Retirer l'étiquette ${tag}` : `Ajouter l'étiquette ${tag}`}
       hitSlop={4}
       style={({ pressed }) => [
         styles.tag,
-        { borderColor: on ? c.text : c.line, backgroundColor: on ? c.backgroundSelected : 'transparent' },
+        { borderColor: on ? c.accent : c.line, backgroundColor: on ? c.backgroundSelected : 'transparent' },
         pressed && { opacity: 0.6 },
       ]}>
       <Text style={[styles.tagText, { color: on ? c.text : c.textSecondary }]}>{`#${tag}`}</Text>
     </Pressable>
   );
   return (
-    <View style={styles.tags}>
-      {used.map((t) => pill(t, true))}
-      {shown.map((t) => pill(t, false))}
-      {hidden > 0 || all ? (
-        <Pressable
-          onPress={() => setAll(!all)}
-          accessibilityRole="button"
-          accessibilityLabel={all ? 'Moins d’étiquettes' : `${hidden} autres étiquettes`}
-          hitSlop={4}
-          style={[styles.tag, { borderColor: c.line, borderStyle: 'dashed' }]}>
-          <Text style={[styles.tagText, { color: c.textSecondary }]}>{all ? 'Moins' : `+ ${hidden}`}</Text>
-        </Pressable>
+    <View style={styles.tagBox}>
+      <View style={styles.tags}>
+        {used.map((t) => pill(t, true))}
+        {top.map((t) => pill(t, false))}
+      </View>
+      <View style={styles.tagSearchRow}>
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          onSubmitEditing={() => (found[0] ? pick(found[0]) : canCreate ? pick(created) : undefined)}
+          placeholder="Chercher ou créer un tag"
+          placeholderTextColor={c.textSecondary}
+          accessibilityLabel="Chercher ou créer un tag"
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="done"
+          submitBehavior="submit"
+          style={[styles.tagSearch, { color: c.text, backgroundColor: c.background, borderColor: c.line }]}
+        />
+        <TextButton label="Tous les tags" onPress={() => setSheet(true)} accessibilityLabel="Tous les tags" />
+      </View>
+      {query.trim() ? (
+        <View style={styles.tags}>
+          {found.map((t) => pill(t, isUsed(t), () => pick(t)))}
+          {canCreate ? (
+            <Pressable
+              onPress={() => pick(created)}
+              accessibilityRole="button"
+              accessibilityLabel={`Créer l'étiquette ${created}`}
+              hitSlop={4}
+              style={({ pressed }) => [styles.tag, { borderColor: c.accent, borderStyle: 'dashed' }, pressed && { opacity: 0.6 }]}>
+              <Text style={[styles.tagText, { color: c.accent }]}>{`Créer #${created}`}</Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
+      <Sheet visible={sheet} onClose={() => setSheet(false)} title="Tous les tags">
+        <View style={styles.tags}>
+          {[...new Set([...used, ...all])].map((t) => pill(t, isUsed(t)))}
+        </View>
+        <Button label="Terminé" onPress={() => setSheet(false)} />
+      </Sheet>
     </View>
   );
 }
 
 /**
- * Carte humeur repliable (matin ou soir) : une ligne de résumé une fois l'humeur notée
- * (toucher pour modifier), sinon la carte complète. « Terminé » replie la carte ;
- * tout est déjà enregistré au fil de la saisie.
+ * Carte repliable (matin ou soir) : une ligne de résumé une fois remplie (toucher pour modifier),
+ * sinon la carte complète. « Terminé » replie la carte ; tout est déjà enregistré au fil de la saisie.
  */
-function FoldingMoodCard({
+function FoldingCard({
   day,
   label,
-  mood,
-  energy,
-  details,
+  filled,
+  summary,
   startEditing,
   onDone,
   children,
 }: {
   day: string;
   label: string;
+  /** Assez rempli pour se replier (humeur du soir, énergie du matin) */
+  filled: boolean;
+  /** Contenu de la ligne repliée, après le libellé */
+  summary: ReactNode;
   /** Ouverte directement en modification */
   startEditing?: boolean;
   /** Appelé par « Terminé » */
   onDone?: () => void;
-  mood: Mood | null;
-  energy: Energy | null;
-  /** Fin du résumé replié, sur une ligne */
-  details: string[];
   /** Carte complète, avec le bas de carte à y placer */
   children: (footer: ReactNode) => ReactNode;
 }) {
   const c = useTheme();
-  const [editing, setEditing] = useState(mood == null || !!startEditing);
-  useOnChange(day, () => setEditing(mood == null || !!startEditing));
+  const [editing, setEditing] = useState(!filled || !!startEditing);
+  useOnChange(day, () => setEditing(!filled || !!startEditing));
 
-  if (mood != null && !editing) {
+  if (filled && !editing) {
     return (
       <Pressable onPress={() => setEditing(true)} accessibilityRole="button" accessibilityLabel={`Modifier : ${label.toLowerCase()}`}>
         <Card>
           <View style={styles.summary}>
             <Text style={[styles.label, { color: c.textSecondary }]}>{label}</Text>
-            <View style={[styles.dot, { backgroundColor: MoodColors[mood], alignSelf: 'center' }]} />
-            <Text style={[styles.summaryText, { color: c.text }]}>{MoodLabels[mood]}</Text>
-            {energy != null ? <Text style={[styles.summaryText, { color: c.textSecondary }]}>{`· énergie ${EnergyLabels[energy].toLowerCase()}`}</Text> : null}
-            {details.length ? (
-              <Text numberOfLines={1} style={[styles.summaryText, { color: c.textSecondary, flex: 1 }]}>{`· ${details.join(' · ')}`}</Text>
-            ) : null}
+            {summary}
           </View>
         </Card>
       </Pressable>
@@ -223,7 +261,7 @@ function FoldingMoodCard({
   }
 
   return children(
-    mood != null ? (
+    filled ? (
       <View style={{ alignItems: 'flex-end' }}>
         <Button
           label="Terminé"
@@ -238,10 +276,174 @@ function FoldingMoodCard({
   );
 }
 
+/** Fin de ligne repliée : « · priorité … », sur une ligne. */
+function SummaryDetails({ details }: { details: string[] }) {
+  const c = useTheme();
+  return details.length ? (
+    <Text numberOfLines={1} style={[styles.summaryText, { color: c.textSecondary, flex: 1 }]}>{`· ${details.join(' · ')}`}</Text>
+  ) : null;
+}
+
 /**
- * Matin : humeur et énergie, puis les questions guidées, toutes facultatives et les mêmes chaque jour.
- * « Ma priorité du jour » passe devant (colonne `note`, avec ses #étiquettes) ; chaque réponse
- * s'enregistre seule, 0,6 s après la dernière frappe.
+ * Énergie du matin, dessinée comme la batterie de Volt : 5 crans à toucher (toucher le cran choisi le retire).
+ * Valeur enregistrée 0 à 4 (« Vide » à « Pleine »), affichée de 1 à 5.
+ */
+export function EnergyBattery({ value, onChange }: { value: Energy | null; onChange: (v: Energy | null) => void }) {
+  const c = useTheme();
+  return (
+    <View style={styles.energy}>
+      <View style={styles.energyHead}>
+        <Text style={[styles.label, { color: c.textSecondary }]}>Mon énergie</Text>
+        <Text style={[styles.energyValue, { color: value != null ? c.accent : c.textSecondary }]}>
+          {value != null ? `${value + 1}/5 · ${EnergyLabels[value]}` : 'Touche un cran'}
+        </Text>
+      </View>
+      <View style={styles.energyRow} accessibilityLabel="Énergie">
+        <View style={[styles.energyBody, { borderColor: c.text }]}>
+          {EnergyLabels.map((l, i) => {
+            const on = value != null && i <= value;
+            return (
+              <Pressable
+                key={l}
+                onPress={() => onChange(value === i ? null : (i as Energy))}
+                accessibilityRole="button"
+                accessibilityState={{ selected: value === i }}
+                aria-selected={value === i}
+                accessibilityLabel={`Énergie ${i + 1} sur 5`}
+                hitSlop={{ top: 8, bottom: 8 }}
+                style={({ pressed }) => [styles.energyCell, { backgroundColor: on ? c.accent : c.backgroundSelected }, pressed && { opacity: 0.6 }]}
+              />
+            );
+          })}
+        </View>
+        <View style={[styles.energyTip, { backgroundColor: c.text }]} />
+      </View>
+    </View>
+  );
+}
+
+/** Petite batterie du résumé replié (lecture seule). */
+function EnergyMini({ value }: { value: Energy }) {
+  const c = useTheme();
+  return (
+    <View style={[styles.energyMini, { borderColor: c.textSecondary }]}>
+      <View style={{ width: `${(value + 1) * 20}%` as `${number}%`, height: '100%', backgroundColor: c.accent, borderRadius: 1 }} />
+    </View>
+  );
+}
+
+/** Nombre de blocs proposés pour la priorité avant « + N autres ». */
+const PRIORITY_CHOICES = 5;
+
+/**
+ * « Ma priorité du jour » : une étoile à toucher sur un bloc ou une tâche du planning (épinglé),
+ * ou une nouvelle tâche créée ici. Une priorité écrite avant déc. 2026 reste affichée en lecture.
+ */
+function PriorityPicker({
+  slots,
+  pinnedId,
+  legacy,
+  onPin,
+  onNewTask,
+}: {
+  slots: Slot[];
+  pinnedId: string | null;
+  legacy: string;
+  onPin: (id: string | null) => void;
+  onNewTask: (title: string) => void;
+}) {
+  const c = useTheme();
+  const [more, setMore] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [title, setTitle] = useState('');
+  const ordered = [...slots.filter((s) => s.id === pinnedId), ...slots.filter((s) => s.id !== pinnedId)];
+  const shown = more ? ordered : ordered.slice(0, PRIORITY_CHOICES);
+  const hidden = ordered.length - shown.length;
+  const submit = () => {
+    const t = title.trim();
+    if (!t) return;
+    onNewTask(t);
+    setTitle('');
+    setAdding(false);
+  };
+  return (
+    <View style={styles.question}>
+      <Text style={[styles.label, { color: c.textSecondary }]}>{PRIORITY_QUESTION.label}</Text>
+      {legacy && !pinnedId ? <Text style={[styles.legacy, { color: c.textSecondary }]}>{`Écrit ce matin : ${legacy}`}</Text> : null}
+      {shown.map((s) => {
+        const on = s.id === pinnedId;
+        return (
+          <Pressable
+            key={s.id}
+            onPress={() => onPin(on ? null : s.id)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: on }}
+            aria-selected={on}
+            accessibilityLabel={on ? `Retirer la priorité ${s.title}` : `Choisir comme priorité : ${s.title}`}
+            style={({ pressed }) => [styles.prio, { borderColor: on ? c.accent : c.line, backgroundColor: on ? c.backgroundSelected : 'transparent' }, pressed && { opacity: 0.6 }]}>
+            <Text style={[styles.star, { color: on ? c.accent : c.textSecondary }]}>{on ? '★' : '☆'}</Text>
+            <Text numberOfLines={1} style={[styles.prioTitle, { color: c.text }]}>
+              {s.title}
+            </Text>
+            <Text style={[styles.prioTime, { color: c.textSecondary }]}>{s.untimed ? 'sans heure' : s.start}</Text>
+          </Pressable>
+        );
+      })}
+      {hidden > 0 || more ? (
+        <TextButton label={more ? 'Moins' : `+ ${hidden} autres`} onPress={() => setMore(!more)} accessibilityLabel={more ? 'Moins de blocs' : `${hidden} autres blocs`} />
+      ) : null}
+      {adding ? (
+        <View style={styles.tagSearchRow}>
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            onSubmitEditing={submit}
+            autoFocus
+            placeholder="Nom de la tâche"
+            placeholderTextColor={c.textSecondary}
+            accessibilityLabel="Nom de la nouvelle tâche prioritaire"
+            returnKeyType="done"
+            submitBehavior="submit"
+            maxLength={80}
+            style={[styles.tagSearch, { color: c.text, backgroundColor: c.background, borderColor: c.line }]}
+          />
+          <Button label="Ajouter" onPress={submit} style={{ paddingVertical: 9 }} />
+        </View>
+      ) : (
+        <TextButton label="+ Nouvelle tâche" onPress={() => setAdding(true)} accessibilityLabel="Nouvelle tâche prioritaire" />
+      )}
+    </View>
+  );
+}
+
+/** Champ court d'une ligne, enregistré 0,6 s après la dernière frappe (« Ma parade »). */
+function ShortField({ day, label, value, onSave }: { day: string; label: string; value: string; onSave: (t: string) => void }) {
+  const c = useTheme();
+  const f = useAutosaveText(day, value, onSave);
+  return (
+    <View style={styles.question}>
+      <Text style={[styles.label, { color: c.textSecondary }]}>{label}</Text>
+      <TextInput
+        value={f.text}
+        onChangeText={f.change}
+        onBlur={f.blur}
+        placeholder="En une phrase"
+        placeholderTextColor={c.textSecondary}
+        accessibilityLabel={label}
+        maxLength={140}
+        returnKeyType="done"
+        style={[styles.tagSearch, { color: c.text, backgroundColor: c.background, borderColor: c.line }]}
+      />
+    </View>
+  );
+}
+
+export type MorningPatch = { energy?: Energy | null; answers?: Record<string, string>; prioritySlot?: string | null };
+
+/**
+ * Matin : l'énergie (batterie à 5 crans), la priorité du jour (un bloc épinglé), puis les questions guidées,
+ * toutes facultatives et les mêmes chaque jour. Sous « Ce qui pourrait faire dérailler ma journée » : ses
+ * #étiquettes et « Ma parade ». Les réponses à des questions retirées restent affichées, en lecture.
  */
 export function MorningMoodCard({
   day,
@@ -249,6 +451,10 @@ export function MorningMoodCard({
   questions,
   onSave,
   tags = [],
+  allTags,
+  slots,
+  pinnedId,
+  onNewTask,
   startEditing,
   onDone,
 }: {
@@ -258,26 +464,69 @@ export function MorningMoodCard({
   onDone?: () => void;
   /** Questions réglables, après la priorité */
   questions: MorningQuestion[];
-  onSave: (patch: { mood?: Mood | null; energy?: Energy | null; note?: string; answers?: Record<string, string> }) => void;
+  onSave: (patch: MorningPatch) => void;
+  /** Étiquettes proposées en pastilles */
   tags?: string[];
+  /** Toutes les étiquettes (recherche, « Tous les tags ») */
+  allTags?: string[];
+  /** Blocs du jour pouvant devenir la priorité */
+  slots: Slot[];
+  pinnedId: string | null;
+  onNewTask: (title: string) => void;
 }) {
-  const mood = entry?.mood ?? null;
+  const c = useTheme();
   const energy = entry?.energy ?? null;
+  const mood = entry?.mood ?? null;
+  const answers = entry?.answers ?? {};
+  const legacy = entry?.note.trim() ?? '';
+  const priority = slots.find((s) => s.id === pinnedId)?.title ?? legacy;
+  const ids = new Set(questions.map((q) => q.id));
+  const hasParade = ids.has(PARADE.parentId);
+  // Réponses à des questions qui ne sont plus posées : lisibles, pas modifiables.
+  const old = Object.entries(answers).filter(([id, a]) => a.trim() && !ids.has(id) && !(id === PARADE.id && hasParade));
   return (
-    <FoldingMoodCard day={day} label="Ce matin" mood={mood} energy={energy} details={entry?.note.trim() ? [entry.note.trim()] : []} startEditing={startEditing} onDone={onDone}>
+    <FoldingCard
+      day={day}
+      label="Ce matin"
+      filled={energy != null || mood != null}
+      startEditing={startEditing}
+      onDone={onDone}
+      summary={
+        <>
+          {energy != null ? (
+            <>
+              <EnergyMini value={energy} />
+              <Text style={[styles.summaryText, { color: c.text }]}>{`Énergie ${energy + 1}/5`}</Text>
+            </>
+          ) : mood != null ? (
+            <Text style={[styles.summaryText, { color: c.text }]}>{MoodLabels[mood]}</Text>
+          ) : null}
+          <SummaryDetails details={priority ? [`★ ${priority}`] : []} />
+        </>
+      }>
       {(footer) => (
         <Card title="Ce matin">
-          <MoodEnergy mood={mood} energy={energy} onChange={(m, e) => onSave({ mood: m, energy: e })} />
-          <QuestionField day={day} label={PRIORITY_QUESTION.label} value={entry?.note ?? ''} onSave={(t) => onSave({ note: t })}>
-            {(text, set) => (tags.length ? <TagPicker text={text} tags={tags} onToggle={(tag) => set(toggleTag(text, tag))} /> : null)}
-          </QuestionField>
+          <EnergyBattery value={energy} onChange={(e) => onSave({ energy: e })} />
+          {mood != null ? <Text style={[styles.legacy, { color: c.textSecondary }]}>{`Humeur notée ce matin : ${MoodLabels[mood].toLowerCase()}`}</Text> : null}
+          <PriorityPicker slots={slots} pinnedId={pinnedId} legacy={legacy} onPin={(id) => onSave({ prioritySlot: id })} onNewTask={onNewTask} />
           {questions.map((q) => (
-            <QuestionField key={q.id} day={day} label={q.label} value={entry?.answers[q.id] ?? ''} onSave={(t) => onSave({ answers: { [q.id]: t } })} />
+            <View key={q.id} style={styles.question}>
+              <QuestionField day={day} label={q.label} value={answers[q.id] ?? ''} onSave={(t) => onSave({ answers: { [q.id]: t } })}>
+                {q.id === PARADE.parentId && tags.length ? (text, set) => <TagPicker text={text} tags={tags} all={allTags} onToggle={(tag) => set(toggleTag(text, tag))} /> : undefined}
+              </QuestionField>
+              {q.id === PARADE.parentId ? <ShortField day={day} label={PARADE.label} value={answers[PARADE.id] ?? ''} onSave={(t) => onSave({ answers: { [PARADE.id]: t } })} /> : null}
+            </View>
+          ))}
+          {old.map(([id, a]) => (
+            <View key={id} style={styles.question} accessibilityLabel={`Réponse d'avant : ${answerLabel(id, questions)}`}>
+              <Text style={[styles.label, { color: c.textSecondary }]}>{answerLabel(id, questions)}</Text>
+              <Text style={[styles.reviewText, { color: c.text }]}>{a}</Text>
+            </View>
           ))}
           {footer}
         </Card>
       )}
-    </FoldingMoodCard>
+    </FoldingCard>
   );
 }
 
@@ -307,39 +556,75 @@ export function EveningMoodCard({
   entry,
   onSave,
   tags,
-  morning,
+  allTags,
+  priority,
+  kept,
   onPriorityKept,
 }: {
   day: string;
   entry: Entry | undefined;
   onSave: (e: Entry) => void;
   tags?: string[];
-  morning?: MorningEntry;
+  allTags?: string[];
+  /** Priorité du matin (bloc épinglé ou ancienne priorité écrite), "" sans priorité */
+  priority: string;
+  kept: PriorityKept | null;
   onPriorityKept: (v: PriorityKept | null) => void;
 }) {
-  const priority = morning?.note.trim() ?? '';
-  const kept = morning?.priorityKept ?? null;
+  const c = useTheme();
+  const mood = entry?.mood ?? null;
+  const energy = entry?.energy ?? null;
   const details = [priority && kept != null ? KEPT_SUMMARY[kept] : '', entry?.text ?? ''].filter(Boolean);
   return (
-    <FoldingMoodCard day={day} label="Ce soir" mood={entry?.mood ?? null} energy={entry?.energy ?? null} details={details}>
+    <FoldingCard
+      day={day}
+      label="Ce soir"
+      filled={mood != null}
+      summary={
+        mood != null ? (
+          <>
+            <View style={[styles.dot, { backgroundColor: MoodColors[mood], alignSelf: 'center' }]} />
+            <Text style={[styles.summaryText, { color: c.text }]}>{MoodLabels[mood]}</Text>
+            {energy != null ? <Text style={[styles.summaryText, { color: c.textSecondary }]}>{`· énergie ${EnergyLabels[energy].toLowerCase()}`}</Text> : null}
+            <SummaryDetails details={details} />
+          </>
+        ) : null
+      }>
       {(footer) => (
         <JournalCard
           day={day}
           title="Ce soir"
           placeholder="Une note sur ta journée… #étiquettes"
           tags={tags}
+          allTags={allTags}
           entry={entry}
           onSave={onSave}
           header={priority ? <PriorityReview priority={priority} kept={kept} onChange={onPriorityKept} /> : null}
           footer={footer}
         />
       )}
-    </FoldingMoodCard>
+    </FoldingCard>
   );
 }
 
 const styles = StyleSheet.create({
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tagBox: { gap: 8 },
+  tagSearchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  tagSearch: { flex: 1, minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, fontSize: 15 },
+  energy: { gap: 8 },
+  energyHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
+  energyValue: { fontFamily: Display.semibold, fontSize: 15, fontVariant: ['tabular-nums'] },
+  energyRow: { flexDirection: 'row', alignItems: 'center' },
+  energyBody: { flex: 1, flexDirection: 'row', gap: 4, height: 52, borderWidth: 3, borderRadius: 14, padding: 4 },
+  energyCell: { flex: 1, borderRadius: 7 },
+  energyTip: { width: 6, height: 22, borderTopRightRadius: 3, borderBottomRightRadius: 3 },
+  energyMini: { width: 22, height: 10, borderWidth: 1.5, borderRadius: 3, padding: 1, alignSelf: 'center' },
+  legacy: { fontSize: 13, fontStyle: 'italic' },
+  prio: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12 },
+  star: { fontSize: 18, width: 20, textAlign: 'center' },
+  prioTitle: { flex: 1, fontSize: 15 },
+  prioTime: { fontSize: 12, fontVariant: ['tabular-nums'] },
   tag: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   tagText: { fontSize: 13, fontWeight: '500' },
   summary: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },

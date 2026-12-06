@@ -66,6 +66,9 @@ import {
   sleepMinutes,
   sortSlots,
   suggestTags,
+  topTags,
+  priorityId,
+  priorityText,
   voltState,
   type MorningItem,
   type NewBlock,
@@ -165,7 +168,11 @@ export default function TodayScreen() {
   const notes = data.notes[day] ?? [];
   const lyKey = sameDayLastYear(day);
   const lastYear = data.journal[lyKey];
-  const tags = suggestTags(data);
+  const tags = topTags(data, today);
+  const allTags = suggestTags(data);
+  const pinnedId = priorityId(data, day);
+  const priority = priorityText(data, day);
+  const morningDone = morningEntry?.energy != null || morningEntry?.mood != null;
 
   const morning = parseMorningSettings(settings);
   const steps = morning.enabled ? morningChecklist(data, day, morning) : [];
@@ -179,7 +186,7 @@ export default function TodayScreen() {
   const pinned = pin ? routine.find((i) => i.key === pin) : undefined;
   const activeStep = pinned ?? routine.find((i) => !i.done);
   const showCheckIn = isToday && !!activeStep && (volt.phase === 'routine' || !!pinned);
-  const checkInDone = steps.length ? steps.every((i) => i.done) : !!sleep && morningEntry?.mood != null;
+  const checkInDone = steps.length ? steps.every((i) => i.done) : !!sleep && morningDone;
 
   // Challenge terminé depuis moins de 14 jours, dont le bilan n'a pas encore été ouvert.
   const endedChallenges = isToday
@@ -250,6 +257,16 @@ export default function TodayScreen() {
       entry={morningEntry}
       questions={morning.questions}
       tags={tags}
+      allTags={allTags}
+      slots={slots.filter((s) => !s.skipped)}
+      pinnedId={pinnedId}
+      onNewTask={(title) => {
+        if (pinWhileTyping) setPin('journal');
+        void run(async () => {
+          const id = await addSlot(db, { date: day, title, start: '', end: '', habitId: null, kind: 'tache', untimed: true }, data);
+          await saveMorning(db, day, { prioritySlot: id });
+        });
+      }}
       startEditing={startEditing}
       onSave={(e) => {
         // Humeur choisie depuis le check-in : l'étape reste affichée pour répondre aux questions, jusqu'à « Terminé ».
@@ -311,10 +328,12 @@ export default function TodayScreen() {
   };
 
   const moodLabel = morningEntry?.mood != null ? MoodLabels[morningEntry.mood] : null;
+  // Énergie du matin ; avant déc. 2026, l'humeur du matin en tient lieu.
+  const energyText = morningEntry?.energy != null ? `Énergie ${morningEntry.energy + 1}/5` : moodLabel;
   const sleepText = sleep ? formatDuration(sleepMinutes(sleep.bed, sleep.wake)) : null;
   const checkInRow: FixedRow = {
     title: 'Check-in',
-    detail: checkInSummary(sleepText, moodLabel),
+    detail: checkInSummary(sleepText, energyText),
     done: checkInDone,
     open: !!open.checkin,
     onToggle: () => {
@@ -332,8 +351,9 @@ export default function TodayScreen() {
     ) : (
       <View style={[styles.facts, { borderColor: c.line }]}>
         <Fact label="Nuit" value={sleep ? `${sleep.bed} → ${sleep.wake} · ${sleepText}` : 'À noter'} />
-        <Fact label="Humeur" value={moodLabel ? `${moodLabel}${morningEntry?.energy != null ? ` · énergie ${EnergyLabels[morningEntry.energy].toLowerCase()}` : ''}` : 'À noter'} />
-        <Fact label="Priorité" value={morningEntry?.note.trim() || 'Pas écrite'} />
+        <Fact label="Énergie" value={morningEntry?.energy != null ? `${morningEntry.energy + 1}/5 · ${EnergyLabels[morningEntry.energy].toLowerCase()}` : 'À noter'} />
+        {moodLabel ? <Fact label="Humeur" value={moodLabel} /> : null}
+        <Fact label="Priorité" value={priority ? `${pinnedId ? '★ ' : ''}${priority}` : 'Pas choisie'} />
         <View style={{ alignItems: 'flex-start' }}>
           <TextButton label="Modifier" onPress={() => setCheckInEditing(true)} accessibilityLabel="Modifier le check-in" />
         </View>
@@ -354,8 +374,10 @@ export default function TodayScreen() {
         day={day}
         entry={evening}
         tags={tags}
+        allTags={allTags}
         onSave={(e) => run(() => saveJournal(db, day, e))}
-        morning={morningEntry}
+        priority={priority}
+        kept={morningEntry?.priorityKept ?? null}
         onPriorityKept={(v) => run(() => saveMorning(db, day, { priorityKept: v }))}
       />
     ),
@@ -465,6 +487,7 @@ export default function TodayScreen() {
                 onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
                 onOpen={(s) => setDetailId(s.id)}
                 onRemove={remove}
+                priorityId={pinnedId}
               />
             </View>
           ) : null}
@@ -474,7 +497,7 @@ export default function TodayScreen() {
         {untimed.length ? (
           <View style={styles.section}>
             <Text style={[styles.kicker, { color: c.textSecondary }]}>DANS LA JOURNÉE</Text>
-            <DayList slots={untimed} data={data} onToggle={(s) => run(() => setSlotDone(db, s, !s.done))} onOpen={(s) => setDetailId(s.id)} onRemove={remove} />
+            <DayList slots={untimed} data={data} onToggle={(s) => run(() => setSlotDone(db, s, !s.done))} onOpen={(s) => setDetailId(s.id)} onRemove={remove} priorityId={pinnedId} />
           </View>
         ) : null}
 
@@ -552,6 +575,8 @@ export default function TodayScreen() {
         onClose={() => setDetailId(null)}
         onSaveNote={(note) => detail && run(() => saveSlotNote(db, detail.id, note))}
         onRemove={(mode) => detail && remove(detail, mode)}
+        pinned={!!detail && detail.id === pinnedId}
+        onPin={detail && !detail.skipped ? (on) => run(() => saveMorning(db, day, { prioritySlot: on ? detail.id : null })) : undefined}
         onStartSession={() => {
           if (!detail) return;
           setDetailId(null);

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button, Chip, Field, Muted, Row, Sheet } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
@@ -16,8 +16,14 @@ export function SlotDetailSheet({
   onRemove,
   onEditRule,
   onStartSession,
+  pinned = false,
+  onPin,
 }: {
   slot: Slot | null;
+  /** Ce bloc est la priorité du jour */
+  pinned?: boolean;
+  /** Épingler (ou retirer) ce bloc comme priorité du jour */
+  onPin?: (on: boolean) => void;
   data: Data;
   onClose: () => void;
   onSaveNote: (note: string) => void;
@@ -61,6 +67,17 @@ export function SlotDetailSheet({
   return (
     <Sheet visible onClose={close} title={slot.title}>
       <Muted style={{ marginTop: -Spacing.two }}>{meta}</Muted>
+      {onPin ? (
+        <Pressable
+          onPress={() => onPin(!pinned)}
+          accessibilityRole="button"
+          accessibilityState={{ selected: pinned }}
+          aria-selected={pinned}
+          accessibilityLabel={pinned ? 'Retirer de la priorité du jour' : 'Épingler comme priorité du jour'}
+          style={({ pressed }) => [styles.pin, { borderColor: c.accent, backgroundColor: pinned ? c.accent : 'transparent' }, pressed && { opacity: 0.7 }]}>
+          <Text style={[styles.pinText, { color: pinned ? c.onAccent : c.accent }]}>{pinned ? '★ Priorité du jour' : '☆ Épingler comme priorité du jour'}</Text>
+        </Pressable>
+      ) : null}
       {program ? (
         <Button
           label={slot.done ? 'Voir la séance' : started ? 'Reprendre la séance' : 'Commencer la séance'}
@@ -151,6 +168,8 @@ export function AddHabitSheet({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  pin: { minHeight: 44, borderWidth: 1, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  pinText: { fontSize: 15, fontWeight: '600' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   repeatChip: { paddingHorizontal: 12 },
   habitRow: { borderWidth: 1, borderRadius: Radius.control + 2, padding: 10, gap: Spacing.two },
