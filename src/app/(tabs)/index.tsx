@@ -14,7 +14,7 @@ import { SleepCard } from '@/components/today/sleep-card';
 import { DayList, Timeline, type FixedRow, type RemoveMode } from '@/components/today/timeline';
 import { VoltCard } from '@/components/today/volt-card';
 import { Button, Card, IconButton, Muted, Screen, TextButton, type ScreenScroll } from '@/components/ui';
-import { BottomTabInset, Display, EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
+import { Display, EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
 import {
   addHabit,
   addMeasureType,
@@ -622,6 +622,7 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 6 },
   notesLine: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   fabSpace: { height: 48 },
-  fab: { position: 'absolute', right: Spacing.three, bottom: BottomTabInset + Spacing.three, minHeight: 48, paddingHorizontal: 20, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  // L'écran s'arrête déjà au-dessus de la barre d'onglets (Android, iPhone, web) : pas de marge en plus.
+  fab: { position: 'absolute', right: Spacing.three, bottom: Spacing.three, minHeight: 48, paddingHorizontal: 20, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   fabText: { fontSize: 15, fontWeight: '700' },
 });

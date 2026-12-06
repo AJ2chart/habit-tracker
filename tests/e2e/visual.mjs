@@ -458,6 +458,11 @@ async function timedPass(browser, slow) {
 
   // c) Notes rapides : ajouter, modifier, relire après rechargement.
   where.current = `interactions ${tag} · notes rapides`;
+  // Bouton flottant « + Note » : posé juste au-dessus de la barre d'onglets (vu trop haut sur le téléphone : marge comptée deux fois).
+  const fabBox = await page.getByRole('button', { name: 'Nouvelle note rapide' }).boundingBox();
+  const tabBox = await page.getByRole('link', { name: /Aujourd.hui/ }).first().boundingBox();
+  const gap = Math.round(tabBox.y - (fabBox.y + fabBox.height));
+  if (gap < 8 || gap > 32) report(where.current, 'bouton flottant mal placé', `« + Note » à ${gap} px de la barre d’onglets (8 à 32 px attendus)`);
   // Bouton flottant « + Note » : la feuille s'ouvre, clavier sur la nouvelle note.
   await page.getByRole('button', { name: 'Nouvelle note rapide' }).click();
   await page.waitForTimeout(600);
