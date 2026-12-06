@@ -461,13 +461,13 @@ async function timedPass(browser, slow) {
   // Bouton flottant « + Note » : la feuille s'ouvre, clavier sur la nouvelle note.
   await page.getByRole('button', { name: 'Nouvelle note rapide' }).click();
   await page.waitForTimeout(600);
-  if (!(await page.getByLabel('Nouvelle note').evaluate((e) => e === document.activeElement))) report(where.current, 'champ sans focus', '« + Note » n’a pas mis le curseur dans « Nouvelle note »');
-  await page.getByLabel('Nouvelle note').fill('Ressenti à chaud #test');
+  if (!(await page.getByLabel('Nouvelle note', { exact: true }).evaluate((e) => e === document.activeElement))) report(where.current, 'champ sans focus', '« + Note » n’a pas mis le curseur dans « Nouvelle note »');
+  await page.getByLabel('Nouvelle note', { exact: true }).fill('Ressenti à chaud #test');
   await page.getByRole('button', { name: 'Ajouter la note' }).click();
   await page.waitForTimeout(800);
   await page.getByText('Ressenti à chaud #test').click();
   await page.getByLabel(/^Modifier la note de /).fill('Ressenti modifié');
-  await page.getByLabel('Nouvelle note').click(); // quitte le champ : enregistre
+  await page.getByLabel('Nouvelle note', { exact: true }).click(); // quitte le champ : enregistre
   await page.waitForTimeout(1200);
   await page.reload();
   await waitReady(page);

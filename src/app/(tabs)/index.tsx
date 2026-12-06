@@ -13,7 +13,7 @@ import { AddHabitSheet, ManageHabitsSheet, SlotDetailSheet } from '@/components/
 import { SleepCard } from '@/components/today/sleep-card';
 import { DayList, Timeline, type FixedRow, type RemoveMode } from '@/components/today/timeline';
 import { VoltCard } from '@/components/today/volt-card';
-import { Button, IconButton, Muted, Screen, TextButton, type ScreenScroll } from '@/components/ui';
+import { Button, Card, IconButton, Muted, Screen, TextButton, type ScreenScroll } from '@/components/ui';
 import { BottomTabInset, Display, EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
 import {
   addHabit,
@@ -265,12 +265,14 @@ export default function TodayScreen() {
     if (item.key === 'journal') return morningCard(false, true);
     if (item.key === 'plan')
       return item.done ? (
-        <View style={styles.stepRow}>
-          <Muted style={styles.flex}>Planning validé ✓</Muted>
-          <TextButton label="Annuler" onPress={() => run(() => setPlanValidated(db, day, false))} accessibilityLabel="Annuler la validation du planning" />
-        </View>
+        <Card>
+          <View style={styles.stepRow}>
+            <Muted style={styles.flex}>Planning validé ✓</Muted>
+            <TextButton label="Annuler" onPress={() => run(() => setPlanValidated(db, day, false))} accessibilityLabel="Annuler la validation du planning" />
+          </View>
+        </Card>
       ) : (
-        <View style={styles.step}>
+        <Card>
           <Text style={[styles.stepTitle, { color: c.text }]}>Ton planning du jour</Text>
           <Muted>Jette un œil à la frise ci-dessous, ajuste si besoin, puis valide.</Muted>
           <Button
@@ -280,11 +282,11 @@ export default function TodayScreen() {
               void run(() => setPlanValidated(db, day, true));
             }}
           />
-        </View>
+        </Card>
       );
     const habitId = item.habitId!;
     return (
-      <View style={styles.step}>
+      <Card>
         <Text style={[styles.stepTitle, { color: c.text }]} numberOfLines={2}>
           {item.label}
         </Text>
@@ -304,7 +306,7 @@ export default function TodayScreen() {
             }}
           />
         )}
-      </View>
+      </Card>
     );
   };
 
@@ -608,7 +610,6 @@ const styles = StyleSheet.create({
   kicker: { fontSize: 11, fontWeight: '600', letterSpacing: 1.4 },
   validIcon: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   validMark: { fontSize: 12, lineHeight: 14, fontWeight: '800' },
-  step: { gap: Spacing.two },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 },
   stepTitle: { fontFamily: Display.semibold, fontSize: 17 },
   facts: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 8 },
