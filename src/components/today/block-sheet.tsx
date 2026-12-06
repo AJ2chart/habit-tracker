@@ -19,6 +19,7 @@ import {
   reminderLabel,
   repeatChoiceOf,
   REPEAT_CHOICES,
+  setsDoneForSlot,
   slotNote,
   toKey,
   type BlockKind,
@@ -253,7 +254,16 @@ export function BlockEditor({
       </View>
       {pinned ? <Text style={[styles.hint, { color: c.accent }]}>★ Priorité du jour</Text> : null}
 
-      {program && onStartSession ? <Button label={editing!.done ? 'Voir la séance' : 'Commencer la séance'} onPress={onStartSession} style={{ minHeight: 52 }} /> : null}
+      {program && onStartSession ? (
+        <View style={styles.group}>
+          <Muted>{`Programme : ${program.name}`}</Muted>
+          <Button
+            label={editing!.done ? 'Voir la séance' : setsDoneForSlot(program, data.measures[editing!.date] ?? [], editing!.id) > 0 ? 'Reprendre la séance' : 'Commencer la séance'}
+            onPress={onStartSession}
+            style={{ minHeight: 52 }}
+          />
+        </View>
+      ) : null}
 
       {/* Date · début → fin */}
       <View style={styles.group}>

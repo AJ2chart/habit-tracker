@@ -38,6 +38,9 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     const exists = await db.getFirstAsync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", t);
     if (exists) await db.runAsync(`DELETE FROM ${t}`);
   }
+  // Catégories de départ, comme après la migration v11 (une base neuve les a).
+  await db.runAsync(`INSERT INTO categories (id, name, color, position) VALUES
+    ('cat-travail', 'Travail', '#4F8EF7', 0), ('cat-sport', 'Sport', '#3DDC84', 1), ('cat-perso', 'Perso', '#B57BFF', 2), ('cat-tssr', 'TSSR', '#FF8A3D', 3)`);
   if (kind !== 'extreme') return;
 
   const today = toKey(new Date());
@@ -73,9 +76,13 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     const h = String(6 + i).padStart(2, '0');
     // Un type et un rappel sur certains créneaux : détail « Séance · rappel 1 h avant » dans le planning.
     const block = i % 5 === 2 ? { kind: 'seance' as const, reminderMin: 60 } : i % 5 === 4 ? { kind: 'rdv' as const, reminderMin: 10 } : {};
-    await addSlot(db, { date: today, start: `${h}:00`, end: `${h}:45`, title: i === 3 ? word : `Créneau ${i + 1} ${i % 2 ? 'avec un titre vraiment très long pour voir' : ''}`, habitId: i === 1 ? habits[1].id : null, ...block }, data);
+    // Catégories tour à tour (dont une au nom très long, archivée ensuite : sa couleur reste affichée).
+    const categoryId = [null, 'cat-travail', 'cat-sport', 'cat-perso', 'cat-tssr', 'cat-long'][i % 6];
+    await addSlot(db, { date: today, start: `${h}:00`, end: `${h}:45`, title: i === 3 ? word : `Créneau ${i + 1} ${i % 2 ? 'avec un titre vraiment très long pour voir' : ''}`, habitId: i === 1 ? habits[1].id : null, categoryId, ...block }, data);
   }
   await addRule(db, { title: `Règle ${word}`, start: '21:00', end: '22:00', habitId: null, type: 'weekdays', days: [], from: addDays(today, -30) });
+
+  await db.runAsync("INSERT INTO categories (id, name, color, position, archived) VALUES ('cat-long', ?, '#FF5C8A', 4, 1)", `Catégorie ${word}`);
 
   // Blocs « dans la journée » (sans heure), de chaque type, avec ou sans rappel.
   const kinds: BlockKind[] = ['routine', 'seance', 'rdv', 'tssr', 'tache'];
@@ -83,6 +90,8 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     const id = await addSlot(db, { date: today, start: '', end: '', habitId: null, untimed: true, kind: kinds[i], reminderMin: i % 2 ? 30 : null, title: i === 0 ? word : `Sans heure ${kinds[i]} ${i % 2 ? long : ''}` }, data);
     // Description cherchée par le contrôle visuel (libellé « Journée » dans la recherche).
     if (kinds[i] === 'rdv') await saveSlotNote(db, id, 'Clé à refaire chez le serrurier');
+    // Tâche reportée deux fois : « reportée ×2 » dans « À faire aujourd'hui ».
+    if (kinds[i] === 'tache') await db.runAsync('UPDATE slots SET carried = 2 WHERE id = ?', id);
   }
   // Règles liées au travail (dont une sans heure) ; jours off passés, vacances à venir.
   await addRule(db, { title: 'Travail au bureau', start: '09:00', end: '17:00', habitId: null, type: 'weekdays', days: [], from: addDays(today, -60), work: true, kind: 'tache', reminderMin: 15 });
@@ -98,7 +107,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     note: `${word} ${long.repeat(6)}#travail`,
     // Humeur du matin et priorité écrite : anciennes saisies (avant déc. 2026), affichées en lecture.
     // « gratitude » (question retirée) et « ancienne » (question supprimée) : réponses d'avant, en lecture.
-    answers: { obstacle: long.repeat(12), 'obstacle.parade': word, gratitude: word, q4: long.repeat(3), q5: 'Court', ancienne: 'Réponse à une question supprimée' },
+    answers: { wake: `Groggy, ${long}#fatigue #Mal-de-tête`, obstacle: long.repeat(12), 'obstacle.parade': word, gratitude: word, q4: long.repeat(3), q5: 'Court', ancienne: 'Réponse à une question supprimée' },
   });
 
   // Objectifs aux titres longs, un challenge.
@@ -152,7 +161,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
 
   // Bloc répété avec des mesures à noter (résumé « à noter : km · répétitions » dans sa feuille),
   // et bloc répété retiré « juste aujourd'hui » : il ne doit jamais apparaître aujourd'hui.
-  await addRule(db, { title: 'Séance du soir', start: '22:15', end: '23:00', habitId: null, type: 'daily', days: [], from: addDays(today, -7), kind: 'seance', reminderMin: 30, measureIds: [types[1], types[0]], programId: upper });
+  await addRule(db, { title: 'Séance du soir', start: '22:15', end: '23:00', habitId: null, type: 'daily', days: [], from: addDays(today, -7), kind: 'seance', reminderMin: 30, measureIds: [types[1], types[0]], programId: upper, categoryId: 'cat-sport', note: 'Gourde et serviette' });
   const skipped = await addRule(db, { title: 'Bloc retiré juste aujourd’hui', start: '12:30', end: '13:00', habitId: null, type: 'daily', days: [], from: addDays(today, -7) });
   data = await loadData(db);
   await ensureOccurrences(db, data, today);

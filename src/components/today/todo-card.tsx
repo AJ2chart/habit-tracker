@@ -58,7 +58,7 @@ export function TodoCard({
     if (!t) return;
     onAdd(t);
     setText('');
-    // Reste dans le champ pour enchaîner les ajouts.
+    // Reste dans le champ pour enchaîner les ajouts (le téléphone le garde déjà ; la version web le perd à Entrée).
     input.current?.focus();
   };
 
@@ -95,6 +95,8 @@ export function TodoCard({
         onChangeText={setText}
         onSubmitEditing={submit}
         submitBehavior="submit"
+        // Version web : elle ne connaît pas submitBehavior et quitte le champ à Entrée sans cette option.
+        blurOnSubmit={false}
         returnKeyType="done"
         placeholder="+ Ajouter une tâche"
         placeholderTextColor={c.textSecondary}

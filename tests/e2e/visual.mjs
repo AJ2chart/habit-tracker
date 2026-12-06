@@ -254,7 +254,7 @@ async function visualPass(browser, data) {
   await page.emulateMedia({ colorScheme: 'dark' });
   await gotoToday(page);
   await openFolds(page);
-  for (const name of ['Ajouter un bloc', 'Nouvelle habitude', 'Gérer les habitudes', 'Nouvelle note rapide']) {
+  for (const name of ['Ajouter un bloc', 'Nouvelle habitude', 'Gérer les habitudes', 'Nouvelle note rapide', 'Ajouter une note du jour']) {
     const btn = page.getByRole('button', { name }).first();
     if (!(await btn.count())) {
       // Base vide : aucune habitude, donc rien à gérer (bouton absent normalement).
@@ -265,8 +265,8 @@ async function visualPass(browser, data) {
     where.current = `${data} · petit · dark · feuille « ${name} »`;
     await btn.click();
     await page.waitForTimeout(600);
-    // Nouveau bloc : options dépliées, pour vérifier tout leur contenu.
-    if (name === 'Ajouter un bloc') await page.getByRole('button', { name: /^Options : / }).click();
+    // Nouveau bloc : « Plus d'options » déplié, pour vérifier tout son contenu.
+    if (name === 'Ajouter un bloc') await page.getByRole('button', { name: /^Plus d’options : / }).click();
     await page.waitForTimeout(300);
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/${data}-feuille-${name.replace(/\W+/g, '-')}.png` });
@@ -278,11 +278,17 @@ async function visualPass(browser, data) {
     // Écran Aujourd'hui : chaque partie et chaque texte qui n'apparaît que dans certains cas.
     where.current = `${data} · petit · dark · Aujourd'hui`;
     // Les lignes dépliables (check-in, journal du soir, il y a un an) ont été ouvertes par openFolds.
-    for (const text of ['PLANNING DU JOUR', 'DANS LA JOURNÉE', 'HABITUDES', 'CHECK-IN DU MATIN', 'Check-in', 'Journal du soir', 'Priorité', 'Modifier', 'réveil', 'coucher', 'Bonjour Maximilien-Alexandre', 'Séance · rappel 1 h avant', 'RDV · rappel 10 min avant', 'Il y a un an'])
+    for (const text of ['PLANNING DU JOUR', 'À FAIRE AUJOURD’HUI', 'HABITUDES', 'CHECK-IN DU MATIN', 'Check-in', 'Journal du soir', 'Priorité', 'Modifier', 'réveil', 'coucher', 'Bonjour Maximilien-Alexandre', 'Séance · rappel 1 h avant', 'RDV · rappel 10 min avant', 'Il y a un an', 'reportée ×2', 'habitude', 'Gourde et serviette'])
       if (!(await page.getByText(text, { exact: false }).count())) report(where.current, 'texte absent', `« ${text} » absent d'Aujourd'hui`);
+    // Lot 3 : ligne « maintenant » de la frise, couleurs de catégorie (archivée comprise), habitude avec heure marquée.
+    if (!(await page.getByLabel(/^Maintenant, \d\d:\d\d$/).count())) report(where.current, 'ligne maintenant absente', 'pas de ligne « maintenant » dans la frise d’aujourd’hui');
+    for (const cat of ['Travail', 'Sport', 'TSSR', 'Catégorie Anticonstitutionnellementpasdutoutraisonnable'])
+      if (!(await page.getByLabel(`Catégorie ${cat}`, { exact: true }).count())) report(where.current, 'catégorie absente', `pastille « ${cat} » absente du planning`);
+    if (!(await page.getByRole('button', { name: 'Nouvelle note rapide', exact: true }).count()))
+      report(where.current, 'bouton absent', '« + Note » absent de l’en-tête');
     // Aperçu des notes : les 3 dernières, puis « + 9 autres notes » (12 notes ce jour-là).
     if ((await page.getByRole('button', { name: /^Note de \d\d:\d\d : / }).count()) !== 3) report(where.current, 'aperçu des notes', `${await page.getByRole('button', { name: /^Note de \d\d:\d\d : / }).count()} note(s) dans l’aperçu (3 attendues)`);
-    for (const text of ['NOTES', '+ 9 autres notes', 'Tout voir'])
+    for (const text of ['NOTES DU JOUR', '+ 9 autres notes', 'Tout voir'])
       if (!(await page.getByText(text, { exact: true }).count())) report(where.current, 'texte absent', `« ${text} » absent de l’aperçu des notes`);
     if (await page.getByText('VOLT · ROUTINE').count()) report(where.current, 'Volt affiché', 'Volt affiché alors que le check-in du matin n’est pas fait');
     // Champs d'heure de la nuit (check-in) : l'heure tient entière entre − et + au petit écran (vu coupée : « 23:1 »).
@@ -304,11 +310,20 @@ async function visualPass(browser, data) {
     // Carte du matin en modification : énergie, priorité, questions mises à jour, anciennes saisies en lecture.
     where.current = `${data} · petit · dark · matin en modification`;
     await openCheckInEdit(page);
-    for (const text of ['Mon énergie', '4/5 · Bonne', 'Humeur notée ce matin : bien', 'Écrit ce matin :', 'Ma priorité du jour', 'Ce qui pourrait faire dérailler ma journée', 'Ma parade', 'Ce qui me motive aujourd’hui', 'Une chose pour laquelle je suis reconnaissant', 'Autre question', 'Réponse à une question supprimée', '+ Nouvelle tâche', 'Tous les tags'])
+    for (const text of ['Mon énergie', '4/5 · Bonne', 'Humeur notée ce matin : bien', 'Écrit ce matin :', 'Ressenti au réveil', 'Ma priorité du jour', 'Ce qui pourrait faire dérailler ma journée', 'Ma parade', 'Ce qui me motive aujourd’hui', 'Une chose pour laquelle je suis reconnaissant', 'Autre question', 'Réponse à une question supprimée', '+ Nouvelle tâche', 'Tous les tags'])
       if (!(await page.getByText(text, { exact: false }).count())) report(where.current, 'texte absent', `« ${text} » absent du matin`);
     if (!(await page.getByText(/^\+ \d+ autres$/).count())) report(where.current, 'texte absent', '« + N autres » blocs absent de la priorité (beaucoup de blocs)');
     if (await page.getByText('Ce qui pourrait me freiner', { exact: true }).count()) report(where.current, 'ancien libellé', '« Ce qui pourrait me freiner » encore affiché');
     if ((await page.getByLabel('Ma parade', { exact: true }).inputValue()) === '') report(where.current, 'parade absente', 'la parade enregistrée n’est pas affichée');
+    // Ordre fixe : énergie, ressenti au réveil, priorité, dérailler, parade, motivation.
+    const order = await page.evaluate(() => {
+      const labels = ['Mon énergie', 'Ressenti au réveil', 'Ma priorité du jour', 'Ce qui pourrait faire dérailler ma journée', 'Ma parade', 'Ce qui me motive aujourd’hui'];
+      const all = [...document.querySelectorAll('div')].filter((e) => e.childElementCount === 0);
+      return labels.map((l) => all.findIndex((e) => e.textContent === l));
+    });
+    if (order.some((x) => x < 0) || order.some((x, i) => i && x < order[i - 1])) report(where.current, 'ordre du matin', `positions lues : ${order.join(', ')}`);
+    // Les tags du matin vont sur « Ressenti au réveil » (le premier sélecteur de tags suit ce champ).
+    if (!(await page.getByLabel('Ressenti au réveil', { exact: true }).inputValue()).includes('#Mal-de-tête')) report(where.current, 'ressenti absent', 'le ressenti enregistré n’est pas affiché');
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/${data}-matin-modification.png` });
     await page.getByRole('button', { name: 'Fermer la modification du check-in' }).click();
@@ -316,34 +331,64 @@ async function visualPass(browser, data) {
     for (const text of ['Énergie', 'Humeur'])
       if (!(await page.getByText(text, { exact: true }).count())) report(`${data} · petit · dark · check-in déplié`, 'texte absent', `« ${text} » absent du check-in déplié`);
 
-    // Bloc répété avec des mesures à noter : sa feuille de modification les résume.
-    where.current = `${data} · petit · dark · feuille « Modifier le bloc »`;
+    // Bloc répété avec des mesures à noter : l'éditeur s'ouvre au toucher, avec tout son contenu.
+    where.current = `${data} · petit · dark · éditeur « Séance du soir »`;
     await page.getByRole('button', { name: /^Séance du soir, / }).click();
-    await page.getByRole('button', { name: 'Modifier le bloc répété' }).click();
-    await page.waitForTimeout(900);
-    const summary = 'Options : Tous les jours · rappel 30 min avant · à noter : km · répétitions';
-    if (!(await page.getByRole('button', { name: summary, exact: true }).count())) report(where.current, 'résumé des options', `« ${summary} » absent`);
-    await page.getByRole('button', { name: /^Options : / }).click();
+    await page.getByLabel('Titre du bloc').waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(600);
+    const summary = 'Plus d’options : Séance · 2 à noter';
+    if (!(await page.getByRole('button', { name: summary, exact: true }).count())) report(where.current, 'résumé des options', `« ${summary} » absent, lu « ${await page.getByRole('button', { name: /^Plus d’options : / }).getAttribute('aria-label')} »`);
+    for (const [name, what] of [['Répétition : Chaque jour', 'répétition'], ['Rappel : 30 min', 'rappel'], ['Catégorie : Sport', 'catégorie']])
+      if (!(await page.getByRole('button', { name, exact: true }).and(page.locator('[aria-selected="true"]')).count())) report(where.current, 'choix non repris', `${what} : « ${name} » pas sélectionné`);
+    if ((await page.getByLabel('Description', { exact: true }).inputValue()) !== 'Gourde et serviette') report(where.current, 'description non reprise', 'la description de la répétition n’est pas affichée');
+    // La catégorie archivée n'est plus proposée.
+    if (await page.getByRole('button', { name: /^Catégorie : Catégorie / }).count()) report(where.current, 'catégorie archivée proposée', 'une catégorie archivée est proposée');
+    await page.getByRole('button', { name: /^Plus d’options : / }).click();
     await page.waitForTimeout(300);
     await check(page, where.current);
-    await page.screenshot({ path: `${OUT}/${data}-feuille-modifier-bloc.png` });
+    await page.screenshot({ path: `${OUT}/${data}-editeur-bloc-repete.png` });
+    // Enregistrer une occurrence répétée demande « cette occurrence » ou « toutes ».
+    await page.getByRole('button', { name: 'Enregistrer les modifications' }).click();
+    await page.waitForTimeout(300);
+    for (const t of ['Cette occurrence', 'Toutes les suivantes'])
+      if (!(await page.getByRole('button', { name: t }).count())) report(where.current, 'choix absent', `« ${t} » non proposé à l’enregistrement d’un bloc répété`);
+    await check(page, `${where.current} · cette occurrence ou toutes`);
+    // Supprimer : choix et confirmation.
     await page.keyboard.press('Escape');
     await gotoToday(page);
 
-    // Bloc « dans la journée » (sans heure) : sa fiche affiche « Dans la journée », jamais une heure vide.
-    where.current = `${data} · petit · dark · feuille « bloc sans heure »`;
-    const untimed = page.getByRole('button', { name: /, dans la journée\. Ouvrir$/ });
-    if ((await untimed.count()) < 5) report(where.current, 'blocs sans heure absents', `${await untimed.count()} bloc(s) sans heure dans le planning (5 attendus)`);
+    // Tâche « à faire » (sans heure) : l'éditeur l'ouvre en « Toute la journée », sans heure vide.
+    where.current = `${data} · petit · dark · éditeur « tâche sans heure »`;
+    const untimed = page.getByRole('button', { name: /, à faire aujourd’hui\. Ouvrir$/ });
+    if ((await untimed.count()) < 5) report(where.current, 'tâches absentes', `${await untimed.count()} tâche(s) dans « À faire » (au moins 5 attendues)`);
     if (await untimed.count()) {
       await untimed.first().click();
-      await page.waitForTimeout(600);
-      if (!(await page.getByText(/Dans la journée/).count())) report(where.current, 'texte absent', '« Dans la journée » absent de la fiche du bloc sans heure');
-      if (await page.getByText(/ · –( · |$)/).count()) report(where.current, 'heure vide', 'la fiche affiche une heure vide « – »');
-      if (!(await page.getByText('☆ Épingler comme priorité du jour').count())) report(where.current, 'texte absent', '« ☆ Épingler comme priorité du jour » absent de la fiche du bloc');
+      await page.getByLabel('Titre du bloc').waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(500);
+      if (!(await page.getByRole('switch', { name: 'Toute la journée', checked: true }).count())) report(where.current, 'toute la journée', '« Toute la journée » n’est pas activé pour une tâche sans heure');
+      if (await page.getByRole('button', { name: /^Début : / }).count()) report(where.current, 'heure affichée', 'une heure est proposée pour une tâche « toute la journée »');
+      if (!(await page.getByRole('button', { name: 'Épingler comme priorité du jour' }).count())) report(where.current, 'étoile absente', '« Épingler comme priorité du jour » absent de l’éditeur');
+      await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
+      await page.waitForTimeout(300);
+      if (!(await page.getByRole('button', { name: 'Oui, supprimer' }).count())) report(where.current, 'confirmation absente', 'supprimer un bloc ne demande pas de confirmation');
       await check(page, where.current);
-      await page.screenshot({ path: `${OUT}/${data}-feuille-bloc-sans-heure.png` });
+      await page.screenshot({ path: `${OUT}/${data}-editeur-tache.png` });
+      await page.getByRole('button', { name: 'Annuler', exact: true }).click();
       await page.keyboard.press('Escape');
+      await gotoToday(page);
     }
+
+    // Réglages : catégories (renommer, couleur), la catégorie archivée n'y est plus.
+    where.current = `${data} · petit · dark · Réglages catégories`;
+    await page.goto(`${BASE}/reglages`);
+    await page.getByRole('button', { name: 'Modifier la catégorie Travail' }).waitFor({ timeout: 60_000 });
+    if (await page.getByRole('button', { name: /^Modifier la catégorie Catégorie / }).count()) report(where.current, 'catégorie archivée', 'la catégorie archivée est listée dans Réglages');
+    await page.getByRole('button', { name: 'Modifier la catégorie Travail' }).click();
+    await page.waitForTimeout(400);
+    if (!(await page.getByLabel('Nom de la catégorie').count()) || !(await page.getByRole('button', { name: 'Couleur #4F8EF7' }).and(page.locator('[aria-selected="true"]')).count())) report(where.current, 'éditeur de catégorie', 'nom ou couleur actuelle absents');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/${data}-reglages-categories.png` });
+
     // Recherche : la description d'un bloc sans heure est étiquetée « Journée », pas par une heure vide.
     where.current = `${data} · petit · dark · recherche bloc sans heure`;
     await page.goto(`${BASE}/journal`);
@@ -456,12 +501,15 @@ async function timedPass(browser, slow) {
   const g = await grow.evaluate((e) => ({ h: e.clientHeight, sh: e.scrollHeight }));
   if (g.h <= h0 || g.sh > g.h + 2) report(where.current, 'champ qui ne grandit pas', `hauteur ${h0} → ${g.h}, contenu ${g.sh}`);
   await grow.fill('Les réunions');
-  // Tag : recherche, puis création d'un tag absent ; il s'ajoute à « dérailler ».
+  // Tag : recherche, puis création d'un tag absent (tiret, accent, majuscules) ; il s'ajoute à « Ressenti au réveil ».
+  const wake = page.getByLabel('Ressenti au réveil', { exact: true });
+  await wake.fill('Groggy');
   const tagSearch = page.getByLabel('Chercher ou créer un tag').first();
-  await tagSearch.fill('Zz éclair');
+  await tagSearch.fill('Zz Éclair');
   await page.getByRole('button', { name: 'Créer l\'étiquette zz-éclair' }).click();
   await page.waitForTimeout(300);
-  if (!(await grow.inputValue()).includes('#zz-éclair')) report(where.current, 'tag non ajouté', `« dérailler » : « ${await grow.inputValue()} »`);
+  if ((await wake.inputValue()) !== 'Groggy #zz-éclair') report(where.current, 'tag non ajouté', `« Ressenti au réveil » : « ${await wake.inputValue()} »`);
+  if ((await grow.inputValue()).includes('#')) report(where.current, 'tag mal placé', `le tag est allé sur « dérailler » : « ${await grow.inputValue()} »`);
   if (await tagSearch.inputValue()) report(where.current, 'recherche non vidée', 'le champ de recherche garde le texte après avoir créé le tag');
   // Feuille « Tous les tags » : la liste complète, le tag créé en tête (sélectionné).
   await page.getByRole('button', { name: 'Tous les tags' }).first().click();
@@ -489,9 +537,12 @@ async function timedPass(browser, slow) {
   if (!(await page.getByText('★ Priorité éclair', { exact: false }).count())) report(where.current, 'priorité perdue', '« ★ Priorité éclair » absent du check-in après rechargement');
   if (!(await page.getByText(/^Check-in : nuit à noter · énergie 4\/5$/).count()) && !(await page.getByRole('button', { name: 'Check-in : nuit à noter · énergie 4/5' }).count()))
     report(where.current, 'résumé du check-in', '« nuit à noter · énergie 4/5 » absent de la ligne Check-in');
-  if (!(await page.getByRole('button', { name: 'Priorité éclair, dans la journée, priorité du jour. Ouvrir' }).count())) report(where.current, 'étoile absente', 'la tâche prioritaire n’est pas marquée dans le planning');
+  if (!(await page.getByRole('button', { name: 'Priorité éclair, à faire aujourd’hui, priorité du jour. Ouvrir' }).count())) report(where.current, 'étoile absente', 'la tâche prioritaire n’est pas marquée dans « À faire »');
+  // Priorité en tête du planning.
+  if (!(await page.getByRole('button', { name: 'Priorité du jour : Priorité éclair. Ouvrir' }).count()) || !(await page.getByText('PRIORITÉ DU JOUR', { exact: true }).count()))
+    report(where.current, 'priorité absente', 'la priorité n’est pas affichée en tête du planning');
   await openCheckInEdit(page);
-  for (const [label, want] of [['Ce qui me motive aujourd’hui', 'Réponse éclair'], ['Ma parade', 'Parade éclair'], ['Ce qui pourrait faire dérailler ma journée', 'Les réunions #zz-éclair']])
+  for (const [label, want] of [['Ce qui me motive aujourd’hui', 'Réponse éclair'], ['Ma parade', 'Parade éclair'], ['Ce qui pourrait faire dérailler ma journée', 'Les réunions'], ['Ressenti au réveil', 'Groggy #zz-éclair']])
     if ((await page.getByLabel(label, { exact: true }).inputValue()) !== want) report(where.current, 'réponse perdue', `« ${label} » : « ${await page.getByLabel(label, { exact: true }).inputValue()} » au lieu de « ${want} »`);
   await page.getByRole('button', { name: 'Terminé' }).first().click();
 
@@ -549,13 +600,17 @@ async function timedPass(browser, slow) {
 
   // b4) Fiche de la tâche prioritaire : épinglée ; la retirer du planning retire aussi la priorité.
   where.current = `interactions ${tag} · priorité retirée`;
-  await page.getByRole('button', { name: 'Priorité éclair, dans la journée, priorité du jour. Ouvrir' }).click();
+  // Le bandeau de priorité ouvre l'éditeur de la tâche.
+  await page.getByRole('button', { name: 'Priorité du jour : Priorité éclair. Ouvrir' }).click();
+  await page.getByLabel('Titre du bloc').waitFor({ timeout: 30_000 });
   await page.waitForTimeout(500);
-  if (!(await page.getByRole('button', { name: 'Retirer de la priorité du jour' }).count())) report(where.current, 'fiche sans priorité', '« ★ Priorité du jour » absent de la fiche de la tâche épinglée');
-  await check(page, `${where.current} · fiche`);
-  await page.getByRole('button', { name: 'Retirer du planning' }).click();
+  if (!(await page.getByRole('button', { name: 'Retirer de la priorité du jour' }).count())) report(where.current, 'éditeur sans priorité', '« ★ Priorité du jour » absent de l’éditeur de la tâche épinglée');
+  await check(page, `${where.current} · éditeur`);
+  await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await page.getByRole('button', { name: 'Oui, supprimer' }).click();
   await page.waitForTimeout(1000);
-  if (await page.getByText('Priorité éclair').count()) report(where.current, 'tâche toujours là', '« Priorité éclair » encore affichée après « Retirer du planning »');
+  if (await page.getByText('Priorité éclair').count()) report(where.current, 'tâche toujours là', '« Priorité éclair » encore affichée après « Supprimer »');
+  if (await page.getByText('PRIORITÉ DU JOUR', { exact: true }).count()) report(where.current, 'priorité restée', 'le bandeau de priorité reste après suppression de la tâche');
   await openFold(page, 'Check-in');
   const closeEdit = page.getByRole('button', { name: 'Fermer la modification du check-in' });
   if (await closeEdit.count()) await closeEdit.click();
@@ -564,12 +619,23 @@ async function timedPass(browser, slow) {
 
   // c) Notes rapides : ajouter, modifier, relire après rechargement.
   where.current = `interactions ${tag} · notes rapides`;
-  // Bouton flottant « + Note » : posé juste au-dessus de la barre d'onglets (vu trop haut sur le téléphone : marge comptée deux fois).
-  const fabBox = await page.getByRole('button', { name: 'Nouvelle note rapide' }).boundingBox();
-  const tabBox = await page.getByRole('link', { name: /Aujourd.hui/ }).first().boundingBox();
-  const gap = Math.round(tabBox.y - (fabBox.y + fabBox.height));
-  if (gap < 8 || gap > 32) report(where.current, 'bouton flottant mal placé', `« + Note » à ${gap} px de la barre d’onglets (8 à 32 px attendus)`);
-  // Bouton flottant « + Note » : la feuille s'ouvre, clavier sur la nouvelle note.
+  // « + Note » dans l'en-tête (plus de bouton flottant qui recouvrait le bouton jaune du check-in) : en haut, sans rien chevaucher.
+  // Remonte l'écran tout en haut (le défilement est celui du panneau d'Aujourd'hui, pas de la fenêtre).
+  await page.getByRole('button', { name: 'Nouvelle note rapide' }).evaluate((btn) => {
+    for (let p = btn.parentElement; p; p = p.parentElement) if (p.scrollHeight > p.clientHeight + 1) p.scrollTop = 0;
+  });
+  await page.waitForTimeout(400);
+  const noteBox = await page.getByRole('button', { name: 'Nouvelle note rapide' }).boundingBox();
+  if (!noteBox || noteBox.y > 120) report(where.current, '+ Note mal placé', `« + Note » à ${noteBox ? Math.round(noteBox.y) : '?'} px du haut (en-tête attendu)`);
+  const overlap = await page.getByRole('button', { name: 'Nouvelle note rapide' }).evaluate((btn) => {
+    const r = btn.getBoundingClientRect();
+    // Ligne médiane (les coins arrondis ne comptent pas comme le bouton pour le navigateur).
+    const my = (r.top + r.bottom) / 2;
+    const pts = [[r.left + r.height / 2, my], [(r.left + r.right) / 2, my], [r.right - r.height / 2, my], [(r.left + r.right) / 2, r.top + 3], [(r.left + r.right) / 2, r.bottom - 3]];
+    return pts.filter(([x, y]) => !btn.contains(document.elementFromPoint(x, y))).length;
+  });
+  if (overlap) report(where.current, 'chevauchement', `« + Note » recouvert en ${overlap} point(s)`);
+  // « + Note » : la feuille s'ouvre, clavier sur la nouvelle note.
   await page.getByRole('button', { name: 'Nouvelle note rapide' }).click();
   await page.waitForTimeout(600);
   if (!(await page.getByLabel('Nouvelle note', { exact: true }).evaluate((e) => e === document.activeElement))) report(where.current, 'champ sans focus', '« + Note » n’a pas mis le curseur dans « Nouvelle note »');
@@ -638,46 +704,51 @@ async function timedPass(browser, slow) {
     if (!(await page.getByText(text).count())) report(where.current, 'texte absent', `${what} : « ${text} » absent`);
   };
   const options = async (summary) => {
-    if (!(await page.getByRole('button', { name: `Options : ${summary}`, exact: true }).count()))
-      report(where.current, 'résumé des options', `« ${summary} » attendu, lu « ${await page.getByRole('button', { name: /^Options : / }).getAttribute('aria-label')} »`);
+    if (!(await page.getByRole('button', { name: `Plus d’options : ${summary}`, exact: true }).count()))
+      report(where.current, 'résumé des options', `« ${summary} » attendu, lu « ${await page.getByRole('button', { name: /^Plus d’options : / }).getAttribute('aria-label')} »`);
   };
   await expectText('Rien de prévu pour l’instant.', 'Volt sans bloc');
   await expectText('Rien de prévu. Ajoute un bloc, avec ou sans heure.', 'planning vide');
   await page.getByRole('button', { name: 'Ajouter : Ajouter un bloc' }).click(); // le bouton de Volt
-  const blockName = page.getByLabel('Nom du bloc');
+  const blockName = page.getByLabel('Titre du bloc');
   await blockName.waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(400);
+  // Titre en grand, clavier dessus à la création.
+  if (!(await blockName.evaluate((e) => e === document.activeElement))) report(where.current, 'titre sans focus', 'le titre d’un nouveau bloc n’a pas le curseur');
   await blockName.fill('Tâche éclair');
-  await page.getByRole('button', { name: 'Dans la journée', exact: true }).click();
-  await options('Une fois');
-  await page.getByRole('button', { name: 'Ajouter au planning' }).click();
+  await page.getByRole('switch', { name: 'Toute la journée' }).click();
+  await options('Tâche');
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await page.waitForTimeout(1200);
   await expectText('Rien à heure fixe.', 'planning sans bloc à heure fixe');
   const charge = async (n, what) => {
     if (!(await page.getByLabel(`Charge ${n} %`, { exact: true }).count())) report(where.current, 'charge de Volt', `${what} : « ${n} % » attendu`);
   };
   await charge(0, 'Volt avec un bloc');
-  await expectText('DANS LA JOURNÉE', 'Volt avec un bloc sans heure');
-  const task = page.getByRole('button', { name: /^Tâche éclair, dans la journée\. Ouvrir$/ });
-  if (!(await task.count())) report(where.current, 'bloc absent', '« Tâche éclair » absent de « Dans la journée »');
+  await expectText('À FAIRE AUJOURD’HUI', 'Volt avec un bloc sans heure');
+  const task = page.getByRole('button', { name: /^Tâche éclair, à faire aujourd’hui\. Ouvrir$/ });
+  if (!(await task.count())) report(where.current, 'bloc absent', '« Tâche éclair » absent de « À faire aujourd’hui »');
 
   // Bloc répété : type RDV (rappel 30 min par défaut), lié au travail, mesure créée dans la feuille.
   await page.getByRole('button', { name: 'Ajouter un bloc' }).click();
   await blockName.waitFor({ timeout: 30_000 });
   await blockName.fill('Rdv éclair');
-  await page.getByRole('button', { name: 'RDV', exact: true }).click();
-  await options('Une fois · rappel 30 min avant');
-  await page.getByRole('button', { name: /^Options : / }).click();
-  await page.getByRole('button', { name: 'Tous les jours', exact: true }).click();
+  await page.getByRole('button', { name: /^Plus d’options : / }).click();
+  await page.getByRole('button', { name: 'Type : RDV', exact: true }).click();
+  if ((await page.getByRole('button', { name: 'Rappel : 30 min', exact: true }).getAttribute('aria-selected')) !== 'true')
+    report(where.current, 'rappel par défaut', 'type RDV : le rappel 30 min n’est pas proposé par défaut');
+  await page.getByRole('button', { name: 'Répétition : Chaque jour', exact: true }).click();
+  await page.getByRole('button', { name: 'Catégorie : Travail', exact: true }).click();
   await page.getByRole('checkbox', { name: /Lié au travail/ }).click();
   await page.getByRole('button', { name: 'Créer une mesure' }).click();
   await page.getByLabel('Nom de la mesure').fill('Distance');
   await page.getByLabel('Unité de la mesure').fill('km');
   await page.getByRole('button', { name: 'Créer la mesure' }).click();
   await page.waitForTimeout(1000);
-  const full = 'Tous les jours · rappel 30 min avant · lié au travail · à noter : km';
+  const full = 'RDV · lié au travail · 1 à noter';
   await options(full);
   await check(page, `${where.current} · feuille Nouveau bloc`);
-  await page.getByRole('button', { name: 'Ajouter au planning' }).click();
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await page.waitForTimeout(1500);
   const rdv = page.getByRole('button', { name: /^Rdv éclair, \d\d:\d\d à \d\d:\d\d\. Ouvrir$/ });
   if (!(await rdv.count())) report(where.current, 'bloc absent', '« Rdv éclair » absent du planning');
@@ -710,6 +781,7 @@ async function timedPass(browser, slow) {
   await page.waitForTimeout(1000);
   await charge(100, 'Volt avec l’habitude cochée');
   await expectText('1/1', 'compteur des habitudes cochées');
+  if (!(await page.getByLabel('habitude', { exact: true }).count())) report(where.current, 'marque habitude', 'l’habitude de « À faire » n’a pas la marque « habitude »');
 
   // Bloc répété : « Juste aujourd'hui », puis le lendemain « Ne plus répéter ».
   await swipeLeft(page, rdv);
@@ -725,14 +797,22 @@ async function timedPass(browser, slow) {
   await page.waitForTimeout(1200);
   if (!(await rdv.count())) report(where.current, 'répétition perdue', '« Juste aujourd’hui » a aussi retiré le bloc du lendemain');
   else {
-    // Fiche du bloc, puis feuille de modification pré-remplie.
+    // Éditeur pré-rempli ; une description propre à « cette occurrence » ne touche pas les autres jours.
     await rdv.click();
-    await page.getByRole('button', { name: 'Modifier le bloc répété' }).click();
-    await page.waitForTimeout(900);
+    await blockName.waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(600);
     await options(full);
-    await check(page, `${where.current} · feuille Modifier le bloc`);
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(800);
+    await check(page, `${where.current} · éditeur bloc répété`);
+    await page.getByLabel('Description', { exact: true }).fill('Juste ce jour-là');
+    await page.getByRole('button', { name: 'Enregistrer les modifications' }).click();
+    await page.getByRole('button', { name: 'Cette occurrence' }).click();
+    await page.waitForTimeout(1200);
+    await expectText(/Juste ce jour-là/, 'description de cette occurrence');
+    await page.getByRole('button', { name: 'Jour suivant' }).click();
+    await page.waitForTimeout(1200);
+    if (await page.getByText(/Juste ce jour-là/).count()) report(where.current, 'occurrence', '« cette occurrence » a changé aussi le jour suivant');
+    await page.getByRole('button', { name: 'Jour précédent' }).click();
+    await page.waitForTimeout(1200);
     await swipeLeft(page, rdv);
     await page.getByRole('button', { name: 'Ne plus répéter : Rdv éclair' }).click();
     await page.waitForTimeout(1000);
@@ -743,6 +823,52 @@ async function timedPass(browser, slow) {
   }
   await page.getByRole('button', { name: "Revenir à aujourd'hui" }).click();
   await page.waitForTimeout(800);
+
+  // e2) À faire : ajout rapide (Entrée ajoute et reste dans le champ), appui long « Planifier », dupliquer.
+  where.current = `interactions ${tag} · à faire et planifier`;
+  const quick = page.getByLabel('Ajouter une tâche', { exact: true });
+  await quick.click();
+  await quick.fill('Tâche rapide 1');
+  await quick.press('Enter');
+  await page.waitForTimeout(900);
+  if (!(await quick.evaluate((e) => e === document.activeElement))) report(where.current, 'champ quitté', 'Entrée a fait quitter le champ d’ajout rapide');
+  if (await quick.inputValue()) report(where.current, 'champ non vidé', `« ${await quick.inputValue()} » reste dans le champ après Entrée`);
+  await quick.fill('Tâche rapide 2');
+  await quick.press('Enter');
+  await page.waitForTimeout(1200);
+  for (const n of [1, 2])
+    if (!(await page.getByRole('button', { name: `Tâche rapide ${n}, à faire aujourd’hui. Ouvrir` }).count())) report(where.current, 'tâche absente', `« Tâche rapide ${n} » absente de « À faire »`);
+  await check(page, `${where.current} · ajout rapide`);
+  // Appui long : le menu « Planifier » apparaît, et le relâcher n'ouvre pas l'éditeur.
+  const t1 = page.getByRole('button', { name: 'Tâche rapide 1, à faire aujourd’hui. Ouvrir' });
+  const b1 = await t1.boundingBox();
+  await page.mouse.move(b1.x + 40, b1.y + b1.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(900);
+  await page.mouse.up();
+  await page.waitForTimeout(600);
+  if (await blockName.count()) report(where.current, 'éditeur ouvert au relâcher', 'l’appui long a aussi ouvert l’éditeur');
+  const plan = page.getByRole('button', { name: 'Planifier', exact: true });
+  if (!(await plan.count())) report(where.current, 'menu absent', '« Planifier » absent après un appui long');
+  else {
+    await check(page, `${where.current} · menu appui long`);
+    await plan.click();
+    await blockName.waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(500);
+    if (await page.getByRole('switch', { name: 'Toute la journée', checked: true }).count()) report(where.current, 'planifier sans heure', '« Planifier » ouvre l’éditeur sans heure');
+    await page.getByRole('button', { name: 'Enregistrer les modifications' }).click();
+    await page.waitForTimeout(1200);
+    if (!(await page.getByRole('button', { name: /^Tâche rapide 1, \d\d:\d\d à \d\d:\d\d\. Ouvrir$/ }).count())) report(where.current, 'tâche non planifiée', '« Tâche rapide 1 » n’est pas devenue un bloc à une heure');
+  }
+  // Dupliquer : la copie s'ouvre dans l'éditeur, puis existe en double.
+  await page.getByRole('button', { name: 'Tâche rapide 2, à faire aujourd’hui. Ouvrir' }).click();
+  await blockName.waitFor({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Dupliquer', exact: true }).click();
+  await page.waitForTimeout(1500);
+  if ((await blockName.count()) && (await blockName.inputValue()) !== 'Tâche rapide 2') report(where.current, 'copie non ouverte', 'la copie ne s’ouvre pas dans l’éditeur');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(800);
+  if ((await page.getByRole('button', { name: 'Tâche rapide 2, à faire aujourd’hui. Ouvrir' }).count()) !== 2) report(where.current, 'copie absente', '« Dupliquer » n’a pas créé de copie');
 
   // f) À 21:30, journal pas écrit : Volt passe sur « Journal du soir » ; « Écrire maintenant » déplie le journal.
   where.current = `interactions ${tag} · journal du soir à 21:30`;
@@ -838,7 +964,7 @@ async function sessionPass(browser) {
   const skip = page.getByRole('button', { name: 'Passer le repos' });
   const openBlock = async (title, button) => {
     await gotoToday(page);
-    await page.getByRole('button', { name: new RegExp(`^${title}, dans la journée\\. Ouvrir$`) }).click();
+    await page.getByRole('button', { name: new RegExp(`^${title}, à faire aujourd’hui\\. Ouvrir$`) }).click();
     await page.getByRole('button', { name: button }).waitFor({ timeout: 30_000 });
   };
 
@@ -972,9 +1098,10 @@ async function sessionPass(browser) {
   where.current = 'Séance · Nouveau bloc';
   await gotoToday(page);
   await page.getByRole('button', { name: 'Ajouter un bloc', exact: true }).click();
-  await page.getByRole('button', { name: 'Séance', exact: true }).click();
+  await page.getByRole('button', { name: /^Plus d’options : / }).click();
+  await page.getByRole('button', { name: 'Type : Séance', exact: true }).click();
   await page.waitForTimeout(400);
-  await has('PROGRAMME', 'dans Nouveau bloc (type Séance)');
+  await has('Programme', 'dans Nouveau bloc (type Séance)');
   if (!(await page.getByRole('button', { name: 'Programme : Haut du corps' }).count())) report(where.current, 'choix absent', '« Haut du corps » non proposé dans Nouveau bloc');
   if (await page.getByRole('button', { name: /^Programme : Programme / }).count()) report(where.current, 'programme archivé proposé', 'le programme archivé est proposé dans Nouveau bloc');
   await check(page, where.current);
@@ -987,7 +1114,8 @@ async function sessionPass(browser) {
   await waitReady(page);
   await gotoToday(page);
   await page.getByRole('button', { name: 'Ajouter un bloc', exact: true }).click();
-  await page.getByRole('button', { name: 'Séance', exact: true }).click();
+  await page.getByRole('button', { name: /^Plus d’options : / }).click();
+  await page.getByRole('button', { name: 'Type : Séance', exact: true }).click();
   await page.waitForTimeout(400);
   await has('Aucun programme pour l’instant : crée-le dans Réglages, puis lie-le ici.', 'dans Nouveau bloc sans programme');
   await check(page, where.current);

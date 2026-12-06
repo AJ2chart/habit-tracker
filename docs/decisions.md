@@ -54,6 +54,7 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 6 déc. 2026 — Bouton « + Note » : il quitte le bas de l'écran (bouton flottant qui recouvrait le bouton jaune du check-in) pour l'en-tête, à côté des réglages, et la zone des notes garde le sien : plus aucun chevauchement possible.
 - 6 déc. 2026 — Lot 3 : chaque bloc reçoit une catégorie colorée (Travail, Sport, Perso, TSSR, éditables dans Réglages) ; le « type » (Séance, RDV…) reste, rangé dans les options, car il pilote l'écran Séance et le rappel par défaut.
 - 6 déc. 2026 — Check-in du matin dans un ordre fixe : énergie, « Ressenti au réveil » (texte court, qui porte désormais les #tags du matin), priorité, « dérailler » + « Ma parade », « Ce qui me motive ». Les tags déjà posés sur « dérailler » restent dans leur texte.
+- 6 déc. 2026 — Lot 3, planning du jour (plan validé) : éditeur de bloc plein écran façon agenda (toucher un bloc l'ouvre ; la fiche du bloc disparaît) ; « À faire aujourd'hui » en haut du planning (tâches sans heure et habitudes sans bloc), les puces d'habitudes laissant place à une ligne « Habitudes X/Y · Gérer » ; tâches non cochées reportées au lendemain (« reportée ×N »), seulement celles créées après la mise à jour ; priorité affichée en bandeau en tête du planning ; ligne « maintenant » jaune et défilement vers l'heure actuelle (sauf pendant le check-in du matin).
 
 ## Confidentialité
 - Nov. 2026 — Données très sensibles : toute la chaîne (gestion, stockage) doit être protégée. Base chiffrée sur le téléphone dès la V1.

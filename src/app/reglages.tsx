@@ -4,11 +4,12 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { BackupCard } from '@/components/settings/backup-card';
+import { CategoriesCard } from '@/components/settings/categories-card';
 import { MorningCard } from '@/components/settings/morning-card';
 import { ProgramsCard } from '@/components/settings/programs-card';
 import { ReminderCard } from '@/components/settings/reminder-card';
 import { RulesCard } from '@/components/settings/rules-card';
-import { archiveProgram, saveProgram, stopRule } from '@/db/actions';
+import { addCategory, archiveCategory, archiveProgram, saveProgram, stopRule, updateCategory } from '@/db/actions';
 import { loadSettings, saveSettings } from '@/db/settings';
 import {
   cleanFirstName,
@@ -110,6 +111,15 @@ export default function SettingsScreen() {
             await archiveProgram(db, id);
             await reload();
           }}
+        />
+      ) : null}
+
+      {data ? (
+        <CategoriesCard
+          categories={data.categories}
+          onSave={(id, name, color) => void updateCategory(db, id, name, color).then(reload)}
+          onAdd={(name, color) => void addCategory(db, name, color).then(reload)}
+          onArchive={(id) => void archiveCategory(db, id).then(reload)}
         />
       ) : null}
 
