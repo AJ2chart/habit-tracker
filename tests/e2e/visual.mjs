@@ -274,6 +274,11 @@ async function visualPass(browser, data) {
     await gotoToday(page);
     await openFolds(page);
   }
+  if (data === 'empty') {
+    // Base vide : textes des listes vides.
+    for (const text of ['Aucune note pour ce jour.', 'Rien de prévu. Ajoute un bloc, avec ou sans heure.', 'À FAIRE AUJOURD’HUI'])
+      if (!(await page.getByText(text, { exact: true }).count())) report(`${data} · petit · dark · Aujourd'hui`, 'texte absent', `« ${text} » absent de la base vide`);
+  }
   if (data === 'extreme') {
     // Écran Aujourd'hui : chaque partie et chaque texte qui n'apparaît que dans certains cas.
     where.current = `${data} · petit · dark · Aujourd'hui`;
@@ -353,7 +358,27 @@ async function visualPass(browser, data) {
     for (const t of ['Cette occurrence', 'Toutes les suivantes'])
       if (!(await page.getByRole('button', { name: t }).count())) report(where.current, 'choix absent', `« ${t} » non proposé à l’enregistrement d’un bloc répété`);
     await check(page, `${where.current} · cette occurrence ou toutes`);
-    // Supprimer : choix et confirmation.
+    // Date changée : l'occurrence quittera la répétition (texte affiché).
+    await page.getByRole('button', { name: 'Jour suivant' }).last().click();
+    await page.waitForTimeout(300);
+    if (!(await page.getByText('Cette occurrence quitte la répétition et passe à ce jour.', { exact: true }).count())) report(where.current, 'texte absent', 'date changée : « Cette occurrence quitte la répétition… » absent');
+    // Supprimer : cette occurrence ou toutes (expliqué).
+    await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
+    await page.waitForTimeout(300);
+    if (!(await page.getByText('« Toutes » arrête la répétition à partir de ce jour ; l’historique reste.', { exact: true }).count()) || !(await page.getByRole('button', { name: 'Toutes les suivantes' }).count()))
+      report(where.current, 'suppression d’un bloc répété', '« Toutes les suivantes » ou son explication absents');
+    await check(page, `${where.current} · supprimer`);
+    await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await gotoToday(page);
+
+    // Ancien rappel (1 h, avant le lot 3) : gardé et affiché dans l'éditeur.
+    where.current = `${data} · petit · dark · éditeur ancien rappel`;
+    await page.getByRole('button', { name: /^Créneau 3 ?, 08:00 à 08:45/ }).click();
+    await page.getByLabel('Titre du bloc').waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(400);
+    if ((await page.getByRole('button', { name: 'Rappel : 1 h', exact: true }).getAttribute('aria-selected').catch(() => null)) !== 'true') report(where.current, 'ancien rappel perdu', '« 1 h avant » absent ou non sélectionné');
+    await check(page, where.current);
     await page.keyboard.press('Escape');
     await gotoToday(page);
 
@@ -388,6 +413,15 @@ async function visualPass(browser, data) {
     if (!(await page.getByLabel('Nom de la catégorie').count()) || !(await page.getByRole('button', { name: 'Couleur #4F8EF7' }).and(page.locator('[aria-selected="true"]')).count())) report(where.current, 'éditeur de catégorie', 'nom ou couleur actuelle absents');
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/${data}-reglages-categories.png` });
+    // Toutes archivées : « Aucune catégorie. » (fin de la passe : les données sont recréées ensuite).
+    await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+    for (const name of ['Travail', 'Sport', 'Perso', 'TSSR']) {
+      await page.getByRole('button', { name: `Modifier la catégorie ${name}` }).click();
+      await page.getByRole('button', { name: 'Archiver', exact: true }).click();
+      await page.waitForTimeout(700);
+    }
+    if (!(await page.getByText('Aucune catégorie.', { exact: true }).count())) report(where.current, 'texte absent', 'toutes archivées : « Aucune catégorie. » absent');
+    await check(page, `${where.current} · aucune`);
 
     // Recherche : la description d'un bloc sans heure est étiquetée « Journée », pas par une heure vide.
     where.current = `${data} · petit · dark · recherche bloc sans heure`;
@@ -869,11 +903,25 @@ async function timedPass(browser, slow) {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(800);
   if ((await page.getByRole('button', { name: 'Tâche rapide 2, à faire aujourd’hui. Ouvrir' }).count()) !== 2) report(where.current, 'copie absente', '« Dupliquer » n’a pas créé de copie');
+  // Assez de tâches pour que la frise du soir soit sous l'écran (défilement automatique vérifié en f).
+  await quick.click();
+  for (let n = 3; n <= 14; n++) {
+    await quick.fill(`Tâche rapide ${n}`);
+    await quick.press('Enter');
+    await page.waitForTimeout(slow ? 900 : 400);
+  }
 
   // f) À 21:30, journal pas écrit : Volt passe sur « Journal du soir » ; « Écrire maintenant » déplie le journal.
   where.current = `interactions ${tag} · journal du soir à 21:30`;
   await page.clock.setFixedTime(new Date(NIGHT));
   await gotoToday(page);
+  // Ouverture : la frise défile toute seule jusqu'à la ligne « maintenant » (attendue dans l'écran).
+  await page.getByLabel(/^Maintenant, \d\d:\d\d$/).waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  const nowBox = await page.getByLabel(/^Maintenant, \d\d:\d\d$/).boundingBox();
+  const vh2 = page.viewportSize().height;
+  if (!nowBox || nowBox.y < 0 || nowBox.y + nowBox.height > vh2) report(where.current, 'défilement vers maintenant', `ligne « maintenant » à ${nowBox ? Math.round(nowBox.y) : '?'} px, écran de ${vh2} px`);
+  await page.screenshot({ path: `${OUT}/maintenant-${slow ? 'ralenti' : 'normal'}.png` });
   const write = page.getByRole('button', { name: 'Écrire maintenant : Journal du soir' });
   if (!(await write.count())) report(where.current, 'bouton absent', '« Écrire maintenant » absent de Volt à 21:30');
   else {
