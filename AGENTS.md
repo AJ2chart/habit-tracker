@@ -69,3 +69,5 @@ Le contrôle visuel attend un repère de l'écran (un texte qui n'existe qu'une 
 Tout texte transformé en recherche (expression régulière, filtre, tag) est testé avec des tirets, des accents et des majuscules (vu au lot 2 : un tag avec tiret, #mal-de-tête, faisait planter l'appli).
 
 Un repère du contrôle visuel ne dépend jamais d'une donnée que le contrôle lui-même modifie ou supprime plus tôt (vu au lot 2 : le rappel de la priorité servait de repère alors que la priorité venait d'être retirée).
+
+Un repère du contrôle visuel n'est jamais un texte que l'écran précédent garde en mémoire derrière le nouveau (la pile de navigation garde les écrans quittés) : le repère serait trouvé deux fois, ou avant la fin de l'action. Attendre plutôt un élément propre au nouvel écran, ou un nombre d'éléments (vu au lot 4 : après l'import, « Prépa 10 km » existait sur la page d'import cachée et dans Réglages).

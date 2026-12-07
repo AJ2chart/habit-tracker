@@ -62,6 +62,7 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 6 déc. 2026 — Lot 4 : données sport sans table de séries en double : la charge et le temps s'ajoutent aux mesures (table commune de l'Analyse), et une table « séance réalisée » garde la durée, le modèle, le programme et le ressenti (1 à 10, facultatif).
 - 6 déc. 2026 — Lot 4 : une étape de la routine du matin peut lancer un préréglage d'intervalles (stretching, méditation, fractionné) ; une séquence sur mesure se fait dans un modèle de séance.
 - 6 déc. 2026 — Lot 4 : l'autorisation Android « Alarmes et rappels » est demandée (une fois, avec un écran d'explication) pour que le rappel du matin et les bips arrivent à l'heure en veille ; l'écran plein au réveil reste reporté à une version suivante (module natif à écrire et à tester à part).
+- 7 déc. 2026 — Lot 4 : passage sur main et version Android 1.5.0 validés après un Contrôle béton à 0 alerte ; nouvelle règle du contrôle visuel (pas de repère gardé par l'écran précédent), acceptée.
 
 ## Confidentialité
 - Nov. 2026 — Données très sensibles : toute la chaîne (gestion, stockage) doit être protégée. Base chiffrée sur le téléphone dès la V1.
