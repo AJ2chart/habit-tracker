@@ -22,6 +22,7 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
 - **Données très sensibles** (journal intime, humeur, sommeil) : elles restent chiffrées sur le téléphone. Ne jamais les envoyer vers un service extérieur, les écrire en clair (journaux, fichiers de debug) ni affaiblir le chiffrement sans en parler d'abord à l'utilisateur.
 - Base : ne jamais modifier un bloc de migration déjà publié (`src/db/schema.ts`) ; ajouter une nouvelle version.
 - Les données de test (`?seed=extreme`, `?seed=empty`) ne servent que sur la version web, jamais sur le téléphone.
+- Plan de dev : docs/plan.md, à cocher à la fin de chaque phase.
 
 ## Règles Expo, clavier et Contrôle béton détaillées
 @AGENTS.md
