@@ -57,12 +57,15 @@ export function ManageHabitsSheet({
   onClose,
   onUpdate,
   onArchive,
+  onAdd,
 }: {
   visible: boolean;
   data: Data;
   onClose: () => void;
   onUpdate: (id: string, name: string, perWeek: number) => void;
   onArchive: (id: string) => void;
+  /** Ouvre « Nouvelle habitude » (le seul endroit pour en ajouter une) */
+  onAdd: () => void;
 }) {
   const c = useTheme();
   const habits = data.habits.filter((h) => !h.archived);
@@ -105,6 +108,7 @@ export function ManageHabitsSheet({
           </Row>
         </View>
       ))}
+      <Button label="+ Nouvelle habitude" variant="small" onPress={onAdd} />
       <Muted>Une habitude archivée disparaît des écrans ; ses jours cochés restent dans l’historique et les analyses passées.</Muted>
       <Button label="Terminé" onPress={onClose} />
     </Sheet>

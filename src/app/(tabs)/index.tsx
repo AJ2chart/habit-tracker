@@ -586,6 +586,9 @@ export default function TodayScreen() {
             onRemove={remove}
             onPlanSlot={(s) => setEditor({ mode: 'edit', slot: s, timed: true })}
             onPlanHabit={planHabit}
+            habitsDone={checked}
+            habitsTotal={activeHabits.length}
+            onManageHabits={() => setManaging(true)}
           />
           {flow.length ? (
             <View onLayout={(e) => (flowY.current = e.nativeEvent.layout.y)}>
@@ -606,19 +609,6 @@ export default function TodayScreen() {
             </View>
           ) : null}
           {!timed.length ? <Muted>{todo.length ? 'Rien à heure fixe.' : 'Rien de prévu. Ajoute un bloc, avec ou sans heure.'}</Muted> : null}
-        </View>
-
-        {/* Habitudes : cochées dans « À faire » ou dans la frise ; ici le compteur et la gestion. */}
-        <View style={styles.habitsLine}>
-          <Text style={[styles.kicker, { color: c.textSecondary }]}>HABITUDES</Text>
-          {activeHabits.length ? (
-            <Text style={[styles.habitsCount, { color: checked === activeHabits.length ? c.accent : c.text }]} accessibilityLabel={`${checked} sur ${activeHabits.length} cochées`}>
-              {`${checked}/${activeHabits.length}`}
-            </Text>
-          ) : null}
-          <View style={styles.flex} />
-          <TextButton label="+ Nouvelle" onPress={() => setAddingHabit(true)} accessibilityLabel="Nouvelle habitude" />
-          {activeHabits.length ? <TextButton label="Gérer" onPress={() => setManaging(true)} accessibilityLabel="Gérer les habitudes" /> : null}
         </View>
 
         {lastYear && (lastYear.text || lastYear.mood !== null) ? (
@@ -680,6 +670,11 @@ export default function TodayScreen() {
         onClose={() => setManaging(false)}
         onUpdate={(id, name, perWeek) => run(() => updateHabit(db, id, name, perWeek))}
         onArchive={(id) => run(() => archiveHabit(db, id))}
+        onAdd={() => {
+          // Une fenêtre à la fois : « Gérer » se ferme, puis « Nouvelle habitude » s'ouvre.
+          setManaging(false);
+          setTimeout(() => setAddingHabit(true), 350);
+        }}
       />
       <AddHabitSheet
         visible={addingHabit}
@@ -738,6 +733,4 @@ const styles = StyleSheet.create({
   priorityKicker: { fontSize: 10, fontWeight: '700', letterSpacing: 1.2 },
   priorityTitle: { fontSize: 16, fontWeight: '600' },
   priorityTime: { fontSize: 13, fontFamily: Display.medium },
-  habitsLine: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44 },
-  habitsCount: { fontFamily: Display.bold, fontSize: 15, fontVariant: ['tabular-nums'] },
 });
