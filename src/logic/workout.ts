@@ -70,6 +70,36 @@ export function restAfter(p: Program, pos: SessionPos): number {
   return isLast ? 0 : p.exercises[pos.ex].restSec;
 }
 
+/** État d'un exercice dans l'aperçu de la séance : séries faites et place (fait, en cours, à venir). */
+export interface ExerciseProgress {
+  done: number;
+  state: "fait" | "en cours" | "à venir";
+}
+
+/**
+ * Aperçu de la séance (fiche du bloc, liste pendant la séance) : pour chaque exercice, les séries déjà
+ * faites d'après le total validé. « En cours » : le premier exercice pas fini, seulement si la séance a commencé
+ * (ou `active` : pendant la séance, dès la première série).
+ */
+export function sessionProgress(p: Program, done: number, active = done > 0): ExerciseProgress[] {
+  let left = Math.max(0, done);
+  let current = false;
+  return p.exercises.map((e) => {
+    const n = Math.min(e.sets, left);
+    left -= n;
+    if (n >= e.sets) return { done: n, state: "fait" };
+    if (!current && active) {
+      current = true;
+      return { done: n, state: "en cours" };
+    }
+    current = true;
+    return { done: n, state: "à venir" };
+  });
+}
+
+/** Repos affiché dans l'aperçu : « repos 1:30 » ; rien sans repos ou sur une seule série sans suite. */
+export const restLabel = (e: Pick<Exercise, "restSec" | "sets" | "kind">) => (e.restSec > 0 && e.kind !== "intervalles" ? `repos ${formatSeconds(e.restSec)}` : "");
+
 /** Bloc qui s'ouvre en écran Séance : type Séance lié à un programme. */
 export const opensSession = (s: Pick<Slot, "kind" | "programId">) => s.kind === "seance" && !!s.programId;
 

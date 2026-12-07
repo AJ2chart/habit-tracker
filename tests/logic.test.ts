@@ -788,6 +788,19 @@ t("séance : position, repos, « Ensuite », reprise d'après les séries déjà
   assert.equal(L.setsDoneForSlot(p, Array.from({ length: 15 }, () => m("tp", "s1")), "s1"), 10); // jamais au-delà de la séance
   assert.ok(L.opensSession({ kind: "seance", programId: "p" }));
   assert.ok(!L.opensSession({ kind: "seance", programId: null }));
+  // Aperçu de la séance (fiche du bloc, liste pendant la séance).
+  const st = (done: number) => L.sessionProgress(p, done).map((x) => `${x.state}:${x.done}`).join(" ");
+  assert.equal(st(0), "à venir:0 à venir:0 à venir:0"); // pas commencée : aucun « en cours »
+  assert.equal(st(2), "en cours:2 à venir:0 à venir:0");
+  assert.equal(st(4), "fait:4 en cours:0 à venir:0"); // exercice fini : le suivant devient « en cours »
+  assert.equal(st(9), "fait:4 fait:3 en cours:2");
+  assert.equal(st(10), "fait:4 fait:3 fait:3");
+  assert.equal(st(99), "fait:4 fait:3 fait:3");
+  assert.equal(L.sessionProgress(p, 0, true)[0].state, "en cours"); // pendant la séance, dès la première série
+  assert.deepEqual(L.sessionProgress({ ...p, exercises: [] }, 3), []);
+  assert.equal(L.restLabel(p.exercises[0]), "repos 1 min 30");
+  assert.equal(L.restLabel({ restSec: 0, sets: 3, kind: "reps" }), "");
+  assert.equal(L.restLabel({ restSec: 60, sets: 1, kind: "intervalles" }), "");
   assert.ok(!L.opensSession({ kind: "tache", programId: "p" }));
 });
 

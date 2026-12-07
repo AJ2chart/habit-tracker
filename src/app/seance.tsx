@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BigButton, FocusScreen, RoundButton, useNow } from '@/components/session/focus';
+import { ExerciseList } from '@/components/session/session-sheet';
 import { Button, Field, Row, Sheet } from '@/components/ui';
 import { Display, Spacing } from '@/constants/theme';
 import { addMeasure, finishWorkout, setSlotDone, setWorkoutRpe, startWorkout } from '@/db/actions';
@@ -84,6 +85,7 @@ export default function SessionScreen() {
   const [rest, setRest] = useState<Countdown | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [listOpen, setListOpen] = useState(false);
   const now = useNow(!!rest);
   useKeepScreenOn('seance');
 
@@ -217,8 +219,16 @@ export default function SessionScreen() {
   const left = rest ? remainingSec(rest, now) : 0;
   const pace = ex.kind === 'distance' ? paceSecPerKm(val.seconds, val.value) : null;
 
+  // En séance, le haut de l'écran ouvre la liste de tous les exercices (où on en est, ce qui reste).
+  const listButton = (
+    <Pressable onPress={() => setListOpen(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Voir les exercices de la séance" style={({ pressed }) => [styles.listBtn, pressed && { opacity: 0.6 }]}>
+      <View style={styles.listTitle}>{header}</View>
+      <Text style={[styles.listGlyph, { color: c.textSecondary }]}>☰</Text>
+    </Pressable>
+  );
+
   return (
-    <FocusScreen title={header} right={edit}>
+    <FocusScreen title={listButton} right={edit}>
       <View style={styles.head}>
         <Text style={[styles.exercise, { color: c.text }]} numberOfLines={2} adjustsFontSizeToFit accessibilityRole="header">
           {ex.name}
@@ -319,6 +329,10 @@ export default function SessionScreen() {
       </View>
 
       <DoneSheet visible={typing} exercise={ex} value={val} onClose={() => setTyping(false)} onSave={(v) => setVal(v)} />
+      <Sheet visible={listOpen} onClose={() => setListOpen(false)} title={program.name}>
+        <ExerciseList program={program} done={done ?? 0} active />
+        <Button label="Retour à la séance" variant="ghost" onPress={() => setListOpen(false)} />
+      </Sheet>
     </FocusScreen>
   );
 }
@@ -467,6 +481,9 @@ const styles = StyleSheet.create({
   num: { fontFamily: Display.medium, fontVariant: ['tabular-nums'] },
   edit: { minHeight: 44, borderWidth: 1, borderRadius: 22, paddingHorizontal: 12, justifyContent: 'center' },
   editText: { fontSize: 13, fontWeight: '600' },
+  listBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, maxWidth: '100%' },
+  listTitle: { flexShrink: 1, minWidth: 0 },
+  listGlyph: { fontSize: 16 },
   head: { alignItems: 'center', gap: 14, marginTop: Spacing.four },
   exercise: { fontFamily: Display.bold, fontSize: 36, letterSpacing: -0.7, textAlign: 'center' },
   dots: { flexDirection: 'row', gap: 10, flexWrap: 'wrap', justifyContent: 'center' },
