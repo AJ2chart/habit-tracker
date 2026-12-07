@@ -9,7 +9,7 @@ import { DayArcView } from '@/components/today/day-arc';
 import { Fold } from '@/components/today/fold';
 import { EveningMoodCard, MorningMoodCard } from '@/components/today/journal-card';
 import { NotesPreview, NotesSheet } from '@/components/today/notes-card';
-import { ManageHabitsSheet } from '@/components/today/sheets';
+import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
 import { SleepCard } from '@/components/today/sleep-card';
 import { Timeline, type FixedRow, type RemoveMode } from '@/components/today/timeline';
 import { TodoCard } from '@/components/today/todo-card';
@@ -100,6 +100,7 @@ export default function TodayScreen() {
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   /** Fiche du bloc Séance ouverte (identifiant du bloc) : relue dans les données pour rester à jour. */
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [addingHabit, setAddingHabit] = useState(false);
   const [managing, setManaging] = useState(false);
   const [open, setOpen] = useState<Partial<Record<OpenRow, boolean>>>({});
   /** Check-in déplié en modification (lien « Modifier ») */
@@ -583,8 +584,6 @@ export default function TodayScreen() {
           ) : null}
           <TodoCard
             items={todo}
-            summary={todoHead}
-            onManage={() => setManaging(true)}
             data={data}
             priorityId={pinnedId}
             onAdd={addTask}
@@ -594,6 +593,8 @@ export default function TodayScreen() {
             onRemove={remove}
             onPlanSlot={(s) => setEditor({ mode: 'edit', slot: s, timed: true })}
             onPlanHabit={planHabit}
+            summary={todoHead}
+            onManageHabits={() => setManaging(true)}
           />
           {flow.length ? (
             <View onLayout={(e) => (flowY.current = e.nativeEvent.layout.y)}>
@@ -692,7 +693,21 @@ export default function TodayScreen() {
         onClose={() => setManaging(false)}
         onUpdate={(id, name, perWeek) => run(() => updateHabit(db, id, name, perWeek))}
         onArchive={(id) => run(() => archiveHabit(db, id))}
-        onAdd={(name, perWeek) => run(() => addHabit(db, name, perWeek))}
+        onAdd={() => {
+          // Une fenêtre à la fois : « Gérer » se ferme, puis « Nouvelle habitude » s'ouvre.
+          setManaging(false);
+          setTimeout(() => setAddingHabit(true), 350);
+        }}
+      />
+      <AddHabitSheet
+        visible={addingHabit}
+        onClose={() => setAddingHabit(false)}
+        onSubmit={(name, perWeek) =>
+          run(async () => {
+            await addHabit(db, name, perWeek);
+            setAddingHabit(false);
+          })
+        }
       />
     </View>
   );

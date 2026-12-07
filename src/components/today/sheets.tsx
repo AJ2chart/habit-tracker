@@ -7,13 +7,50 @@ import { useTheme } from '@/hooks/use-theme';
 import type { Data } from '@/logic';
 import { useOnChange } from '@/hooks/use-on-change';
 
+export function AddHabitSheet({
+  visible,
+  onClose,
+  onSubmit,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onSubmit: (name: string, perWeek: number) => void;
+}) {
+  const [name, setName] = useState('');
+  const [perWeek, setPerWeek] = useState(7);
+  useOnChange(visible, () => {
+    if (visible) {
+      setName('');
+      setPerWeek(7);
+    }
+  });
+
+  return (
+    <Sheet visible={visible} onClose={onClose} title="Nouvelle habitude">
+      <Field label="Nom" value={name} onChangeText={setName} placeholder="Ex. Lecture 20 pages" autoFocus />
+      <Muted>Fois par semaine</Muted>
+      <Row>
+        {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+          <Chip key={n} label={String(n)} selected={perWeek === n} onPress={() => setPerWeek(n)} style={styles.flex} />
+        ))}
+      </Row>
+      <Row style={{ justifyContent: 'flex-end' }}>
+        <Button label="Annuler" variant="ghost" onPress={onClose} />
+        <Button label="Ajouter" disabled={!name.trim()} onPress={() => onSubmit(name.trim(), perWeek)} />
+      </Row>
+    </Sheet>
+  );
+}
+
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  repeatChip: { paddingHorizontal: 12 },
   habitRow: { borderWidth: 1, borderRadius: Radius.control + 2, padding: 10, gap: Spacing.two },
   habitName: { borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 10, paddingVertical: 8, fontSize: 15, fontWeight: '600' },
 });
 
-/** Liste des habitudes : renommer, changer la fréquence, archiver, et en ajouter une (seul point d'ajout). */
+/** Liste des habitudes : renommer, changer la fréquence, archiver. */
 export function ManageHabitsSheet({
   visible,
   data,
@@ -27,29 +64,19 @@ export function ManageHabitsSheet({
   onClose: () => void;
   onUpdate: (id: string, name: string, perWeek: number) => void;
   onArchive: (id: string) => void;
-  onAdd: (name: string, perWeek: number) => void;
+  /** Ouvre « Nouvelle habitude » (le seul endroit pour en ajouter une) */
+  onAdd: () => void;
 }) {
   const c = useTheme();
   const habits = data.habits.filter((h) => !h.archived);
   const [names, setNames] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState<string | null>(null);
-  const [newName, setNewName] = useState('');
-  const [newPerWeek, setNewPerWeek] = useState(7);
   useOnChange(visible, () => {
     if (visible) {
       setNames(Object.fromEntries(habits.map((h) => [h.id, h.name])));
       setConfirm(null);
-      setNewName('');
-      setNewPerWeek(7);
     }
   });
-  const add = () => {
-    const n = newName.trim();
-    if (!n) return;
-    onAdd(n, newPerWeek);
-    setNewName('');
-    setNewPerWeek(7);
-  };
 
   return (
     <Sheet visible={visible} onClose={onClose} title="Gérer les habitudes">
@@ -81,27 +108,8 @@ export function ManageHabitsSheet({
           </Row>
         </View>
       ))}
-      {habits.length ? <Muted>Une habitude archivée disparaît des écrans ; ses jours cochés restent dans l’historique et les analyses passées.</Muted> : null}
-      <View style={[styles.habitRow, { borderColor: c.line }]}>
-        <Field
-          label="Nouvelle habitude"
-          value={newName}
-          onChangeText={setNewName}
-          onSubmitEditing={add}
-          placeholder="Ex. Lecture 20 pages"
-          maxLength={60}
-          accessibilityLabel="Nom de la nouvelle habitude"
-        />
-        <Row>
-          {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-            <Chip key={n} label={String(n)} selected={newPerWeek === n} onPress={() => setNewPerWeek(n)} style={styles.flex} accessibilityLabel={`Nouvelle habitude : ${n} fois par semaine`} />
-          ))}
-        </Row>
-        <Row style={{ justifyContent: 'space-between' }}>
-          <Muted>fois par semaine</Muted>
-          <Button label="Ajouter l’habitude" variant="small" disabled={!newName.trim()} onPress={add} />
-        </Row>
-      </View>
+      <Button label="+ Nouvelle habitude" variant="small" onPress={onAdd} />
+      <Muted>Une habitude archivée disparaît des écrans ; ses jours cochés restent dans l’historique et les analyses passées.</Muted>
       <Button label="Terminé" onPress={onClose} />
     </Sheet>
   );

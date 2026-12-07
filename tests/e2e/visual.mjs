@@ -71,6 +71,16 @@ function detect() {
     // 2. Bloc qui sort de l'écran.
     const vis = clipBox(el, r);
     if (vis.right > vw + 1 || vis.left < -1) out.push(['débordement bloc', `${label(el)} : ${Math.round(r.left)}→${Math.round(r.right)} (largeur ${vw})`]);
+    // 2b. Bloc rogné en silence par un conteneur qui masque le débordement (ex. carte aux coins arrondis) :
+    // ni hors écran ni texte du conteneur, il échappait aux autres détecteurs (vu : marque « habitude » coupée
+    // au bord de la carte « À faire »). Seul le premier élément rogné est signalé, pas chacun de ses enfants.
+    const cut = (box, v) => box.right > v.right + 1 || box.left < v.left - 1;
+    const parent = el.parentElement;
+    const parentCut = parent && parent !== document.body && cut(parent.getBoundingClientRect(), clipBox(parent, parent.getBoundingClientRect()));
+    // Exception prévue : un morceau de texte coupé par son propre texte qui affiche « … » (la coupure se voit).
+    const ps = parent && getComputedStyle(parent);
+    const shownCut = s.display === 'inline' && ps && (ps.textOverflow === 'ellipsis' || (ps.webkitLineClamp && ps.webkitLineClamp !== 'none'));
+    if (vis.right > vis.left && cut(r, vis) && !parentCut && !shownCut) out.push(['bloc coupé en silence', `${label(el)} : ${Math.round(r.left)}→${Math.round(r.right)}, visible ${Math.round(vis.left)}→${Math.round(vis.right)}`]);
     const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
     const hidesX = s.overflowX === 'hidden' || s.overflowX === 'clip';
     const hidesY = s.overflowY === 'hidden' || s.overflowY === 'clip';
@@ -130,6 +140,7 @@ async function selfTest(browser) {
     'défilement latéral': '<div style="width:600px">large</div>',
     'débordement bloc': '<div style="overflow:visible;width:100px"><div style="position:relative;left:350px;width:100px">sort</div></div>',
     'texte coupé en silence': '<div style="width:80px;height:20px;overflow:hidden">un texte bien trop long pour cette petite boîte de rien du tout</div>',
+    'bloc coupé en silence': '<div style="width:100px;overflow:hidden;border-radius:10px"><div style="display:flex"><span style="flex-shrink:0;width:90px">a</span><span style="flex-shrink:0;width:40px;height:10px;border:1px solid"></span></div></div>',
     'texte court tronqué': '<div style="width:30px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Valider</div>',
     'mot qui déborde': '<div style="width:100px">Anticonstitutionnellementpasdutout</div>',
     'texte « undefined »': '<p>Durée : undefined</p>',
@@ -144,7 +155,7 @@ async function selfTest(browser) {
     if (!found.some(([k]) => k === kind)) report('auto-test des détecteurs', 'détecteur aveugle', `« ${kind} » n'a pas vu son bug`);
     else ok.push(kind);
   }
-  await page.setContent('<body style="margin:0"><p>3 jours, 1 jour, 0 note, une page propre</p><div style="width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Un nom vraiment très long dans une colonne étroite qui continue bien au-delà de l’écran de trois cent quatre-vingt-treize pixels de large</div></body>');
+  await page.setContent('<body style="margin:0"><p>3 jours, 1 jour, 0 note, une page propre</p><div style="width:100px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical"><span>Un texte coupé avec des points de suspension, coupure visible et voulue</span></div><div style="width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Un nom vraiment très long dans une colonne étroite qui continue bien au-delà de l’écran de trois cent quatre-vingt-treize pixels de large</div></body>');
   const clean = await page.evaluate(detect);
   if (clean.length) report('auto-test des détecteurs', 'faux positif', JSON.stringify(clean));
   await page.close();
@@ -255,6 +266,7 @@ async function visualPass(browser, data) {
   await gotoToday(page);
   await openFolds(page);
   // « Gérer les habitudes » est toujours là, base vide comprise : c'est le seul point d'ajout d'une habitude.
+  if (await page.getByRole('button', { name: 'Nouvelle habitude' }).count()) report(`${data} · petit · dark`, 'bouton en trop', '« Nouvelle habitude » encore sur Aujourd’hui (attendu seulement dans « Gérer »)');
   for (const name of ['Ajouter un bloc', 'Gérer les habitudes', 'Nouvelle note rapide', 'Ajouter une note du jour']) {
     const btn = page.getByRole('button', { name }).first();
     if (!(await btn.count())) {
@@ -268,23 +280,30 @@ async function visualPass(browser, data) {
     if (name === 'Ajouter un bloc') await page.getByRole('button', { name: /^Plus d’options : / }).click();
     await page.waitForTimeout(300);
     await check(page, where.current);
-    if (name === 'Gérer les habitudes' && !(await page.getByLabel('Nom de la nouvelle habitude', { exact: true }).count()))
-      report(where.current, 'ajout absent', '« Nouvelle habitude » absent de la feuille « Gérer les habitudes »');
     await page.screenshot({ path: `${OUT}/${data}-feuille-${name.replace(/\W+/g, '-')}.png` });
+    if (name === 'Gérer les habitudes') {
+      // « + Nouvelle habitude » dans « Gérer » : « Gérer » se ferme, « Nouvelle habitude » s'ouvre.
+      where.current = `${data} · petit · dark · feuille « Nouvelle habitude » (depuis Gérer)`;
+      await page.getByRole('button', { name: '+ Nouvelle habitude', exact: true }).click();
+      await page.getByPlaceholder('Ex. Lecture 20 pages').waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(600);
+      if (await page.getByText('Gérer les habitudes', { exact: true }).count()) report(where.current, 'deux fenêtres', '« Gérer » toujours ouvert sous « Nouvelle habitude »');
+      await check(page, where.current);
+    }
     await page.keyboard.press('Escape');
     await gotoToday(page);
     await openFolds(page);
   }
   if (data === 'empty') {
     // Base vide : textes des listes vides.
-    for (const text of ['Aucune note pour ce jour.', 'Rien de prévu. Ajoute un bloc, avec ou sans heure.', 'À FAIRE AUJOURD’HUI', 'Habitudes · Gérer'])
+    for (const text of ['Aucune note pour ce jour.', 'Rien de prévu. Ajoute un bloc, avec ou sans heure.', 'À faire aujourd’hui', 'Habitudes · Gérer', 'Aucune habitude pour l’instant : « Gérer » pour en ajouter une.'])
       if (!(await page.getByText(text, { exact: true }).count())) report(`${data} · petit · dark · Aujourd'hui`, 'texte absent', `« ${text} » absent de la base vide`);
   }
   if (data === 'extreme') {
     // Écran Aujourd'hui : chaque partie et chaque texte qui n'apparaît que dans certains cas.
     where.current = `${data} · petit · dark · Aujourd'hui`;
     // Les lignes dépliables (check-in, journal du soir, il y a un an) ont été ouvertes par openFolds.
-    for (const text of ['PLANNING DU JOUR', 'À FAIRE AUJOURD’HUI', ' · Gérer', 'CHECK-IN DU MATIN', 'Check-in', 'Journal du soir', 'Priorité', 'Modifier', 'réveil', 'coucher', 'Bonjour Maximilien-Alexandre', 'Séance · rappel 1 h avant', 'RDV · rappel 10 min avant', 'Il y a un an', 'reportée ×2', 'habitude', 'Gourde et serviette'])
+    for (const text of ['PLANNING DU JOUR', 'À faire aujourd’hui', ' · Gérer', 'CHECK-IN DU MATIN', 'Check-in', 'Journal du soir', 'Priorité', 'Modifier', 'réveil', 'coucher', 'Bonjour Maximilien-Alexandre', 'Séance · rappel 1 h avant', 'RDV · rappel 10 min avant', 'Il y a un an', 'reportée ×2', 'habitude', 'Gourde et serviette'])
       if (!(await page.getByText(text, { exact: false }).count())) report(where.current, 'texte absent', `« ${text} » absent d'Aujourd'hui`);
     // Lot 3 : ligne « maintenant » de la frise, couleurs de catégorie (archivée comprise), habitude avec heure marquée.
     if (!(await page.getByLabel(/^Maintenant, \d\d:\d\d$/).count())) report(where.current, 'ligne maintenant absente', 'pas de ligne « maintenant » dans la frise d’aujourd’hui');
@@ -764,7 +783,8 @@ async function timedPass(browser, slow) {
     if (!(await page.getByLabel(`Charge ${n} %`, { exact: true }).count())) report(where.current, 'charge de Volt', `${what} : « ${n} % » attendu`);
   };
   await charge(0, 'Volt avec un bloc');
-  await expectText('À FAIRE AUJOURD’HUI', 'Volt avec un bloc sans heure');
+  await expectText('À faire aujourd’hui', 'Volt avec un bloc sans heure');
+  if (!(await page.getByLabel('1 tâche restante', { exact: true }).count())) report(where.current, 'pastille À faire', '« 1 » (tâche restante) absent de la pastille');
   const task = page.getByRole('button', { name: /^Tâche éclair, à faire aujourd’hui\. Ouvrir$/ });
   if (!(await task.count())) report(where.current, 'bloc absent', '« Tâche éclair » absent de « À faire aujourd’hui »');
 
@@ -810,19 +830,15 @@ async function timedPass(browser, slow) {
   await expectText('Journée chargée à bloc.', 'Volt, tout est fait');
   await charge(100, 'Volt, tout est fait');
   // Les habitudes comptent dans la charge : 1 bloc fait + 0/1 habitude = 50 %, puis 100 % une fois cochée.
-  // Phase A1 : plus de bouton « + Nouvelle » ; l'habitude s'ajoute depuis « Gérer » (carte « À faire »).
+  // Phase A1 : plus de bouton « + Nouvelle » ni de ligne « Habitudes » ; l'habitude s'ajoute depuis « Gérer » (en-tête de la carte).
   if (await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).count()) report(where.current, 'doublon', 'le bouton « + Nouvelle » des habitudes est encore là');
-  if (await page.getByText('HABITUDES', { exact: true }).count()) report(where.current, 'doublon', 'la ligne « Habitudes » sous le planning est encore là');
+  if (await page.getByText('HABITUDES', { exact: true }).count()) report(where.current, 'doublon', 'la ligne « Habitudes » est encore là');
   await page.getByRole('button', { name: 'Gérer les habitudes' }).click();
-  const newHabit = page.getByLabel('Nom de la nouvelle habitude', { exact: true });
-  await newHabit.waitFor({ timeout: 30_000 });
-  await newHabit.fill('Habitude éclair');
-  await page.getByRole('button', { name: 'Ajouter l’habitude', exact: true }).click();
-  await page.waitForTimeout(1000);
-  if (await newHabit.inputValue()) report(where.current, 'champ non vidé', 'le champ « Nouvelle habitude » garde le nom après l’ajout');
-  if (!(await page.getByLabel('Nom de l\'habitude', { exact: true }).count())) report(where.current, 'habitude absente', 'l’habitude ajoutée n’apparaît pas dans « Gérer les habitudes »');
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(800);
+  await page.getByRole('button', { name: '+ Nouvelle habitude', exact: true }).click();
+  await page.getByPlaceholder('Ex. Lecture 20 pages').waitFor({ timeout: 30_000 });
+  await page.getByPlaceholder('Ex. Lecture 20 pages').fill('Habitude éclair');
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await page.waitForTimeout(1200);
   await charge(50, 'Volt avec une habitude pas cochée');
   await expectText('0/1', 'compteur des habitudes');
   if (await page.getByText('Tout est fait ✓', { exact: true }).count()) report(where.current, 'tout est fait trop tôt', '« Tout est fait » affiché alors qu’une habitude reste à cocher');

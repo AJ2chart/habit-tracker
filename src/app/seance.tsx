@@ -483,7 +483,8 @@ const styles = StyleSheet.create({
   editText: { fontSize: 13, fontWeight: '600' },
   listBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, maxWidth: '100%' },
   listTitle: { flexShrink: 1, minWidth: 0 },
-  listGlyph: { fontSize: 16 },
+  // La poignée garde sa taille : c'est le titre à côté qui rétrécit (vu écrasée avec un long programme).
+  listGlyph: { fontSize: 16, flexShrink: 0 },
   head: { alignItems: 'center', gap: 14, marginTop: Spacing.four },
   exercise: { fontFamily: Display.bold, fontSize: 36, letterSpacing: -0.7, textAlign: 'center' },
   dots: { flexDirection: 'row', gap: 10, flexWrap: 'wrap', justifyContent: 'center' },
