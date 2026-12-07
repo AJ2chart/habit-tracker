@@ -77,7 +77,10 @@ function detect() {
     const cut = (box, v) => box.right > v.right + 1 || box.left < v.left - 1;
     const parent = el.parentElement;
     const parentCut = parent && parent !== document.body && cut(parent.getBoundingClientRect(), clipBox(parent, parent.getBoundingClientRect()));
-    if (vis.right > vis.left && cut(r, vis) && !parentCut) out.push(['bloc coupé en silence', `${label(el)} : ${Math.round(r.left)}→${Math.round(r.right)}, visible ${Math.round(vis.left)}→${Math.round(vis.right)}`]);
+    // Exception prévue : un morceau de texte coupé par son propre texte qui affiche « … » (la coupure se voit).
+    const ps = parent && getComputedStyle(parent);
+    const shownCut = s.display === 'inline' && ps && (ps.textOverflow === 'ellipsis' || (ps.webkitLineClamp && ps.webkitLineClamp !== 'none'));
+    if (vis.right > vis.left && cut(r, vis) && !parentCut && !shownCut) out.push(['bloc coupé en silence', `${label(el)} : ${Math.round(r.left)}→${Math.round(r.right)}, visible ${Math.round(vis.left)}→${Math.round(vis.right)}`]);
     const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
     const hidesX = s.overflowX === 'hidden' || s.overflowX === 'clip';
     const hidesY = s.overflowY === 'hidden' || s.overflowY === 'clip';
@@ -152,7 +155,7 @@ async function selfTest(browser) {
     if (!found.some(([k]) => k === kind)) report('auto-test des détecteurs', 'détecteur aveugle', `« ${kind} » n'a pas vu son bug`);
     else ok.push(kind);
   }
-  await page.setContent('<body style="margin:0"><p>3 jours, 1 jour, 0 note, une page propre</p><div style="width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Un nom vraiment très long dans une colonne étroite qui continue bien au-delà de l’écran de trois cent quatre-vingt-treize pixels de large</div></body>');
+  await page.setContent('<body style="margin:0"><p>3 jours, 1 jour, 0 note, une page propre</p><div style="width:100px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical"><span>Un texte coupé avec des points de suspension, coupure visible et voulue</span></div><div style="width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Un nom vraiment très long dans une colonne étroite qui continue bien au-delà de l’écran de trois cent quatre-vingt-treize pixels de large</div></body>');
   const clean = await page.evaluate(detect);
   if (clean.length) report('auto-test des détecteurs', 'faux positif', JSON.stringify(clean));
   await page.close();
