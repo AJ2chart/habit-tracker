@@ -2,6 +2,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { SessionSheet } from '@/components/session/session-sheet';
 import { BlockEditor, type BlockDraft, type EditorTarget, type EditScope } from '@/components/today/block-sheet';
 import { CheckInCard } from '@/components/today/check-in-card';
 import { DayArcView } from '@/components/today/day-arc';
@@ -97,6 +98,8 @@ export default function TodayScreen() {
   const [picked, setPicked] = useState<string | null>(null);
   /** Éditeur de bloc ouvert : nouveau bloc, ou bloc existant */
   const [editor, setEditor] = useState<EditorTarget | null>(null);
+  /** Fiche du bloc Séance ouverte (identifiant du bloc) : relue dans les données pour rester à jour. */
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [addingHabit, setAddingHabit] = useState(false);
   const [managing, setManaging] = useState(false);
   const [open, setOpen] = useState<Partial<Record<OpenRow, boolean>>>({});
@@ -176,6 +179,10 @@ export default function TodayScreen() {
   const timed = slots.filter((s) => !s.untimed);
   const todo = todoItems(data, day);
   const editingSlot = editor?.mode === 'edit' ? editor.slot : null;
+  const sessionSlot = sessionId ? (slots.find((s) => s.id === sessionId) ?? null) : null;
+  /** Toucher un bloc : un bloc Séance lié à un modèle ouvre sa fiche (exercices, Commencer) ; les autres, l'éditeur. */
+  const openSlot = (s: Slot) => (opensSession(s) ? setSessionId(s.id) : setEditor({ mode: 'edit', slot: s }));
+  const openSession = (id: string) => router.navigate({ pathname: '/seance', params: { slot: id } });
 
   const sleep = data.sleep[day];
   const morningEntry = data.morning[day];
@@ -232,7 +239,7 @@ export default function TodayScreen() {
     if (next.kind === 'add') return setEditor({ mode: 'new', day });
     if (next.kind === 'journal') return openJournal();
     if (next.kind === 'step') return setPin(next.item.key);
-    if (opensSession(next.slot)) return router.navigate({ pathname: '/seance', params: { slot: next.slot.id } });
+    if (opensSession(next.slot)) return openSession(next.slot.id);
     return void run(() => setSlotDone(db, next.slot, true));
   };
 
@@ -561,7 +568,7 @@ export default function TodayScreen() {
           ) : null}
           {pinnedSlot ? (
             <Pressable
-              onPress={() => setEditor({ mode: 'edit', slot: pinnedSlot })}
+              onPress={() => openSlot(pinnedSlot)}
               accessibilityRole="button"
               accessibilityLabel={`Priorité du jour : ${pinnedSlot.title}. Ouvrir`}
               style={({ pressed }) => [styles.priority, { borderColor: c.accent }, pressed && { opacity: 0.7 }]}>
@@ -582,7 +589,7 @@ export default function TodayScreen() {
             onAdd={addTask}
             onToggleSlot={(s) => run(() => setSlotDone(db, s, !s.done))}
             onToggleHabit={(h, on) => run(() => setHabitChecked(db, day, h.id, on))}
-            onOpen={(s) => setEditor({ mode: 'edit', slot: s })}
+            onOpen={openSlot}
             onRemove={remove}
             onPlanSlot={(s) => setEditor({ mode: 'edit', slot: s, timed: true })}
             onPlanHabit={planHabit}
@@ -600,7 +607,7 @@ export default function TodayScreen() {
                 evening={journalRow}
                 onJournalLayout={(y) => (journalY.current = y)}
                 onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
-                onOpen={(s) => setEditor({ mode: 'edit', slot: s })}
+                onOpen={openSlot}
                 onRemove={remove}
                 priorityId={pinnedId}
                 now={isToday ? now : undefined}
@@ -658,10 +665,27 @@ export default function TodayScreen() {
         }}
         pinned={!!editingSlot && editingSlot.id === pinnedId}
         onPin={editingSlot && !editingSlot.skipped ? (on) => run(() => saveMorning(db, editingSlot.date, { prioritySlot: on ? editingSlot.id : null })) : undefined}
-        onStartSession={() => {
-          if (!editingSlot) return;
-          setEditor(null);
-          router.navigate({ pathname: '/seance', params: { slot: editingSlot.id } });
+      />
+      <SessionSheet
+        slot={sessionSlot}
+        data={data}
+        onClose={() => setSessionId(null)}
+        onStart={() => {
+          if (!sessionSlot) return;
+          setSessionId(null);
+          openSession(sessionSlot.id);
+        }}
+        onEditExercises={() => {
+          if (!sessionSlot) return;
+          setSessionId(null);
+          router.push({ pathname: '/modele', params: { slot: sessionSlot.id } });
+        }}
+        onEditBlock={() => {
+          if (!sessionSlot) return;
+          const s = sessionSlot;
+          setSessionId(null);
+          // Laisse la fiche se fermer avant d'ouvrir l'éditeur (deux fenêtres à la suite).
+          setTimeout(() => setEditor({ mode: 'edit', slot: s }), 350);
         }}
       />
       <ManageHabitsSheet

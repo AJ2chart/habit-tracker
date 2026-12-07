@@ -14,12 +14,10 @@ import {
   DEFAULT_REMINDER_BY_KIND,
   fromKey,
   KIND_LABELS,
-  opensSession,
   REMINDER_CHOICES,
   reminderLabel,
   repeatChoiceOf,
   REPEAT_CHOICES,
-  setsDoneForSlot,
   slotNote,
   toKey,
   type BlockKind,
@@ -149,7 +147,6 @@ export function BlockEditor({
   onAddMeasureType,
   pinned = false,
   onPin,
-  onStartSession,
 }: {
   target: EditorTarget | null;
   data: Data;
@@ -163,8 +160,6 @@ export function BlockEditor({
   pinned?: boolean;
   /** Épingler (ou retirer) ce bloc comme priorité du jour ; absent pour un nouveau bloc */
   onPin?: (on: boolean) => void;
-  /** Ouvre l'écran Séance (bloc Séance lié à un programme) */
-  onStartSession?: () => void;
 }) {
   const c = useTheme();
   const [d, setD] = useState<BlockDraft>(() => (target ? initialDraft(target, data) : initialDraft({ mode: 'new', day: toKey(new Date()) }, data)));
@@ -203,7 +198,6 @@ export function BlockEditor({
   const categories = categoryChoices(data, d.categoryId);
   // Ancien délai de rappel (10 min, 1 h) : gardé et affiché tant qu'on n'en choisit pas un autre.
   const reminders = REMINDER_CHOICES.includes(d.reminderMin) ? REMINDER_CHOICES : [...REMINDER_CHOICES, d.reminderMin];
-  const program = editing && opensSession(editing) ? data.programs.find((p) => p.id === editing.programId) : undefined;
   const dateLabel = fromKey(d.date).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
   const moreSummary = [KIND_LABELS[d.kind], d.work && d.repeat !== 'once' ? 'lié au travail' : '', d.measureIds.length ? `${d.measureIds.length} à noter` : '', d.habitId ? 'habitude liée' : '']
     .filter(Boolean)
@@ -254,17 +248,6 @@ export function BlockEditor({
         ) : null}
       </View>
       {pinned ? <Text style={[styles.hint, { color: c.accent }]}>★ Priorité du jour</Text> : null}
-
-      {program && onStartSession ? (
-        <View style={styles.group}>
-          <Muted>{`Modèle : ${program.name}`}</Muted>
-          <Button
-            label={editing!.done ? 'Voir la séance' : setsDoneForSlot(program, data.measures[editing!.date] ?? [], editing!.id) > 0 ? 'Reprendre la séance' : 'Commencer la séance'}
-            onPress={onStartSession}
-            style={{ minHeight: 52 }}
-          />
-        </View>
-      ) : null}
 
       {/* Date · début → fin */}
       <View style={styles.group}>
