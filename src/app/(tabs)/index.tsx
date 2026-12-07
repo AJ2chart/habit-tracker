@@ -9,7 +9,7 @@ import { DayArcView } from '@/components/today/day-arc';
 import { Fold } from '@/components/today/fold';
 import { EveningMoodCard, MorningMoodCard } from '@/components/today/journal-card';
 import { NotesPreview, NotesSheet } from '@/components/today/notes-card';
-import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
+import { ManageHabitsSheet } from '@/components/today/sheets';
 import { SleepCard } from '@/components/today/sleep-card';
 import { Timeline, type FixedRow, type RemoveMode } from '@/components/today/timeline';
 import { TodoCard } from '@/components/today/todo-card';
@@ -44,7 +44,7 @@ import {
   updateSlotBlock,
 } from '@/db/actions';
 import { addQuickNote } from '@/db/quick-note';
-import { ExactAlarmSheet } from '@/components/today/alarm-sheet';
+import { ExactAlarmSheet, WakeScreenSheet } from '@/components/today/alarm-sheet';
 import { loadSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -60,7 +60,6 @@ import {
   fromKey,
   greeting,
   isChallengeEnded,
-  isChecked,
   isEveningDue,
   mondayOf,
   morningChecklist,
@@ -76,6 +75,7 @@ import {
   priorityText,
   ruleShape,
   todoItems,
+  todoSummary,
   voltState,
   type Habit,
   type MorningItem,
@@ -100,7 +100,6 @@ export default function TodayScreen() {
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   /** Fiche du bloc Séance ouverte (identifiant du bloc) : relue dans les données pour rester à jour. */
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [addingHabit, setAddingHabit] = useState(false);
   const [managing, setManaging] = useState(false);
   const [open, setOpen] = useState<Partial<Record<OpenRow, boolean>>>({});
   /** Check-in déplié en modification (lien « Modifier ») */
@@ -178,6 +177,7 @@ export default function TodayScreen() {
   const slots = sortSlots(data.slots[day] ?? []);
   const timed = slots.filter((s) => !s.untimed);
   const todo = todoItems(data, day);
+  const todoHead = todoSummary(data, day, todo);
   const editingSlot = editor?.mode === 'edit' ? editor.slot : null;
   const sessionSlot = sessionId ? (slots.find((s) => s.id === sessionId) ?? null) : null;
   /** Toucher un bloc : un bloc Séance lié à un modèle ouvre sa fiche (exercices, Commencer) ; les autres, l'éditeur. */
@@ -188,8 +188,6 @@ export default function TodayScreen() {
   const morningEntry = data.morning[day];
   const evening = data.journal[day];
   const eveningWritten = !!evening && (evening.mood != null || !!evening.text.trim());
-  const activeHabits = data.habits.filter((h) => !h.archived);
-  const checked = activeHabits.filter((h) => isChecked(data, day, h.id)).length;
   const notes = data.notes[day] ?? [];
   const lyKey = sameDayLastYear(day);
   const lastYear = data.journal[lyKey];
@@ -203,7 +201,7 @@ export default function TodayScreen() {
   const morning = parseMorningSettings(settings);
   const steps = morning.enabled ? morningChecklist(data, day, morning) : [];
   const routine = isToday ? steps : [];
-  const volt = voltState(routine, slots, now, { habitsDone: checked, habitsTotal: activeHabits.length, eveningDue: isEveningDue(day, today, now, eveningWritten) });
+  const volt = voltState(routine, slots, now, { habitsDone: todoHead.habitsDone, habitsTotal: todoHead.habitsTotal, eveningDue: isEveningDue(day, today, now, eveningWritten) });
   const arc = dayArc(data, day, now, morning);
   const current = isToday ? currentOrNext(slots, now) : null;
   const flow = dayFlow(timed, arc.wake, day, today);
@@ -504,6 +502,7 @@ export default function TodayScreen() {
   return (
     <View style={styles.flex}>
       <ExactAlarmSheet db={db} morningEnabled={morning.enabled} />
+      <WakeScreenSheet db={db} morningEnabled={morning.enabled} />
       <Screen header={header} scrollRef={scrollRef}>
         {!isToday ? (
           <View style={{ alignItems: 'flex-start' }}>
@@ -584,6 +583,8 @@ export default function TodayScreen() {
           ) : null}
           <TodoCard
             items={todo}
+            summary={todoHead}
+            onManage={() => setManaging(true)}
             data={data}
             priorityId={pinnedId}
             onAdd={addTask}
@@ -613,19 +614,6 @@ export default function TodayScreen() {
             </View>
           ) : null}
           {!timed.length ? <Muted>{todo.length ? 'Rien à heure fixe.' : 'Rien de prévu. Ajoute un bloc, avec ou sans heure.'}</Muted> : null}
-        </View>
-
-        {/* Habitudes : cochées dans « À faire » ou dans la frise ; ici le compteur et la gestion. */}
-        <View style={styles.habitsLine}>
-          <Text style={[styles.kicker, { color: c.textSecondary }]}>HABITUDES</Text>
-          {activeHabits.length ? (
-            <Text style={[styles.habitsCount, { color: checked === activeHabits.length ? c.accent : c.text }]} accessibilityLabel={`${checked} sur ${activeHabits.length} cochées`}>
-              {`${checked}/${activeHabits.length}`}
-            </Text>
-          ) : null}
-          <View style={styles.flex} />
-          <TextButton label="+ Nouvelle" onPress={() => setAddingHabit(true)} accessibilityLabel="Nouvelle habitude" />
-          {activeHabits.length ? <TextButton label="Gérer" onPress={() => setManaging(true)} accessibilityLabel="Gérer les habitudes" /> : null}
         </View>
 
         {lastYear && (lastYear.text || lastYear.mood !== null) ? (
@@ -704,16 +692,7 @@ export default function TodayScreen() {
         onClose={() => setManaging(false)}
         onUpdate={(id, name, perWeek) => run(() => updateHabit(db, id, name, perWeek))}
         onArchive={(id) => run(() => archiveHabit(db, id))}
-      />
-      <AddHabitSheet
-        visible={addingHabit}
-        onClose={() => setAddingHabit(false)}
-        onSubmit={(name, perWeek) =>
-          run(async () => {
-            await addHabit(db, name, perWeek);
-            setAddingHabit(false);
-          })
-        }
+        onAdd={(name, perWeek) => run(() => addHabit(db, name, perWeek))}
       />
     </View>
   );
@@ -762,6 +741,4 @@ const styles = StyleSheet.create({
   priorityKicker: { fontSize: 10, fontWeight: '700', letterSpacing: 1.2 },
   priorityTitle: { fontSize: 16, fontWeight: '600' },
   priorityTime: { fontSize: 13, fontFamily: Display.medium },
-  habitsLine: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44 },
-  habitsCount: { fontFamily: Display.bold, fontSize: 15, fontVariant: ['tabular-nums'] },
 });

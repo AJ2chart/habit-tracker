@@ -10,10 +10,13 @@ import {
   plannedBlockReminders,
   plannedMorning,
   plannedReminders,
+  wakeScreenTarget,
   type Data,
   type MorningSettings,
   type ReminderSettings,
 } from '@/logic';
+
+import { syncWakeScreen } from './wake-screen';
 
 const CHANNEL = 'evening-reminder';
 const PREFIX = 'reminder-';
@@ -108,7 +111,10 @@ export function syncReminders(data: Data, settings: ReminderSettings, morning: M
       }
 
       const blocks = plannedBlockReminders(data, new Date());
-      if ((!settings.enabled && !morning.enabled && !blocks.length) || !(await hasReminderPermission())) return;
+      const allowed = await hasReminderPermission();
+      // Écran plein au réveil : le prochain matin pas fait ; annulé (et retiré s'il est affiché) une fois le check-in fait.
+      syncWakeScreen(allowed ? wakeScreenTarget(data, morning, new Date()) : null);
+      if ((!settings.enabled && !morning.enabled && !blocks.length) || !allowed) return;
       await ensureChannel();
       for (const r of blocks) {
         await Notifications.scheduleNotificationAsync({

@@ -254,11 +254,10 @@ async function visualPass(browser, data) {
   await page.emulateMedia({ colorScheme: 'dark' });
   await gotoToday(page);
   await openFolds(page);
-  for (const name of ['Ajouter un bloc', 'Nouvelle habitude', 'Gérer les habitudes', 'Nouvelle note rapide', 'Ajouter une note du jour']) {
+  // « Gérer les habitudes » est toujours là, base vide comprise : c'est le seul point d'ajout d'une habitude.
+  for (const name of ['Ajouter un bloc', 'Gérer les habitudes', 'Nouvelle note rapide', 'Ajouter une note du jour']) {
     const btn = page.getByRole('button', { name }).first();
     if (!(await btn.count())) {
-      // Base vide : aucune habitude, donc rien à gérer (bouton absent normalement).
-      if (data === 'empty' && name === 'Gérer les habitudes') continue;
       report(`${data} · petit · dark`, 'bouton absent', `« ${name} » introuvable sur Aujourd'hui`);
       continue;
     }
@@ -269,6 +268,8 @@ async function visualPass(browser, data) {
     if (name === 'Ajouter un bloc') await page.getByRole('button', { name: /^Plus d’options : / }).click();
     await page.waitForTimeout(300);
     await check(page, where.current);
+    if (name === 'Gérer les habitudes' && !(await page.getByLabel('Nom de la nouvelle habitude', { exact: true }).count()))
+      report(where.current, 'ajout absent', '« Nouvelle habitude » absent de la feuille « Gérer les habitudes »');
     await page.screenshot({ path: `${OUT}/${data}-feuille-${name.replace(/\W+/g, '-')}.png` });
     await page.keyboard.press('Escape');
     await gotoToday(page);
@@ -276,14 +277,14 @@ async function visualPass(browser, data) {
   }
   if (data === 'empty') {
     // Base vide : textes des listes vides.
-    for (const text of ['Aucune note pour ce jour.', 'Rien de prévu. Ajoute un bloc, avec ou sans heure.', 'À FAIRE AUJOURD’HUI'])
+    for (const text of ['Aucune note pour ce jour.', 'Rien de prévu. Ajoute un bloc, avec ou sans heure.', 'À FAIRE AUJOURD’HUI', 'Habitudes · Gérer'])
       if (!(await page.getByText(text, { exact: true }).count())) report(`${data} · petit · dark · Aujourd'hui`, 'texte absent', `« ${text} » absent de la base vide`);
   }
   if (data === 'extreme') {
     // Écran Aujourd'hui : chaque partie et chaque texte qui n'apparaît que dans certains cas.
     where.current = `${data} · petit · dark · Aujourd'hui`;
     // Les lignes dépliables (check-in, journal du soir, il y a un an) ont été ouvertes par openFolds.
-    for (const text of ['PLANNING DU JOUR', 'À FAIRE AUJOURD’HUI', 'HABITUDES', 'CHECK-IN DU MATIN', 'Check-in', 'Journal du soir', 'Priorité', 'Modifier', 'réveil', 'coucher', 'Bonjour Maximilien-Alexandre', 'Séance · rappel 1 h avant', 'RDV · rappel 10 min avant', 'Il y a un an', 'reportée ×2', 'habitude', 'Gourde et serviette'])
+    for (const text of ['PLANNING DU JOUR', 'À FAIRE AUJOURD’HUI', ' · Gérer', 'CHECK-IN DU MATIN', 'Check-in', 'Journal du soir', 'Priorité', 'Modifier', 'réveil', 'coucher', 'Bonjour Maximilien-Alexandre', 'Séance · rappel 1 h avant', 'RDV · rappel 10 min avant', 'Il y a un an', 'reportée ×2', 'habitude', 'Gourde et serviette'])
       if (!(await page.getByText(text, { exact: false }).count())) report(where.current, 'texte absent', `« ${text} » absent d'Aujourd'hui`);
     // Lot 3 : ligne « maintenant » de la frise, couleurs de catégorie (archivée comprise), habitude avec heure marquée.
     if (!(await page.getByLabel(/^Maintenant, \d\d:\d\d$/).count())) report(where.current, 'ligne maintenant absente', 'pas de ligne « maintenant » dans la frise d’aujourd’hui');
@@ -809,16 +810,27 @@ async function timedPass(browser, slow) {
   await expectText('Journée chargée à bloc.', 'Volt, tout est fait');
   await charge(100, 'Volt, tout est fait');
   // Les habitudes comptent dans la charge : 1 bloc fait + 0/1 habitude = 50 %, puis 100 % une fois cochée.
-  await page.getByRole('button', { name: 'Nouvelle habitude' }).click();
-  await page.getByPlaceholder('Ex. Lecture 20 pages').fill('Habitude éclair');
-  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
-  await page.waitForTimeout(1200);
+  // Phase A1 : plus de bouton « + Nouvelle » ; l'habitude s'ajoute depuis « Gérer » (carte « À faire »).
+  if (await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).count()) report(where.current, 'doublon', 'le bouton « + Nouvelle » des habitudes est encore là');
+  if (await page.getByText('HABITUDES', { exact: true }).count()) report(where.current, 'doublon', 'la ligne « Habitudes » sous le planning est encore là');
+  await page.getByRole('button', { name: 'Gérer les habitudes' }).click();
+  const newHabit = page.getByLabel('Nom de la nouvelle habitude', { exact: true });
+  await newHabit.waitFor({ timeout: 30_000 });
+  await newHabit.fill('Habitude éclair');
+  await page.getByRole('button', { name: 'Ajouter l’habitude', exact: true }).click();
+  await page.waitForTimeout(1000);
+  if (await newHabit.inputValue()) report(where.current, 'champ non vidé', 'le champ « Nouvelle habitude » garde le nom après l’ajout');
+  if (!(await page.getByLabel('Nom de l\'habitude', { exact: true }).count())) report(where.current, 'habitude absente', 'l’habitude ajoutée n’apparaît pas dans « Gérer les habitudes »');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(800);
   await charge(50, 'Volt avec une habitude pas cochée');
   await expectText('0/1', 'compteur des habitudes');
+  if (await page.getByText('Tout est fait ✓', { exact: true }).count()) report(where.current, 'tout est fait trop tôt', '« Tout est fait » affiché alors qu’une habitude reste à cocher');
   await page.getByRole('checkbox', { name: 'Habitude éclair' }).click();
   await page.waitForTimeout(1000);
   await charge(100, 'Volt avec l’habitude cochée');
   await expectText('1/1', 'compteur des habitudes cochées');
+  await expectText('Tout est fait ✓', 'carte « À faire » entièrement cochée');
   if (!(await page.getByLabel('habitude', { exact: true }).count())) report(where.current, 'marque habitude', 'l’habitude de « À faire » n’a pas la marque « habitude »');
 
   // Bloc répété : « Juste aujourd'hui », puis le lendemain « Ne plus répéter ».
@@ -876,6 +888,14 @@ async function timedPass(browser, slow) {
   await page.waitForTimeout(1200);
   for (const n of [1, 2])
     if (!(await page.getByRole('button', { name: `Tâche rapide ${n}, à faire aujourd’hui. Ouvrir` }).count())) report(where.current, 'tâche absente', `« Tâche rapide ${n} » absente de « À faire »`);
+  // Compteur jaune des tâches restantes, et les tâches avant les habitudes.
+  if (!(await page.getByLabel('2 tâches restantes', { exact: true }).count())) report(where.current, 'compteur des tâches', '« 2 tâches restantes » absent de l’en-tête de « À faire »');
+  if (await page.getByText('Tout est fait ✓', { exact: true }).count()) report(where.current, 'tout est fait', '« Tout est fait » affiché avec des tâches restantes');
+  {
+    const yTask = (await page.getByRole('button', { name: 'Tâche rapide 2, à faire aujourd’hui. Ouvrir' }).boundingBox())?.y ?? 0;
+    const yHabit = (await page.getByRole('checkbox', { name: 'Habitude éclair' }).boundingBox())?.y ?? 0;
+    if (yHabit && yTask > yHabit) report(where.current, 'ordre de « À faire »', 'une habitude passe avant une tâche');
+  }
   await check(page, `${where.current} · ajout rapide`);
   // Appui long : le menu « Planifier » apparaît, et le relâcher n'ouvre pas l'éditeur.
   const t1 = page.getByRole('button', { name: 'Tâche rapide 1, à faire aujourd’hui. Ouvrir' });

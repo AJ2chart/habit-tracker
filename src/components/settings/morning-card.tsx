@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, StyleSheet, Text, View } from 'react-native';
 
 import { MorningQuestions } from '@/components/settings/morning-questions';
 import { TimeField } from '@/components/time-field';
@@ -9,6 +9,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { INTERVAL_PRESETS, MORNING_STEP_LABELS, type Habit, type MorningSettings, type MorningStep, type PresetId } from '@/logic';
 import { openBatterySettings } from '@/components/today/alarm-sheet';
 import { hasExactAlarmPermission, hasReminderPermission, requestExactAlarmPermission, requestReminderPermission } from '@/notifications/reminders';
+import { canUseWakeScreen, openWakeScreenSettings, wakeScreenAvailable } from '@/notifications/wake-screen';
 
 /** Durées proposées pour une étape minutée ; 0 = pas de minuteur. */
 const STEP_MINUTES = [0, 5, 10, 15, 20, 30];
@@ -18,6 +19,14 @@ export function MorningCard({ settings, habits, onChange }: { settings: MorningS
   const c = useTheme();
   const [denied, setDenied] = useState(false);
   const [inexact, setInexact] = useState(false);
+  /** Écran plein au réveil non autorisé par Android (module présent seulement) ; relu au retour dans l'appli. */
+  const [noWake, setNoWake] = useState(false);
+  useEffect(() => {
+    const read = () => setNoWake(wakeScreenAvailable() && !canUseWakeScreen());
+    read();
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && read());
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     if (!settings.enabled) return;
@@ -54,6 +63,15 @@ export function MorningCard({ settings, habits, onChange }: { settings: MorningS
           <Row style={{ flexWrap: 'wrap' }}>
             <Button label="Autoriser les alarmes" variant="small" onPress={() => void requestExactAlarmPermission().then((ok) => setInexact(!ok))} />
             <Button label="Réglage de la batterie" variant="small" onPress={() => void openBatterySettings()} />
+          </Row>
+        </View>
+      ) : null}
+
+      {settings.enabled && !denied && noWake ? (
+        <View style={{ gap: Spacing.one }}>
+          <Muted>Écran plein au réveil : non autorisé par Android, seul le rappel habituel s’affiche.</Muted>
+          <Row>
+            <Button label="Autoriser l’écran plein" variant="small" onPress={openWakeScreenSettings} />
           </Row>
         </View>
       ) : null}

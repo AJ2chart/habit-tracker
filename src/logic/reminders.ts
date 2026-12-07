@@ -253,3 +253,11 @@ export const isDayNoted = (data: Data, k: DayKey) =>
   !!data.morning[k]?.note ||
   Object.keys(data.morning[k]?.answers ?? {}).length > 0 ||
   !!data.notes[k]?.length;
+
+/**
+ * Écran plein au réveil (phase A2) : le prochain matin dont le check-in n'est pas fait, à l'heure exacte
+ * du rappel (pas aux rappels répétés, qui restent de simples notifications). null si le rappel est coupé.
+ */
+export function wakeScreenTarget(data: Data, m: MorningSettings, now: Date): { day: DayKey; at: Date } | null {
+  return plannedMorning(data, m, now, 8).find((p) => p.at > now) ?? null;
+}

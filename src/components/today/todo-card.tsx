@@ -1,11 +1,11 @@
 import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Button, Row } from '@/components/ui';
+import { Button, Card, Row } from '@/components/ui';
 import { CategoryDot, HabitBadge, prioLabel, Star, SwipeToRemove, type RemoveMode } from '@/components/today/timeline';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { blockDetail, carriedLabel, slotNote, type Data, type Habit, type Slot, type TodoItem } from '@/logic';
+import { blockDetail, carriedLabel, slotNote, type Data, type Habit, type Slot, type TodoItem, type TodoSummary } from '@/logic';
 
 /** Case à cocher ronde-carrée, jaune une fois cochée. */
 function Check({ on }: { on: boolean }) {
@@ -18,13 +18,16 @@ function Check({ on }: { on: boolean }) {
 }
 
 /**
- * « À faire aujourd'hui », en haut du planning : tâches sans heure et habitudes sans bloc ce jour-là.
- * Ajout en une ligne (Entrée ajoute et garde le clavier dans le champ), case à cocher (une habitude
+ * Carte « À faire aujourd'hui », sous la priorité et avant la frise : tâches sans heure, puis habitudes
+ * sans bloc ce jour-là (marque « habitude »). En-tête : tâches restantes en jaune, « Habitudes X/Y · Gérer »
+ * à droite (seul accès à la gestion et à l'ajout d'habitudes). Ajout en une ligne (Entrée ajoute et garde le clavier dans le champ), case à cocher (une habitude
  * cochée ici est la même donnée qu'ailleurs), « reportée ×N » pour une tâche reportée, appui long
  * → « Planifier » (la tâche devient un bloc à une heure), glisser vers la gauche pour retirer.
  */
 export function TodoCard({
   items,
+  summary,
+  onManage,
   data,
   priorityId,
   onAdd,
@@ -36,6 +39,8 @@ export function TodoCard({
   onPlanHabit,
 }: {
   items: TodoItem[];
+  summary: TodoSummary;
+  onManage: () => void;
   data: Data;
   priorityId: string | null;
   onAdd: (title: string) => void;
@@ -51,7 +56,6 @@ export function TodoCard({
   /** Ligne dont le menu d'appui long est ouvert */
   const [menu, setMenu] = useState<string | null>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
-  const left = items.filter((i) => (i.kind === 'slot' ? !i.slot.done : !i.done)).length;
 
   const submit = () => {
     const t = text.trim();
@@ -79,14 +83,32 @@ export function TodoCard({
     ) : null;
 
   return (
-    <View style={styles.section}>
+    <Card style={styles.section}>
+      {/* Petit écran : « Habitudes X/Y · Gérer » passe à la ligne plutôt que de couper le titre. */}
       <View style={styles.head}>
-        <Text style={[styles.kicker, { color: c.textSecondary }]}>À FAIRE AUJOURD’HUI</Text>
-        {items.length ? (
-          <Text style={[styles.count, { color: left ? c.text : c.accent }]} accessibilityLabel={left ? `${left} à faire` : 'Tout est fait'}>
-            {left ? String(left) : '✓'}
+        <View style={styles.headLeft}>
+          <Text style={[styles.kicker, { color: c.textSecondary }]}>À FAIRE AUJOURD’HUI</Text>
+          {summary.tasksLeft ? (
+            <Text style={[styles.count, { color: c.accent }]} accessibilityLabel={`${summary.tasksLeft} ${summary.tasksLeft > 1 ? 'tâches restantes' : 'tâche restante'}`}>
+              {String(summary.tasksLeft)}
+            </Text>
+          ) : null}
+        </View>
+        <Pressable
+          onPress={onManage}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Gérer les habitudes"
+          accessibilityHint={summary.habitsTotal ? `${summary.habitsDone} sur ${summary.habitsTotal} cochées` : 'Aucune habitude : en ajouter une'}
+          style={({ pressed }) => [styles.habits, pressed && { opacity: 0.5 }]}>
+          <Text style={[styles.habitsText, { color: c.textSecondary }]} numberOfLines={1}>
+            {'Habitudes '}
+            {summary.habitsTotal ? (
+              <Text style={[styles.habitsCount, { color: summary.habitsDone === summary.habitsTotal ? c.accent : c.text }]}>{`${summary.habitsDone}/${summary.habitsTotal}`}</Text>
+            ) : null}
+            <Text style={{ color: c.goal }}>{summary.habitsTotal ? ' · Gérer' : '· Gérer'}</Text>
           </Text>
-        ) : null}
+        </Pressable>
       </View>
 
       <TextInput
@@ -104,13 +126,16 @@ export function TodoCard({
         maxLength={80}
         style={[styles.add, { color: c.text, backgroundColor: c.background, borderColor: text ? c.accent : c.line }]}
       />
+      {summary.allDone ? <Text style={[styles.allDone, { color: c.textSecondary }]}>Tout est fait ✓</Text> : null}
 
-      {items.map((item) => {
+      {items.map((item, i) => {
         if (item.kind === 'habit') {
           const h = item.habit;
           const key = `h-${h.id}`;
+          // Fine séparation entre les tâches et le groupe des habitudes.
+          const first = i > 0 && items[i - 1].kind === 'slot';
           return (
-            <View key={key}>
+            <View key={key} style={first ? [styles.groupStart, { borderTopColor: c.line }] : undefined}>
               <View style={styles.row}>
                 <Pressable
                   onPress={() => onToggleHabit(h, !item.done)}
@@ -184,15 +209,21 @@ export function TodoCard({
           </View>
         );
       })}
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   section: { gap: Spacing.one },
-  head: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.two },
+  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: Spacing.two, minHeight: 32 },
+  headLeft: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 },
   kicker: { fontSize: 11, fontWeight: '600', letterSpacing: 1.4 },
-  count: { fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  count: { fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  habits: { marginLeft: 'auto', minHeight: 32, justifyContent: 'center' },
+  habitsText: { fontSize: 13, fontWeight: '600' },
+  habitsCount: { fontWeight: '800', fontVariant: ['tabular-nums'] },
+  allDone: { fontSize: 13, paddingVertical: 2 },
+  groupStart: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 2 },
   add: { minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, fontSize: 15, marginBottom: Spacing.one },
   row: { flexDirection: 'row', alignItems: 'stretch', minHeight: 52 },
   rowPress: { flex: 1, flexDirection: 'row', alignItems: 'stretch' },

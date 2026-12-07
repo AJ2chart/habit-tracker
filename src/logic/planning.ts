@@ -60,18 +60,39 @@ export type TodoItem = { kind: "slot"; slot: Slot } | { kind: "habit"; habit: Ha
 /**
  * Liste « À faire aujourd'hui » : les tâches et blocs sans heure du jour, puis les habitudes qui n'ont
  * aucun bloc ce jour-là (une habitude planifiée à une heure est dans la frise, pas ici).
- * Ce qui reste à faire passe avant ce qui est coché ; l'ordre d'origine est gardé sinon.
+ * Les tâches d'abord, puis les habitudes ; dans chaque groupe, ce qui reste à faire passe avant ce qui
+ * est coché, l'ordre d'origine étant gardé sinon.
  */
 export function todoItems(data: Data, day: DayKey): TodoItem[] {
   const slots = (data.slots[day] ?? []).filter((s) => !s.skipped);
   const planned = new Set(slots.map((s) => s.habitId).filter(Boolean));
   const checked = data.checks[day] ?? [];
-  const items: TodoItem[] = [
-    ...slots.filter((s) => s.untimed).map((slot): TodoItem => ({ kind: "slot", slot })),
-    ...data.habits.filter((h) => !h.archived && !planned.has(h.id)).map((habit): TodoItem => ({ kind: "habit", habit, done: checked.includes(habit.id) })),
-  ];
+  const tasks = slots.filter((s) => s.untimed).map((slot): TodoItem => ({ kind: "slot", slot }));
+  const habits = data.habits.filter((h) => !h.archived && !planned.has(h.id)).map((habit): TodoItem => ({ kind: "habit", habit, done: checked.includes(habit.id) }));
   const isDone = (i: TodoItem) => (i.kind === "slot" ? i.slot.done : i.done);
-  return [...items.filter((i) => !isDone(i)), ...items.filter(isDone)];
+  const sort = (l: TodoItem[]) => [...l.filter((i) => !isDone(i)), ...l.filter(isDone)];
+  return [...sort(tasks), ...sort(habits)];
+}
+
+/** En-tête de la carte « À faire » : tâches restantes, tout fait (liste non vide), habitudes cochées / actives ce jour. */
+export interface TodoSummary {
+  tasksLeft: number;
+  allDone: boolean;
+  habitsDone: number;
+  habitsTotal: number;
+}
+
+/** Résumé de la carte « À faire » ; les habitudes comptent toutes, y compris celles planifiées dans la frise. */
+export function todoSummary(data: Data, day: DayKey, items: TodoItem[]): TodoSummary {
+  const active = data.habits.filter((h) => !h.archived);
+  const checked = data.checks[day] ?? [];
+  const left = (i: TodoItem) => (i.kind === "slot" ? !i.slot.done : !i.done);
+  return {
+    tasksLeft: items.filter((i) => i.kind === "slot" && left(i)).length,
+    allDone: items.length > 0 && !items.some(left),
+    habitsDone: active.filter((h) => checked.includes(h.id)).length,
+    habitsTotal: active.length,
+  };
 }
 
 /** Indicateur discret d'une tâche reportée : « reportée ×2 », ou "" si jamais reportée. */

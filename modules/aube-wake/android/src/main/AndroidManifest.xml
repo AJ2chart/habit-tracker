@@ -1,0 +1,24 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- L'autorisation USE_FULL_SCREEN_INTENT est ajoutée par le config plugin (plugins/with-wake-screen.js). -->
+  <application>
+    <!-- Écran du matin par-dessus l'écran de verrouillage : rien de personnel n'y est affiché. -->
+    <activity
+      android:name=".WakeActivity"
+      android:exported="false"
+      android:showWhenLocked="true"
+      android:turnScreenOn="true"
+      android:excludeFromRecents="true"
+      android:taskAffinity=""
+      android:launchMode="singleInstance"
+      android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+    <receiver android:name=".WakeAlarmReceiver" android:exported="false" />
+    <!-- Les réveils Android sont effacés au redémarrage : on reprogramme le prochain. -->
+    <receiver android:name=".WakeBootReceiver" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

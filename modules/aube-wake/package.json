@@ -1,0 +1,6 @@
+{
+  "name": "aube-wake",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Écran plein au réveil (Carnet d'aube) : notification plein écran à l'heure du rappel du matin, Android seulement."
+}

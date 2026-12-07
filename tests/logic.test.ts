@@ -1258,7 +1258,7 @@ t("lot 3 : répétition choisie dans l'éditeur (chaque semaine = jour du bloc)"
   assert.equal(L.repeatChoiceOf({ type: "daily", days: [] }), "daily");
 });
 
-t("lot 3 : liste À faire (tâches sans heure, habitudes sans bloc, cochées en bas)", () => {
+t("lot 3 : liste À faire (tâches puis habitudes, cochées en bas de chaque groupe)", () => {
   const d = empty();
   const day = "2026-12-06";
   d.habits = [
@@ -1276,7 +1276,7 @@ t("lot 3 : liste À faire (tâches sans heure, habitudes sans bloc, cochées en 
   d.checks[day] = ["h2"];
   const items = L.todoItems(d, day);
   const names = items.map((i) => (i.kind === "slot" ? i.slot.title : i.habit.name));
-  assert.deepEqual(names, ["Appeler", "Lecture", "Courses", "Méditer"]);
+  assert.deepEqual(names, ["Appeler", "Courses", "Lecture", "Méditer"]);
   const med = items.find((i) => i.kind === "habit" && i.habit.id === "h2");
   assert.ok(med?.kind === "habit" && med.done); // habitude cochée : même donnée que les stats
   assert.equal(L.carriedLabel(2), "reportée ×2");
@@ -1284,6 +1284,16 @@ t("lot 3 : liste À faire (tâches sans heure, habitudes sans bloc, cochées en 
   assert.equal(L.carriedLabel(undefined), "");
   // Base vide : rien.
   assert.deepEqual(L.todoItems(empty(), day), []);
+  // En-tête de la carte : 1 tâche restante (Appeler), habitudes 1/3 (l'archivée ne compte pas,
+  // celle planifiée dans la frise compte).
+  assert.deepEqual(L.todoSummary(d, day, items), { tasksLeft: 1, allDone: false, habitsDone: 1, habitsTotal: 3 });
+  // Plus de tâche restante mais une habitude à cocher : pas encore « tout est fait ».
+  d.slots[day][1].done = true;
+  assert.deepEqual(L.todoSummary(d, day, L.todoItems(d, day)), { tasksLeft: 0, allDone: false, habitsDone: 1, habitsTotal: 3 });
+  d.checks[day] = ["h1", "h2", "h4"];
+  assert.deepEqual(L.todoSummary(d, day, L.todoItems(d, day)), { tasksLeft: 0, allDone: true, habitsDone: 3, habitsTotal: 3 });
+  // Liste vide : jamais « tout est fait ».
+  assert.deepEqual(L.todoSummary(empty(), day, []), { tasksLeft: 0, allDone: false, habitsDone: 0, habitsTotal: 0 });
 });
 
 t("lot 3 : ligne « maintenant » dans la frise", () => {
@@ -1561,3 +1571,27 @@ t("lot 4 : l'exemple de docs/format-programme.md est accepté tel quel (4 modèl
 });
 
 console.log(`${passed} groupes au total (avec lots 3 et 4)`);
+
+t("phase A2 : écran plein au réveil — prochain matin pas fait, à l'heure exacte du rappel", () => {
+  const m = { ...L.DEFAULT_MORNING, enabled: true, time: "07:30" };
+  const d = empty();
+  // Avant l'heure : aujourd'hui à 07:30.
+  let w = L.wakeScreenTarget(d, m, new Date(2026, 11, 7, 6, 0));
+  assert.equal(w?.day, "2026-12-07");
+  assert.equal(w?.at.getHours(), 7);
+  assert.equal(w?.at.getMinutes(), 30);
+  // Heure passée (même si les rappels répétés restent) : pas d'écran plein en retard, c'est le lendemain.
+  w = L.wakeScreenTarget(d, m, new Date(2026, 11, 7, 7, 45));
+  assert.equal(w?.day, "2026-12-08");
+  // Check-in d'aujourd'hui fait avant l'heure : écran du lendemain.
+  d.sleep["2026-12-07"] = { date: "2026-12-07", bed: "23:00", wake: "06:50", quality: 3, awakenings: null };
+  assert.equal(L.wakeScreenTarget(d, m, new Date(2026, 11, 7, 7, 0))?.day, "2026-12-08");
+  // Check-in du lendemain déjà fait aussi (cas limite) : le surlendemain.
+  d.sleep["2026-12-08"] = { date: "2026-12-08", bed: "23:00", wake: "06:50", quality: 3, awakenings: null };
+  assert.equal(L.wakeScreenTarget(d, m, new Date(2026, 11, 7, 7, 0))?.day, "2026-12-09");
+  // Passage de mois et d'année.
+  assert.equal(L.wakeScreenTarget(empty(), m, new Date(2026, 11, 31, 9, 0))?.day, "2027-01-01");
+  // Rappel du matin coupé : jamais d'écran plein.
+  assert.equal(L.wakeScreenTarget(empty(), { ...m, enabled: false }, new Date(2026, 11, 7, 6, 0)), null);
+});
+console.log(`${passed} groupes au total (avec écran plein au réveil)`);
