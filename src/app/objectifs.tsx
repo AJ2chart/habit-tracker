@@ -62,23 +62,24 @@ function GoalRow({
 
   return (
     <View style={depth ? [styles.child, { borderLeftColor: c.line }] : undefined}>
-      <Pressable onPress={() => onEdit(goal)} accessibilityRole="button" accessibilityLabel={`Modifier ${goal.title}`} style={styles.goal}>
-        <Text style={[styles.level, { color: c.goal }]}>
-          {LEVEL_LABELS[goal.level].toUpperCase()}
-          {ch ? `  ·  CHALLENGE ${unit.toUpperCase()} ${ch.index}/${ch.total}` : ''}
-        </Text>
-        <View style={styles.titleRow}>
-          <Text style={[styles.title, { color: c.text, fontWeight: depth ? '500' : '600' }]}>{goal.title}</Text>
-          <View style={styles.right}>
-            <Text style={[styles.nums, { color: c.textSecondary }]}>{`${fmt(p.current)}/${fmt(p.target)} ${p.unit}`}</Text>
-            {goal.kind === 'manual' && p.current < p.target ? (
-              <Button label={`+${fmt(goal.step ?? 1)}`} variant="small" onPress={() => onIncrement(goal)} />
-            ) : null}
+      {/* Le « + » est à côté de la carte touchable, pas dedans (un bouton dans un bouton est interdit sur le web). */}
+      <View style={styles.goalRow}>
+        <Pressable onPress={() => onEdit(goal)} accessibilityRole="button" accessibilityLabel={`Modifier ${goal.title}`} style={[styles.goal, styles.flex]}>
+          <Text style={[styles.level, { color: c.goal }]}>
+            {LEVEL_LABELS[goal.level].toUpperCase()}
+            {ch ? `  ·  CHALLENGE ${unit.toUpperCase()} ${ch.index}/${ch.total}` : ''}
+          </Text>
+          <View style={styles.titleRow}>
+            <Text style={[styles.title, { color: c.text, fontWeight: depth ? '500' : '600' }]}>{goal.title}</Text>
+            <Text style={[styles.nums, styles.right, { color: c.textSecondary }]}>{`${fmt(p.current)}/${fmt(p.target)} ${p.unit}`}</Text>
           </View>
-        </View>
-        <ProgressBar percent={p.percent} />
-        {habit ? <Muted>{`Calculé depuis l'habitude « ${habit.name} »`}</Muted> : null}
-      </Pressable>
+          <ProgressBar percent={p.percent} />
+          {habit ? <Muted>{`Calculé depuis l'habitude « ${habit.name} »`}</Muted> : null}
+        </Pressable>
+        {goal.kind === 'manual' && p.current < p.target ? (
+          <Button label={`+${fmt(goal.step ?? 1)}`} variant="small" onPress={() => onIncrement(goal)} />
+        ) : null}
+      </View>
       {kids.map((k) => (
         <GoalRow key={k.id} goal={k} data={data} today={today} depth={depth + 1} onEdit={onEdit} onIncrement={onIncrement} />
       ))}
@@ -237,6 +238,8 @@ export default function GoalsScreen() {
 
 const styles = StyleSheet.create({
   goal: { gap: 6, paddingVertical: Spacing.two },
+  goalRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  flex: { flex: 1 },
   level: { fontSize: 11, fontWeight: '600', letterSpacing: 0.5 },
   // Titre et compteur : le compteur passe à la ligne s'il ne tient pas à côté du titre.
   titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
