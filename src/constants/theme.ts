@@ -51,7 +51,8 @@ export const Display = {
 } as const;
 
 /** Couleurs d'humeur, de Difficile (0) à Super (4) : identiques en clair et en sombre. */
-export const MoodColors = ['#C2553F', '#D9883A', '#B9A846', '#6FA86A', '#2C7A68'] as const;
+// Humeur et énergie de 1 à 5 (lot 5) : rouge → vert.
+export const MoodColors = ['#E5484D', '#F2884B', '#D9C25B', '#8FCB5A', '#3DBE6E'] as const;
 export const MoodLabels = ['Difficile', 'Bof', 'Correct', 'Bien', 'Super'] as const;
 export const EnergyLabels = ['Vide', 'Basse', 'Moyenne', 'Bonne', 'Pleine'] as const;
 

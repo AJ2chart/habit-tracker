@@ -2,235 +2,179 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Highlighted, TaggedText } from '@/components/journal/rich-text';
-import { Card, Chip, IconButton, Muted, Row, Screen } from '@/components/ui';
-import { MoodColors, MoodLabels, Radius, Spacing } from '@/constants/theme';
+import { DayDetail, LevelDot, longDay, useQuestionLabels } from '@/components/day/day-detail';
+import { Highlighted } from '@/components/journal/rich-text';
+import { Card, Chip, Muted, Screen, TextButton } from '@/components/ui';
+import { Radius, Spacing } from '@/constants/theme';
 import { useAppData } from '@/hooks/use-app-data';
 import { useOnChange } from '@/hooks/use-on-change';
-import { useSettings } from '@/hooks/use-settings';
 import { useTheme } from '@/hooks/use-theme';
-import { fromKey, isBadDay, isDayNoted, parseMorningSettings, plural, search, toKey, type Data, type DayKey } from '@/logic';
+import {
+  dayActivityLine,
+  daySummary,
+  frequentTags,
+  fromKey,
+  journalDays,
+  matchesJournalFilter,
+  plural,
+  search,
+  type Data,
+  type DayKey,
+  type DayResult,
+  type JournalFilter,
+} from '@/logic';
 
-const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const longDate = (k: string) => capitalize(fromKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
-const monthTitle = (k: string) => capitalize(fromKey(k).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }));
-const WEEK_HEAD = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
+/** Lignes affichées d'un coup (les suivantes avec « Afficher plus »). */
+const PAGE = 40;
 
-/** Ouvre ce jour dans l'onglet Aujourd'hui. */
-const openDay = (k: DayKey) => router.navigate({ pathname: '/', params: { day: k, t: String(Date.now()) } });
+const rowDate = (k: string) => {
+  const s = fromKey(k).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: k.slice(0, 4) === String(new Date().getFullYear()) ? undefined : 'numeric' }).replace(/\./g, '');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+const sameFilter = (a: JournalFilter, b: JournalFilter) => a.kind === b.kind && (a.kind !== 'tag' || (b.kind === 'tag' && a.tag === b.tag));
 
-const isNoted = isDayNoted;
-
-function MoodDot({ mood, size = 10 }: { mood: number | null | undefined; size?: number }) {
-  const c = useTheme();
-  return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: mood != null ? MoodColors[mood] : c.line }} />;
+/** Où le mot cherché a été trouvé (au-dessus de l'extrait). */
+function hitLabel(h: DayResult['hits'][number]): string | null {
+  if (h.kind === 'journal' && h.label) return `${h.label} · note rapide`;
+  if (h.kind === 'morning') return h.label ? `Ce matin · ${h.label}` : 'Ce matin';
+  if (h.kind === 'slot') return `${h.label} · créneau`;
+  if (h.kind === 'note') return `${h.label} · description`;
+  if (h.kind === 'habit') return 'Habitude cochée';
+  if (h.kind === 'review') return `Revue de la semaine · ${h.label}`;
+  return null;
 }
 
-function BadCount({ n }: { n: number }) {
-  return (
-    <View style={styles.badCount}>
-      {n ? <MoodDot mood={0} size={8} /> : null}
-      <Muted>{n ? `${n} jour${n > 1 ? 's' : ''} difficile${n > 1 ? 's' : ''}` : 'Aucun jour difficile'}</Muted>
-    </View>
-  );
-}
-
-function DayEntry({ data, k, first, onTag }: { data: Data; k: DayKey; first: boolean; onTag: (t: string) => void }) {
+/** Une ligne par jour : date, énergie du matin → humeur du soir, séance et habitudes, début du soir ; touchée, elle se déplie. */
+function DayRow({
+  data,
+  k,
+  today,
+  first,
+  open,
+  onToggle,
+  hits,
+  questions,
+  onTag,
+}: {
+  data: Data;
+  k: DayKey;
+  today: DayKey;
+  first: boolean;
+  open: boolean;
+  onToggle: () => void;
+  hits?: DayResult['hits'];
+  questions: Record<string, string>;
+  onTag: (t: string) => void;
+}) {
   const c = useTheme();
-  const j = data.journal[k];
-  const habits = (data.checks[k] ?? []).length;
-  const slots = data.slots[k] ?? [];
+  const s = daySummary(data, k);
+  const text = data.journal[k]?.text?.trim();
+  const activity = dayActivityLine(s);
+  const future = k > today;
   return (
-    <Pressable onPress={() => openDay(k)} accessibilityRole="button" style={[styles.entry, !first && { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }]}>
-      <View style={{ paddingTop: 6, gap: 4, alignItems: 'center' }}>
-        {data.morning[k]?.mood != null ? (
-          // Matin au-dessus, soir en dessous.
-          <>
-            <MoodDot mood={data.morning[k].mood} size={7} />
-            <MoodDot mood={j?.mood} />
-          </>
-        ) : (
-          <MoodDot mood={j?.mood} />
-        )}
-      </View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={[styles.entryDate, { color: c.text }]}>{longDate(k)}</Text>
-        <Muted>{`${plural(habits, 'habitude')} · ${slots.filter((s) => s.done).length}/${plural(slots.length, 'créneau', 'créneaux')}`}</Muted>
-        {j?.text ? <TaggedText text={j.text} onTag={onTag} numberOfLines={4} /> : !(data.notes[k] ?? []).length ? <Muted>Pas de note</Muted> : null}
-        {(data.notes[k] ?? []).map((n) => (
-          <Text key={n.id} numberOfLines={2} style={{ color: c.textSecondary, fontSize: 14 }}>
-            <Text style={{ fontVariant: ['tabular-nums'] }}>{`${n.time}  `}</Text>
-            <Text style={{ color: c.text }}>{n.text}</Text>
+    <View style={[styles.row, !first && { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }]}>
+      <Pressable
+        onPress={onToggle}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        aria-expanded={open}
+        accessibilityLabel={`${longDay(k)}${s.mood != null ? `, humeur ${s.mood + 1} sur 5` : ''}. ${open ? 'Replier' : 'Déplier'}`}
+        style={({ pressed }) => [styles.rowHead, pressed && { opacity: 0.6 }]}>
+        <View style={styles.rowTop}>
+          <Text style={[styles.date, { color: c.text }]}>
+            {rowDate(k)}
+            {future ? <Text style={{ color: c.textSecondary, fontWeight: '400' }}> · à venir</Text> : null}
           </Text>
-        ))}
-      </View>
-    </Pressable>
-  );
-}
-
-function ListView({ data, today, onTag }: { data: Data; today: string; onTag: (t: string) => void }) {
-  const keys = [...new Set([...Object.keys(data.journal), ...Object.keys(data.morning), ...Object.keys(data.notes)])]
-    .filter((k) => k <= today && isNoted(data, k))
-    .sort()
-    .reverse();
-  if (!keys.length)
-    return (
-      <Card title="Pas encore d'entrée">
-        <Muted>Remplis le journal du jour dans l’onglet Aujourd’hui : humeur, énergie et une note. Tes journées apparaîtront ici, mois par mois.</Muted>
-      </Card>
-    );
-  const byMonth = new Map<string, string[]>();
-  for (const k of keys) {
-    const m = k.slice(0, 7);
-    byMonth.set(m, [...(byMonth.get(m) ?? []), k]);
-  }
-  return (
-    <>
-      {[...byMonth.entries()].map(([m, list]) => (
-        <Card key={m} title={monthTitle(m + '-01')} right={<Muted>{`${list.length} jour${list.length > 1 ? 's' : ''}`}</Muted>}>
-          <BadCount n={list.filter((k) => isBadDay(data.journal[k])).length} />
-          {list.map((k, i) => (
-            <DayEntry key={k} data={data} k={k} first={i === 0} onTag={onTag} />
-          ))}
-        </Card>
-      ))}
-    </>
-  );
-}
-
-function CalendarView({ data, today, month, setMonth }: { data: Data; today: string; month: string; setMonth: (m: string) => void }) {
-  const c = useTheme();
-  const first = fromKey(month);
-  const daysInMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
-  const lead = (first.getDay() + 6) % 7;
-  const cells: (DayKey | null)[] = [...Array(lead).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => toKey(new Date(first.getFullYear(), first.getMonth(), i + 1)))];
-  while (cells.length % 7) cells.push(null);
-  const weeks = Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
-  const shift = (n: number) => setMonth(toKey(new Date(first.getFullYear(), first.getMonth() + n, 1)));
-
-  const noted = cells.filter((k): k is DayKey => !!k && k <= today && isNoted(data, k));
-  const bad = noted.filter((k) => isBadDay(data.journal[k])).length;
-
-  return (
-    <>
-      <Card>
-        <Row style={{ justifyContent: 'space-between' }}>
-          <IconButton label="Mois précédent" glyph="‹" onPress={() => shift(-1)} />
-          <Text style={[styles.calTitle, { color: c.text }]}>{monthTitle(month)}</Text>
-          <IconButton label="Mois suivant" glyph="›" onPress={() => shift(1)} />
-        </Row>
-        <View style={styles.week}>
-          {WEEK_HEAD.map((d) => (
-            <Text key={d} style={[styles.weekHead, { color: c.textSecondary }]}>
-              {d}
-            </Text>
-          ))}
-        </View>
-        {weeks.map((w, wi) => (
-          <View key={wi} style={styles.week}>
-            {w.map((k, di) => {
-              if (!k) return <View key={di} style={styles.dayCell} />;
-              const j = data.journal[k];
-              const future = k > today;
-              return (
-                <Pressable
-                  key={k}
-                  onPress={() => openDay(k)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${longDate(k)}${j?.mood != null ? `, humeur ${MoodLabels[j.mood]}` : ''}`}
-                  style={({ pressed }) => [
-                    styles.dayCell,
-                    styles.dayBox,
-                    { borderColor: k === today ? c.goal : c.line, borderWidth: k === today ? 2 : 1, opacity: future ? 0.4 : pressed ? 0.6 : 1 },
-                  ]}>
-                  <Text style={[styles.dayNum, { color: c.text }]}>{Number(k.slice(8))}</Text>
-                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: j?.mood != null && !future ? MoodColors[j.mood] : 'transparent' }} />
-                </Pressable>
-              );
-            })}
-          </View>
-        ))}
-        <View style={styles.legend}>
-          {MoodLabels.map((l, i) => (
-            <View key={l} style={styles.legendItem}>
-              <MoodDot mood={i} size={8} />
-              <Muted>{l}</Muted>
+          {s.energyAm != null || s.mood != null ? (
+            <View style={styles.levels}>
+              <LevelDot level={s.energyAm} size={8} />
+              <Text style={{ color: c.textSecondary, fontSize: 11 }}>→</Text>
+              <LevelDot level={s.mood} size={11} />
             </View>
-          ))}
+          ) : null}
+          <Text style={{ color: c.textSecondary, fontSize: 12 }}>{open ? '▴' : '▾'}</Text>
         </View>
-      </Card>
-      <Row style={{ alignItems: 'stretch' }}>
-        <View style={[styles.stat, { backgroundColor: c.backgroundElement, borderColor: c.line }]}>
-          <Text style={[styles.statValue, { color: c.text }]}>{noted.length}</Text>
-          <Muted>jours notés ce mois</Muted>
-        </View>
-        <View style={[styles.stat, { backgroundColor: c.backgroundElement, borderColor: c.line }]}>
-          <Text style={[styles.statValue, { color: bad ? c.warn : c.text }]}>{bad}</Text>
-          <Muted>{bad > 1 ? 'jours difficiles' : 'jour difficile'}</Muted>
-        </View>
-      </Row>
-    </>
-  );
-}
-
-function SearchResults({ data, query, labels }: { data: Data; query: string; labels: Record<string, string> }) {
-  const c = useTheme();
-  const results = search(data, query, labels);
-  return (
-    <Card>
-      <Muted>{`${results.length} jour${results.length > 1 ? 's' : ''} trouvé${results.length > 1 ? 's' : ''} pour « ${query.trim()} »`}</Muted>
-      {results.length === 0 ? <Muted>Aucun résultat. Essaie un autre mot, sans te soucier des accents.</Muted> : null}
-      {results.map((r, i) => (
-        <Pressable key={r.date} onPress={() => openDay(r.date)} accessibilityRole="button" style={[styles.entry, i > 0 && { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }]}>
-          <View style={{ paddingTop: 6 }}>
-            <MoodDot mood={data.journal[r.date]?.mood} />
-          </View>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={[styles.entryDate, { color: c.text }]}>
-              {longDate(r.date)}
-              {r.date > toKey(new Date()) ? <Text style={{ color: c.textSecondary, fontWeight: '400' }}> · à venir</Text> : null}
-            </Text>
-            {r.hits.map((h, hi) => (
-              <View key={hi} style={{ gap: 1 }}>
-                {h.kind === 'journal' && h.label ? <Muted>{`${h.label} · note rapide`}</Muted> : null}
-                {h.kind === 'morning' ? <Muted>{h.label ? `Ce matin · ${h.label}` : 'Ce matin'}</Muted> : null}
-                {h.kind === 'slot' ? <Muted>{`${h.label} · créneau`}</Muted> : null}
-                {h.kind === 'note' ? <Muted>{`${h.label} · description`}</Muted> : null}
-                {h.kind === 'habit' ? <Muted>Habitude cochée</Muted> : null}
-                {h.kind === 'review' ? <Muted>{`Revue de la semaine · ${h.label}`}</Muted> : null}
+        {activity ? <Muted>{activity}</Muted> : null}
+        {!open && !hits && text ? (
+          <Text style={[styles.preview, { color: c.text }]} numberOfLines={2}>
+            {text}
+          </Text>
+        ) : null}
+        {!open && hits
+          ? hits.map((h, i) => (
+              <View key={i} style={{ gap: 1 }}>
+                {hitLabel(h) ? <Muted>{hitLabel(h)!}</Muted> : null}
                 <Highlighted segments={h.segments} />
               </View>
-            ))}
+            ))
+          : null}
+      </Pressable>
+      {open ? (
+        <View style={styles.detail}>
+          <DayDetail data={data} day={k} questions={questions} onTag={onTag} />
+          <View style={{ alignItems: 'flex-start' }}>
+            <TextButton
+              label="Ouvrir cette journée ›"
+              onPress={() => router.navigate({ pathname: '/', params: { day: k, t: String(Date.now()) } })}
+              accessibilityLabel={`Ouvrir la journée du ${longDay(k)}`}
+            />
           </View>
-        </Pressable>
-      ))}
-    </Card>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
 export default function JournalScreen() {
   const c = useTheme();
   const { db, data, today } = useAppData();
-  const settings = useSettings(db, data);
-  const [mode, setMode] = useState<'liste' | 'calendrier'>('liste');
+  const questions = useQuestionLabels(db, data);
   const [query, setQuery] = useState('');
-  // Recherche demandée par un autre onglet (étiquette touchée dans l'Analyse) : ?q=#tag, t = horodatage.
+  const [filter, setFilter] = useState<JournalFilter>({ kind: 'all' });
+  const [open, setOpen] = useState<DayKey | null>(null);
+  const [shown, setShown] = useState(PAGE);
+  // Recherche demandée par un autre onglet (étiquette touchée dans l'Analyse ou le détail d'un jour) : ?q=#tag, t = horodatage.
   const params = useLocalSearchParams<{ q?: string; t?: string }>();
   useOnChange(`${params.q ?? ''}|${params.t ?? ''}`, () => {
-    if (params.q) setQuery(params.q);
+    if (params.q) {
+      setQuery(params.q);
+      setFilter({ kind: 'all' });
+    }
   });
-  const [month, setMonth] = useState(() => toKey(new Date()).slice(0, 7) + '-01');
 
   if (!data) return <Screen title="Journal" subtitle="Chargement…" />;
-  const count = Object.keys(data.journal).filter((k) => k <= today && isNoted(data, k)).length;
+
+  const q = query.trim();
+  // Texte libre : tous les jours trouvés (même à venir), avec les extraits ; « #tag » et pastilles : jours consignés.
+  const textSearch = !!q && !q.startsWith('#');
+  const results = textSearch ? search(data, q, questions).filter((r) => matchesJournalFilter(data, r.date, filter)) : null;
+  const keys = results ? results.map((r) => r.date) : journalDays(data, today, q, filter, questions);
+  const hitsOf = new Map(results?.map((r) => [r.date, r.hits]) ?? []);
+  const total = journalDays(data, today, '', { kind: 'all' }).length;
+  const tags = frequentTags(data, today);
+  const searchTag = (t: string) => {
+    setQuery(`#${t}`);
+    setFilter({ kind: 'all' });
+    setOpen(null);
+    setShown(PAGE);
+  };
+  const pills: { label: string; f: JournalFilter; a11y?: string }[] = [
+    { label: 'Tous', f: { kind: 'all' } },
+    { label: 'Jours difficiles', f: { kind: 'hard' } },
+    { label: 'Avec sport', f: { kind: 'sport' } },
+    ...tags.map((t) => ({ label: `#${t}`, f: { kind: 'tag', tag: t } as JournalFilter, a11y: `Filtrer : #${t}` })),
+  ];
 
   return (
-    <Screen title="Journal" subtitle={`${count} jour${count > 1 ? 's' : ''} consigné${count > 1 ? 's' : ''}`}>
+    <Screen title="Journal" subtitle={plural(total, 'jour consigné', 'jours consignés')}>
       <View style={[styles.searchBox, { backgroundColor: c.backgroundElement, borderColor: c.line }]}>
         <Text style={{ color: c.textSecondary, fontSize: 16 }}>⌕</Text>
         <TextInput
           value={query}
-          onChangeText={setQuery}
+          onChangeText={(v) => {
+            setQuery(v);
+            setShown(PAGE);
+          }}
           placeholder="Rechercher : dentiste, #sommeil, réunion…"
           placeholderTextColor={c.textSecondary}
           returnKeyType="search"
@@ -245,17 +189,55 @@ export default function JournalScreen() {
         ) : null}
       </View>
 
-      {query.trim() ? (
-        <SearchResults data={data} query={query} labels={Object.fromEntries(parseMorningSettings(settings).questions.map((q) => [q.id, q.label]))} />
+      <View style={styles.pills}>
+        {pills.map((p) => (
+          <Chip
+            key={p.label}
+            label={p.label}
+            selected={sameFilter(filter, p.f)}
+            accessibilityLabel={p.a11y}
+            onPress={() => {
+              setFilter(p.f);
+              setOpen(null);
+              setShown(PAGE);
+            }}
+            style={styles.pill}
+          />
+        ))}
+      </View>
+
+      {!total && !textSearch ? (
+        <Card title="Pas encore d'entrée">
+          <Muted>Remplis le check-in du matin et le journal du soir dans l’onglet Aujourd’hui. Tes journées apparaîtront ici, une ligne par jour.</Muted>
+        </Card>
       ) : (
-        <>
-          <Row>
-            <Chip label="Liste" selected={mode === 'liste'} onPress={() => setMode('liste')} style={{ flex: 1 }} />
-            <Chip label="Calendrier" selected={mode === 'calendrier'} onPress={() => setMode('calendrier')} style={{ flex: 1 }} />
-          </Row>
-          {mode === 'liste' ? <ListView data={data} today={today} onTag={(t) => setQuery(`#${t}`)} /> : null}
-          {mode === 'calendrier' ? <CalendarView data={data} today={today} month={month} setMonth={setMonth} /> : null}
-        </>
+        <Card>
+          <Muted>
+            {q || filter.kind !== 'all'
+              ? `${plural(keys.length, 'jour trouvé', 'jours trouvés')}${q ? ` pour « ${q} »` : ''}`
+              : 'Touche un jour pour voir son détail.'}
+          </Muted>
+          {!keys.length ? <Muted>{q ? 'Aucun résultat. Essaie un autre mot, sans te soucier des accents.' : 'Aucun jour ne correspond à ce filtre.'}</Muted> : null}
+          {keys.slice(0, shown).map((k, i) => (
+            <DayRow
+              key={k}
+              data={data}
+              k={k}
+              today={today}
+              first={i === 0}
+              open={open === k}
+              onToggle={() => setOpen(open === k ? null : k)}
+              hits={hitsOf.get(k)}
+              questions={questions}
+              onTag={searchTag}
+            />
+          ))}
+          {keys.length > shown ? (
+            <View style={{ alignItems: 'center' }}>
+              <TextButton label={`Afficher plus (${keys.length - shown})`} onPress={() => setShown(shown + PAGE)} />
+            </View>
+          ) : null}
+        </Card>
       )}
     </Screen>
   );
@@ -264,17 +246,13 @@ export default function JournalScreen() {
 const styles = StyleSheet.create({
   searchBox: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12 },
   searchInput: { flex: 1, paddingVertical: 11, fontSize: 15 },
-  badCount: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  entry: { flexDirection: 'row', gap: 10, paddingVertical: 10 },
-  entryDate: { fontSize: 15, fontWeight: '600' },
-  calTitle: { fontSize: 17, fontWeight: '600' },
-  week: { flexDirection: 'row', gap: 4 },
-  weekHead: { flex: 1, textAlign: 'center', fontSize: 11 },
-  dayCell: { flex: 1, aspectRatio: 1 },
-  dayBox: { borderRadius: 9, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  dayNum: { fontSize: 13, fontVariant: ['tabular-nums'] },
-  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: Spacing.two },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  stat: { flex: 1, borderWidth: 1, borderRadius: 12, padding: 10, gap: 2 },
-  statValue: { fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  pill: { flexGrow: 0, paddingHorizontal: 12 },
+  row: { paddingVertical: 10, gap: Spacing.two },
+  rowHead: { gap: 3 },
+  rowTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  date: { flex: 1, fontSize: 15, fontWeight: '600' },
+  levels: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  preview: { fontSize: 14, lineHeight: 20 },
+  detail: { gap: Spacing.two, paddingTop: Spacing.one },
 });

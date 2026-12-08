@@ -404,13 +404,18 @@ export function journalDays(data: Data, today: DayKey, query: string, filter: Jo
     const hits = new Set(search(data, q, questions).map((r) => r.date));
     keys = keys.filter((k) => hits.has(k));
   }
-  if (filter.kind === "hard") keys = keys.filter((k) => isHardMood(data.journal[k]?.mood ?? null));
-  if (filter.kind === "sport") keys = keys.filter((k) => daySummary(data, k).sport);
+  return keys.filter((k) => matchesJournalFilter(data, k, filter)).sort().reverse();
+}
+
+/** Le jour passe-t-il le filtre du Journal (pastille) ? */
+export function matchesJournalFilter(data: Data, k: DayKey, filter: JournalFilter): boolean {
+  if (filter.kind === "hard") return isHardMood(data.journal[k]?.mood ?? null);
+  if (filter.kind === "sport") return daySummary(data, k).sport;
   if (filter.kind === "tag") {
     const want = fold(filter.tag);
-    keys = keys.filter((k) => dayTags(data, k).some((t) => fold(t) === want));
+    return dayTags(data, k).some((t) => fold(t) === want);
   }
-  return keys.sort().reverse();
+  return true;
 }
 
 /** Jour de la semaine en toutes lettres (« lundi »). */

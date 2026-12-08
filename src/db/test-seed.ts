@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { addDays, defaultPlanStart, mondayOf, parseProgram, range, toKey, type BlockKind, type DayKey, type Mood } from '@/logic';
+import { addDays, defaultPlanStart, fromKey, mondayOf, parseProgram, range, toKey, type BlockKind, type DayKey, type Mood } from '@/logic';
 
 import {
   addGoal,
@@ -21,6 +21,8 @@ import {
   setDaysOff,
   setHabitChecked,
   setPlanValidated,
+  startWorkout,
+  finishWorkout,
   skipSlot,
   type MeasureInput,
 } from './actions';
@@ -172,6 +174,20 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
       },
     ],
   });
+  // Lot 5 : séances passées (une tous les 3 jours sur 60 jours), squat de plus en plus lourd : ligne Sport de la
+  // Semaine, carte Sport de l'Analyse (progression, semaines, énergie du lendemain), pastille « Avec sport » du Journal.
+  data = await loadData(db);
+  const squat = data.programs.find((p) => p.id === mixed)?.exercises.find((e) => e.name === 'Squat')?.measureTypeId;
+  const sets: MeasureInput[] = [];
+  for (let i = 2; i <= 60; i += 3) {
+    const k = addDays(today, -i);
+    const sid = await addSlot(db, { date: k, start: '18:00', end: '18:45', habitId: null, kind: 'seance', title: 'Séance course et force', programId: mixed }, data);
+    const t0 = fromKey(k).getTime() + 18 * 3600_000;
+    await startWorkout(db, { id: sid, date: k, programId: mixed }, t0);
+    await finishWorkout(db, sid, t0 + (40 + (i % 4) * 5) * 60_000);
+    if (squat) sets.push({ date: k, typeId: squat, value: 8, time: '18:10', slotId: sid, load: 70 - Math.floor(i / 6) * 2.5 });
+  }
+  await addMeasures(db, sets);
   data = await loadData(db);
   await addSlot(db, { date: today, start: '', end: '', untimed: true, habitId: null, kind: 'seance', title: 'Séance haut du corps', programId: upper }, data);
   await addSlot(db, { date: today, start: '', end: '', untimed: true, habitId: null, kind: 'seance', title: 'Séance extrême', programId: extreme }, data);
