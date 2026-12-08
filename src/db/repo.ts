@@ -123,187 +123,273 @@ export function parseIds(raw: string | null | undefined): string[] {
 }
 
 /** Charge toutes les données nécessaires aux calculs. */
+/**
+ * Données de l'appli, par parties : chaque partie vient de sa table (les programmes, de deux tables). Après une
+ * écriture, seules les parties dont une table a changé sont relues (`loadChanged`) ; le reste est gardé tel quel.
+ */
+type Part = { tables: string[]; load: (db: SQLiteDatabase) => Promise<Partial<Data>> };
+
+const PARTS: Part[] = [
+  {
+    tables: ['habits'],
+    load: async (db) => ({
+      habits: (await db.getAllAsync<HabitRow>('SELECT id, name, per_week, archived FROM habits ORDER BY created_at')).map(
+        (h): Habit => ({ id: h.id, name: h.name, perWeek: h.per_week, archived: h.archived === 1 }),
+      ),
+    }),
+  },
+  {
+    tables: ['habit_checks'],
+    load: async (db) => {
+      const checks: Data['checks'] = {};
+      for (const c of await db.getAllAsync<CheckRow>('SELECT habit_id, date FROM habit_checks')) (checks[c.date] ??= []).push(c.habit_id);
+      return { checks };
+    },
+  },
+  {
+    tables: ['recurring_rules'],
+    load: async (db) => ({
+      rules: (await db.getAllAsync<RuleRow>('SELECT * FROM recurring_rules')).map(
+        (r): RecurringRule => ({
+          id: r.id,
+          title: r.title,
+          start: r.start_time,
+          end: r.end_time,
+          habitId: r.habit_id,
+          type: r.type,
+          days: JSON.parse(r.days) as number[],
+          from: r.from_date,
+          until: r.until_date,
+          kind: r.kind,
+          untimed: r.untimed === 1,
+          reminderMin: r.reminder_min,
+          work: r.work === 1,
+          measureIds: parseIds(r.measure_ids),
+          programId: r.program_id,
+          categoryId: r.category_id,
+          note: r.note,
+        }),
+      ),
+    }),
+  },
+  {
+    tables: ['slots'],
+    load: async (db) => {
+      const slots: Data['slots'] = {};
+      const skipped: Data['skipped'] = {};
+      for (const s of await db.getAllAsync<SlotRow>('SELECT * FROM slots ORDER BY date, untimed DESC, start_time'))
+        (s.skipped === 1 ? (skipped[s.date] ??= []) : (slots[s.date] ??= [])).push({
+          id: s.id,
+          date: s.date,
+          start: s.start_time,
+          end: s.end_time,
+          title: s.title,
+          habitId: s.habit_id,
+          ruleId: s.rule_id,
+          done: s.done === 1,
+          note: s.note,
+          kind: s.kind,
+          untimed: s.untimed === 1,
+          reminderMin: s.reminder_min,
+          measureIds: parseIds(s.measure_ids),
+          programId: s.program_id,
+          categoryId: s.category_id,
+          carried: s.carried,
+          ...(s.skipped === 1 ? { skipped: true } : {}),
+        } satisfies Slot);
+      return { slots, skipped };
+    },
+  },
+  {
+    tables: ['journal_entries'],
+    load: async (db) => {
+      const journal: Data['journal'] = {};
+      for (const j of await db.getAllAsync<JournalRow>('SELECT date, mood, energy, text FROM journal_entries'))
+        journal[j.date] = { date: j.date, mood: j.mood as Mood | null, energy: j.energy as Energy | null, text: j.text } satisfies JournalEntry;
+      return { journal };
+    },
+  },
+  {
+    tables: ['goals'],
+    load: async (db) => ({
+      goals: (await db.getAllAsync<GoalRow>('SELECT * FROM goals WHERE archived = 0 ORDER BY created_at')).map(
+        (g): Goal => ({
+          id: g.id,
+          level: g.level,
+          parentId: g.parent_id,
+          title: g.title,
+          kind: g.kind,
+          habitId: g.habit_id,
+          current: g.current,
+          target: g.target,
+          unit: g.unit,
+          step: g.step,
+          periodStart: g.period_start,
+          endDate: g.end_date,
+        }),
+      ),
+    }),
+  },
+  {
+    tables: ['weekly_reviews'],
+    load: async (db) => {
+      const reviews: Data['reviews'] = {};
+      for (const r of await db.getAllAsync<ReviewRow>('SELECT week_start, good, hard, change FROM weekly_reviews'))
+        reviews[r.week_start] = { weekStart: r.week_start, good: r.good, hard: r.hard, change: r.change } satisfies WeeklyReview;
+      return { reviews };
+    },
+  },
+  {
+    tables: ['sleep_entries'],
+    load: async (db) => {
+      const sleep: Data['sleep'] = {};
+      for (const n of await db.getAllAsync<SleepRow>('SELECT date, bed_time, wake_time, quality, awakenings FROM sleep_entries'))
+        sleep[n.date] = { date: n.date, bed: n.bed_time, wake: n.wake_time, quality: n.quality as SleepEntry['quality'], awakenings: n.awakenings };
+      return { sleep };
+    },
+  },
+  {
+    tables: ['morning_entries'],
+    load: async (db) => {
+      const morning: Data['morning'] = {};
+      for (const m of await db.getAllAsync<MorningRow>('SELECT date, mood, energy, note, answers, priority_kept, priority_slot FROM morning_entries'))
+        morning[m.date] = {
+          date: m.date,
+          mood: m.mood as Mood | null,
+          energy: m.energy as Energy | null,
+          note: m.note,
+          answers: parseAnswers(m.answers),
+          priorityKept: m.priority_kept as PriorityKept | null,
+          prioritySlot: m.priority_slot ?? null,
+        } satisfies MorningEntry;
+      return { morning };
+    },
+  },
+  {
+    tables: ['day_plans'],
+    load: async (db) => {
+      const plans: Data['plans'] = {};
+      for (const p of await db.getAllAsync<PlanRow>('SELECT date, validated_at FROM day_plans')) plans[p.date] = p.validated_at;
+      return { plans };
+    },
+  },
+  {
+    tables: ['day_notes'],
+    load: async (db) => {
+      const notes: Data['notes'] = {};
+      for (const n of await db.getAllAsync<NoteRow>('SELECT id, date, time, text FROM day_notes ORDER BY date, time, created_at')) (notes[n.date] ??= []).push(n satisfies DayNote);
+      return { notes };
+    },
+  },
+  {
+    tables: ['days_off'],
+    load: async (db) => {
+      const daysOff: Data['daysOff'] = {};
+      for (const d of await db.getAllAsync<DayOffRow>('SELECT date, kind FROM days_off')) daysOff[d.date] = d.kind;
+      return { daysOff };
+    },
+  },
+  {
+    tables: ['measure_types'],
+    load: async (db) => ({
+      measureTypes: (await db.getAllAsync<MeasureTypeRow>('SELECT id, name, unit, kind, archived FROM measure_types ORDER BY created_at, rowid')).map((m) => ({
+        id: m.id,
+        name: m.name,
+        unit: m.unit,
+        kind: m.kind,
+        archived: m.archived === 1,
+      })),
+    }),
+  },
+  {
+    tables: ['measures'],
+    load: async (db) => {
+      const measures: Data['measures'] = {};
+      for (const m of await db.getAllAsync<MeasureRow>('SELECT id, date, type_id, value, time, slot_id, load, seconds FROM measures ORDER BY date, time, created_at, rowid'))
+        (measures[m.date] ??= []).push({
+          id: m.id,
+          date: m.date,
+          typeId: m.type_id,
+          value: m.value,
+          time: m.time,
+          slotId: m.slot_id,
+          load: m.load,
+          seconds: m.seconds,
+        } satisfies Measure);
+      return { measures };
+    },
+  },
+  {
+    tables: ['programs', 'program_exercises'],
+    load: async (db) => {
+      const [programs, exercises] = await Promise.all([
+        db.getAllAsync<ProgramRow>('SELECT id, name, archived, source_id, plan_id FROM programs ORDER BY created_at, rowid'),
+        db.getAllAsync<ExerciseRow>(
+          'SELECT id, program_id, name, kind, sets, target, rest_sec, measure_type_id, load, note, intervals FROM program_exercises ORDER BY program_id, position, rowid',
+        ),
+      ]);
+      const byProgram: Record<string, Exercise[]> = {};
+      for (const e of exercises)
+        (byProgram[e.program_id] ??= []).push({
+          id: e.id,
+          name: e.name,
+          kind: e.kind,
+          sets: e.sets,
+          target: e.target,
+          restSec: e.rest_sec,
+          measureTypeId: e.measure_type_id,
+          load: e.load,
+          note: e.note,
+          intervals: readPlan(e.intervals),
+        });
+      return {
+        programs: programs.map(
+          (p): Program => ({ id: p.id, name: p.name, archived: p.archived === 1, exercises: byProgram[p.id] ?? [], sourceId: p.source_id, planId: p.plan_id }),
+        ),
+      };
+    },
+  },
+  {
+    tables: ['categories'],
+    load: async (db) => ({
+      categories: (await db.getAllAsync<CategoryRow>('SELECT id, name, color, position, archived FROM categories ORDER BY position, created_at, rowid')).map(
+        (c): Category => ({ id: c.id, name: c.name, color: c.color, position: c.position, archived: c.archived === 1 }),
+      ),
+    }),
+  },
+  {
+    tables: ['workouts'],
+    load: async (db) => ({
+      workouts: (await db.getAllAsync<WorkoutRow>('SELECT id, slot_id, date, program_id, plan_id, duration_sec, rpe FROM workouts ORDER BY date, created_at, rowid')).map(
+        (w): Workout => ({ id: w.id, slotId: w.slot_id, date: w.date, programId: w.program_id, planId: w.plan_id, durationSec: w.duration_sec, rpe: w.rpe }),
+      ),
+    }),
+  },
+  {
+    tables: ['program_plans'],
+    load: async (db) => ({
+      imports: (await db.getAllAsync<PlanImportRow>('SELECT id, name, weeks, start_date, removed FROM program_plans ORDER BY created_at, rowid')).map(
+        (p): Plan => ({ id: p.id, name: p.name, weeks: p.weeks, start: p.start_date, removed: p.removed === 1 }),
+      ),
+    }),
+  },
+];
+
+/** Tables lues par `loadData` (une écriture ailleurs, ex. réglages, ne change pas les données). */
+export const DATA_TABLES = new Set(PARTS.flatMap((p) => p.tables));
+
+/** Toutes les données de l'appli. */
 export async function loadData(db: SQLiteDatabase): Promise<Data> {
-  const [habits, checks, rules, slots, journal, goals, reviews, sleep, morning, plans, notes, daysOff, measureTypes, measures, programs, exercises, categories, workouts, imports] = await Promise.all([
-    db.getAllAsync<HabitRow>('SELECT id, name, per_week, archived FROM habits ORDER BY created_at'),
-    db.getAllAsync<CheckRow>('SELECT habit_id, date FROM habit_checks'),
-    db.getAllAsync<RuleRow>('SELECT * FROM recurring_rules'),
-    db.getAllAsync<SlotRow>('SELECT * FROM slots ORDER BY date, untimed DESC, start_time'),
-    db.getAllAsync<JournalRow>('SELECT date, mood, energy, text FROM journal_entries'),
-    db.getAllAsync<GoalRow>('SELECT * FROM goals WHERE archived = 0 ORDER BY created_at'),
-    db.getAllAsync<ReviewRow>('SELECT week_start, good, hard, change FROM weekly_reviews'),
-    db.getAllAsync<SleepRow>('SELECT date, bed_time, wake_time, quality, awakenings FROM sleep_entries'),
-    db.getAllAsync<MorningRow>('SELECT date, mood, energy, note, answers, priority_kept, priority_slot FROM morning_entries'),
-    db.getAllAsync<PlanRow>('SELECT date, validated_at FROM day_plans'),
-    db.getAllAsync<NoteRow>('SELECT id, date, time, text FROM day_notes ORDER BY date, time, created_at'),
-    db.getAllAsync<DayOffRow>('SELECT date, kind FROM days_off'),
-    db.getAllAsync<MeasureTypeRow>('SELECT id, name, unit, kind, archived FROM measure_types ORDER BY created_at, rowid'),
-    db.getAllAsync<MeasureRow>('SELECT id, date, type_id, value, time, slot_id, load, seconds FROM measures ORDER BY date, time, created_at, rowid'),
-    db.getAllAsync<ProgramRow>('SELECT id, name, archived, source_id, plan_id FROM programs ORDER BY created_at, rowid'),
-    db.getAllAsync<ExerciseRow>(
-      'SELECT id, program_id, name, kind, sets, target, rest_sec, measure_type_id, load, note, intervals FROM program_exercises ORDER BY program_id, position, rowid',
-    ),
-    db.getAllAsync<CategoryRow>('SELECT id, name, color, position, archived FROM categories ORDER BY position, created_at, rowid'),
-    db.getAllAsync<WorkoutRow>('SELECT id, slot_id, date, program_id, plan_id, duration_sec, rpe FROM workouts ORDER BY date, created_at, rowid'),
-    db.getAllAsync<PlanImportRow>('SELECT id, name, weeks, start_date, removed FROM program_plans ORDER BY created_at, rowid'),
-  ]);
+  return Object.assign({}, ...(await Promise.all(PARTS.map((p) => p.load(db))))) as Data;
+}
 
-  const data: Data = {
-    habits: [],
-    checks: {},
-    rules: [],
-    slots: {},
-    journal: {},
-    goals: [],
-    reviews: {},
-    sleep: {},
-    morning: {},
-    plans: {},
-    notes: {},
-    daysOff: {},
-    measureTypes: [],
-    measures: {},
-    skipped: {},
-    programs: [],
-    categories: [],
-    workouts: [],
-    imports: [],
-  };
-
-  data.habits = habits.map(
-    (h): Habit => ({ id: h.id, name: h.name, perWeek: h.per_week, archived: h.archived === 1 }),
-  );
-  for (const c of checks) (data.checks[c.date] ??= []).push(c.habit_id);
-  data.rules = rules.map(
-    (r): RecurringRule => ({
-      id: r.id,
-      title: r.title,
-      start: r.start_time,
-      end: r.end_time,
-      habitId: r.habit_id,
-      type: r.type,
-      days: JSON.parse(r.days) as number[],
-      from: r.from_date,
-      until: r.until_date,
-      kind: r.kind,
-      untimed: r.untimed === 1,
-      reminderMin: r.reminder_min,
-      work: r.work === 1,
-      measureIds: parseIds(r.measure_ids),
-      programId: r.program_id,
-      categoryId: r.category_id,
-      note: r.note,
-    }),
-  );
-  for (const s of slots)
-    (s.skipped === 1 ? (data.skipped[s.date] ??= []) : (data.slots[s.date] ??= [])).push({
-      id: s.id,
-      date: s.date,
-      start: s.start_time,
-      end: s.end_time,
-      title: s.title,
-      habitId: s.habit_id,
-      ruleId: s.rule_id,
-      done: s.done === 1,
-      note: s.note,
-      kind: s.kind,
-      untimed: s.untimed === 1,
-      reminderMin: s.reminder_min,
-      measureIds: parseIds(s.measure_ids),
-      programId: s.program_id,
-      categoryId: s.category_id,
-      carried: s.carried,
-      ...(s.skipped === 1 ? { skipped: true } : {}),
-    } satisfies Slot);
-  for (const j of journal)
-    data.journal[j.date] = {
-      date: j.date,
-      mood: j.mood as Mood | null,
-      energy: j.energy as Energy | null,
-      text: j.text,
-    } satisfies JournalEntry;
-  data.goals = goals.map(
-    (g): Goal => ({
-      id: g.id,
-      level: g.level,
-      parentId: g.parent_id,
-      title: g.title,
-      kind: g.kind,
-      habitId: g.habit_id,
-      current: g.current,
-      target: g.target,
-      unit: g.unit,
-      step: g.step,
-      periodStart: g.period_start,
-      endDate: g.end_date,
-    }),
-  );
-  for (const r of reviews)
-    data.reviews[r.week_start] = {
-      weekStart: r.week_start,
-      good: r.good,
-      hard: r.hard,
-      change: r.change,
-    } satisfies WeeklyReview;
-
-  for (const n of sleep)
-    data.sleep[n.date] = {
-      date: n.date,
-      bed: n.bed_time,
-      wake: n.wake_time,
-      quality: n.quality as SleepEntry['quality'],
-      awakenings: n.awakenings,
-    };
-
-  for (const m of morning)
-    data.morning[m.date] = {
-      date: m.date,
-      mood: m.mood as Mood | null,
-      energy: m.energy as Energy | null,
-      note: m.note,
-      answers: parseAnswers(m.answers),
-      priorityKept: m.priority_kept as PriorityKept | null,
-      prioritySlot: m.priority_slot ?? null,
-    } satisfies MorningEntry;
-  for (const p of plans) data.plans[p.date] = p.validated_at;
-  for (const n of notes) (data.notes[n.date] ??= []).push(n satisfies DayNote);
-  for (const d of daysOff) data.daysOff[d.date] = d.kind;
-  data.measureTypes = measureTypes.map((m) => ({ id: m.id, name: m.name, unit: m.unit, kind: m.kind, archived: m.archived === 1 }));
-  for (const m of measures)
-    (data.measures[m.date] ??= []).push({
-      id: m.id,
-      date: m.date,
-      typeId: m.type_id,
-      value: m.value,
-      time: m.time,
-      slotId: m.slot_id,
-      load: m.load,
-      seconds: m.seconds,
-    } satisfies Measure);
-
-  const byProgram: Record<string, Exercise[]> = {};
-  for (const e of exercises)
-    (byProgram[e.program_id] ??= []).push({
-      id: e.id,
-      name: e.name,
-      kind: e.kind,
-      sets: e.sets,
-      target: e.target,
-      restSec: e.rest_sec,
-      measureTypeId: e.measure_type_id,
-      load: e.load,
-      note: e.note,
-      intervals: readPlan(e.intervals),
-    });
-  data.programs = programs.map(
-    (p): Program => ({ id: p.id, name: p.name, archived: p.archived === 1, exercises: byProgram[p.id] ?? [], sourceId: p.source_id, planId: p.plan_id }),
-  );
-  data.workouts = workouts.map(
-    (w): Workout => ({ id: w.id, slotId: w.slot_id, date: w.date, programId: w.program_id, planId: w.plan_id, durationSec: w.duration_sec, rpe: w.rpe }),
-  );
-  data.imports = imports.map((p): Plan => ({ id: p.id, name: p.name, weeks: p.weeks, start: p.start_date, removed: p.removed === 1 }));
-
-  data.categories = categories.map((c): Category => ({ id: c.id, name: c.name, color: c.color, position: c.position, archived: c.archived === 1 }));
-
-  return data;
+/**
+ * Données après une écriture : seules les parties dont une table figure dans `changed` sont relues, le reste
+ * vient de `prev`. Sans `prev`, ou `changed` contenant `*` (tout a pu changer) : tout est relu. Renvoie toujours
+ * un nouvel objet, pour que les écrans qui relisent autre chose (réglages) au changement de données le fassent.
+ */
+export async function loadChanged(db: SQLiteDatabase, prev: Data | null, changed: Set<string>): Promise<Data> {
+  if (!prev || changed.has('*')) return loadData(db);
+  const parts = PARTS.filter((p) => p.tables.some((t) => changed.has(t)));
+  return Object.assign({}, prev, ...(await Promise.all(parts.map((p) => p.load(db))))) as Data;
 }

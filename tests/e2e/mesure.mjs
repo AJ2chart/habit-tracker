@@ -28,7 +28,9 @@ const observeBusy = () => {
 };
 
 const now = (page) => page.evaluate(() => performance.now());
-const loads = (page) => page.evaluate(() => performance.getEntriesByName('aube:loadData').map((m) => [m.startTime, m.duration]));
+// Relectures : complètes (`aube:loadData`) ou partielles, seulement les tables changées (`aube:loadChanged`, lot F3).
+const loads = (page) =>
+  page.evaluate(() => performance.getEntriesByType('measure').filter((m) => m.name === 'aube:loadData' || m.name === 'aube:loadChanged').map((m) => [m.name === 'aube:loadData', m.duration]));
 
 /** Attend que le fil principal soit libre (700 ms sans tâche longue), et renvoie le temps occupé depuis `t0`. */
 async function settle(page, t0) {
@@ -50,7 +52,7 @@ async function measure(page, act, ready) {
   const shown = Math.round((await now(page)) - t0);
   const busy = await settle(page, t0);
   const l = (await loads(page)).slice(before);
-  return { shown, busy, loadData: l.map(([, d]) => Math.round(d)) };
+  return { shown, busy, full: l.filter(([f]) => f).length, part: l.filter(([f]) => !f).length, loadData: l.map(([, d]) => Math.round(d)) };
 }
 
 const median = (xs) => {
@@ -93,18 +95,24 @@ for (let round = 0; round < ROUNDS; round++) {
   const search = TABS[3].ready(page);
   add('Journal · recherche « parc »', await measure(page, () => search.fill('parc'), search));
   await search.fill('');
+  // Une écriture ordinaire : cocher une habitude sur Aujourd'hui (décochée au passage suivant).
+  await page.locator('a[href="/"]').click();
+  await TABS[0].ready(page).waitFor({ timeout: 300_000 });
+  const habit = page.getByRole('checkbox', { name: 'Étirements', exact: true });
+  add('Aujourd’hui · cocher une habitude', await measure(page, () => habit.click(), TABS[0].ready(page)));
 }
 
 const result = Object.entries(rows).map(([what, rs]) => ({
   what,
   shown: median(rs.map((r) => r.shown)),
   busy: median(rs.map((r) => r.busy)),
-  loads: median(rs.map((r) => r.loadData.length)),
+  full: median(rs.map((r) => r.full)),
+  part: median(rs.map((r) => r.part)),
   loadData: median(rs.flatMap((r) => r.loadData)),
 }));
 writeFileSync(`${OUT}/mesure.json`, JSON.stringify({ date: new Date().toISOString(), rate: RATE, rounds: ROUNDS, result }, null, 2));
 console.log(`\nProcesseur ralenti ×${RATE}, médiane de ${ROUNDS} passages (ms)\n`);
-console.log('| Action | Affiché en | Écran bloqué | Chargements complets | Durée d’un loadData |');
-console.log('|---|---:|---:|---:|---:|');
-for (const r of result) console.log(`| ${r.what} | ${r.shown} | ${r.busy} | ${r.loads} | ${r.loadData ?? '—'} |`);
+console.log('| Action | Affiché en | Écran bloqué | Relectures complètes | Relectures partielles | Durée d’une relecture |');
+console.log('|---|---:|---:|---:|---:|---:|');
+for (const r of result) console.log(`| ${r.what} | ${r.shown} | ${r.busy} | ${r.full} | ${r.part} | ${r.loadData ?? '—'} |`);
 await browser.close();

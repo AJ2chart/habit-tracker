@@ -52,6 +52,27 @@ reprogrammés à chaque changement d'onglet sur le téléphone.
 (3,5 s contre 2,7 s), mais la version d'avant, remesurée au même moment, donnait aussi 3,4 s (et 0,9 s pour la
 recherche). Pour le bilan final, mesurer l'ancienne et la nouvelle version tour à tour, dans la même session.
 
+## Étape : après le lot F3a (relecture partielle, rappels seulement si besoin)
+
+La mesure compte maintenant aussi une écriture ordinaire (cocher une habitude) et distingue relectures complètes
+et partielles (seulement les tables changées).
+
+| Action | Affiché en | Écran bloqué | Relectures complètes | Relectures partielles | Durée d’une relecture |
+|---|---:|---:|---:|---:|---:|
+| Démarrage (Aujourd’hui) | 2787 | 1635 | 1 | 0 | 439 |
+| Semaine · 1re ouverture | 609 | 195 | 0 | 0 | — |
+| Analyse · 1re ouverture | 709 | 128 | 0 | 0 | — |
+| Journal · 1re ouverture | 730 | 358 | 0 | 0 | — |
+| Semaine · retour | 210 | 0 | 0 | 0 | — |
+| Analyse · retour | 368 | 113 | 0 | 0 | — |
+| Journal · retour | 289 | 147 | 0 | 0 | — |
+| Aujourd’hui · retour | 505 | 231 | 0 | 0 | — |
+| Journal · recherche « parc » | 789 | 571 | 0 | 0 | — |
+| Aujourd’hui · cocher une habitude | 213 | 594 | 0 | 1 | 27 |
+
+Cocher une habitude ne relit plus que sa table (27 ms au lieu d'environ 400 ms pour tout relire). Il reste
+environ 0,6 s d'écran bloqué : après une écriture, les quatre onglets ouverts se redessinent, même cachés (piste pour F4).
+
 ## Après
 
 (à remplir au lot 4)

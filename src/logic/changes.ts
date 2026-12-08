@@ -15,3 +15,16 @@ export function tablesWritten(sql: string): string[] {
   }
   return [...out];
 }
+
+/**
+ * Tables que les rappels (`reminders.ts`, `blocks.ts`) et les widgets (`widgets.ts`) ne lisent jamais : une écriture
+ * limitée à elles ne les reprogramme pas (sur le téléphone, chaque reprogrammation, c'est une centaine d'appels à
+ * Android). Un test vérifie que ces fichiers n'utilisent pas les données correspondantes.
+ */
+const OUTSIDE_REMINDERS = new Set(['measures', 'workouts', 'programs', 'program_exercises', 'program_plans', 'goals', 'weekly_reviews']);
+
+/** Un changement qui peut modifier les rappels ou les widgets (toute table inconnue, `*` ou `jour` comprise). */
+export function affectsReminders(changed: Iterable<string>): boolean {
+  for (const t of changed) if (!OUTSIDE_REMINDERS.has(t)) return true;
+  return false;
+}

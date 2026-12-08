@@ -3,7 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { tablesWritten, toKey, type Data, type DayKey } from '@/logic';
 
 import { timed } from './perf';
-import { loadData } from './repo';
+import { loadChanged } from './repo';
 import { serial } from './serial';
 
 /**
@@ -12,8 +12,9 @@ import { serial } from './serial';
  *
  * - Toute écriture passe par `store.db`, qui note les tables modifiées (une requête qui ne change rien ne
  *   compte pas) ; la relecture part une fois l'écriture finie (après la transaction s'il y en a une).
- * - `refresh()` relit tout de suite (et regroupe avec une relecture déjà demandée) ; `checkDay()` relit si la
- *   date a changé (minuit, retour sur l'appli).
+ * - Seules les parties des données dont une table a changé sont relues (`loadChanged`), le reste est gardé.
+ * - `refresh()` relit tout de suite (et regroupe avec une relecture déjà demandée) ; `refresh(true)` relit tout.
+ *   `checkDay()` : si la date a changé (minuit, retour sur l'appli), `today` avance (changement `jour`, rien à relire).
  * - `afterLoad` reçoit les tables changées depuis la relecture précédente (`*` : tout, au premier chargement).
  */
 export type DataState = { data: Data | null; today: DayKey };
@@ -22,18 +23,20 @@ export type DataStore = {
   db: SQLiteDatabase;
   get(): DataState;
   subscribe(listener: () => void): () => void;
-  refresh(): Promise<void>;
+  refresh(all?: boolean): Promise<void>;
+  /** Pour les écrans (`.then(reload)`) : relit ce qui a changé, sans argument. */
+  reload(): Promise<void>;
   checkDay(): Promise<void>;
 };
 
 type Options = {
-  load?: (db: SQLiteDatabase) => Promise<Data>;
+  load?: (db: SQLiteDatabase, prev: Data | null, changed: Set<string>) => Promise<Data>;
   afterLoad?: (data: Data, changed: Set<string>) => void;
   now?: () => Date;
 };
 
 export function createDataStore(raw: SQLiteDatabase, opts: Options = {}): DataStore {
-  const load = opts.load ?? loadData;
+  const load = opts.load ?? loadChanged;
   const now = opts.now ?? (() => new Date());
   let state: DataState = { data: null, today: toKey(now()) };
   const listeners = new Set<() => void>();
@@ -54,7 +57,8 @@ export function createDataStore(raw: SQLiteDatabase, opts: Options = {}): DataSt
     }, 0);
   };
 
-  function refresh(): Promise<void> {
+  function refresh(all = false): Promise<void> {
+    if (all) pending.add('*');
     if (timer) {
       clearTimeout(timer);
       timer = null;
@@ -66,7 +70,7 @@ export function createDataStore(raw: SQLiteDatabase, opts: Options = {}): DataSt
       const changed = pending;
       pending = new Set();
       // Dans la file commune : jamais lue au milieu d'une transaction en cours.
-      const data = await serial(() => timed('loadData', () => load(db)));
+      const data = await serial(() => timed(changed.has('*') ? 'loadData' : 'loadChanged', () => load(db, state.data, changed)));
       state = { data, today: toKey(now()) };
       for (const l of listeners) l();
       opts.afterLoad?.(data, changed);
@@ -116,8 +120,11 @@ export function createDataStore(raw: SQLiteDatabase, opts: Options = {}): DataSt
       return () => listeners.delete(l);
     },
     refresh,
+    reload: () => refresh(),
     async checkDay() {
-      if (toKey(now()) !== state.today) await refresh();
+      if (toKey(now()) === state.today) return;
+      pending.add('jour');
+      await refresh();
     },
   };
 }

@@ -1446,6 +1446,58 @@ async function main() {
     assert.deepEqual([loads, store.get().today], [1, "2026-12-09"]);
   });
 
+  // Fluidité, lot F3 : après une écriture, seules les parties touchées sont relues. Les données doivent rester
+  // exactement celles d'une relecture complète, quel que soit le type d'écriture ; et une écriture qui ne concerne
+  // pas les rappels (mesure, séance) ne les reprogramme pas.
+  await t("relecture partielle identique à une relecture complète, rappels seulement si besoin", async () => {
+    const { createDataStore } = await import("../src/db/live-data");
+    const { affectsReminders } = await import("../src/logic");
+    const raw = fakeDb();
+    await migrate(raw as never);
+    const { seedForTests } = await import("../src/db/test-seed");
+    await seedForTests(raw as never, "extreme");
+    const changes: string[][] = [];
+    const store = createDataStore(raw as never, { afterLoad: (_d, changed) => changes.push([...changed].sort()) });
+    await store.refresh();
+    const db = store.db;
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    const same = async (what: string) => {
+      await tick();
+      assert.deepEqual(store.get().data, await loadData(raw as never), what);
+    };
+    const d0 = store.get().data!;
+    const today = Object.keys(d0.slots).sort().pop()!;
+    const habit = d0.habits[1].id;
+    const type = d0.measureTypes[0].id;
+
+    await setHabitChecked(db, today, habit, !d0.checks[today]?.includes(habit));
+    await same("habitude cochée");
+    await saveJournal(db, today, { mood: 1, energy: 4, text: "Écrit #Mal-de-tête après coup" });
+    await same("journal");
+    await addNote(db, today, "21:00", "Note du soir");
+    await same("note");
+    await setDaysOff(db, ["2031-01-02"], "off");
+    await same("jour off");
+    await addCategory(db, "Lecture-Été", "#123456");
+    await same("catégorie");
+    await addRule(db, { title: "Règle ajoutée", start: "06:00", end: "06:30", habitId: null, type: "daily", days: [], from: today });
+    await same("règle");
+    await saveProgram(db, { name: "Programme ajouté", exercises: [{ name: "Gainage", kind: "duree", sets: 2, target: 30, restSec: 30 }] });
+    await same("programme");
+    await saveSettings(db, { first_name: "Zoé" });
+    await same("réglage");
+    assert.notEqual(store.get().data, d0);
+
+    changes.length = 0;
+    await addMeasure(db, { date: today, typeId: type, value: 42, time: "12:00" });
+    await same("mesure");
+    assert.deepEqual(changes, [["measures"]]);
+    assert.equal(affectsReminders(changes[0]), false);
+    await setSlotDone(db, store.get().data!.slots[today][0], true);
+    await same("bloc fait");
+    assert.equal(affectsReminders(changes[1]), true);
+  });
+
   console.log(`${passed} groupes de tests base de données réussis`);
 }
 

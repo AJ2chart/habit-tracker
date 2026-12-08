@@ -9,5 +9,6 @@ Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, coc
 - Chantier « fluidité » (rester rapide avec plusieurs années de données ; chiffres dans `docs/mesures-fluidite.md`) :
   - [x] Lot F1 — Mesure : 3 ans de données de test (`?seed=annees`), temps de chargement et d'ouverture des onglets (ralenti ×6), rappels
   - [x] Lot F2 — Données partagées : un seul chargement, rechargé après une écriture, à minuit ou après une longue pause
-  - [ ] Lot F3 — Charger moins : fenêtre de dates pour le jour et la semaine, historique à la demande, rappels seulement si besoin
+  - [x] Lot F3a — Charger moins après une écriture : seules les tables changées sont relues ; rappels et widgets reprogrammés seulement si une donnée qui les concerne a changé
+  - [ ] Lot F3b — Fenêtre de dates au démarrage pour le jour et la semaine, historique à la demande (Journal, recherche, Analyse) — à décider
   - [ ] Lot F4 — Listes (Journal, recherche) et mesure « après »

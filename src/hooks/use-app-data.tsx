@@ -4,7 +4,7 @@ import { AppState } from 'react-native';
 
 import { createDataStore, type DataStore } from '@/db/live-data';
 import { loadSettings } from '@/db/settings';
-import { parseMorningSettings, parseReminderSettings } from '@/logic';
+import { affectsReminders, parseMorningSettings, parseReminderSettings } from '@/logic';
 import { syncReminders } from '@/notifications/reminders';
 import { syncWidgets } from '@/widgets/sync';
 
@@ -22,7 +22,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const raw = useSQLiteContext();
   const [store] = useState(() =>
     createDataStore(raw, {
-      afterLoad(data) {
+      afterLoad(data, changed) {
+        // Rien qui les concerne (mesures, séances, objectifs…) : rappels et widgets restent tels quels.
+        if (!affectsReminders(changed)) return;
         // Widgets Android : copie des blocs des 7 prochains jours et de la charge de Volt (rien d'autre).
         syncWidgets(data);
         // Rappels du matin et du soir : reprogrammés selon l'état des journées (sans bloquer l'affichage).
@@ -53,7 +55,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       }
       const away = leftAt === null ? 0 : Date.now() - leftAt;
       leftAt = null;
-      if (away >= LONG_PAUSE_MS) void store.refresh();
+      if (away >= LONG_PAUSE_MS) void store.refresh(true);
       else void store.checkDay();
       clearTimeout(midnight);
       arm();
@@ -75,5 +77,5 @@ export function useAppData() {
   const store = useContext(Store);
   if (!store) throw new Error('useAppData hors de AppDataProvider');
   const { data, today } = useSyncExternalStore(store.subscribe, store.get, store.get);
-  return { db: store.db, data, today, reload: store.refresh };
+  return { db: store.db, data, today, reload: store.reload };
 }

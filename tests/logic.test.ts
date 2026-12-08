@@ -1932,3 +1932,20 @@ t("tables modifiées par une requête", () => {
   assert.deepEqual(L.tablesWritten("BEGIN"), []);
 });
 console.log(`${passed} groupes au total (avec fluidité)`);
+
+// Fluidité, lot F3 : rappels et widgets reprogrammés seulement si une donnée qui les concerne a changé.
+t("changements qui concernent les rappels", () => {
+  assert.equal(L.affectsReminders(["measures"]), false);
+  assert.equal(L.affectsReminders(["workouts", "programs", "program_exercises", "program_plans", "goals", "weekly_reviews"]), false);
+  for (const t of ["slots", "recurring_rules", "habit_checks", "habits", "journal_entries", "sleep_entries", "morning_entries", "day_plans", "day_notes", "days_off", "categories", "measure_types", "settings", "jour", "*"])
+    assert.equal(L.affectsReminders(["measures", t]), true, t);
+  assert.equal(L.affectsReminders([]), false);
+  // Garde-fou : les fichiers qui calculent rappels et widgets ne lisent pas ces données. S'ils se mettent à le faire,
+  // retirer la table de OUTSIDE_REMINDERS (src/logic/changes.ts), sinon les rappels ne seraient plus à jour.
+  const files = ["logic/reminders", "logic/blocks", "logic/widgets", "logic/recurring", "logic/planning", "logic/questions", "logic/intervals", "logic/timer", "logic/dates", "notifications/reminders", "notifications/wake-screen", "widgets/sync"];
+  for (const f of files) {
+    const src = readFileSync(`src/${f}.ts`, "utf8");
+    assert.doesNotMatch(src, /\.(measures|workouts|programs|imports|goals|reviews)\b/, `src/${f}.ts lit une donnée hors rappels`);
+  }
+});
+console.log(`${passed} groupes au total (avec lot F3)`);
