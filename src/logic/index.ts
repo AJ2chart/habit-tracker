@@ -19,3 +19,4 @@ export * from "./planning";
 export * from "./intervals";
 export * from "./sport";
 export * from "./program-import";
+export * from "./days";

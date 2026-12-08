@@ -1595,3 +1595,225 @@ t("phase A2 : écran plein au réveil — prochain matin pas fait, à l'heure ex
   assert.equal(L.wakeScreenTarget(empty(), { ...m, enabled: false }, new Date(2026, 11, 7, 6, 0)), null);
 });
 console.log(`${passed} groupes au total (avec écran plein au réveil)`);
+
+// ——— Lot 5 : Semaine, Analyse, Journal ———
+const night = (date: string, bed: string, wake: string) => ({ date, bed, wake, quality: null, awakenings: null });
+const evening = (date: string, mood: L.Mood | null, energy: L.Energy | null, text = "") => ({ date, mood, energy, text });
+const morningOf = (date: string, energy: L.Energy | null, answers: Record<string, string> = {}) => ({ date, mood: null, energy, note: "", answers, priorityKept: null });
+const seance = (id: string, date: string, done = false): L.Slot => ({ id, date, start: "18:00", end: "19:00", title: "Séance", habitId: null, ruleId: null, done, kind: "seance" });
+
+t("lot 5 : résumé d'un jour (sommeil, énergie, humeur, sport, habitudes, étiquettes)", () => {
+  const d = empty();
+  const k = "2026-12-07";
+  d.habits = [{ id: "h1", name: "Lecture", perWeek: 7 }, { id: "h2", name: "Méditer", perWeek: 7 }, { id: "h3", name: "Vieille", perWeek: 7, archived: true }];
+  d.checks[k] = ["h1", "h3"];
+  d.sleep[k] = night(k, "23:30", "06:10");
+  d.morning[k] = morningOf(k, 3, { q1: "Réunion #Rush" });
+  d.journal[k] = evening(k, 1, 1, "Journée lourde #mal-de-tête #stress");
+  d.notes[k] = [{ id: "n", date: k, time: "12:00", text: "pause #stress" }];
+  d.slots[k] = [seance("s1", k), seance("s2", k, true)];
+  d.workouts = [{ id: "w", slotId: "s1", date: k, programId: null, planId: null, durationSec: 45 * 60, rpe: null }];
+  const s = L.daySummary(d, k);
+  assert.equal(s.sleepMin, 400);
+  assert.equal(s.energyAm, 3);
+  assert.equal(s.energyPm, 1);
+  assert.equal(s.mood, 1);
+  assert.ok(s.sport);
+  assert.equal(s.sportMin, 45);
+  assert.equal(s.sessionsPlanned, 2);
+  assert.equal(s.sessionsDone, 2); // une séance finie (s1), un bloc coché (s2)
+  assert.equal(s.habitsDone, 1); // l'archivée ne compte pas
+  assert.equal(s.habitsTotal, 2);
+  assert.deepEqual(s.tags.sort(), ["mal-de-tête", "rush", "stress"]); // sans doublon, minuscules
+  assert.equal(L.dayActivityLine(s), "Séance 45' · Habitudes 1/2");
+  // Séance cochée sans durée, aucune habitude : « Séance faite ».
+  assert.equal(L.dayActivityLine({ ...s, sportMin: null, habitsTotal: 0 }), "Séance faite");
+  assert.equal(L.dayActivityLine(L.daySummary(empty(), k)), "");
+  // Jour vide : tout est absent, rien ne casse.
+  const e = L.daySummary(empty(), k);
+  assert.deepEqual([e.sleepMin, e.energyAm, e.energyPm, e.mood, e.sport, e.sportMin, e.habitsTotal], [null, null, null, null, false, null, 0]);
+  // Couleurs du sommeil et durées compactes.
+  assert.deepEqual([4 * 60, 5 * 60 + 30, 6 * 60 + 10, 6 * 60 + 45, 7 * 60, 10 * 60].map(L.sleepLevel), [0, 1, 2, 3, 4, 4]);
+  assert.deepEqual([45, 60, 400, 125].map(L.compactDuration), ["45'", "1h", "6h40", "2h05"]);
+  assert.ok(L.isHardMood(1) && L.isHardMood(0) && !L.isHardMood(2) && !L.isHardMood(null));
+});
+
+t("lot 5 : grille et constats de la semaine, objectifs en barres", () => {
+  const d = empty();
+  const mon = "2026-11-30";
+  const today = "2026-12-03"; // jeudi
+  // Lundi : nuit de 5 h 20 puis humeur difficile.
+  d.sleep[mon] = night(mon, "01:00", "06:20");
+  d.journal[mon] = evening(mon, 0, null);
+  // Mardi : énergie 5/5 → 2/5, avec étiquettes.
+  const tue = L.addDays(mon, 1);
+  d.morning[tue] = morningOf(tue, 4);
+  d.journal[tue] = evening(tue, 2, 1, "#réunions #Stress");
+  // Mercredi : bonne nuit, soirée « bien ».
+  const wed = L.addDays(mon, 2);
+  d.sleep[wed] = night(wed, "22:30", "06:30");
+  d.journal[wed] = evening(wed, 3, 3);
+  // Samedi (à venir) : nuit courte notée par erreur, ignorée.
+  d.sleep["2026-12-05"] = night("2026-12-05", "02:00", "06:00");
+  d.journal["2026-12-05"] = evening("2026-12-05", 0, null);
+  const grid = L.weekGrid(d, mon, today);
+  assert.equal(grid.length, 7);
+  assert.ok(grid[3].isToday && !grid[3].future && grid[4].future);
+  const f = L.weekFindings(d, mon, today);
+  assert.equal(f.length, 3);
+  assert.deepEqual(f.map((x) => x.day), [mon, tue, wed]);
+  assert.equal(f[0].text, "Nuit de 5 h 20, puis une soirée difficile.");
+  assert.equal(f[0].level, 0);
+  assert.equal(f[1].text, "Énergie de 5/5 le matin à 2/5 le soir · #réunions #stress");
+  assert.equal(f[2].text, "Bonne nuit (8 h) et une soirée bien.");
+  assert.deepEqual(L.weekFindings(empty(), mon, today), []);
+  // Barres : séances (prévues, dont une répétée à venir), habitudes, objectifs hebdo.
+  d.slots[tue] = [seance("a", tue, true)];
+  d.rules = [{ id: "r", title: "Course", start: "18:00", end: "19:00", habitId: null, type: "custom", days: [6], from: "2026-11-01", kind: "seance" }];
+  d.habits = [{ id: "h", name: "Lecture", perWeek: 5 }];
+  d.checks[mon] = ["h"];
+  d.checks[tue] = ["h"];
+  d.goals = [{ id: "g", level: "hebdo", parentId: null, title: "Lire 3 fois", kind: "habit", habitId: "h", target: 3, periodStart: mon }];
+  let n = 0;
+  const bars = L.weekBars(d, mon, () => `v${n++}`);
+  assert.deepEqual(bars.map((b) => [b.label, b.done, b.target]), [["Séances", 1, 2], ["Habitudes", 2, 5], ["Lire 3 fois", 2, 3]]);
+  assert.equal(bars[2].hint, "Suivi via « Lecture »");
+  assert.deepEqual(L.weekBars(empty(), mon, () => "x"), []);
+});
+
+t("lot 5 : ce qui pèse sur l'humeur (facteurs ≥ 4 jours, top 6, écart signé)", () => {
+  const d = empty();
+  const today = "2026-12-20";
+  d.habits = [{ id: "h", name: "Marche", perWeek: 7 }];
+  // 10 jours : les 5 premiers avec séance et marche, humeur 3 ; les 5 suivants avec #rush, humeur 1.
+  for (let i = 0; i < 10; i++) {
+    const k = L.addDays("2026-12-01", i);
+    const good = i < 5;
+    d.journal[k] = evening(k, good ? 3 : 1, null, good ? "" : "#Rush");
+    if (good) {
+      d.slots[k] = [seance(`s${i}`, k, true)];
+      d.checks[k] = ["h"];
+    }
+  }
+  // #rare : 3 jours seulement → ignoré.
+  for (const i of [0, 1, 2]) d.journal[L.addDays("2026-12-01", i)].text += " #rare";
+  const f = L.moodFactors(d, "2026-11-21", today);
+  const byKey = Object.fromEntries(f.map((x) => [x.key, x]));
+  assert.equal(byKey.sport.delta, 2);
+  assert.equal(byKey["habit:h"].delta, 2);
+  assert.equal(byKey["tag:rush"].delta, -2);
+  assert.equal(byKey["tag:rush"].label, "#rush");
+  assert.equal(byKey["tag:rush"].days.length, 5);
+  assert.equal(byKey["tag:rush"].days[0], "2026-12-10"); // le plus récent d'abord
+  assert.ok(!byKey["tag:rare"]);
+  assert.ok(!byKey["short-night"]); // aucune nuit notée
+  assert.equal(L.signed(0.8), "+0,8");
+  assert.equal(L.signed(-1.25), "−1,3");
+  assert.equal(L.signed(0), "0,0");
+  // Top 6 au plus, triés par force.
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 10; j++) d.journal[L.addDays("2026-12-01", j)].text += j % 2 === i % 2 ? ` #t${i}` : "";
+  const many = L.moodFactors(d, "2026-11-21", today);
+  assert.equal(many.length, 6);
+  assert.ok(many.every((x, i) => i === 0 || Math.abs(many[i - 1].delta) >= Math.abs(x.delta)));
+  assert.deepEqual(L.moodFactors(empty(), "2026-11-21", today), []);
+});
+
+t("lot 5 : jours difficiles, 30 jours, période et bandeau", () => {
+  const d = empty();
+  const today = "2026-12-10";
+  d.journal["2026-12-08"] = evening("2026-12-08", 1, null, "#dispute");
+  d.journal["2026-12-05"] = evening("2026-12-05", 3, null);
+  d.journal["2026-12-02"] = evening("2026-12-02", 0, null);
+  d.sleep["2026-12-08"] = night("2026-12-08", "00:30", "05:45");
+  d.notes["2026-12-07"] = [{ id: "n", date: "2026-12-07", time: "21:00", text: "#Alcool" }];
+  d.slots["2026-12-07"] = [seance("a", "2026-12-07")];
+  d.slots["2026-12-08"] = [seance("b", "2026-12-08"), seance("c", "2026-12-08", true)];
+  const h = L.hardDays(d, "2026-11-11", today, today);
+  assert.deepEqual(h.map((x) => x.day), ["2026-12-08", "2026-12-02"]);
+  assert.equal(h[0].sleepMin, 315);
+  assert.equal(h[0].skippedBefore, 1);
+  assert.equal(h[0].skipped, 1);
+  assert.deepEqual(h[0].tagsBefore, ["alcool"]);
+  assert.deepEqual(h[0].tags, ["dispute"]);
+  assert.equal(h[1].sleepMin, null);
+  // Séance du jour même pas encore faite : pas « sautée ».
+  d.slots[today] = [seance("t", today)];
+  d.journal[today] = evening(today, 0, null);
+  assert.equal(L.hardDays(d, today, today, today)[0].skipped, 0);
+  // 30 jours : du plus ancien au plus récent, aujourd'hui compris.
+  const g = L.glance(d, today);
+  assert.equal(g.length, 30);
+  assert.equal(g[29].day, today);
+  assert.equal(g[0].day, "2026-11-11");
+  assert.equal(g.find((p) => p.day === "2026-12-08")!.sport, true);
+  assert.equal(L.glanceIndex(30, 0), 0);
+  assert.equal(L.glanceIndex(30, 1), 29);
+  assert.equal(L.glanceIndex(30, 1.4), 29);
+  assert.equal(L.glanceIndex(30, -0.2), 0);
+  assert.equal(L.glanceIndex(30, 0.5), 15);
+  // Période : 30 j = aujourd'hui et les 29 jours d'avant ; « Tout » part de la première donnée.
+  assert.equal(L.periodStart(d, "30", today), "2026-11-11");
+  assert.equal(L.periodStart(d, "90", today), "2026-09-12");
+  assert.equal(L.periodStart(d, "all", today), "2026-12-02");
+  assert.equal(L.periodStart(empty(), "all", today), today);
+  assert.equal(L.moodDays(d, "2026-11-11", today).length, 4);
+  assert.ok(L.moodDays(d, "2026-11-11", today).length < L.RELIABLE_DAYS); // bandeau affiché
+});
+
+t("lot 5 : sport sur la période (séances, période précédente, progression, semaines, énergie du lendemain)", () => {
+  const d = empty();
+  d.measureTypes = [{ id: "mt", name: "Squat", unit: "", kind: "nombre" }];
+  d.programs = [{ id: "p", name: "Jambes", exercises: [{ id: "e", name: "Squat", kind: "reps", sets: 3, target: 10, restSec: 60, measureTypeId: "mt", load: 40 }] }];
+  const add = (k: string, load: number, id: string) => {
+    d.slots[k] = [seance(id, k, true)];
+    d.workouts.push({ id: `w${id}`, slotId: id, date: k, programId: "p", planId: null, durationSec: 40 * 60, rpe: null });
+    d.measures[k] = [{ id: `m${id}`, date: k, typeId: "mt", value: 10, time: "18:10", slotId: id, load }];
+  };
+  add("2026-11-20", 35, "a"); // période précédente
+  add("2026-12-02", 40, "b");
+  add("2026-12-06", 45, "c");
+  for (const k of ["2026-12-03", "2026-12-07"]) d.morning[k] = morningOf(k, 4); // lendemains de séance
+  for (const k of ["2026-12-04", "2026-12-05", "2026-12-08"]) d.morning[k] = morningOf(k, 1);
+  const s = L.sportStats(d, "2026-12-01", "2026-12-14");
+  assert.equal(s.sessions, 2);
+  assert.equal(s.previous, 1);
+  assert.equal(s.totalMin, 80);
+  assert.deepEqual(s.exercises.map((e) => [e.name, e.first, e.last, e.unit, e.times]), [["Squat", 40, 45, "kg", 2]]);
+  assert.equal(s.weeks.length, 3); // 30 nov., 7 déc., 14 déc.
+  assert.equal(s.weeks[0].sessions, 2);
+  assert.equal(s.weeks[0].minutes, 80);
+  assert.deepEqual(s.nextDayEnergy, { after: 4, other: 1, afterDays: 2, otherDays: 3 });
+  const none = L.sportStats(empty(), "2026-12-01", "2026-12-14");
+  assert.deepEqual([none.sessions, none.previous, none.exercises.length, none.nextDayEnergy], [0, 0, 0, null]);
+});
+
+t("lot 5 : Journal — recherche texte et #étiquette (tirets, accents, majuscules), filtres", () => {
+  const d = empty();
+  const today = "2026-12-10";
+  d.journal["2026-12-09"] = evening("2026-12-09", 0, null, "Migraine #Mal-de-Tête, dentiste");
+  d.journal["2026-12-08"] = evening("2026-12-08", 3, null, "Belle journée #nature");
+  d.journal["2026-12-07"] = evening("2026-12-07", 1, null, "Rien de spécial #mal-de-tete-bis");
+  d.morning["2026-12-06"] = morningOf("2026-12-06", 2, { q: "Réunion #Nature" });
+  d.slots["2026-12-05"] = [seance("s", "2026-12-05", true)]; // séance seule, sans note : listée
+  d.journal["2026-12-11"] = evening("2026-12-11", 0, null, "à venir"); // futur : jamais listé
+  const all = L.journalDays(d, today, "", { kind: "all" });
+  assert.deepEqual(all, ["2026-12-09", "2026-12-08", "2026-12-07", "2026-12-06", "2026-12-05"]);
+  // #étiquette : correspondance exacte, accents, majuscules et tirets compris.
+  assert.deepEqual(L.journalDays(d, today, "#mal-de-tête", { kind: "all" }), ["2026-12-09"]);
+  assert.deepEqual(L.journalDays(d, today, "#MAL-DE-TETE", { kind: "all" }), ["2026-12-09"]);
+  assert.deepEqual(L.journalDays(d, today, "#nature", { kind: "all" }), ["2026-12-08", "2026-12-06"]);
+  assert.deepEqual(L.journalDays(d, today, "#", { kind: "all" }), all); // « # » seul : tout
+  // Texte libre (accents ignorés).
+  assert.deepEqual(L.journalDays(d, today, "DENTISTE", { kind: "all" }), ["2026-12-09"]);
+  assert.deepEqual(L.journalDays(d, today, "journee", { kind: "all" }), ["2026-12-08"]);
+  // Filtres, et filtre + recherche.
+  assert.deepEqual(L.journalDays(d, today, "", { kind: "hard" }), ["2026-12-09", "2026-12-07"]);
+  assert.deepEqual(L.journalDays(d, today, "", { kind: "sport" }), ["2026-12-05"]);
+  assert.deepEqual(L.journalDays(d, today, "", { kind: "tag", tag: "Nature" }), ["2026-12-08", "2026-12-06"]);
+  assert.deepEqual(L.journalDays(d, today, "réunion", { kind: "tag", tag: "nature" }), ["2026-12-06"]);
+  assert.deepEqual(L.journalDays(d, today, "#nature", { kind: "hard" }), []);
+  assert.deepEqual(L.frequentTags(d, today, 2), ["nature", "mal-de-tête"]); // à égalité : ordre alphabétique
+  assert.deepEqual(L.journalDays(empty(), today, "x", { kind: "hard" }), []);
+  assert.equal(L.weekdayName("2026-12-07"), "lundi");
+});
+console.log(`${passed} groupes au total (avec lot 5)`);

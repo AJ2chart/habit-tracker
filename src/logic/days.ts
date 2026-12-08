@@ -1,0 +1,417 @@
+// Lot 5 : « qu'est-ce qui fait mes bons et mes mauvais jours ? »
+// Résumé d'un jour (partagé par Semaine, Analyse et Journal), grille et constats de la semaine,
+// facteurs qui pèsent sur l'humeur du soir, jours difficiles, 30 jours, sport, filtres du Journal.
+// Humeur et énergie sont notées de 0 à 4 (affichées de 1 à 5).
+import { addDays, mondayOf, range, weekday } from "./dates";
+import { goalProgress, isActiveAt } from "./goals";
+import { plannedOccurrences } from "./recurring";
+import { fold, search, tagsOf } from "./search";
+import { isDayNoted } from "./reminders";
+import { sleepMinutes } from "./sleep";
+import { exerciseProgress, sessionsBetween, weeklyVolume } from "./sport";
+import type { Data, DayKey, Slot } from "./types";
+
+// ——— Résumé d'un jour ———
+
+/** Nuit courte : moins de 6 h. */
+export const SHORT_NIGHT_MIN = 6 * 60;
+
+export interface DaySummary {
+  day: DayKey;
+  /** Durée de la nuit (rattachée au jour du réveil), en minutes */
+  sleepMin: number | null;
+  /** Énergie du matin (0 à 4) */
+  energyAm: number | null;
+  /** Énergie du soir (0 à 4) */
+  energyPm: number | null;
+  /** Humeur du soir (0 à 4) */
+  mood: number | null;
+  /** Séance faite ce jour-là (séance finie, ou bloc Séance coché) */
+  sport: boolean;
+  /** Durée des séances finies, en minutes (null si séance cochée sans durée) */
+  sportMin: number | null;
+  /** Blocs Séance prévus ce jour-là (retirés exclus) et faits */
+  sessionsPlanned: number;
+  sessionsDone: number;
+  habitsDone: number;
+  habitsTotal: number;
+  /** Étiquettes du jour (soir, matin, réponses, notes rapides, descriptions des blocs), sans doublon */
+  tags: string[];
+}
+
+/** Étiquettes d'un jour : note du soir, matin et ses réponses, notes rapides, descriptions des blocs. */
+export function dayTags(data: Data, k: DayKey): string[] {
+  const m = data.morning[k];
+  return [
+    ...new Set([
+      ...tagsOf(data.journal[k]?.text),
+      ...tagsOf(m?.note),
+      ...Object.values(m?.answers ?? {}).flatMap((a) => tagsOf(a)),
+      ...(data.notes[k] ?? []).flatMap((n) => tagsOf(n.text)),
+      ...(data.slots[k] ?? []).flatMap((s) => tagsOf(s.note)),
+    ]),
+  ];
+}
+
+const isSession = (s: Slot) => s.kind === "seance" && !s.skipped;
+
+/** Résumé d'un jour : ce que montrent la grille, la ligne du Journal et le détail du jour. */
+export function daySummary(data: Data, k: DayKey): DaySummary {
+  const night = data.sleep[k];
+  const workouts = data.workouts.filter((w) => w.date === k && w.durationSec != null);
+  const sessions = (data.slots[k] ?? []).filter(isSession);
+  const doneSessions = sessions.filter((s) => s.done || workouts.some((w) => w.slotId === s.id));
+  const sport = workouts.length > 0 || doneSessions.length > 0;
+  const seconds = workouts.reduce((a, w) => a + (w.durationSec ?? 0), 0);
+  const active = data.habits.filter((h) => !h.archived);
+  const checked = data.checks[k] ?? [];
+  return {
+    day: k,
+    sleepMin: night ? sleepMinutes(night.bed, night.wake) : null,
+    energyAm: data.morning[k]?.energy ?? null,
+    energyPm: data.journal[k]?.energy ?? null,
+    mood: data.journal[k]?.mood ?? null,
+    sport,
+    sportMin: seconds ? Math.round(seconds / 60) : null,
+    sessionsPlanned: sessions.length,
+    sessionsDone: doneSessions.length,
+    habitsDone: active.filter((h) => checked.includes(h.id)).length,
+    habitsTotal: active.length,
+    tags: dayTags(data, k),
+  };
+}
+
+/** Humeur du soir ≤ 2 sur 5 : jour difficile. */
+export const isHardMood = (mood: number | null) => mood != null && mood <= 1;
+
+/**
+ * Couleur du sommeil (0 = rouge … 4 = vert, palette de l'humeur) selon la durée :
+ * moins de 5 h, moins de 6 h, moins de 6 h 30, moins de 7 h, 7 h et plus.
+ */
+export function sleepLevel(min: number): 0 | 1 | 2 | 3 | 4 {
+  if (min < 5 * 60) return 0;
+  if (min < 6 * 60) return 1;
+  if (min < 6 * 60 + 30) return 2;
+  if (min < 7 * 60) return 3;
+  return 4;
+}
+
+/** « 7h40 », « 6h », « 45' » : durée compacte pour une case de la grille. */
+export function compactDuration(min: number): string {
+  if (min < 60) return `${min}'`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m ? `${h}h${String(m).padStart(2, "0")}` : `${h}h`;
+}
+
+/** « Séance 45' · Habitudes 4/5 » : ligne de résumé du Journal (vide s'il n'y a rien à dire). */
+export function dayActivityLine(s: DaySummary): string {
+  const parts: string[] = [];
+  if (s.sport) parts.push(s.sportMin ? `Séance ${compactDuration(s.sportMin)}` : "Séance faite");
+  if (s.habitsTotal) parts.push(`Habitudes ${s.habitsDone}/${s.habitsTotal}`);
+  return parts.join(" · ");
+}
+
+// ——— Semaine ———
+
+export interface WeekDay extends DaySummary {
+  isToday: boolean;
+  future: boolean;
+}
+
+/** Les 7 jours de la semaine (du lundi au dimanche). */
+export function weekGrid(data: Data, monday: DayKey, today: DayKey): WeekDay[] {
+  return range(monday, addDays(monday, 6)).map((k) => ({ ...daySummary(data, k), isToday: k === today, future: k > today }));
+}
+
+export interface Finding {
+  day: DayKey;
+  /** Couleur de l'étiquette du jour : niveau 0 (rouge) à 4 (vert) */
+  level: number;
+  text: string;
+  /** Plus fort = plus marquant */
+  weight: number;
+}
+
+const NIGHT = (min: number) => compactDuration(min).replace("h", " h ").replace(/ $/, "").replace("'", " min");
+const tagList = (tags: string[]) => tags.slice(0, 3).map((t) => `#${t}`).join(" ");
+
+/**
+ * « Ce que la semaine montre » : les 3 constats les plus marquants (règles simples), dans l'ordre des jours.
+ * - nuit de moins de 6 h suivie d'une humeur du soir ≤ 2 ;
+ * - énergie qui chute de 2 points ou plus entre le matin et le soir (avec les étiquettes du jour) ;
+ * - bon jour (humeur ≥ 4) après une nuit de 7 h ou plus.
+ */
+export function weekFindings(data: Data, monday: DayKey, today: DayKey): Finding[] {
+  const out: Finding[] = [];
+  for (const d of weekGrid(data, monday, today)) {
+    if (d.future) continue;
+    if (d.sleepMin != null && d.sleepMin < SHORT_NIGHT_MIN && isHardMood(d.mood))
+      out.push({ day: d.day, level: d.mood!, weight: 30 + (SHORT_NIGHT_MIN - d.sleepMin) / 10, text: `Nuit de ${NIGHT(d.sleepMin)}, puis une soirée difficile.` });
+    if (d.energyAm != null && d.energyPm != null && d.energyAm - d.energyPm >= 2) {
+      const tags = d.tags.length ? ` · ${tagList(d.tags)}` : "";
+      out.push({ day: d.day, level: d.energyPm, weight: 20 + (d.energyAm - d.energyPm) * 5, text: `Énergie de ${d.energyAm + 1}/5 le matin à ${d.energyPm + 1}/5 le soir${tags}` });
+    }
+    if (d.mood != null && d.mood >= 3 && d.sleepMin != null && d.sleepMin >= 7 * 60)
+      out.push({ day: d.day, level: d.mood, weight: 10, text: `Bonne nuit (${NIGHT(d.sleepMin)}) et une soirée ${d.mood === 4 ? "super" : "bien"}.` });
+  }
+  // Les 3 plus marquants, affichés dans l'ordre des jours.
+  return out
+    .sort((a, b) => b.weight - a.weight || a.day.localeCompare(b.day))
+    .slice(0, 3)
+    .sort((a, b) => a.day.localeCompare(b.day) || b.weight - a.weight);
+}
+
+export interface WeekBar {
+  label: string;
+  done: number;
+  target: number;
+  /** Détail facultatif (« Suivi via … ») */
+  hint?: string;
+}
+
+/** Objectifs de la semaine en barres : séances faites / prévues, habitudes, objectifs hebdomadaires. */
+export function weekBars(data: Data, monday: DayKey, newId: () => string): WeekBar[] {
+  const days = range(monday, addDays(monday, 6));
+  let planned = 0;
+  let done = 0;
+  for (const k of days) {
+    const sessions = [...(data.slots[k] ?? []), ...plannedOccurrences(data, k, newId)].filter(isSession);
+    planned += sessions.length;
+    done += daySummary(data, k).sessionsDone;
+  }
+  const habits = data.habits.filter((h) => !h.archived);
+  const checks = days.reduce((a, k) => a + habits.filter((h) => (data.checks[k] ?? []).includes(h.id)).length, 0);
+  const bars: WeekBar[] = [];
+  if (planned) bars.push({ label: "Séances", done, target: planned });
+  if (habits.length) bars.push({ label: "Habitudes", done: checks, target: habits.reduce((a, h) => a + h.perWeek, 0) });
+  for (const g of data.goals.filter((x) => x.level === "hebdo" && isActiveAt(x, monday))) {
+    const p = goalProgress(data, g, monday);
+    const habit = g.habitId ? data.habits.find((h) => h.id === g.habitId) : undefined;
+    bars.push({ label: g.title, done: p.current, target: p.target, hint: habit ? `Suivi via « ${habit.name} »` : undefined });
+  }
+  return bars;
+}
+
+// ——— Analyse : période ———
+
+export type Period = "30" | "90" | "all";
+export const PERIOD_LABELS: Record<Period, string> = { "30": "30 j", "90": "90 j", all: "Tout" };
+/** Sous ce nombre de jours notés, les tendances restent fragiles (bandeau). */
+export const RELIABLE_DAYS = 21;
+
+/** Premier jour de la période (aujourd'hui compris) ; « Tout » part du premier jour qui a des données. */
+export function periodStart(data: Data, period: Period, today: DayKey): DayKey {
+  if (period !== "all") return addDays(today, -Number(period) + 1);
+  const first = [...Object.keys(data.journal), ...Object.keys(data.morning), ...Object.keys(data.sleep), ...data.workouts.map((w) => w.date)].sort()[0];
+  return first && first < today ? first : today;
+}
+
+/** Jours de la période dont l'humeur du soir est notée. */
+export const moodDays = (data: Data, from: DayKey, to: DayKey) => range(from, to).filter((k) => data.journal[k]?.mood != null);
+
+// ——— Analyse : ce qui pèse sur tes journées ———
+
+/** Un facteur ne compte qu'à partir de 4 jours (et 2 jours sans lui pour comparer). */
+export const FACTOR_MIN_DAYS = 4;
+
+export interface MoodFactor {
+  key: string;
+  label: string;
+  /** Écart moyen de l'humeur du soir les jours avec le facteur, comparés aux jours sans (en points sur 5) */
+  delta: number;
+  /** Jours avec le facteur (humeur notée), du plus récent au plus ancien */
+  days: DayKey[];
+}
+
+/**
+ * Écart moyen de l'humeur du soir les jours avec chaque facteur (séance faite, nuit < 6 h, chaque étiquette,
+ * chaque habitude cochée) par rapport aux autres jours. Seulement les facteurs présents 4 jours ou plus ;
+ * les 6 plus marquants (en valeur absolue).
+ */
+export function moodFactors(data: Data, from: DayKey, to: DayKey, top = 6): MoodFactor[] {
+  const base = moodDays(data, from, to);
+  const summaries = new Map(base.map((k) => [k, daySummary(data, k)]));
+  const candidates: { key: string; label: string; has: (k: DayKey) => boolean }[] = [
+    { key: "sport", label: "Séance faite", has: (k) => summaries.get(k)!.sport },
+    { key: "short-night", label: "Nuit de moins de 6 h", has: (k) => (summaries.get(k)!.sleepMin ?? Infinity) < SHORT_NIGHT_MIN },
+  ];
+  for (const h of data.habits.filter((x) => !x.archived)) candidates.push({ key: `habit:${h.id}`, label: h.name, has: (k) => (data.checks[k] ?? []).includes(h.id) });
+  const tags = new Set(base.flatMap((k) => summaries.get(k)!.tags));
+  for (const t of tags) candidates.push({ key: `tag:${t}`, label: `#${t}`, has: (k) => summaries.get(k)!.tags.includes(t) });
+  const avg = (list: DayKey[]) => list.reduce((a, k) => a + data.journal[k].mood!, 0) / list.length;
+  const out: MoodFactor[] = [];
+  for (const c of candidates) {
+    const withF = base.filter(c.has);
+    const without = base.filter((k) => !c.has(k));
+    if (withF.length < FACTOR_MIN_DAYS || without.length < 2) continue;
+    const delta = Math.round((avg(withF) - avg(without)) * 10) / 10;
+    if (delta === 0) continue;
+    out.push({ key: c.key, label: c.label, delta, days: [...withF].reverse() });
+  }
+  return out.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta) || b.days.length - a.days.length || a.label.localeCompare(b.label)).slice(0, top);
+}
+
+/** « +0,8 », « −1,2 » : écart signé, virgule française. */
+export const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toFixed(1).replace(".", ",")}`;
+
+// ——— Analyse : jours difficiles ———
+
+export interface HardDay {
+  day: DayKey;
+  mood: number;
+  sleepMin: number | null;
+  /** Séances prévues non faites, la veille et le jour même (jours passés seulement) */
+  skippedBefore: number;
+  skipped: number;
+  tagsBefore: string[];
+  tags: string[];
+}
+
+const skippedOn = (data: Data, k: DayKey, today: DayKey) => {
+  if (k >= today) return 0;
+  const s = daySummary(data, k);
+  return Math.max(0, s.sessionsPlanned - s.sessionsDone);
+};
+
+/** Jours d'humeur ≤ 2 sur la période, du plus récent au plus ancien, avec ce qui les entoure. */
+export function hardDays(data: Data, from: DayKey, to: DayKey, today: DayKey): HardDay[] {
+  return moodDays(data, from, to)
+    .filter((k) => isHardMood(data.journal[k].mood))
+    .reverse()
+    .map((k) => {
+      const before = addDays(k, -1);
+      return {
+        day: k,
+        mood: data.journal[k].mood!,
+        sleepMin: daySummary(data, k).sleepMin,
+        skippedBefore: skippedOn(data, before, today),
+        skipped: skippedOn(data, k, today),
+        tagsBefore: dayTags(data, before),
+        tags: dayTags(data, k),
+      };
+    });
+}
+
+// ——— Analyse : 30 jours en un coup d'œil ———
+
+export interface GlancePoint {
+  day: DayKey;
+  mood: number | null;
+  sleepMin: number | null;
+  sport: boolean;
+  sportMin: number | null;
+}
+
+/** Les `n` derniers jours (aujourd'hui compris), du plus ancien au plus récent. */
+export function glance(data: Data, today: DayKey, n = 30): GlancePoint[] {
+  return range(addDays(today, -n + 1), today).map((k) => {
+    const s = daySummary(data, k);
+    return { day: k, mood: s.mood, sleepMin: s.sleepMin, sport: s.sport, sportMin: s.sportMin };
+  });
+}
+
+/** Point le plus proche d'une position du curseur (0 = début, 1 = fin). */
+export const glanceIndex = (count: number, ratio: number) => Math.max(0, Math.min(count - 1, Math.round(ratio * (count - 1))));
+
+// ——— Analyse : sport ———
+
+export interface ExerciseTrend {
+  typeId: string;
+  name: string;
+  /** Meilleure série au début et à la fin de la période (charge, répétitions, secondes ou mètres) */
+  first: number;
+  last: number;
+  unit: string;
+  times: number;
+}
+
+export interface SportStats {
+  sessions: number;
+  previous: number;
+  totalMin: number;
+  exercises: ExerciseTrend[];
+  weeks: { week: DayKey; sessions: number; minutes: number }[];
+  /** Énergie du matin (0 à 4) le lendemain d'une séance, et les autres jours ; null sans 2 valeurs de chaque */
+  nextDayEnergy: { after: number; other: number; afterDays: number; otherDays: number } | null;
+}
+
+const UNITS: Record<string, string> = { reps: "rép.", duree: "s", distance: "m", intervalles: "s" };
+
+/** Sport sur la période : séances (et écart avec la période d'avant), progression par exercice, volume par semaine, énergie du lendemain. */
+export function sportStats(data: Data, from: DayKey, to: DayKey): SportStats {
+  const length = range(from, to).length;
+  const sessions = sessionsBetween(data, from, to);
+  const previous = sessionsBetween(data, addDays(from, -length), addDays(from, -1)).length;
+  const types = new Map<string, string>();
+  for (const s of sessions) for (const e of s.exercises) types.set(e.typeId, e.kind);
+  const exercises: ExerciseTrend[] = [];
+  for (const [typeId, kind] of types) {
+    const pts = exerciseProgress(data, typeId).filter((p) => p.date >= from && p.date <= to);
+    if (!pts.length) continue;
+    const loaded = kind === "reps" && pts.some((p) => p.maxLoad > 0);
+    exercises.push({ typeId, name: pts[0].name, first: pts[0].best, last: pts[pts.length - 1].best, unit: loaded ? "kg" : UNITS[kind], times: pts.length });
+  }
+  exercises.sort((a, b) => b.times - a.times || a.name.localeCompare(b.name));
+  const weeks = weeklyVolume(data, mondayOf(from), to).map((w) => ({ week: w.week, sessions: w.sessions, minutes: Math.round(w.durationSec / 60) }));
+  const after: number[] = [];
+  const other: number[] = [];
+  for (const k of range(from, to)) {
+    const e = data.morning[addDays(k, 1)]?.energy;
+    if (e == null || addDays(k, 1) > to) continue;
+    (daySummary(data, k).sport ? after : other).push(e);
+  }
+  const mean = (v: number[]) => Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10;
+  return {
+    sessions: sessions.length,
+    previous,
+    totalMin: Math.round(sessions.reduce((a, s) => a + (s.workout.durationSec ?? 0), 0) / 60),
+    exercises: exercises.slice(0, 5),
+    weeks,
+    nextDayEnergy: after.length >= 2 && other.length >= 2 ? { after: mean(after), other: mean(other), afterDays: after.length, otherDays: other.length } : null,
+  };
+}
+
+// ——— Journal ———
+
+export type JournalFilter = { kind: "all" } | { kind: "hard" } | { kind: "sport" } | { kind: "tag"; tag: string };
+
+/** Étiquettes les plus fréquentes du journal (pastilles de filtre), des plus utilisées aux moins utilisées. */
+export function frequentTags(data: Data, today: DayKey, n = 4): string[] {
+  const counts = new Map<string, number>();
+  for (const k of journalDayKeys(data, today)) for (const t of dayTags(data, k)) counts.set(t, (counts.get(t) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, n).map(([t]) => t);
+}
+
+/** Jours qui ont quelque chose à montrer dans le Journal (notés ou avec une séance), jusqu'à aujourd'hui. */
+function journalDayKeys(data: Data, today: DayKey): DayKey[] {
+  const keys = new Set([...Object.keys(data.journal), ...Object.keys(data.morning), ...Object.keys(data.notes), ...Object.keys(data.slots), ...data.workouts.map((w) => w.date)]);
+  return [...keys].filter((k) => k <= today && (isDayNoted(data, k) || daySummary(data, k).sport));
+}
+
+/**
+ * Jours du Journal, du plus récent au plus ancien, selon la recherche et le filtre (les deux s'ajoutent).
+ * Recherche « #mot » : jours qui portent cette étiquette (accents et majuscules ignorés, tirets compris) ;
+ * sinon, recherche dans tout le texte (comme avant). `questions` : libellés des questions du matin.
+ */
+export function journalDays(data: Data, today: DayKey, query: string, filter: JournalFilter, questions: Record<string, string> = {}): DayKey[] {
+  let keys = journalDayKeys(data, today);
+  const q = query.trim();
+  if (q.startsWith("#") && q.length > 1) {
+    const want = fold(q.slice(1));
+    keys = keys.filter((k) => dayTags(data, k).some((t) => fold(t) === want));
+  } else if (q && q !== "#") {
+    const hits = new Set(search(data, q, questions).map((r) => r.date));
+    keys = keys.filter((k) => hits.has(k));
+  }
+  if (filter.kind === "hard") keys = keys.filter((k) => isHardMood(data.journal[k]?.mood ?? null));
+  if (filter.kind === "sport") keys = keys.filter((k) => daySummary(data, k).sport);
+  if (filter.kind === "tag") {
+    const want = fold(filter.tag);
+    keys = keys.filter((k) => dayTags(data, k).some((t) => fold(t) === want));
+  }
+  return keys.sort().reverse();
+}
+
+/** Jour de la semaine en toutes lettres (« lundi »). */
+export const weekdayName = (k: DayKey) => ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"][weekday(k)];
