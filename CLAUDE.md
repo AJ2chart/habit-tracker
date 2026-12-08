@@ -5,8 +5,8 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
 <!-- DÉBUT bloc commun « Façon de travailler » — identique dans Gleamvault, Carnet d'aube et Trad Journal : le modifier partout à la fois -->
 ## Façon de travailler (demandée par l'utilisateur, valable sur tous ses projets)
 - Répondre en français, simplement : l'utilisateur n'est pas développeur. Interface, commentaires et messages de commit en français.
-- **Au début de chaque réponse, donner le temps estimé** pour traiter la demande (mise à jour, build, Contrôle béton…).
-- **Ne jamais lancer une commande sans l'avoir expliquée avant en mots simples** (ce qu'elle fait, sur quoi, si elle modifie quelque chose). Pas de commandes « au pif ».
+- **Au début d'un chantier : temps estimé et liste des commandes prévues expliquées en mots simples, en une fois.** Ensuite, n'expliquer que les commandes imprévues ou qui modifient/publient quelque chose.
+- **Un chantier = un objectif, une session d'une heure au plus** ; proposer de couper en lots si c'est plus long.
 - **Ne jamais publier sans l'accord explicite de l'utilisateur** : pas de `git push` sur la branche principale, de PR fusionnée ni de nouvelle version sans son « oui ».
 - D'autres sessions Claude modifient aussi le dépôt : toujours `git pull` avant de travailler.
 - Les tests vont dans le dépôt (dossier `tests/`), jamais seulement dans un dossier temporaire.
