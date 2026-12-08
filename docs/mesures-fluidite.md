@@ -31,6 +31,27 @@ changement d'onglet, 49 rappels annulés puis reprogrammés, soit 100 appels au 
 Ce qu'on retient : chaque retour sur un onglet relit tout (100 à 400 ms ralenti) et refait les 100 appels de
 rappels ; le Journal est l'écran le plus lourd (700 ms bloqué à l'ouverture, 545 ms au retour).
 
+## Étape : après le lot F2 (données partagées)
+
+| Action | Affiché en | Écran bloqué | Chargements complets |
+|---|---:|---:|---:|
+| Démarrage (Aujourd’hui) | 3485 | 2313 | 1 |
+| Semaine · 1re ouverture | 694 | 283 | 0 |
+| Analyse · 1re ouverture | 744 | 259 | 0 |
+| Journal · 1re ouverture | 1280 | 506 | 0 |
+| Semaine · retour | 274 | 52 | 0 |
+| Analyse · retour | 348 | 119 | 0 |
+| Journal · retour | 314 | 131 | 0 |
+| Aujourd’hui · retour | 493 | 215 | 0 |
+| Journal · recherche « parc » | 906 | 759 | 0 |
+
+Plus aucune relecture de la base en changeant d'onglet (avant : une à chaque fois), et donc plus de rappels
+reprogrammés à chaque changement d'onglet sur le téléphone.
+
+**Attention aux comparaisons** : la machine de mesure varie d'un moment à l'autre. Le démarrage semblait plus lent
+(3,5 s contre 2,7 s), mais la version d'avant, remesurée au même moment, donnait aussi 3,4 s (et 0,9 s pour la
+recherche). Pour le bilan final, mesurer l'ancienne et la nouvelle version tour à tour, dans la même session.
+
 ## Après
 
 (à remplir au lot 4)

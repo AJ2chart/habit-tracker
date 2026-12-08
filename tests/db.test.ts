@@ -16,6 +16,8 @@ import {
   deleteSlot,
   ensureOccurrences,
   saveJournal,
+  saveSleep,
+  deleteSleep,
   saveMorning,
   saveProgram,
   saveSlotNote,
@@ -1383,6 +1385,65 @@ async function main() {
     assert.ok(a.journal > 800 && a.sleep > 900 && a.morning > 800, JSON.stringify(a));
     assert.ok(a.measures > 3000 && a.workouts > 300, JSON.stringify(a));
     assert.deepEqual(await counts(), a);
+  });
+
+  // Chantier « fluidité » : données partagées par tous les écrans, chargées une fois, relues après une écriture.
+  await t("données partagées : relues après une écriture, une fois par transaction, et au changement de jour", async () => {
+    const { createDataStore } = await import("../src/db/live-data");
+    const raw = fakeDb();
+    await migrate(raw as never);
+    let clock = new Date(2026, 11, 8, 23, 59);
+    let loads = 0;
+    const changes: string[][] = [];
+    const store = createDataStore(raw as never, {
+      load: async (db) => {
+        loads++;
+        return loadData(db);
+      },
+      afterLoad: (_d, changed) => changes.push([...changed].sort()),
+      now: () => clock,
+    });
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    let seen = 0;
+    store.subscribe(() => seen++);
+    await store.refresh();
+    assert.deepEqual([loads, seen, store.get().today, changes[0]], [1, 1, "2026-12-08", ["*"]]);
+
+    // Une écriture (journal avec tirets, accents, majuscules) : relue sans rien demander, visible pour tous.
+    await saveJournal(store.db, "2026-12-08", { mood: 3, energy: 2, text: "Séance #Mal-de-tête ÉTÉ" });
+    await tick();
+    assert.equal(store.get().data?.journal["2026-12-08"]?.text, "Séance #Mal-de-tête ÉTÉ");
+    assert.deepEqual([loads, changes[1]], [2, ["journal_entries"]]);
+
+    // Une transaction de plusieurs écritures : une seule relecture, après elle.
+    await addHabit(store.db, "Lire", 7);
+    await tick();
+    const habit = store.get().data!.habits[0].id;
+    loads = 0;
+    await setHabitChecked(store.db, "2026-12-08", habit, true);
+    await tick();
+    assert.equal(loads, 1);
+    assert.deepEqual(store.get().data?.checks["2026-12-08"], [habit]);
+
+    // Écriture suivie d'un « reload » demandé par l'écran : une seule relecture.
+    loads = 0;
+    await saveSleep(store.db, { date: "2026-12-08", bed: "23:00", wake: "07:00", quality: 3, awakenings: 0 });
+    await store.refresh();
+    await tick();
+    assert.equal(loads, 1);
+
+    // Une requête qui ne change rien (suppression d'une nuit absente) : pas de relecture.
+    loads = 0;
+    await deleteSleep(store.db, "2020-01-01");
+    await tick();
+    assert.equal(loads, 0);
+
+    // Même jour : rien ; passage de minuit : nouveau jour et relecture.
+    await store.checkDay();
+    assert.equal(loads, 0);
+    clock = new Date(2026, 11, 9, 0, 0, 1);
+    await store.checkDay();
+    assert.deepEqual([loads, store.get().today], [1, "2026-12-09"]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

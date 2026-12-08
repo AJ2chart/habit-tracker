@@ -17,6 +17,7 @@ import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { Colors } from '@/constants/theme';
 import { unlockDatabase } from '@/db/encryption';
 import { migrate } from '@/db/schema';
+import { AppDataProvider } from '@/hooks/use-app-data';
 import { useOpenDayFromNotification } from '@/notifications/open-day';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
@@ -68,7 +69,10 @@ export default function RootLayout() {
         <SQLiteProvider databaseName="habit-tracker.db" onInit={initDatabase} useSuspense>
           <AnimatedSplashOverlay />
           {/* Pile racine : les onglets, puis Réglages et Objectifs qui s'ouvrent par-dessus (en-têtes dessinés par les écrans). */}
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.dark.background } }} />
+          {/* Données partagées par tous les écrans : un seul chargement, relu après chaque écriture. */}
+          <AppDataProvider>
+            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.dark.background } }} />
+          </AppDataProvider>
         </SQLiteProvider>
       </Suspense>
     </ThemeProvider>

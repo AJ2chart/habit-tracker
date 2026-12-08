@@ -8,6 +8,6 @@ Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, coc
 - [x] Lot 6 — Widgets Android : agenda (journée / semaine) et note rapide — code fait ; à vérifier sur le téléphone avec la version 1.7.0
 - Chantier « fluidité » (rester rapide avec plusieurs années de données ; chiffres dans `docs/mesures-fluidite.md`) :
   - [x] Lot F1 — Mesure : 3 ans de données de test (`?seed=annees`), temps de chargement et d'ouverture des onglets (ralenti ×6), rappels
-  - [ ] Lot F2 — Données partagées : un seul chargement, rechargé après une écriture, à minuit ou après une longue pause
+  - [x] Lot F2 — Données partagées : un seul chargement, rechargé après une écriture, à minuit ou après une longue pause
   - [ ] Lot F3 — Charger moins : fenêtre de dates pour le jour et la semaine, historique à la demande, rappels seulement si besoin
   - [ ] Lot F4 — Listes (Journal, recherche) et mesure « après »

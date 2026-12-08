@@ -54,6 +54,7 @@ Problème déjà rencontré plusieurs fois (Gleamvault, Carnet d'aube) : sur And
 
 ## Base de données
 
+- Données partagées (`src/hooks/use-app-data.tsx`, `src/db/live-data.ts`) : chargées une fois et relues après chaque écriture. Toute écriture passe par le `db` donné par `useAppData()` (il note les tables modifiées), jamais par `useSQLiteContext()` directement : sinon l'écran ne se met pas à jour. Pas de relecture au focus d'un écran (`useFocusEffect`) : le contrôle visuel signale une relecture au changement d'onglet (`ONLY=partage`).
 - Toute écriture groupée (transaction) passe par la file commune `src/db/serial.ts` (`inTransaction`, `serial`) : deux transactions ouvertes en même temps sont refusées par SQLite et les données perdues (bug vu sur appareil ralenti en renommant puis ajoutant une question). Ne jamais appeler une fonction qui passe par cette file depuis l'intérieur d'une transaction (blocage).
 
 ## Contrôle béton

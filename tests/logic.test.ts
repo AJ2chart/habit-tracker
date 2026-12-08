@@ -1916,3 +1916,19 @@ t("lot 6 : widgets, blocs de chaque jour et charge de Volt", () => {
   assert.equal(L.findWidgetBlock(occ, "inconnu"), undefined);
 });
 console.log(`${passed} groupes au total (avec lot 6)`);
+
+// Chantier « fluidité » : les données partagées ne sont relues qu'après une écriture, selon les tables touchées.
+t("tables modifiées par une requête", () => {
+  assert.deepEqual(L.tablesWritten("INSERT INTO journal_entries (date) VALUES (?)"), ["journal_entries"]);
+  assert.deepEqual(L.tablesWritten("insert or replace into day_plans (date) values (?)"), ["day_plans"]);
+  assert.deepEqual(L.tablesWritten("INSERT OR IGNORE INTO habit_checks (habit_id, date) VALUES (?, ?)"), ["habit_checks"]);
+  assert.deepEqual(L.tablesWritten("UPDATE slots SET done = ?, updated_at = datetime('now') WHERE id = ?"), ["slots"]);
+  assert.deepEqual(L.tablesWritten("DELETE FROM `days_off` WHERE date = ?"), ["days_off"]);
+  // « DO UPDATE SET » n'est pas une table ; « updated_at » ou « Mise-à-jour » dans le texte ne comptent pas.
+  assert.deepEqual(L.tablesWritten("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"), ["settings"]);
+  assert.deepEqual(L.tablesWritten("SELECT updated_at, 'Mise-à-jour' FROM slots"), []);
+  assert.deepEqual(L.tablesWritten("DELETE FROM measures; UPDATE Goals SET archived = 1"), ["measures", "goals"]);
+  assert.deepEqual(L.tablesWritten("ALTER TABLE slots ADD COLUMN note TEXT"), ["*"]);
+  assert.deepEqual(L.tablesWritten("BEGIN"), []);
+});
+console.log(`${passed} groupes au total (avec fluidité)`);
