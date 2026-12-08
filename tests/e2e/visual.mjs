@@ -1572,6 +1572,174 @@ async function voltPass(browser) {
   await context.close();
 }
 
+// ——— Lot 5 : Semaine, Analyse, Journal (détail du jour, filtres, curseur, recherche) ———
+const DETAIL_BTN = /\. Ouvrir le détail du jour$/;
+const JOURNAL_SEARCH = "Rechercher dans le journal, l'emploi du temps et les revues";
+
+/** Ouvre une fenêtre de détail du jour, vérifie son contenu, puis la ferme. */
+async function checkDaySheet(page, where, what, texts = []) {
+  await page.getByText('CHECK-IN DU MATIN', { exact: true }).last().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'détail absent', `${what} : le détail du jour ne s’ouvre pas`));
+  // La fenêtre monte en glissant : attendre qu'elle soit en place avant de vérifier et de toucher le voile.
+  await page.waitForTimeout(800);
+  for (const t of ['SOIR', 'SÉANCE ET HABITUDES', 'Ouvrir cette journée ›', ...texts]) await expectText(page, where, t, `du détail du jour (${what})`);
+  await check(page, `${where.current} · détail (${what})`);
+  // Fermer : toucher le voile au-dessus de la fenêtre (Échap ne ferme pas une fenêtre Modal sur le web).
+  await page.mouse.click(20, 20);
+  await page.waitForTimeout(600);
+  if (await page.getByText('CHECK-IN DU MATIN', { exact: true }).count()) report(where.current, 'fenêtre restée ouverte', `${what} : le détail du jour ne se ferme pas en touchant le voile`);
+}
+
+async function lot5Pass(browser) {
+  const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+  const page = await context.newPage();
+  const where = { current: 'lot 5 · base vide' };
+  watchConsole(page, where);
+  await page.clock.setFixedTime(new Date(MORNING));
+
+  // a) Base vide : les textes « rien à montrer » des trois écrans.
+  await page.goto(`${BASE}/?seed=empty`);
+  await waitReady(page);
+  await page.goto(`${BASE}/semaine`);
+  await page.getByText('Ce que la semaine montre', { exact: true }).waitFor({ timeout: 60_000 });
+  for (const t of [/^Rien de marquant pour l’instant/, /^Aucun objectif pour cette semaine/]) await expectText(page, where, t, 'de la Semaine vide');
+  await page.goto(`${BASE}/analyse`);
+  await page.getByText('Ce qui pèse sur tes journées', { exact: true }).waitFor({ timeout: 60_000 });
+  for (const t of ['Les tendances se fiabilisent après 3–4 semaines', /^Pas encore assez de jours notés/, /^Aucun jour difficile/, /^Rien de noté ces 30 derniers jours/, 'Aucune séance enregistrée sur la période.'])
+    await expectText(page, where, t, 'de l’Analyse vide');
+  await page.goto(`${BASE}/journal`);
+  await page.getByLabel(JOURNAL_SEARCH).waitFor({ timeout: 60_000 });
+  await expectText(page, where, /^Remplis le check-in du matin/, 'du Journal vide');
+
+  // b) Données extrêmes. Semaine : case → détail (aujourd'hui, jour à venir, semaine suivante et précédentes).
+  where.current = 'lot 5 · Semaine';
+  await page.goto(`${BASE}/?seed=extreme`);
+  await waitReady(page);
+  await gotoToday(page);
+  await page.goto(`${BASE}/semaine`);
+  await page.getByText('Ce que la semaine montre', { exact: true }).waitFor({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Humeur, Mercredi 25 novembre : / }).click();
+  await checkDaySheet(page, where, 'aujourd’hui', ['Pas d’entrée du soir.', 'Prévue, pas faite']);
+  await page.getByRole('button', { name: /^Sommeil, Dimanche 29 novembre : non rempli/ }).click();
+  await page.waitForTimeout(500);
+  await checkDaySheet(page, where, 'jour à venir', ['Pas de check-in ce jour-là.', 'Aucune']);
+  await page.getByRole('button', { name: 'Semaine suivante' }).click();
+  await page.waitForTimeout(600);
+  await expectText(page, where, 'Semaine à venir.', 'de la semaine suivante');
+  await page.getByRole('button', { name: /^Humeur, Lundi 30 novembre : / }).click();
+  await page.waitForTimeout(500);
+  await checkDaySheet(page, where, 'séance prévue à venir', ['Prévue']);
+  await page.getByRole('button', { name: 'Revenir à cette semaine' }).click();
+  await page.getByRole('button', { name: 'Semaine précédente' }).click();
+  await page.waitForTimeout(600);
+  where.current = 'lot 5 · Semaine précédente';
+  await expectText(page, where, /^Énergie de \d\/5 le matin à \d\/5 le soir/, 'des constats de la semaine');
+  if (!(await page.getByText(/^\d+'$/).count())) report(where.current, 'texte absent', 'aucune durée de séance dans la ligne Sport');
+  await check(page, where.current);
+  await page.getByRole('button', { name: /^.+ : Énergie de .* Ouvrir le détail du jour$/ }).first().click();
+  await checkDaySheet(page, where, 'constat');
+  await page.getByRole('button', { name: 'Semaine précédente' }).click();
+  await page.waitForTimeout(600);
+  where.current = 'lot 5 · Semaine d’il y a 2 semaines';
+  await expectText(page, where, /^Nuit de .+, puis une soirée difficile\.$/, 'des constats de la semaine');
+  await expectText(page, where, /^Bonne nuit \(.+\) et une soirée (super|bien)\.$/, 'des constats de la semaine');
+  await check(page, where.current);
+  // Une étiquette touchée dans le détail ouvre le Journal sur sa recherche.
+  await page.getByRole('button', { name: /^Humeur, Lundi 9 novembre : / }).click();
+  await page.getByText('ÉTIQUETTES', { exact: true }).waitFor({ timeout: 15_000 });
+  await page.getByText('#travail', { exact: true }).last().click();
+  await page.waitForTimeout(1200);
+  if ((await page.getByLabel(JOURNAL_SEARCH).inputValue().catch(() => '')) !== '#travail') report(where.current, 'étiquette sans effet', 'toucher #travail dans le détail du jour n’ouvre pas le Journal sur « #travail »');
+
+  // c) Analyse : facteurs et leurs jours, jours difficiles, périodes, curseur glissé (sans toucher au relâcher), sport.
+  where.current = 'lot 5 · Analyse';
+  await page.goto(`${BASE}/analyse`);
+  await page.getByText('Ce qui pèse sur tes journées', { exact: true }).waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(500);
+  if (await page.getByText('Les tendances se fiabilisent après 3–4 semaines').count()) report(where.current, 'bandeau en trop', 'bandeau « 3–4 semaines » affiché avec un an de données');
+  const before = await page.getByRole('button', { name: DETAIL_BTN }).count();
+  const factor = page.getByRole('button', { name: /sur l'humeur du soir, .*Voir les jours$/ }).first();
+  await factor.click();
+  await page.waitForTimeout(500);
+  const chips = page.getByRole('button', { name: /^[A-ZÉ][a-zé]+ \d+ [a-zéû]+\. Ouvrir le détail du jour$/ });
+  if ((await page.getByRole('button', { name: DETAIL_BTN }).count()) <= before || !(await chips.count())) report(where.current, 'jours absents', 'toucher un facteur n’affiche pas ses jours');
+  await check(page, `${where.current} · facteur déplié`);
+  if (await chips.count()) {
+    await chips.first().click();
+    await checkDaySheet(page, where, 'jour d’un facteur');
+  }
+  for (const t of [/séance sautée la veille/, /séance sautée ce jour/, 'Nuit non notée, aucune séance sautée', /^Veille : #/, /^Ce jour : #/, /^Et \d+ autres jours/, 'SÉANCES PAR SEMAINE', 'PROGRESSION', /^Énergie du matin le lendemain d’une séance/, /la période précédente/])
+    await expectText(page, where, t, 'de l’Analyse');
+  await page.getByRole('button', { name: /^Jour difficile, / }).first().click();
+  await checkDaySheet(page, where, 'jour difficile');
+  // Curseur : glisser de droite à gauche change le jour lu, sans ouvrir le détail au relâcher.
+  const chart = page.getByLabel("Courbes de l'humeur et du sommeil. Glisse pour choisir un jour");
+  await chart.scrollIntoViewIfNeeded();
+  const readout = page.getByRole('button', { name: /^.+ : .+\. Ouvrir le détail du jour$/ }).filter({ hasText: /Humeur|Nuit/ }).first();
+  const readName = async () => (await readout.getAttribute('aria-label')) ?? '';
+  const startName = await readName();
+  if (!startName.startsWith('Mercredi 25 novembre')) report(where.current, 'curseur', `le curseur ne part pas d’aujourd’hui (${startName})`);
+  const box = await chart.boundingBox();
+  await page.mouse.move(box.x + box.width - 4, box.y + 40);
+  await page.mouse.down();
+  for (let s = 1; s <= 12; s++) await page.mouse.move(box.x + box.width - 4 - (s * (box.width - 10)) / 12, box.y + 40 + (s % 2));
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  const dragged = await readName();
+  if (dragged === startName) report(where.current, 'glisser sans effet', 'glisser le curseur des 30 jours ne change pas le jour lu');
+  if (await page.getByText('CHECK-IN DU MATIN', { exact: true }).count()) report(where.current, 'toucher au relâcher', 'relâcher le curseur glissé ouvre le détail du jour');
+  await page.mouse.click(box.x + box.width / 2, box.y + 40);
+  await page.waitForTimeout(500);
+  if ((await readName()) === dragged) report(where.current, 'toucher sans effet', 'toucher la courbe ne place pas le curseur');
+  if (await page.getByText('CHECK-IN DU MATIN', { exact: true }).count()) report(where.current, 'toucher en trop', 'toucher la courbe ouvre le détail du jour');
+  await check(page, `${where.current} · curseur déplacé`);
+  await readout.click();
+  await checkDaySheet(page, where, 'jour du curseur');
+  for (const p of ['90 j', 'Tout', '30 j']) {
+    await page.getByRole('button', { name: `Période : ${p}` }).click();
+    await page.waitForTimeout(600);
+    await check(page, `${where.current} · période ${p}`);
+  }
+
+  // d) Journal : pastilles, afficher plus, ligne dépliée, étiquette, recherche (tirets, accents, majuscules).
+  where.current = 'lot 5 · Journal';
+  await page.goto(`${BASE}/journal`);
+  await page.getByText('Touche un jour pour voir son détail.', { exact: true }).waitFor({ timeout: 60_000 });
+  const rows = () => page.getByRole('button', { name: /\. (Déplier|Replier)$/ }).count();
+  const n0 = await rows();
+  await page.getByRole('button', { name: /^Afficher plus \(\d+\)$/ }).click();
+  await page.waitForTimeout(600);
+  if ((await rows()) <= n0) report(where.current, 'afficher plus', '« Afficher plus » n’ajoute pas de jours');
+  for (const pill of ['Jours difficiles', 'Avec sport', 'Filtrer : #travail', 'Tous']) {
+    await page.getByRole('button', { name: pill, exact: true }).click();
+    await page.waitForTimeout(600);
+    if (pill !== 'Tous') await expectText(page, where, /^\d+ jours? trouvés?$/, `après la pastille « ${pill} »`);
+    await check(page, `${where.current} · pastille ${pill}`);
+  }
+  await page.getByRole('button', { name: /\. Déplier$/ }).nth(1).click();
+  await page.waitForTimeout(500);
+  await expectText(page, where, 'Ouvrir cette journée ›', 'de la ligne dépliée');
+  await expectText(page, where, 'CHECK-IN DU MATIN', 'de la ligne dépliée');
+  await check(page, `${where.current} · ligne dépliée`);
+  await page.getByText('#travail', { exact: true }).last().click();
+  await page.waitForTimeout(600);
+  if ((await page.getByLabel(JOURNAL_SEARCH).inputValue()) !== '#travail') report(where.current, 'étiquette sans effet', 'toucher #travail dans une ligne dépliée ne lance pas la recherche');
+  const searches = [
+    ['#mal-de-tete', /^1 jour trouvé pour « #mal-de-tete »$/],
+    ['#MAL-DE-TÊTE', /^1 jour trouvé pour « #MAL-DE-TÊTE »$/],
+    ['RÉUNIONS', /^\d+ jours trouvés pour « RÉUNIONS »$/],
+    ['importée', /à venir/],
+    ['zzqxw', /^Aucun résultat\./],
+  ];
+  for (const [q, expected] of searches) {
+    await page.getByLabel(JOURNAL_SEARCH).fill(q);
+    await page.waitForTimeout(800);
+    await expectText(page, where, expected, `pour la recherche « ${q} »`);
+    await check(page, `${where.current} · recherche ${q}`);
+  }
+  await page.screenshot({ path: `${OUT}/lot5-journal-recherche.png` });
+  await context.close();
+}
+
 const browser = await chromium.launch();
 try {
   // ONLY=extreme,timed… : seulement ces parties (pour corriger vite) ; sans ONLY, tout le contrôle (Contrôle béton).
@@ -1579,6 +1747,7 @@ try {
   const run = (name) => !only || only.includes(name);
   if (run('selftest')) await selfTest(browser);
   for (const data of ['empty', 'extreme']) if (run(data)) await visualPass(browser, data);
+  if (run('lot5')) await lot5Pass(browser);
   if (run('volt')) await voltPass(browser);
   if (run('session')) await sessionPass(browser);
   if (run('timed')) await timedPass(browser, false);

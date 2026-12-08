@@ -15,10 +15,10 @@ Appli mobile (Android) de journal, de suivi d'habitudes et d'emploi du temps, av
 
 ## Tests
 
-- `npx tsx tests/logic.test.ts` : calculs (`src/logic`).
+- `npx tsx tests/logic.test.ts` : calculs (`src/logic` ; lot 5 dans `days.ts` : grille de la semaine, facteurs, jours difficiles, sport, filtres du Journal).
 - `npx tsx tests/db.test.ts` : migrations et lecture/écriture de la base (SQLite de Node).
 - `npx tsx tests/backup.test.ts` : sauvegarde chiffrée.
-- **Contrôle béton** (lancement manuel, `.github/workflows/controle-beton.yml`) : lint sans alerte, TypeScript, expo-doctor, tous les tests, puis contrôle visuel de la version web avec Playwright (`tests/e2e/visual.mjs`) : débordements, textes coupés, textes cassés (`undefined`, pluriels…), erreurs JavaScript, interactions minutées aussi sur processeur ralenti ×6. Données de test : version web ouverte avec `?seed=extreme` ou `?seed=empty` (`src/db/test-seed.ts`, jamais utilisé sur le téléphone). Le rapport complet et des captures sont publiés sur la branche `controle-beton-rapport`. Pour corriger vite, une partie seulement du contrôle visuel : `ONLY=timed` (interactions), `ONLY=slow` (ralenti ×6), `ONLY=extreme,volt`, `ONLY=empty`, `ONLY=session`, `ONLY=selftest` (le Contrôle béton lance toujours tout).
+- **Contrôle béton** (lancement manuel, `.github/workflows/controle-beton.yml`) : lint sans alerte, TypeScript, expo-doctor, tous les tests, puis contrôle visuel de la version web avec Playwright (`tests/e2e/visual.mjs`) : débordements, textes coupés, textes cassés (`undefined`, pluriels…), erreurs JavaScript, interactions minutées aussi sur processeur ralenti ×6. Données de test : version web ouverte avec `?seed=extreme` ou `?seed=empty` (`src/db/test-seed.ts`, jamais utilisé sur le téléphone). Le rapport complet et des captures sont publiés sur la branche `controle-beton-rapport`. Pour corriger vite, une partie seulement du contrôle visuel : `ONLY=timed` (interactions), `ONLY=slow` (ralenti ×6), `ONLY=extreme,volt`, `ONLY=empty`, `ONLY=session`, `ONLY=lot5` (Semaine, Analyse, Journal), `ONLY=selftest` (le Contrôle béton lance toujours tout).
 
 Données : tout reste sur le téléphone, dans une base chiffrée dont la clé est gardée par le stockage sécurisé du système.
 

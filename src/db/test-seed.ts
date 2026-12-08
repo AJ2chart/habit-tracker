@@ -68,7 +68,8 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
       // Tenue, en partie, non tour à tour (un jour sur deux), pour faire apparaître tous les textes de l'analyse.
       priorityKept: i % 2 ? ([2, 1, 0][((i - 1) / 2) % 3] as 0 | 1 | 2) : null,
     });
-    await saveSleep(db, { date: k, bed: '23:15', wake: i % 4 ? '07:00' : '05:10', quality: (i % 5) as Mood, awakenings: i % 4 });
+    // Jour difficile sans nuit notée (i = 15) : « Nuit non notée, aucune séance sautée » dans l'Analyse.
+    if (i !== 15) await saveSleep(db, { date: k, bed: '23:15', wake: i % 4 ? '07:00' : '05:10', quality: (i % 5) as Mood, awakenings: i % 4 });
     if (i > 2) for (const h of habits.slice(0, 6)) if ((i + h.name.length) % 2) await setHabitChecked(db, k, h.id, true);
     if (i < 15) for (let n = 0; n < 6; n++) await addNote(db, k, `${String(8 + n).padStart(2, '0')}:00`, `Note ${n} ${long} #tag${n}`);
   }
@@ -188,6 +189,8 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     if (squat) sets.push({ date: k, typeId: squat, value: 8, time: '18:10', slotId: sid, load: 70 - Math.floor(i / 6) * 2.5 });
   }
   await addMeasures(db, sets);
+  // Séances prévues non faites : jour difficile (i = 11) et sa veille (« séance sautée ce jour / la veille »).
+  for (const i of [11, 12]) await addSlot(db, { date: addDays(today, -i), start: '07:00', end: '07:30', habitId: null, kind: 'seance', title: 'Séance sautée' }, data);
   data = await loadData(db);
   await addSlot(db, { date: today, start: '', end: '', untimed: true, habitId: null, kind: 'seance', title: 'Séance haut du corps', programId: upper }, data);
   await addSlot(db, { date: today, start: '', end: '', untimed: true, habitId: null, kind: 'seance', title: 'Séance extrême', programId: extreme }, data);

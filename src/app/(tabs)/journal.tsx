@@ -217,7 +217,7 @@ export default function JournalScreen() {
               ? `${plural(keys.length, 'jour trouvé', 'jours trouvés')}${q ? ` pour « ${q} »` : ''}`
               : 'Touche un jour pour voir son détail.'}
           </Muted>
-          {!keys.length ? <Muted>{q ? 'Aucun résultat. Essaie un autre mot, sans te soucier des accents.' : 'Aucun jour ne correspond à ce filtre.'}</Muted> : null}
+          {!keys.length ? <Muted>Aucun résultat. Essaie un autre mot (sans te soucier des accents) ou une autre pastille.</Muted> : null}
           {keys.slice(0, shown).map((k, i) => (
             <DayRow
               key={k}

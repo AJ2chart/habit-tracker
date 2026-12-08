@@ -6,7 +6,7 @@ import { Muted, Sheet, TextButton } from '@/components/ui';
 import { EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
 import { useSettings } from '@/hooks/use-settings';
 import { useTheme } from '@/hooks/use-theme';
-import { compactDuration, daySummary, formatDuration, fromKey, parseMorningSettings, priorityText, sleepLevel, type Data, type DayKey } from '@/logic';
+import { answerLabel, compactDuration, daySummary, formatDuration, fromKey, parseMorningSettings, PARADE, priorityText, RETIRED_QUESTIONS, sleepLevel, toKey, WAKE_QUESTION, type Data, type DayKey } from '@/logic';
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const longDay = (k: DayKey) => capitalize(fromKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
@@ -79,8 +79,8 @@ export function DayDetail({ data, day, questions, onTag }: { data: Data; day: Da
         {prio ? <Line label="Priorité">{m?.priorityKept != null ? `${prio} · ${KEPT[m.priorityKept].toLowerCase()}` : prio}</Line> : null}
         {answers.map(([id, text]) => (
           <View key={id} style={styles.answer}>
-            {/* Question supprimée depuis : la réponse reste lisible, sans libellé. */}
-            {questions[id] ? <Muted>{questions[id]}</Muted> : null}
+            {/* Question supprimée depuis : la réponse reste lisible, sous « Autre question » (comme sur Aujourd'hui). */}
+            <Muted>{questions[id] ?? 'Autre question'}</Muted>
             <TaggedText text={text} onTag={onTag} />
           </View>
         ))}
@@ -117,7 +117,7 @@ export function DayDetail({ data, day, questions, onTag }: { data: Data; day: Da
       ) : null}
 
       <Section title="SÉANCE ET HABITUDES">
-        <Line label="Séance">{s.sport ? (s.sportMin ? `Faite · ${compactDuration(s.sportMin)}` : 'Faite') : s.sessionsPlanned ? 'Prévue, pas faite' : 'Aucune'}</Line>
+        <Line label="Séance">{s.sport ? (s.sportMin ? `Faite · ${compactDuration(s.sportMin)}` : 'Faite') : s.sessionsPlanned ? (day > toKey(new Date()) ? 'Prévue' : 'Prévue, pas faite') : 'Aucune'}</Line>
         {s.habitsTotal ? <Line label="Habitudes">{`${s.habitsDone}/${s.habitsTotal}${checked.length ? ` · ${checked.map((h) => h.name).join(', ')}` : ''}`}</Line> : null}
       </Section>
 
@@ -178,5 +178,8 @@ const styles = StyleSheet.create({
 /** Libellés des questions du matin (identifiant → libellé), pour le détail du jour et la recherche. */
 export function useQuestionLabels(db: Parameters<typeof useSettings>[0], data: unknown): Record<string, string> {
   const settings = useSettings(db, data);
-  return Object.fromEntries(parseMorningSettings(settings).questions.map((q) => [q.id, q.label]));
+  const questions = parseMorningSettings(settings).questions;
+  // Mêmes libellés qu'Aujourd'hui : questions actuelles, « Ressenti au réveil », « Ma parade », questions retirées.
+  const ids = [...questions.map((q) => q.id), WAKE_QUESTION.id, PARADE.id, ...Object.keys(RETIRED_QUESTIONS)];
+  return Object.fromEntries(ids.map((id) => [id, answerLabel(id, questions)]));
 }

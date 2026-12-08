@@ -29,6 +29,14 @@ const dayTag = (k: string) => {
   const s = fromKey(k).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' }).replace('.', '');
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
+/** « · semaine dernière », « · dans 3 semaines »… (vide pour la semaine en cours). */
+const relative = (monday: string, current: string) => {
+  const n = Math.round((fromKey(monday).getTime() - fromKey(current).getTime()) / (7 * 86_400_000));
+  if (n === 0) return '';
+  if (n === -1) return ' · semaine dernière';
+  if (n === 1) return ' · semaine prochaine';
+  return n < 0 ? ` · il y a ${-n} semaines` : ` · dans ${n} semaines`;
+};
 /** Texte sombre sur les cases colorées (lisible sur toute la palette et sur le jaune). */
 const ON_COLOR = '#141414';
 
@@ -85,8 +93,9 @@ export default function WeekScreen() {
 
   return (
     <Screen
-      title={isCurrent ? 'Cette semaine' : `Semaine du ${short(monday)}`}
-      subtitle={`${short(monday)} – ${short(addDays(monday, 6))}`}
+      // Titre court (il tient entre les deux flèches sur petit écran) ; la précision passe dans le sous-titre.
+      title={isCurrent ? 'Cette semaine' : 'Semaine'}
+      subtitle={`${short(monday)} – ${short(addDays(monday, 6))}${relative(monday, mondayOf(today))}`}
       left={<IconButton label="Semaine précédente" glyph="‹" onPress={() => setPicked(addDays(monday, -7))} />}
       right={<IconButton label="Semaine suivante" glyph="›" onPress={() => setPicked(addDays(monday, 7))} />}>
       {!isCurrent ? (
