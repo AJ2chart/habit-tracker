@@ -60,8 +60,9 @@ function detect() {
   if (root.scrollWidth > root.clientWidth + 1) out.push(['défilement latéral', `page : ${root.scrollWidth} > ${root.clientWidth}`]);
   for (const el of document.querySelectorAll('*')) {
     const s = getComputedStyle(el);
-    // Tout panneau qui défile de côté est signalé ; on examine ensuite si c'est voulu.
-    if ((s.overflowX === 'auto' || s.overflowX === 'scroll') && el.scrollWidth > el.clientWidth + 1) out.push(['défilement latéral', `panneau ${label(el)} : ${el.scrollWidth} > ${el.clientWidth}`]);
+    // Tout panneau qui défile de côté est signalé, sauf s'il est marqué comme voulu dans le code (data-defile="lateral",
+    // ex. la rangée de pastilles du Journal) ; la page entière, elle, ne doit jamais défiler de côté.
+    if ((s.overflowX === 'auto' || s.overflowX === 'scroll') && el.scrollWidth > el.clientWidth + 1 && el.dataset.defile !== 'lateral') out.push(['défilement latéral', `panneau ${label(el)} : ${el.scrollWidth} > ${el.clientWidth}`]);
   }
 
   for (const el of document.querySelectorAll('body *')) {
@@ -158,6 +159,13 @@ async function selfTest(browser) {
   await page.setContent('<body style="margin:0"><p>3 jours, 1 jour, 0 note, une page propre</p><div style="width:100px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical"><span>Un texte coupé avec des points de suspension, coupure visible et voulue</span></div><div style="width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Un nom vraiment très long dans une colonne étroite qui continue bien au-delà de l’écran de trois cent quatre-vingt-treize pixels de large</div></body>');
   const clean = await page.evaluate(detect);
   if (clean.length) report('auto-test des détecteurs', 'faux positif', JSON.stringify(clean));
+  // Défilement de côté : un panneau marqué comme voulu passe, le même sans marque est signalé.
+  const panel = (mark) => `<body style="margin:0"><div ${mark} style="width:200px;overflow-x:auto"><div style="display:flex;width:600px"><span>Tous</span><span>Avec sport</span></div></div></body>`;
+  await page.setContent(panel('data-defile="lateral"'));
+  const marked = await page.evaluate(detect);
+  if (marked.length) report('auto-test des détecteurs', 'faux positif', `panneau marqué « défilement voulu » : ${JSON.stringify(marked)}`);
+  await page.setContent(panel(''));
+  if (!(await page.evaluate(detect)).some(([k]) => k === 'défilement latéral')) report('auto-test des détecteurs', 'détecteur aveugle', 'un panneau qui défile de côté sans marque n’est plus signalé');
   await page.close();
   console.log(`Détecteurs vérifiés sur un vrai bug : ${ok.length}/${Object.keys(cases).length}`);
 }
@@ -1704,6 +1712,9 @@ async function lot5Pass(browser) {
   where.current = 'lot 5 · Journal';
   await page.goto(`${BASE}/journal`);
   await page.getByText('Touche un jour pour voir son détail.', { exact: true }).waitFor({ timeout: 60_000 });
+  // Une carte par mois : titre « Décembre 2026 » et résumé « 8 jours · 3 difficiles · 2 avec sport ».
+  await expectText(page, where, /^[A-ZÉ][a-zéû]+ \d{4}$/, 'du Journal (titre du mois)');
+  await expectText(page, where, /^\d+ jours? · \d+ difficiles? · \d+ avec sport$/, 'du Journal (résumé du mois)');
   const rows = () => page.getByRole('button', { name: /\. (Déplier|Replier)$/ }).count();
   const n0 = await rows();
   await page.getByRole('button', { name: /^Afficher plus \(\d+\)$/ }).click();
@@ -1727,7 +1738,7 @@ async function lot5Pass(browser) {
     ['#mal-de-tete', /^1 jour trouvé pour « #mal-de-tete »$/],
     ['#MAL-DE-TÊTE', /^1 jour trouvé pour « #MAL-DE-TÊTE »$/],
     ['RÉUNIONS', /^\d+ jours trouvés pour « RÉUNIONS »$/],
-    ['importée', /à venir/],
+    ['importée', /^À venir$/],
     ['zzqxw', /^Aucun résultat\./],
   ];
   for (const [q, expected] of searches) {

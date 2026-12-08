@@ -420,3 +420,34 @@ export function matchesJournalFilter(data: Data, k: DayKey, filter: JournalFilte
 
 /** Jour de la semaine en toutes lettres (« lundi »). */
 export const weekdayName = (k: DayKey) => ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"][weekday(k)];
+
+export interface JournalMonth {
+  /** « 2026-12 » */
+  month: string;
+  days: DayKey[];
+  /** Jours d'humeur ≤ 2 et jours avec une séance faite, parmi `days` */
+  hard: number;
+  sport: number;
+}
+
+/** Jours du Journal regroupés par mois (dans l'ordre reçu), avec le résumé de chaque mois. */
+export function journalMonths(data: Data, keys: DayKey[]): JournalMonth[] {
+  const out: JournalMonth[] = [];
+  for (const k of keys) {
+    const m = k.slice(0, 7);
+    let g = out[out.length - 1];
+    if (!g || g.month !== m) out.push((g = { month: m, days: [], hard: 0, sport: 0 }));
+    g.days.push(k);
+    if (isHardMood(data.journal[k]?.mood ?? null)) g.hard++;
+    if (daySummary(data, k).sport) g.sport++;
+  }
+  return out;
+}
+
+/** « 18 jours · 3 difficiles · 7 avec sport » : résumé d'un mois du Journal. */
+export function journalMonthLine(g: JournalMonth): string {
+  const parts = [`${g.days.length} jour${g.days.length > 1 ? "s" : ""}`];
+  if (g.hard) parts.push(`${g.hard} difficile${g.hard > 1 ? "s" : ""}`);
+  if (g.sport) parts.push(`${g.sport} avec sport`);
+  return parts.join(" · ");
+}

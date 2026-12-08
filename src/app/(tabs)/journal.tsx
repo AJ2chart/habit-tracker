@@ -1,11 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { DayDetail, LevelDot, longDay, useQuestionLabels } from '@/components/day/day-detail';
 import { Highlighted } from '@/components/journal/rich-text';
 import { Card, Chip, Muted, Screen, TextButton } from '@/components/ui';
-import { Radius, Spacing } from '@/constants/theme';
+import { MoodColors, Radius, Spacing } from '@/constants/theme';
 import { useAppData } from '@/hooks/use-app-data';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
@@ -15,6 +15,8 @@ import {
   frequentTags,
   fromKey,
   journalDays,
+  journalMonthLine,
+  journalMonths,
   matchesJournalFilter,
   plural,
   search,
@@ -27,9 +29,9 @@ import {
 /** Lignes affichées d'un coup (les suivantes avec « Afficher plus »). */
 const PAGE = 40;
 
-const rowDate = (k: string) => {
-  const s = fromKey(k).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: k.slice(0, 4) === String(new Date().getFullYear()) ? undefined : 'numeric' }).replace(/\./g, '');
-  return s.charAt(0).toUpperCase() + s.slice(1);
+const monthTitle = (m: string) => {
+  const t = fromKey(`${m}-01`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  return t.charAt(0).toUpperCase() + t.slice(1);
 };
 const sameFilter = (a: JournalFilter, b: JournalFilter) => a.kind === b.kind && (a.kind !== 'tag' || (b.kind === 'tag' && a.tag === b.tag));
 
@@ -71,8 +73,10 @@ function DayRow({
   const text = data.journal[k]?.text?.trim();
   const activity = dayActivityLine(s);
   const future = k > today;
+  const date = fromKey(k);
+  const weekdayShort = date.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '');
   return (
-    <View style={[styles.row, !first && { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }]}>
+    <View style={[styles.row, !first && !open && { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }, open && { backgroundColor: c.backgroundSelected, borderRadius: Radius.control }]}>
       <Pressable
         onPress={onToggle}
         accessibilityRole="button"
@@ -80,34 +84,40 @@ function DayRow({
         aria-expanded={open}
         accessibilityLabel={`${longDay(k)}${s.mood != null ? `, humeur ${s.mood + 1} sur 5` : ''}. ${open ? 'Replier' : 'Déplier'}`}
         style={({ pressed }) => [styles.rowHead, pressed && { opacity: 0.6 }]}>
-        <View style={styles.rowTop}>
-          <Text style={[styles.date, { color: c.text }]}>
-            {rowDate(k)}
-            {future ? <Text style={{ color: c.textSecondary, fontWeight: '400' }}> · à venir</Text> : null}
-          </Text>
-          {s.energyAm != null || s.mood != null ? (
-            <View style={styles.levels}>
-              <LevelDot level={s.energyAm} size={8} />
-              <Text style={{ color: c.textSecondary, fontSize: 11 }}>→</Text>
-              <LevelDot level={s.mood} size={11} />
-            </View>
-          ) : null}
-          <Text style={{ color: c.textSecondary, fontSize: 12 }}>{open ? '▴' : '▾'}</Text>
+        {/* Barre à la couleur de l'humeur du soir : la liste se lit d'un coup d'œil. */}
+        <View style={[styles.moodBar, { backgroundColor: s.mood != null ? MoodColors[s.mood] : c.line }]} />
+        <View style={styles.dateCol}>
+          <Text style={[styles.dayNum, { color: k === today ? c.accent : c.text }]}>{String(date.getDate())}</Text>
+          <Text style={[styles.weekday, { color: c.textSecondary }]}>{weekdayShort}</Text>
         </View>
-        {activity ? <Muted>{activity}</Muted> : null}
-        {!open && !hits && text ? (
-          <Text style={[styles.preview, { color: c.text }]} numberOfLines={2}>
-            {text}
-          </Text>
-        ) : null}
-        {!open && hits
-          ? hits.map((h, i) => (
-              <View key={i} style={{ gap: 1 }}>
-                {hitLabel(h) ? <Muted>{hitLabel(h)!}</Muted> : null}
-                <Highlighted segments={h.segments} />
+        <View style={styles.content}>
+          <View style={styles.rowTop}>
+            <Text style={[styles.activity, { color: c.text }]} numberOfLines={1}>
+              {future ? 'À venir' : activity}
+            </Text>
+            {s.energyAm != null || s.mood != null ? (
+              <View style={styles.levels} accessibilityLabel="Énergie du matin, puis humeur du soir">
+                <LevelDot level={s.energyAm} size={8} />
+                <Text style={{ color: c.textSecondary, fontSize: 10 }}>→</Text>
+                <LevelDot level={s.mood} size={11} />
               </View>
-            ))
-          : null}
+            ) : null}
+            <Text style={{ color: c.textSecondary, fontSize: 12 }}>{open ? '▴' : '▾'}</Text>
+          </View>
+          {!open && !hits && text ? (
+            <Text style={[styles.preview, { color: c.textSecondary }]} numberOfLines={1}>
+              {text}
+            </Text>
+          ) : null}
+          {!open && hits
+            ? hits.map((h, i) => (
+                <View key={i} style={{ gap: 1 }}>
+                  {hitLabel(h) ? <Muted>{hitLabel(h)!}</Muted> : null}
+                  <Highlighted segments={h.segments} />
+                </View>
+              ))
+            : null}
+        </View>
       </Pressable>
       {open ? (
         <View style={styles.detail}>
@@ -189,7 +199,13 @@ export default function JournalScreen() {
         ) : null}
       </View>
 
-      <View style={styles.pills}>
+      {/* Rangée qui défile de côté : marquée comme voulue pour le contrôle visuel (data-defile="lateral" sur le web). */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.pills}
+        style={styles.pillsScroll}
+        {...({ dataSet: { defile: 'lateral' } } as object)}>
         {pills.map((p) => (
           <Chip
             key={p.label}
@@ -204,40 +220,52 @@ export default function JournalScreen() {
             style={styles.pill}
           />
         ))}
-      </View>
+      </ScrollView>
 
       {!total && !textSearch ? (
         <Card title="Pas encore d'entrée">
           <Muted>Remplis le check-in du matin et le journal du soir dans l’onglet Aujourd’hui. Tes journées apparaîtront ici, une ligne par jour.</Muted>
         </Card>
       ) : (
-        <Card>
-          <Muted>
+        <>
+          <Muted style={{ paddingHorizontal: 4 }}>
             {q || filter.kind !== 'all'
               ? `${plural(keys.length, 'jour trouvé', 'jours trouvés')}${q ? ` pour « ${q} »` : ''}`
               : 'Touche un jour pour voir son détail.'}
           </Muted>
-          {!keys.length ? <Muted>Aucun résultat. Essaie un autre mot (sans te soucier des accents) ou une autre pastille.</Muted> : null}
-          {keys.slice(0, shown).map((k, i) => (
-            <DayRow
-              key={k}
-              data={data}
-              k={k}
-              today={today}
-              first={i === 0}
-              open={open === k}
-              onToggle={() => setOpen(open === k ? null : k)}
-              hits={hitsOf.get(k)}
-              questions={questions}
-              onTag={searchTag}
-            />
+          {!keys.length ? (
+            <Card>
+              <Muted>Aucun résultat. Essaie un autre mot (sans te soucier des accents) ou une autre pastille.</Muted>
+            </Card>
+          ) : null}
+          {/* Une carte par mois, avec son résumé ; les jours au-delà de la page attendent « Afficher plus ». */}
+          {journalMonths(data, keys.slice(0, shown)).map((g) => (
+            <Card key={g.month} title={monthTitle(g.month)}>
+              <Muted>{journalMonthLine(g)}</Muted>
+              <View>
+                {g.days.map((k, i) => (
+                  <DayRow
+                    key={k}
+                    data={data}
+                    k={k}
+                    today={today}
+                    first={i === 0}
+                    open={open === k}
+                    onToggle={() => setOpen(open === k ? null : k)}
+                    hits={hitsOf.get(k)}
+                    questions={questions}
+                    onTag={searchTag}
+                  />
+                ))}
+              </View>
+            </Card>
           ))}
           {keys.length > shown ? (
             <View style={{ alignItems: 'center' }}>
               <TextButton label={`Afficher plus (${keys.length - shown})`} onPress={() => setShown(shown + PAGE)} />
             </View>
           ) : null}
-        </Card>
+        </>
       )}
     </Screen>
   );
@@ -246,13 +274,19 @@ export default function JournalScreen() {
 const styles = StyleSheet.create({
   searchBox: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12 },
   searchInput: { flex: 1, paddingVertical: 11, fontSize: 15 },
-  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  pillsScroll: { flexGrow: 0, marginHorizontal: -Spacing.three },
+  pills: { flexDirection: 'row', gap: 6, paddingHorizontal: Spacing.three },
   pill: { flexGrow: 0, paddingHorizontal: 12 },
-  row: { paddingVertical: 10, gap: Spacing.two },
-  rowHead: { gap: 3 },
+  row: { paddingVertical: 10, paddingRight: 6, gap: Spacing.two },
+  rowHead: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
+  moodBar: { width: 4, borderRadius: 2 },
+  dateCol: { width: 34, alignItems: 'center' },
+  dayNum: { fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'], lineHeight: 24 },
+  weekday: { fontSize: 11 },
+  content: { flex: 1, gap: 3, justifyContent: 'center' },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  date: { flex: 1, fontSize: 15, fontWeight: '600' },
+  activity: { flex: 1, fontSize: 14, fontWeight: '500' },
   levels: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  preview: { fontSize: 14, lineHeight: 20 },
-  detail: { gap: Spacing.two, paddingTop: Spacing.one },
+  preview: { fontSize: 13, lineHeight: 18 },
+  detail: { gap: Spacing.two, paddingTop: Spacing.one, paddingLeft: 14 },
 });

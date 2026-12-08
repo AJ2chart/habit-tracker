@@ -1787,6 +1787,22 @@ t("lot 5 : sport sur la période (séances, période précédente, progression, 
   assert.deepEqual([none.sessions, none.previous, none.exercises.length, none.nextDayEnergy], [0, 0, 0, null]);
 });
 
+t("Journal : regroupement par mois et résumé (jours, difficiles, avec sport)", () => {
+  const d = empty();
+  d.journal["2026-12-02"] = evening("2026-12-02", 0, null, "dure");
+  d.journal["2026-12-01"] = evening("2026-12-01", 4, null, "top");
+  d.slots["2026-12-01"] = [seance("s1", "2026-12-01", true)];
+  d.journal["2026-11-30"] = evening("2026-11-30", 2, null, "moyen");
+  const g = L.journalMonths(d, ["2026-12-02", "2026-12-01", "2026-11-30"]);
+  assert.deepEqual(g.map((m) => [m.month, m.days, m.hard, m.sport]), [
+    ["2026-12", ["2026-12-02", "2026-12-01"], 1, 1],
+    ["2026-11", ["2026-11-30"], 0, 0],
+  ]);
+  assert.equal(L.journalMonthLine(g[0]), "2 jours · 1 difficile · 1 avec sport");
+  assert.equal(L.journalMonthLine(g[1]), "1 jour");
+  assert.deepEqual(L.journalMonths(d, []), []);
+});
+
 t("lot 5 : Journal — recherche texte et #étiquette (tirets, accents, majuscules), filtres", () => {
   const d = empty();
   const today = "2026-12-10";
