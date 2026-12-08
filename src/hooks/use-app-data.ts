@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 
+import { timed } from '@/db/perf';
 import { loadData } from '@/db/repo';
 import { loadSettings } from '@/db/settings';
 import { parseMorningSettings, parseReminderSettings } from '@/logic';
@@ -20,7 +21,7 @@ export function useAppData() {
 
   const reload = useCallback(async () => {
     setToday(toKey(new Date()));
-    const fresh = await loadData(db);
+    const fresh = await timed('loadData', () => loadData(db));
     setData(fresh);
     // Widgets Android : copie des blocs des 7 prochains jours et de la charge de Volt (rien d'autre).
     syncWidgets(fresh);

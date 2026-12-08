@@ -33,7 +33,8 @@ import { saveSettings } from './settings';
 /**
  * Données de test pour le contrôle visuel (Contrôle béton), version web uniquement :
  * ouvrir l'appli avec `?seed=extreme` (textes très longs, beaucoup d'éléments)
- * ou `?seed=empty` (base vide). Sans paramètre, rien ne se passe.
+ * ou `?seed=empty` (base vide), ou `?seed=annees` (3 ans de données ordinaires, pour mesurer la fluidité).
+ * Sans paramètre, rien ne se passe.
  * N'est jamais appelé dans l'appli installée sur le téléphone.
  */
 export async function seedForTests(db: SQLiteDatabase, kind: string) {
@@ -44,6 +45,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   // Catégories de départ, comme après la migration v11 (une base neuve les a).
   await db.runAsync(`INSERT INTO categories (id, name, color, position) VALUES
     ('cat-travail', 'Travail', '#4F8EF7', 0), ('cat-sport', 'Sport', '#3DDC84', 1), ('cat-perso', 'Perso', '#B57BFF', 2), ('cat-tssr', 'TSSR', '#FF8A3D', 3)`);
+  if (kind === 'annees') return seedYears(db);
   if (kind !== 'extreme') return;
 
   const today = toKey(new Date());
@@ -244,4 +246,105 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
       { id: 'q6', label: 'Comment je veux me sentir ce soir' },
     ]),
   });
+}
+
+/** Nombre pseudo-aléatoire répétable (mêmes données à chaque mesure). */
+function seeded(start: number) {
+  let n = start;
+  return () => {
+    n = (n * 1103515245 + 12345) % 2147483648;
+    return n / 2147483648;
+  };
+}
+
+/**
+ * `?seed=annees` : 3 ans d'utilisation ordinaire, pour mesurer la fluidité (chantier « fluidité »).
+ * Journal, matin, nuits, habitudes, notes, mesures et séances presque tous les jours, avec des trous réalistes.
+ * Textes de longueur normale (pas les textes extrêmes du contrôle visuel). Toujours les mêmes données.
+ */
+async function seedYears(db: SQLiteDatabase) {
+  const today = toKey(new Date());
+  const rand = seeded(42);
+  const pick = <T>(list: T[]) => list[Math.floor(rand() * list.length)];
+  const phrases = [
+    'Bonne journée au travail, le dossier avance.',
+    'Fatigué après la réunion de l’après-midi.',
+    'Balade au parc avec un ami, ça fait du bien.',
+    'Journée calme, lecture le soir.',
+    'Un peu de stress avant l’examen #stress',
+    'Séance de sport réussie, je me sens bien #sport',
+    'Mal dormi, la journée a été longue #fatigue',
+    'Repas en famille, beaucoup ri.',
+    'Avancé sur le projet perso #projet',
+    'Pluie toute la journée, resté à la maison.',
+  ];
+
+  const habitNames = ['Lecture 20 pages', 'Méditation', 'Marche 30 min', 'Pas d’écran après 22 h', 'Boire 2 L d’eau', 'Étirements'];
+  for (const name of habitNames) await addHabit(db, name, 5);
+  let data = await loadData(db);
+  const habits = data.habits;
+
+  const types = {
+    poids: await addMeasureType(db, { name: 'Poids', unit: 'kg', kind: 'nombre' }),
+    pas: await addMeasureType(db, { name: 'Pas', unit: 'pas', kind: 'nombre' }),
+    meditation: await addMeasureType(db, { name: 'Méditation', unit: '', kind: 'duree' }),
+    fatigue: await addMeasureType(db, { name: 'Fatigue', unit: '/10', kind: 'echelle' }),
+  };
+  const program = await saveProgram(db, {
+    name: 'Force',
+    exercises: [
+      { name: 'Squat', kind: 'reps', sets: 3, target: 8, restSec: 90, load: 60 },
+      { name: 'Pompes', kind: 'reps', sets: 3, target: 15, restSec: 60 },
+    ],
+  });
+  data = await loadData(db);
+  const squat = data.programs.find((p) => p.id === program)?.exercises.find((e) => e.name === 'Squat')?.measureTypeId;
+
+  const days = 3 * 365;
+  const measures: MeasureInput[] = [];
+  for (let i = days; i >= 1; i--) {
+    const k = addDays(today, -i);
+    const mood = Math.min(4, Math.floor(rand() * 5)) as Mood;
+    if (rand() < 0.85) {
+      const text = Array.from({ length: 1 + Math.floor(rand() * 4) }, () => pick(phrases)).join(' ');
+      await saveJournal(db, k, { mood, energy: Math.floor(rand() * 5) as Mood, text });
+    }
+    if (rand() < 0.8)
+      await saveMorning(db, k, {
+        mood: Math.floor(rand() * 5) as Mood,
+        energy: Math.floor(rand() * 5) as Mood,
+        note: rand() < 0.4 ? pick(['Finir le rapport', 'Appeler le médecin', 'Courses', 'Réviser le chapitre 3']) : '',
+        answers: { obstacle: rand() < 0.5 ? pick(['Les réunions', 'La fatigue', 'Les écrans']) : '' },
+        priorityKept: rand() < 0.6 ? (Math.floor(rand() * 3) as 0 | 1 | 2) : null,
+      });
+    if (rand() < 0.9)
+      await saveSleep(db, { date: k, bed: pick(['22:45', '23:00', '23:30', '00:15']), wake: pick(['06:30', '07:00', '07:30']), quality: Math.floor(rand() * 5) as Mood, awakenings: Math.floor(rand() * 3) });
+    for (const h of habits) if (rand() < 0.55) await setHabitChecked(db, k, h.id, true);
+    if (rand() < 0.35) await addNote(db, k, `${String(9 + Math.floor(rand() * 10)).padStart(2, '0')}:00`, pick(phrases));
+    if (rand() < 0.5) await setPlanValidated(db, k, true);
+    if (fromKey(k).getDay() === 0) await saveReview(db, mondayOf(k), { good: pick(phrases), hard: pick(phrases), change: 'Se coucher plus tôt.' });
+
+    if (rand() < 0.7) measures.push({ date: k, typeId: types.poids, value: Math.round((78 - i / 200 + rand()) * 10) / 10, time: '07:15' });
+    if (rand() < 0.9) measures.push({ date: k, typeId: types.pas, value: 3000 + Math.floor(rand() * 9000), time: '21:00' });
+    if (rand() < 0.5) measures.push({ date: k, typeId: types.meditation, value: 300 + Math.floor(rand() * 900), time: '07:30' });
+    if (rand() < 0.4) measures.push({ date: k, typeId: types.fatigue, value: 1 + Math.floor(rand() * 9), time: '20:00' });
+
+    // Séance trois fois par semaine (lundi, mercredi, vendredi), parfois sautée.
+    if ([1, 3, 5].includes(fromKey(k).getDay()) && rand() < 0.8) {
+      const sid = await addSlot(db, { date: k, start: '18:00', end: '18:45', habitId: null, kind: 'seance', title: 'Séance force', programId: program, categoryId: 'cat-sport' }, data);
+      const t0 = fromKey(k).getTime() + 18 * 3600_000;
+      await startWorkout(db, { id: sid, date: k, programId: program }, t0);
+      await finishWorkout(db, sid, t0 + (35 + Math.floor(rand() * 20)) * 60_000);
+      if (squat) for (let n = 0; n < 3; n++) measures.push({ date: k, typeId: squat, value: 8, time: `18:${10 + n * 5}`, slotId: sid, load: 50 + Math.floor((days - i) / 30) * 2.5 });
+    }
+    // Mesures enregistrées par paquets (une transaction par mois), comme la saisie au fil des jours.
+    if (measures.length > 120 || i === 1) await addMeasures(db, measures.splice(0));
+  }
+
+  // Aujourd'hui : quelques blocs et une règle quotidienne, comme une journée ordinaire.
+  data = await loadData(db);
+  await addSlot(db, { date: today, start: '09:00', end: '12:00', habitId: null, title: 'Travail', categoryId: 'cat-travail' }, data);
+  await addSlot(db, { date: today, start: '18:00', end: '18:45', habitId: null, kind: 'seance', title: 'Séance force', programId: program, categoryId: 'cat-sport' }, data);
+  await addRule(db, { title: 'Lecture', start: '21:30', end: '22:00', habitId: habits[0].id, type: 'daily', days: [], from: addDays(today, -days) });
+  await saveSettings(db, { first_name: 'Camille', reminder_enabled: '1', morning_enabled: '1', morning_time: '07:30' });
 }

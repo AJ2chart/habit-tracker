@@ -1359,6 +1359,32 @@ async function main() {
     assert.equal(data.rules.find((r) => r.id === "regle-widget")?.title, "Bloc ouvert par le widget");
   });
 
+  // Chantier « fluidité » : 3 ans de données ordinaires (?seed=annees) pour mesurer les temps de chargement.
+  // Elles doivent se charger sans erreur et couvrir vraiment 3 ans, toujours les mêmes d'une mesure à l'autre.
+  await t("données de test sur 3 ans chargées sans erreur, répétables", async () => {
+    const { seedForTests } = await import("../src/db/test-seed");
+    const counts = async () => {
+      const db = fakeDb();
+      await migrate(db as never);
+      await seedForTests(db as never, "annees");
+      const d = await loadData(db as never);
+      const days = Object.keys(d.journal).sort();
+      return {
+        journal: days.length,
+        span: Math.round((Date.parse(days[days.length - 1]) - Date.parse(days[0])) / 86_400_000),
+        sleep: Object.keys(d.sleep).length,
+        morning: Object.keys(d.morning).length,
+        measures: Object.values(d.measures).flat().length,
+        workouts: d.workouts.length,
+      };
+    };
+    const a = await counts();
+    assert.ok(a.span > 3 * 365 - 10, `journal sur ${a.span} jours`);
+    assert.ok(a.journal > 800 && a.sleep > 900 && a.morning > 800, JSON.stringify(a));
+    assert.ok(a.measures > 3000 && a.workouts > 300, JSON.stringify(a));
+    assert.deepEqual(await counts(), a);
+  });
+
   console.log(`${passed} groupes de tests base de données réussis`);
 }
 
