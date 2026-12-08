@@ -1,8 +1,9 @@
+import { useIsFocused } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
-import { createDataStore, type DataStore } from '@/db/live-data';
+import { createDataStore, type DataState, type DataStore } from '@/db/live-data';
 import { loadSettings } from '@/db/settings';
 import { affectsReminders, parseMorningSettings, parseReminderSettings } from '@/logic';
 import { syncReminders } from '@/notifications/reminders';
@@ -72,10 +73,18 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 /**
  * Données de l'appli pour un écran. `db` : la base, à utiliser pour toute écriture (elle signale ce qui a
  * changé, et les données sont relues pour tous les écrans). `reload` : relire tout de suite (rarement utile).
+ * Un écran caché (onglet quitté, écran sous Réglages) garde les données qu'il affichait et ne se redessine
+ * pas à chaque écriture : il prend les nouvelles dès qu'il redevient visible (chantier « fluidité »).
  */
 export function useAppData() {
   const store = useContext(Store);
   if (!store) throw new Error('useAppData hors de AppDataProvider');
-  const { data, today } = useSyncExternalStore(store.subscribe, store.get, store.get);
+  const focused = useIsFocused();
+  const shown = useRef<DataState | null>(null);
+  const snapshot = useCallback(() => {
+    if (focused || !shown.current) shown.current = store.get();
+    return shown.current;
+  }, [store, focused]);
+  const { data, today } = useSyncExternalStore(store.subscribe, snapshot, snapshot);
   return { db: store.db, data, today, reload: store.reload };
 }

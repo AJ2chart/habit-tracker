@@ -1806,6 +1806,43 @@ async function partagePass(browser) {
   await context.close();
 }
 
+/**
+ * Journal en liste (chantier « fluidité », lot F4) : avec un an de jours affichés, seules les cartes de mois
+ * proches de l'écran sont dessinées ; en défilant jusqu'en bas, la plus ancienne apparaît.
+ */
+async function listePass(browser) {
+  const context = await browser.newContext({ viewport: VIEWPORTS.telephone, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+  const page = await context.newPage();
+  const where = { current: 'Journal en liste' };
+  watchConsole(page, where);
+  await page.clock.setFixedTime(new Date(MORNING));
+  await page.goto(`${BASE}/?seed=extreme`);
+  await waitReady(page);
+  await page.goto(`${BASE}/journal`);
+  await page.getByText('Touche un jour pour voir son détail.', { exact: true }).waitFor({ timeout: 60_000 });
+  const more = page.getByRole('button', { name: /^Afficher plus \(\d+\)$/ });
+  for (let i = 0; i < 20 && (await more.count()); i++) {
+    await more.click();
+    await page.waitForTimeout(400);
+  }
+  if (await more.count()) report(where.current, 'afficher plus', '« Afficher plus » encore là après 20 appuis');
+  const months = () => page.getByText(/^[A-ZÉ][a-zéû]+ \d{4}$/).count();
+  const drawn = await months();
+  if (drawn >= 12) report(where.current, 'liste non allégée', `${drawn} cartes de mois dessinées d’un coup (attendu : seulement celles près de l’écran)`);
+  // Défile jusqu'en bas (défilement de la liste, ancêtre du champ de recherche) : le mois le plus ancien apparaît.
+  const oldest = 'Novembre 2025';
+  for (let i = 0; i < 40 && !(await page.getByText(oldest, { exact: true }).count()); i++) {
+    await page.getByLabel(JOURNAL_SEARCH).evaluate((el) => {
+      for (let p = el.parentElement; p; p = p.parentElement)
+        if (p.scrollHeight > p.clientHeight + 1 && getComputedStyle(p).overflowY !== 'visible') return void (p.scrollTop += 2000);
+    });
+    await page.waitForTimeout(300);
+  }
+  if (!(await page.getByText(oldest, { exact: true }).count())) report(where.current, 'fin de liste absente', `« ${oldest} » jamais affiché en défilant jusqu’en bas`);
+  else await check(page, `${where.current} · bas de la liste`);
+  await context.close();
+}
+
 /** Valeur d'un champ affichée à l'écran (titre d'un bloc dans l'éditeur…). */
 const hasFieldValue = (page, value) => page.evaluate((v) => [...document.querySelectorAll('input, textarea')].some((e) => e.value.trim() === v.trim()), value);
 
@@ -1884,6 +1921,7 @@ try {
   for (const data of ['empty', 'extreme']) if (run(data)) await visualPass(browser, data);
   if (run('lot5')) await lot5Pass(browser);
   if (run('partage')) await partagePass(browser);
+  if (run('liste')) await listePass(browser);
   if (run('widget')) await widgetPass(browser);
   if (run('volt')) await voltPass(browser);
   if (run('session')) await sessionPass(browser);

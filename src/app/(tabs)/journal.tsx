@@ -1,10 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { DayDetail, LevelDot, longDay, useQuestionLabels } from '@/components/day/day-detail';
 import { Highlighted } from '@/components/journal/rich-text';
-import { Card, Chip, Muted, Screen, TextButton } from '@/components/ui';
+import { Card, Chip, ListScreen, Muted, Screen, TextButton } from '@/components/ui';
 import { MoodColors, Radius, Spacing } from '@/constants/theme';
 import { useAppData } from '@/hooks/use-app-data';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -152,16 +152,26 @@ export default function JournalScreen() {
     }
   });
 
-  if (!data) return <Screen title="Journal" subtitle="Chargement…" />;
-
   const q = query.trim();
   // Texte libre : tous les jours trouvés (même à venir), avec les extraits ; « #tag » et pastilles : jours consignés.
   const textSearch = !!q && !q.startsWith('#');
-  const results = textSearch ? search(data, q, questions).filter((r) => matchesJournalFilter(data, r.date, filter)) : null;
-  const keys = results ? results.map((r) => r.date) : journalDays(data, today, q, filter, questions);
-  const hitsOf = new Map(results?.map((r) => [r.date, r.hits]) ?? []);
-  const total = journalDays(data, today, '', { kind: 'all' }).length;
-  const tags = frequentTags(data, today);
+  // Calculs sur tout l'historique : refaits seulement si les données, la recherche ou le filtre changent
+  // (pas en dépliant une ligne ni en affichant plus de jours).
+  const found = useMemo(() => {
+    if (!data) return null;
+    const results = textSearch ? search(data, q, questions).filter((r) => matchesJournalFilter(data, r.date, filter)) : null;
+    return {
+      keys: results ? results.map((r) => r.date) : journalDays(data, today, q, filter, questions),
+      hitsOf: new Map(results?.map((r) => [r.date, r.hits]) ?? []),
+    };
+  }, [data, today, q, textSearch, filter, questions]);
+  const overview = useMemo(() => (data ? { total: journalDays(data, today, '', { kind: 'all' }).length, tags: frequentTags(data, today) } : null), [data, today]);
+  const months = useMemo(() => (data && found ? journalMonths(data, found.keys.slice(0, shown)) : []), [data, found, shown]);
+
+  if (!data || !found || !overview) return <Screen title="Journal" subtitle="Chargement…" />;
+
+  const { keys, hitsOf } = found;
+  const { total, tags } = overview;
   const searchTag = (t: string) => {
     setQuery(`#${t}`);
     setFilter({ kind: 'all' });
@@ -175,8 +185,9 @@ export default function JournalScreen() {
     ...tags.map((t) => ({ label: `#${t}`, f: { kind: 'tag', tag: t } as JournalFilter, a11y: `Filtrer : #${t}` })),
   ];
 
-  return (
-    <Screen title="Journal" subtitle={plural(total, 'jour consigné', 'jours consignés')}>
+  const empty = !total && !textSearch;
+  const top = (
+    <>
       <View style={[styles.searchBox, { backgroundColor: c.backgroundElement, borderColor: c.line }]}>
         <Text style={{ color: c.textSecondary, fontSize: 16 }}>⌕</Text>
         <TextInput
@@ -222,7 +233,7 @@ export default function JournalScreen() {
         ))}
       </ScrollView>
 
-      {!total && !textSearch ? (
+      {empty ? (
         <Card title="Pas encore d'entrée">
           <Muted>Remplis le check-in du matin et le journal du soir dans l’onglet Aujourd’hui. Tes journées apparaîtront ici, une ligne par jour.</Muted>
         </Card>
@@ -238,36 +249,49 @@ export default function JournalScreen() {
               <Muted>Aucun résultat. Essaie un autre mot (sans te soucier des accents) ou une autre pastille.</Muted>
             </Card>
           ) : null}
-          {/* Une carte par mois, avec son résumé ; les jours au-delà de la page attendent « Afficher plus ». */}
-          {journalMonths(data, keys.slice(0, shown)).map((g) => (
-            <Card key={g.month} title={monthTitle(g.month)}>
-              <Muted>{journalMonthLine(g)}</Muted>
-              <View>
-                {g.days.map((k, i) => (
-                  <DayRow
-                    key={k}
-                    data={data}
-                    k={k}
-                    today={today}
-                    first={i === 0}
-                    open={open === k}
-                    onToggle={() => setOpen(open === k ? null : k)}
-                    hits={hitsOf.get(k)}
-                    questions={questions}
-                    onTag={searchTag}
-                  />
-                ))}
-              </View>
-            </Card>
-          ))}
-          {keys.length > shown ? (
-            <View style={{ alignItems: 'center' }}>
-              <TextButton label={`Afficher plus (${keys.length - shown})`} onPress={() => setShown(shown + PAGE)} />
-            </View>
-          ) : null}
         </>
       )}
-    </Screen>
+    </>
+  );
+
+  // Une carte par mois, avec son résumé ; seules les cartes visibles sont dessinées, et les jours au-delà
+  // de la page attendent « Afficher plus ».
+  return (
+    <ListScreen
+      title="Journal"
+      subtitle={plural(total, 'jour consigné', 'jours consignés')}
+      top={top}
+      items={empty ? [] : months}
+      keyOf={(g) => g.month}
+      renderItem={(g) => (
+        <Card title={monthTitle(g.month)}>
+          <Muted>{journalMonthLine(g)}</Muted>
+          <View>
+            {g.days.map((k, i) => (
+              <DayRow
+                key={k}
+                data={data}
+                k={k}
+                today={today}
+                first={i === 0}
+                open={open === k}
+                onToggle={() => setOpen(open === k ? null : k)}
+                hits={hitsOf.get(k)}
+                questions={questions}
+                onTag={searchTag}
+              />
+            ))}
+          </View>
+        </Card>
+      )}
+      footer={
+        !empty && keys.length > shown ? (
+          <View style={{ alignItems: 'center' }}>
+            <TextButton label={`Afficher plus (${keys.length - shown})`} onPress={() => setShown(shown + PAGE)} />
+          </View>
+        ) : undefined
+      }
+    />
   );
 }
 

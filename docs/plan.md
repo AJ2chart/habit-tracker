@@ -10,5 +10,5 @@ Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, coc
   - [x] Lot F1 — Mesure : 3 ans de données de test (`?seed=annees`), temps de chargement et d'ouverture des onglets (ralenti ×6), rappels
   - [x] Lot F2 — Données partagées : un seul chargement, rechargé après une écriture, à minuit ou après une longue pause
   - [x] Lot F3a — Charger moins après une écriture : seules les tables changées sont relues ; rappels et widgets reprogrammés seulement si une donnée qui les concerne a changé
-  - [ ] Lot F3b — Fenêtre de dates au démarrage pour le jour et la semaine, historique à la demande (Journal, recherche, Analyse) — à décider
-  - [ ] Lot F4 — Listes (Journal, recherche) et mesure « après »
+  - [ ] Lot F3b — Fenêtre de dates au démarrage pour le jour et la semaine, historique à la demande (Journal, recherche, Analyse) — mis de côté, à reprendre si le démarrage gêne sur le téléphone
+  - [x] Lot F4 — Listes (Journal, recherche), écrans cachés qui ne se redessinent plus, bilan avant/après

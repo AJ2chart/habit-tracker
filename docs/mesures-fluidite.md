@@ -73,6 +73,39 @@ et partielles (seulement les tables changées).
 Cocher une habitude ne relit plus que sa table (27 ms au lieu d'environ 400 ms pour tout relire). Il reste
 environ 0,6 s d'écran bloqué : après une écriture, les quatre onglets ouverts se redessinent, même cachés (piste pour F4).
 
-## Après
+## Bilan avant/après (8 déc. 2026, lot F4)
 
-(à remplir au lot 4)
+Les deux versions mesurées tour à tour dans la même session (avant, après, avant, après), même machine, même
+script : **avant** = appli d'origine (lot F1, seulement les repères de mesure ajoutés), **après** = fin du lot F4.
+Moyenne des deux tours (chacun : médiane de 3 passages), en millisecondes, processeur ralenti ×6.
+
+| Action | Affiché en (avant → après) | Écran bloqué (avant → après) | Relectures de la base (avant → après) |
+|---|---:|---:|---|
+| Démarrage (Aujourd’hui) | 2592 → 2841 | 1218 → 1576 | 1 complète → 1 complète |
+| Semaine · 1re ouverture | 1097 → 629 | 268 → 161 | 1 complète → aucune |
+| Analyse · 1re ouverture | 1114 → 660 | 474 → 144 | 1 complète → aucune |
+| Journal · 1re ouverture | 1176 → 1109 | 619 → 375 | 1 complète → aucune |
+| Semaine · retour | 328 → 245 | 240 → 27 | 1 complète → aucune |
+| Analyse · retour | 245 → 297 | 117 → 55 | 1 complète → aucune |
+| Journal · retour | 265 → 329 | 252 → 105 | 1 complète → aucune |
+| Aujourd’hui · retour | 325 → 381 | 190 → 189 | 1 complète → aucune |
+| Journal · recherche « parc » | 703 → 697 | 590 → 744 | aucune → aucune |
+| Aujourd’hui · cocher une habitude | 186 → 194 | 176 → 150 | 1 complète (105 ms) → 1 partielle (28 ms) |
+
+Rappels sur le téléphone : avant, environ 100 appels à Android à chaque changement d'onglet et à chaque écriture ;
+après, aucun au changement d'onglet, et seulement après une écriture qui les concerne.
+
+Lecture :
+- Gagné : plus aucune relecture de la base en changeant d'onglet ; ouverture de la Semaine et de l'Analyse
+  environ 40 % plus rapide ; écran bloqué divisé par 2 à 9 au retour sur un onglet ; une écriture ne relit plus
+  que sa table.
+- Pas gagné : le démarrage (lot F3b mis de côté), plutôt un peu plus lent, mais l'écart reste dans la variation de
+  la machine (avant : 927 à 1509 ms d'écran bloqué selon le tour). La recherche bloque l'écran un peu plus longtemps
+  (environ +150 ms ralenti, soit +25 ms à vitesse normale) : la liste dessine ses cartes par paquets. Pistes si ça
+  gêne : recherche lancée après une courte pause de frappe, ou index de recherche.
+- « Affiché en » bouge peu au retour sur un onglet : l'écran s'affichait déjà vite, la relecture venait après
+  (c'est elle qui bloquait l'écran).
+
+## Étapes intermédiaires
+Les tableaux « après F2 » et « après F3a » ci-dessus ont été mesurés à des moments différents : à comparer avec
+prudence (voir l'avertissement après F2).

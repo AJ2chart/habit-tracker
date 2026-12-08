@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { TaggedText } from '@/components/journal/rich-text';
@@ -178,8 +179,12 @@ const styles = StyleSheet.create({
 /** Libellés des questions du matin (identifiant → libellé), pour le détail du jour et la recherche. */
 export function useQuestionLabels(db: Parameters<typeof useSettings>[0], data: unknown): Record<string, string> {
   const settings = useSettings(db, data);
-  const questions = parseMorningSettings(settings).questions;
-  // Mêmes libellés qu'Aujourd'hui : questions actuelles, « Ressenti au réveil », « Ma parade », questions retirées.
-  const ids = [...questions.map((q) => q.id), WAKE_QUESTION.id, PARADE.id, ...Object.keys(RETIRED_QUESTIONS)];
-  return Object.fromEntries(ids.map((id) => [id, answerLabel(id, questions)]));
+  // Même objet tant que les réglages ne changent pas : les calculs qui en dépendent (recherche du Journal) ne
+  // sont pas refaits à chaque affichage.
+  return useMemo(() => {
+    const questions = parseMorningSettings(settings).questions;
+    // Mêmes libellés qu'Aujourd'hui : questions actuelles, « Ressenti au réveil », « Ma parade », questions retirées.
+    const ids = [...questions.map((q) => q.id), WAKE_QUESTION.id, PARADE.id, ...Object.keys(RETIRED_QUESTIONS)];
+    return Object.fromEntries(ids.map((id) => [id, answerLabel(id, questions)])) as Record<string, string>;
+  }, [settings]);
 }

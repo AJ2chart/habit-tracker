@@ -2,6 +2,7 @@ import { router, type Href } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
   Dimensions,
+  FlatList,
   Modal,
   Platform,
   Pressable,
@@ -86,6 +87,58 @@ export function Screen({
         )}
         {children}
       </KeyboardAwareScrollView>
+    </SafeAreaView>
+  );
+}
+
+/**
+ * Écran fait d'une longue liste (Journal, résultats de recherche) : seuls les éléments visibles sont dessinés
+ * (FlatList), au lieu de tout le contenu d'un coup (chantier « fluidité »). Même titre, même marge et même
+ * défilement que `Screen` : la liste défile avec `KeyboardAwareScrollView`, qui garde le champ touché (ex. la
+ * recherche, dans `top`) au-dessus du clavier. `top` : ce qui précède la liste ; `footer` : ce qui la suit.
+ */
+export function ListScreen<T>({
+  title,
+  subtitle,
+  top,
+  items,
+  keyOf,
+  renderItem,
+  footer,
+}: {
+  title: string;
+  subtitle?: string;
+  top?: ReactNode;
+  items: readonly T[];
+  keyOf: (item: T) => string;
+  renderItem: (item: T) => ReactNode;
+  footer?: ReactNode;
+}) {
+  const c = useTheme();
+  return (
+    <SafeAreaView edges={['top']} style={[styles.flex, { backgroundColor: c.background, backgroundImage: Gradients.screen }]}>
+      <FlatList
+        data={items}
+        keyExtractor={keyOf}
+        renderItem={({ item }) => <>{renderItem(item)}</>}
+        renderScrollComponent={(props) => <KeyboardAwareScrollView {...props} bottomOffset={Spacing.five} />}
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        initialNumToRender={3}
+        windowSize={7}
+        ListHeaderComponent={
+          <View style={styles.listTop}>
+            <View style={styles.header}>
+              <Text style={[styles.title, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>
+                {title}
+              </Text>
+              {subtitle ? <Text style={[styles.subtitle, { color: c.textSecondary }]}>{subtitle}</Text> : null}
+            </View>
+            {top}
+          </View>
+        }
+        ListFooterComponent={footer ? <>{footer}</> : undefined}
+      />
     </SafeAreaView>
   );
 }
@@ -372,6 +425,7 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
   },
   header: { paddingTop: Spacing.two, gap: Spacing.half },
+  listTop: { gap: Spacing.three },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   backSpacer: { width: 44 },
   title: { fontSize: 28, fontFamily: Display.bold, letterSpacing: -0.5 },
