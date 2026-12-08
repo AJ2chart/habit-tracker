@@ -6,6 +6,7 @@ import { loadData } from '@/db/repo';
 import { loadSettings } from '@/db/settings';
 import { parseMorningSettings, parseReminderSettings } from '@/logic';
 import { syncReminders } from '@/notifications/reminders';
+import { syncWidgets } from '@/widgets/sync';
 import { toKey, type Data } from '@/logic';
 
 /**
@@ -21,6 +22,8 @@ export function useAppData() {
     setToday(toKey(new Date()));
     const fresh = await loadData(db);
     setData(fresh);
+    // Widgets Android : copie des blocs des 7 prochains jours et de la charge de Volt (rien d'autre).
+    syncWidgets(fresh);
     // Rappels du matin et du soir : reprogrammés selon l'état des journées (sans bloquer l'affichage).
     void loadSettings(db).then((s) => syncReminders(fresh, parseReminderSettings(s), parseMorningSettings(s)));
   }, [db]);

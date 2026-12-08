@@ -1832,4 +1832,87 @@ t("lot 5 : Journal — recherche texte et #étiquette (tirets, accents, majuscul
   assert.deepEqual(L.journalDays(empty(), today, "x", { kind: "hard" }), []);
   assert.equal(L.weekdayName("2026-12-07"), "lundi");
 });
-console.log(`${passed} groupes au total (avec lot 5)`);
+
+t("lot 6 : widgets, blocs de chaque jour et charge de Volt", () => {
+  // Charge de Volt : même formule que la carte de l'appli.
+  assert.equal(L.voltCharge([], 0, 0), 0);
+  assert.equal(L.voltCharge([], 0, 0, true), 100); // rien à faire, routine faite
+  assert.equal(L.voltCharge([{ done: true }, { done: false }], 1, 2), 50);
+  assert.equal(L.voltCharge([{ done: true }, { done: true, skipped: true }], 0, 0), 100); // bloc retiré : ne compte pas
+  assert.equal(L.voltCharge([{ done: false }], 5, 2), 67); // habitudes bornées au total
+  assert.equal(L.voltCharge([{ done: false }], -3, 1), 0);
+  assert.equal(L.voltCharge([{ done: true }, { done: false }, { done: false }], 0, 0), 33);
+
+  const d = empty();
+  d.categories = [{ id: "c1", name: "Sport", color: "#3DDC84" } as (typeof d.categories)[number]];
+  d.habits = [
+    { id: "h1", name: "Eau", perWeek: 7 },
+    { id: "h2", name: "Lire", perWeek: 7 },
+    { id: "h3", name: "Vieille", perWeek: 7, archived: true },
+  ];
+  const slot = (id: string, date: string, start: string, end: string, extra: Partial<L.Slot> = {}): L.Slot => ({ id, date, start, end, title: id, habitId: null, ruleId: null, done: false, ...extra });
+  // Mardi 8 déc. 2026 : un bloc fait, un à venir, une tâche sans heure, un bloc retiré « juste aujourd'hui ».
+  d.slots["2026-12-08"] = [
+    slot("Course", "2026-12-08", "07:00", "08:00", { done: true, categoryId: "c1" }),
+    slot("Réunion", "2026-12-08", "14:00", "15:00"),
+    slot("Appeler", "2026-12-08", "", "", { untimed: true }),
+    slot("Retiré", "2026-12-08", "10:00", "11:00", { skipped: true, ruleId: "r2" }),
+  ];
+  d.checks["2026-12-08"] = ["h1", "h3"]; // l'habitude archivée ne compte pas
+  // Répétitions : tous les jours (pas encore créée), et une liée au travail.
+  const rule = (id: string, extra: Partial<L.RecurringRule>): L.RecurringRule => ({ id, title: id, start: "09:00", end: "09:30", habitId: null, type: "daily", days: [], from: "2026-12-01", ...extra });
+  d.rules = [rule("Méditer", {}), rule("r2", { title: "Bureau", start: "10:00", end: "11:00", type: "weekdays", work: true, categoryId: "c1" })];
+  d.daysOff["2026-12-09"] = "off" as (typeof d.daysOff)[string];
+
+  // Blocs du jour : sans heure d'abord, retirés exclus, répétition « Méditer » ajoutée ; « Bureau » retiré ce jour-là.
+  assert.deepEqual(L.dayBlocks(d, "2026-12-08").map((s) => s.title), ["Appeler", "Course", "Méditer", "Réunion"]);
+  // Jour off : la répétition liée au travail ne crée rien.
+  assert.deepEqual(L.dayBlocks(d, "2026-12-09").map((s) => s.title), ["Méditer"]);
+  // Jour suivant : les deux répétitions.
+  assert.deepEqual(L.dayBlocks(d, "2026-12-10").map((s) => s.title), ["Méditer", "Bureau"]);
+  // Week-end : pas de « Bureau » (jours de semaine seulement).
+  assert.deepEqual(L.dayBlocks(d, "2026-12-12").map((s) => s.title), ["Méditer"]);
+  // Les blocs du planning ne sont pas modifiés.
+  assert.equal(d.slots["2026-12-10"], undefined);
+
+  const snap = L.widgetSnapshot(d, new Date(2026, 11, 8, 23, 59));
+  assert.equal(snap.format, 1);
+  assert.equal(snap.days.length, L.WIDGET_DAYS);
+  assert.deepEqual(snap.days.map((x) => x.day), ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"]);
+  assert.deepEqual(snap.days.map((x) => x.label), ["Mar 8", "Mer 9", "Jeu 10", "Ven 11", "Sam 12", "Dim 13", "Lun 14"]);
+  const today = snap.days[0];
+  // 4 blocs (1 fait) + 2 habitudes actives (1 cochée) : 2/6 = 33 %.
+  assert.equal(today.charge, 33);
+  assert.deepEqual(today.blocks[0], { key: "Appeler", start: "", end: "", untimed: true, title: "Appeler", color: "", done: false });
+  assert.deepEqual(today.blocks[1], { key: "Course", start: "07:00", end: "08:00", untimed: false, title: "Course", color: "#3DDC84", done: true });
+  // Répétition pas encore créée : la clé est la règle (pour ouvrir le bloc une fois créé).
+  assert.equal(today.blocks[2].key, "Méditer");
+  // Jours à venir : rien de fait, habitudes à 0.
+  assert.equal(snap.days[2].charge, 0);
+  assert.equal(snap.days[2].blocks[1].color, "#3DDC84");
+  // Changement d'année et de mois.
+  assert.deepEqual(L.widgetSnapshot(d, new Date(2026, 11, 29, 0, 1)).days.map((x) => x.day).slice(2, 5), ["2026-12-31", "2027-01-01", "2027-01-02"]);
+
+  // Titre tel quel (accents, tirets, majuscules), espaces ramassés, coupé à 80 caractères.
+  d.slots["2026-12-11"] = [slot("long", "2026-12-11", "08:00", "09:00", { title: "  Prépa   10-km #mal-de-tête ÉTÉ " + "x".repeat(200) })];
+  const long = L.widgetSnapshot(d, new Date(2026, 11, 8)).days[3].blocks.find((b) => b.key === "long")!;
+  assert.equal(long.title.length, L.WIDGET_TITLE_MAX);
+  assert.ok(long.title.startsWith("Prépa 10-km #mal-de-tête ÉTÉ x"));
+
+  // Confidentialité : la copie ne contient que les blocs, jamais le journal, l'humeur, le sommeil ni les notes.
+  d.journal["2026-12-08"] = { date: "2026-12-08", mood: 1, energy: 2, text: "SECRET-JOURNAL" };
+  d.sleep["2026-12-08"] = { bed: "23:00", wake: "07:00" } as (typeof d.sleep)[string];
+  d.notes["2026-12-08"] = [{ id: "n", date: "2026-12-08", time: "10:00", text: "SECRET-NOTE" } as (typeof d.notes)[string][number]];
+  const json = JSON.stringify(L.widgetSnapshot(d, new Date(2026, 11, 8)));
+  assert.ok(!json.includes("SECRET"));
+  assert.deepEqual(Object.keys(JSON.parse(json)).sort(), ["days", "format"]);
+  assert.deepEqual(Object.keys(JSON.parse(json).days[0]).sort(), ["blocks", "charge", "day", "label"]);
+
+  // Bloc ouvert depuis le widget : par identifiant, sinon l'occurrence créée de la règle ; jamais un bloc retiré.
+  const occ = [slot("s1", "2026-12-10", "09:00", "09:30", { ruleId: "Méditer" }), slot("s2", "2026-12-10", "10:00", "11:00", { ruleId: "r2", skipped: true })];
+  assert.equal(L.findWidgetBlock(occ, "s1")?.id, "s1");
+  assert.equal(L.findWidgetBlock(occ, "Méditer")?.id, "s1");
+  assert.equal(L.findWidgetBlock(occ, "r2"), undefined);
+  assert.equal(L.findWidgetBlock(occ, "inconnu"), undefined);
+});
+console.log(`${passed} groupes au total (avec lot 6)`);

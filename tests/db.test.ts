@@ -1345,6 +1345,20 @@ async function main() {
     assert.deepEqual([back.imports.length, back.workouts.length, back.programs[1].exercises[0].intervals?.groups[0].repeat], [1, 1, 8]);
   });
 
+  // Données de test de la version web (?seed=extreme) : une erreur SQL y bloquait tout le contrôle visuel
+  // (vu au lot 6 : mauvais nom de colonne puis de table). Elles doivent se charger sans erreur.
+  await t("données de test extrêmes chargées sans erreur, avec les blocs visés par le widget", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const { seedForTests } = await import("../src/db/test-seed");
+    await seedForTests(db as never, "extreme");
+    const data = await loadData(db as never);
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    assert.equal(data.slots[today]?.find((s) => s.id === "bloc-widget")?.start, "06:00");
+    assert.equal(data.rules.find((r) => r.id === "regle-widget")?.title, "Bloc ouvert par le widget");
+  });
+
   console.log(`${passed} groupes de tests base de données réussis`);
 }
 

@@ -1,4 +1,4 @@
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -57,6 +57,7 @@ import {
   dayArc,
   dayFlow,
   formatDuration,
+  findWidgetBlock,
   fromKey,
   greeting,
   isChallengeEnded,
@@ -130,10 +131,27 @@ export default function TodayScreen() {
   );
 
   // Jour demandé depuis un autre onglet (Journal) : ?day=YYYY-MM-DD, t = horodatage pour rouvrir le même jour.
-  const params = useLocalSearchParams<{ day?: string; t?: string }>();
-  useOnChange(`${params.day ?? ''}|${params.t ?? ''}`, () => {
-    if (params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day)) setPicked(params.day);
+  // Widgets Android : « + Note » (?note=1) ouvre la saisie d'une note du jour, clavier sorti ; toucher un bloc
+  // (?day=…&block=…) ouvre ce bloc (w=1 : lien venu d'un widget). Effacés une fois lus, pour qu'un même toucher rouvre.
+  const params = useLocalSearchParams<{ day?: string; t?: string; note?: string; block?: string; w?: string }>();
+  const [widgetBlock, setWidgetBlock] = useState<{ day: string; key: string } | null>(null);
+  useOnChange(`${params.day ?? ''}|${params.t ?? ''}|${params.note ?? ''}|${params.block ?? ''}|${params.w ?? ''}`, () => {
+    const asked = params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day) ? params.day : null;
+    if (params.note) {
+      setPicked(null);
+      setEditor(null);
+      setSessionId(null);
+      setNotesOpen('new');
+    } else if (asked) setPicked(asked);
+    // Une nouvelle demande remplace la précédente (un bloc introuvable, supprimé depuis, n'ouvre rien).
+    if (params.block && asked && !params.note) setWidgetBlock({ day: asked, key: params.block });
   });
+  // Effacés sur cet écran-ci (router.setParams viserait le groupe d'onglets, pas Aujourd'hui).
+  const navigation = useNavigation();
+  const fromWidget = !!(params.note || params.block || params.w);
+  useEffect(() => {
+    if (fromWidget) navigation.setParams({ note: undefined, block: undefined, w: undefined } as never);
+  }, [fromWidget, navigation]);
 
   const day = picked ?? today;
   const isToday = day === today;
@@ -166,6 +184,16 @@ export default function TodayScreen() {
       cancelled = true;
     };
   }, [data, day, db, reload]);
+
+  // Bloc demandé par le widget : ouvert dès qu'il existe (une répétition est créée au chargement du jour).
+  const widgetSlot = data && widgetBlock && widgetBlock.day === day ? findWidgetBlock(data.slots[day] ?? [], widgetBlock.key) : undefined;
+  useOnChange(widgetSlot?.id ?? '', () => {
+    if (!widgetSlot) return;
+    setWidgetBlock(null);
+    setNotesOpen(null);
+    if (opensSession(widgetSlot)) setSessionId(widgetSlot.id);
+    else setEditor({ mode: 'edit', slot: widgetSlot });
+  });
 
   if (!data) return <Screen title="Aujourd'hui" subtitle="Chargement…" />;
 

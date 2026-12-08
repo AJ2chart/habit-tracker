@@ -219,6 +219,12 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   const occ = (await loadData(db)).slots[today]?.find((s) => s.ruleId === skipped);
   if (occ) await skipSlot(db, occ);
 
+  // Widgets (lot 6) : identifiants fixes visés par le contrôle visuel pour ouvrir un bloc comme le fait un widget
+  // (?w=1&day=…&block=…) : un bloc enregistré aujourd'hui, et une répétition qui commence demain (pas encore créée).
+  await db.runAsync("UPDATE slots SET id = 'bloc-widget' WHERE date = ? AND start_time = '06:00' AND rule_id IS NULL", today);
+  const widgetRule = await addRule(db, { title: 'Bloc ouvert par le widget', start: '07:15', end: '07:45', habitId: null, type: 'daily', days: [], from: addDays(today, 1), categoryId: 'cat-perso' });
+  await db.runAsync("UPDATE recurring_rules SET id = 'regle-widget' WHERE id = ?", widgetRule);
+
   await saveSettings(db, {
     // Prénom fictif et long : le bonjour d'Aujourd'hui doit tenir à l'écran.
     first_name: 'Maximilien-Alexandre',

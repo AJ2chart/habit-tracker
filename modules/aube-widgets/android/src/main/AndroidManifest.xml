@@ -1,0 +1,31 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Widgets de l'écran d'accueil. Ils ne lisent que la copie déposée par l'appli (blocs des 7 prochains
+       jours et charge de Volt), jamais la base chiffrée du journal. -->
+  <application>
+    <receiver android:name=".DayWidgetProvider" android:exported="false" android:label="@string/aube_widget_day_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/aube_widget_day_info" />
+    </receiver>
+    <receiver android:name=".WeekWidgetProvider" android:exported="false" android:label="@string/aube_widget_week_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/aube_widget_week_info" />
+    </receiver>
+    <receiver android:name=".NoteWidgetProvider" android:exported="false" android:label="@string/aube_widget_note_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/aube_widget_note_info" />
+    </receiver>
+    <!-- Rafraîchissement : fin ou début d'un bloc (ligne « maintenant »), minuit, changement d'heure. -->
+    <receiver android:name=".WidgetRefreshReceiver" android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.TIME_SET" />
+        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

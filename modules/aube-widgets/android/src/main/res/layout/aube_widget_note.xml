@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- « Aube · + Note » (1×1) : ouvre Aube sur la saisie d'une note, clavier sorti. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/aube_widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/aube_widget_note_bg"
+  android:contentDescription="Nouvelle note rapide"
+  android:gravity="center"
+  android:orientation="vertical">
+
+  <TextView
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:fontFamily="@font/aube_widget_grotesk_bold"
+    android:includeFontPadding="false"
+    android:text="+"
+    android:textColor="@color/aube_widget_on_accent"
+    android:textSize="26sp" />
+
+  <TextView
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:fontFamily="@font/aube_widget_grotesk_bold"
+    android:singleLine="true"
+    android:text="Note"
+    android:textColor="@color/aube_widget_on_accent"
+    android:textSize="12sp" />
+</LinearLayout>

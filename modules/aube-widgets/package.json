@@ -1,0 +1,6 @@
+{
+  "name": "aube-widgets",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Widgets Android de Carnet d'aube (Journée, Semaine, + Note) : lisent seulement la copie déposée par l'appli, jamais la base chiffrée."
+}

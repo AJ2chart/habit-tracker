@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- « Aube · Semaine » (4×3) : les 7 prochains jours, nombre de blocs et premier bloc. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/aube_widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/aube_widget_bg"
+  android:orientation="vertical"
+  android:paddingLeft="14dp"
+  android:paddingTop="10dp"
+  android:paddingRight="12dp"
+  android:paddingBottom="10dp">
+
+  <TextView
+    android:id="@+id/aube_widget_title"
+    android:layout_width="match_parent"
+    android:layout_height="24dp"
+    android:ellipsize="end"
+    android:fontFamily="@font/aube_widget_grotesk_bold"
+    android:gravity="center_vertical"
+    android:singleLine="true"
+    android:text="Semaine"
+    android:textColor="@color/aube_widget_accent"
+    android:textSize="14sp" />
+
+  <LinearLayout
+    android:id="@+id/aube_widget_list"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_marginTop="4dp"
+    android:layout_weight="1"
+    android:orientation="vertical" />
+</LinearLayout>

@@ -75,9 +75,10 @@ export function SleepCard({
       <TimeRange startLabel="Coucher" endLabel="Lever" start={bed} end={wake} onStart={setBed} onEnd={setWake} />
       {!plausible ? <Text style={{ color: c.warn, fontSize: 13 }}>Durée inhabituelle : vérifie les heures.</Text> : null}
       <Text style={[styles.label, { color: c.textSecondary }]}>Qualité</Text>
-      <Row>
+      {/* 5 choix sur une ligne : écart et marges réduits pour que « Excellente » tienne sur un écran de 360 px. */}
+      <Row style={{ gap: 4 }}>
         {SleepQualityLabels.map((l, i) => (
-          <Chip key={l} label={l} selected={quality === i} onPress={() => setQuality(quality === i ? null : i)} style={{ flex: 1 }} fixed>
+          <Chip key={l} label={l} selected={quality === i} onPress={() => setQuality(quality === i ? null : i)} style={{ flex: 1, paddingHorizontal: 1 }} fixed>
             <View style={[styles.dot, { backgroundColor: MoodColors[i] }]} />
           </Chip>
         ))}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="aube_widget_day_label">Aube · Journée</string>
+  <string name="aube_widget_day_description">Les blocs qui restent aujourd’hui et la charge de Volt.</string>
+  <string name="aube_widget_week_label">Aube · Semaine</string>
+  <string name="aube_widget_week_description">Les 7 prochains jours : nombre de blocs et premier bloc.</string>
+  <string name="aube_widget_note_label">Aube · + Note</string>
+  <string name="aube_widget_note_description">Écrire une note rapide.</string>
+</resources>

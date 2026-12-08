@@ -3,6 +3,7 @@ import { fromKey } from "./dates";
 import { currentOrNext, plannedOccurrences, sortSlots } from "./recurring";
 import type { MorningItem, MorningSettings } from "./reminders";
 import type { BlockKind, Data, DayKey, RuleType, Slot } from "./types";
+import { voltCharge } from "./widgets";
 
 export const KIND_LABELS: Record<BlockKind, string> = {
   routine: "Routine",
@@ -216,9 +217,8 @@ export function voltState(routine: MorningItem[], slots: Slot[], now: string, ex
   const hTotal = Math.max(0, extras.habitsTotal ?? 0);
   const hDone = Math.min(hTotal, Math.max(0, extras.habitsDone ?? 0));
   const done = blocks.filter((s) => s.done).length;
-  const total = blocks.length + hTotal;
   const routineDone = routine.length > 0 ? "Routine faite. " : "";
-  const percent = total ? Math.round((100 * (done + hDone)) / total) : routine.length ? 100 : 0;
+  const percent = voltCharge(blocks, hDone, hTotal, routine.length > 0);
   const journal: VoltNext | null = extras.eveningDue ? { kind: "journal", label: "Journal du soir" } : null;
   if (!blocks.length)
     return { phase: "journee", percent, message: `${routineDone}Rien de prévu pour l’instant.`, next: journal ?? { kind: "add", label: "Ajouter un bloc" } };

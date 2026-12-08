@@ -1,0 +1,112 @@
+// Widgets Android (lot 6) : la copie que l'appli dépose pour les widgets « Aube · Journée » et « Aube · Semaine ».
+// Le widget ne lit jamais la base chiffrée : il n'a que cette copie, limitée aux blocs des 7 prochains jours
+// (heure, titre, couleur de catégorie, fait ou non) et à la charge de Volt de chaque jour. Jamais de journal,
+// d'humeur, de sommeil ni de texte de note.
+import { addDays, fromKey, toKey } from "./dates";
+import { categoryOf } from "./planning";
+import { plannedOccurrences, sortSlots } from "./recurring";
+import type { Data, DayKey, Slot } from "./types";
+
+/** Nombre de jours copiés (aujourd'hui compris) : la Semaine du widget en montre autant. */
+export const WIDGET_DAYS = 7;
+/** Longueur maximale d'un titre dans la copie (le widget n'en montre qu'une ligne). */
+export const WIDGET_TITLE_MAX = 80;
+/** Version du format de la copie, lue par le module natif (`modules/aube-widgets`). */
+export const WIDGET_FORMAT = 1;
+
+/**
+ * Charge de Volt pendant la journée : part des blocs du jour (hors blocs retirés) et des habitudes faits.
+ * Sans rien à faire : 100 % si la routine du matin est faite (`routineDone`), sinon 0 %.
+ * Même formule pour la carte Volt de l'appli et pour le widget.
+ */
+export function voltCharge(slots: Pick<Slot, "done" | "skipped">[], habitsDone: number, habitsTotal: number, routineDone = false): number {
+  const blocks = slots.filter((s) => !s.skipped);
+  const hTotal = Math.max(0, habitsTotal);
+  const hDone = Math.min(hTotal, Math.max(0, habitsDone));
+  const total = blocks.length + hTotal;
+  if (!total) return routineDone ? 100 : 0;
+  return Math.round((100 * (blocks.filter((s) => s.done).length + hDone)) / total);
+}
+
+/**
+ * Blocs d'un jour, tels que le planning les montrera : ceux déjà enregistrés (sauf retirés « juste
+ * aujourd'hui ») et ceux des répétitions pas encore créés pour ce jour (jour off et retraits pris en compte).
+ * Rangés comme le planning : sans heure d'abord, puis par heure de début.
+ */
+export function dayBlocks(data: Data, day: DayKey): Slot[] {
+  let n = 0;
+  const saved = (data.slots[day] ?? []).filter((s) => !s.skipped);
+  return sortSlots([...saved, ...plannedOccurrences(data, day, () => `prevu-${n++}`)]);
+}
+
+/** Un bloc dans la copie du widget. */
+export interface WidgetBlock {
+  /** Bloc enregistré : son identifiant ; bloc répété pas encore créé : sa règle. Sert à ouvrir le bloc dans l'appli. */
+  key: string;
+  /** "HH:MM", vides pour un bloc sans heure */
+  start: string;
+  end: string;
+  untimed: boolean;
+  title: string;
+  /** Couleur de la catégorie ("#RRGGBB"), "" sans catégorie */
+  color: string;
+  done: boolean;
+}
+
+export interface WidgetDay {
+  day: DayKey;
+  /** « Lun 8 » : jour de la semaine abrégé et numéro du jour */
+  label: string;
+  blocks: WidgetBlock[];
+  /** Charge de Volt de ce jour (0 à 100) */
+  charge: number;
+}
+
+export interface WidgetSnapshot {
+  format: number;
+  days: WidgetDay[];
+}
+
+const WEEKDAYS = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
+
+/** « Lun 8 », sans dépendre de la langue du téléphone. */
+export const widgetDayLabel = (day: DayKey) => {
+  const d = fromKey(day);
+  return `${WEEKDAYS[d.getDay()]} ${d.getDate()}`;
+};
+
+/**
+ * Copie pour les widgets : les `WIDGET_DAYS` jours à partir du jour de `now`. Pour chaque jour, ses blocs
+ * (titre tel quel, coupé à `WIDGET_TITLE_MAX`) et la charge de Volt : blocs faits et habitudes cochées de ce jour
+ * (une habitude ne peut être cochée qu'au jour même : les jours à venir partent de 0).
+ */
+export function widgetSnapshot(data: Data, now: Date): WidgetSnapshot {
+  const today = toKey(now);
+  const habits = data.habits.filter((h) => !h.archived);
+  const days: WidgetDay[] = [];
+  for (let i = 0; i < WIDGET_DAYS; i++) {
+    const day = addDays(today, i);
+    const slots = dayBlocks(data, day);
+    const checked = data.checks[day] ?? [];
+    const habitsDone = habits.filter((h) => checked.includes(h.id)).length;
+    days.push({
+      day,
+      label: widgetDayLabel(day),
+      charge: voltCharge(slots, habitsDone, habits.length),
+      blocks: slots.map((s) => ({
+        key: s.id.startsWith("prevu-") && s.ruleId ? s.ruleId : s.id,
+        start: s.untimed ? "" : s.start,
+        end: s.untimed ? "" : s.end,
+        untimed: !!s.untimed,
+        title: s.title.replace(/\s+/g, " ").trim().slice(0, WIDGET_TITLE_MAX),
+        color: categoryOf(data, s.categoryId)?.color ?? "",
+        done: s.done,
+      })),
+    });
+  }
+  return { format: WIDGET_FORMAT, days };
+}
+
+/** Bloc ouvert depuis un widget (`?block=` avec `?day=`) : le bloc enregistré, ou l'occurrence créée de la règle. */
+export const findWidgetBlock = (slots: Slot[], key: string): Slot | undefined =>
+  slots.find((s) => s.id === key && !s.skipped) ?? slots.find((s) => s.ruleId === key && !s.skipped);

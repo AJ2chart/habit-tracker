@@ -69,7 +69,7 @@ jobs:
         run: |
           mkdir -p e2e-out
           set -o pipefail
-          { npx --yes tsx tests/logic.test.ts && npx --yes tsx tests/db.test.ts && npx --yes tsx tests/backup.test.ts; } 2>&1 | tee e2e-out/tests.txt
+          { npx --yes tsx tests/logic.test.ts && npx --yes tsx tests/db.test.ts && npx --yes tsx tests/backup.test.ts && bash scripts/test-widgets.sh; } 2>&1 | tee e2e-out/tests.txt
 
       - name: Préparer le navigateur de test
         run: |

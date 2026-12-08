@@ -1751,6 +1751,75 @@ async function lot5Pass(browser) {
   await context.close();
 }
 
+/** Valeur d'un champ affichée à l'écran (titre d'un bloc dans l'éditeur…). */
+const hasFieldValue = (page, value) => page.evaluate((v) => [...document.querySelectorAll('input, textarea')].some((e) => e.value.trim() === v.trim()), value);
+
+/**
+ * Widgets Android (lot 6) : les widgets eux-mêmes ne sont vérifiables que sur le téléphone, mais les liens
+ * qu'ils ouvrent sont lus par l'écran Aujourd'hui, comme sur le web. « + Note » (?w=1&note=1) ouvre la saisie
+ * d'une note, champ actif (clavier sorti) ; un bloc (?w=1&day=…&block=…) ouvre ce bloc, y compris une répétition
+ * pas encore créée ce jour-là. Les paramètres du widget sont effacés une fois lus.
+ */
+async function widgetPass(browser) {
+  const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+  const page = await context.newPage();
+  const where = { current: 'widget · + Note' };
+  watchConsole(page, where);
+  await page.clock.setFixedTime(new Date(EVENING));
+  await page.goto(`${BASE}/?seed=extreme`);
+  await waitReady(page);
+
+  // a) « + Note » : feuille des notes ouverte, champ actif.
+  await page.goto(`${BASE}/?w=1&note=1`);
+  await page.getByText('Notes du jour', { exact: true }).waitFor({ timeout: 120_000 });
+  await page.waitForTimeout(800);
+  const focused = await page.evaluate(() => ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName ?? ''));
+  if (!focused) report(where.current, 'champ inactif', '« + Note » du widget : le champ de la note n’a pas le focus (clavier non sorti)');
+  if (/[?&](note|w)=/.test(page.url())) report(where.current, 'lien non effacé', `paramètres du widget encore dans l’adresse : ${page.url()}`);
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/widget-note.png` });
+
+  // b) Bloc enregistré aujourd'hui.
+  where.current = 'widget · bloc du jour';
+  const today = '2026-11-25';
+  await page.goto(`${BASE}/?w=1&day=${today}&block=bloc-widget`);
+  await page.getByText('PLANNING DU JOUR').first().waitFor({ timeout: 120_000 });
+  let found = false;
+  for (let i = 0; i < 40 && !found; i++) {
+    found = await hasFieldValue(page, 'Créneau 1 ');
+    if (!found) await page.waitForTimeout(250);
+  }
+  // Les puces du web ajustent leur taille juste après l'affichage : on laisse l'écran se poser avant de le vérifier.
+  await page.waitForTimeout(600);
+  if (!found) report(where.current, 'bloc non ouvert', 'toucher un bloc du widget n’ouvre pas ce bloc');
+  if (/[?&](block|w)=/.test(page.url())) report(where.current, 'lien non effacé', `paramètres du widget encore dans l’adresse : ${page.url()}`);
+  await check(page, where.current);
+
+  // c) Répétition qui commence demain : créée au chargement du jour, puis ouverte.
+  where.current = 'widget · répétition de demain';
+  await page.goto(`${BASE}/?w=1&day=2026-11-26&block=regle-widget`);
+  await page.getByText('PLANNING DU JOUR').first().waitFor({ timeout: 120_000 });
+  found = false;
+  for (let i = 0; i < 40 && !found; i++) {
+    found = await hasFieldValue(page, 'Bloc ouvert par le widget');
+    if (!found) await page.waitForTimeout(250);
+  }
+  // Les puces du web ajustent leur taille juste après l'affichage : on laisse l'écran se poser avant de le vérifier.
+  await page.waitForTimeout(600);
+  if (!found) report(where.current, 'bloc non ouvert', 'toucher une répétition à venir dans le widget n’ouvre pas ce bloc');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/widget-bloc.png` });
+
+  // d) Bloc introuvable (supprimé depuis la dernière copie) : le jour s'ouvre, sans erreur ni fenêtre.
+  where.current = 'widget · bloc supprimé';
+  await page.goto(`${BASE}/?w=1&day=${today}&block=bloc-supprime`);
+  await page.getByText('PLANNING DU JOUR').first().waitFor({ timeout: 120_000 });
+  await page.waitForTimeout(1500);
+  if (await hasFieldValue(page, 'Créneau 1 ')) report(where.current, 'mauvais bloc', 'un bloc introuvable a ouvert un autre bloc');
+  await check(page, where.current);
+  await context.close();
+}
+
 const browser = await chromium.launch();
 try {
   // ONLY=extreme,timed… : seulement ces parties (pour corriger vite) ; sans ONLY, tout le contrôle (Contrôle béton).
@@ -1759,6 +1828,7 @@ try {
   if (run('selftest')) await selfTest(browser);
   for (const data of ['empty', 'extreme']) if (run(data)) await visualPass(browser, data);
   if (run('lot5')) await lot5Pass(browser);
+  if (run('widget')) await widgetPass(browser);
   if (run('volt')) await voltPass(browser);
   if (run('session')) await sessionPass(browser);
   if (run('timed')) await timedPass(browser, false);
