@@ -2,7 +2,7 @@
   "expo": {
     "name": "Carnet d'aube",
     "slug": "habit-tracker",
-    "version": "1.7.0",
+    "version": "1.7.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "habittracker",
@@ -57,7 +57,8 @@
         }
       ],
       "expo-image",
-      "./plugins/with-wake-screen"
+      "./plugins/with-wake-screen",
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true,
