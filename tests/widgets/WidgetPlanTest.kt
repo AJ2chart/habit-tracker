@@ -65,6 +65,48 @@ fun main() {
     eq(rows(WidgetPlan.fit(listOf(DayRow.Block(b("A", "09:00", "10:00"), false), DayRow.Block(b("B", "11:00", "12:00"), false)), 10)), listOf("+2"))
   })
 
+  t("format étroit (2 cases de large) : choix selon la largeur et blocs sur deux lignes", {
+    // Largeur : 2 et 3 cases en étroit, 4 cases en large ; largeur inconnue (0) : large comme en 1.7.0.
+    eq(WidgetPlan.isNarrow(110), true)
+    eq(WidgetPlan.isNarrow(WidgetPlan.NARROW_BELOW_DP - 1), true)
+    eq(WidgetPlan.isNarrow(WidgetPlan.NARROW_BELOW_DP), false)
+    eq(WidgetPlan.isNarrow(250), false)
+    eq(WidgetPlan.isNarrow(0), false)
+    // 2 × 3 (180 dp) : la ligne « maintenant », trois blocs, « +1 autre ».
+    eq(rows(WidgetPlan.dayRows(day, "06:00", 180, narrow = true)), listOf("—", "Méditer", "Réunion", "Nuit", "+1"))
+    // 2 × 4 (250 dp) : tout tient.
+    eq(rows(WidgetPlan.dayRows(day, "06:00", 250, narrow = true)), listOf("—", "Méditer", "Réunion", "Nuit", "Appeler"))
+    // Plus haut : toujours tout, sans « autres ».
+    eq(rows(WidgetPlan.dayRows(day, "06:00", 400, narrow = true)), listOf("—", "Méditer", "Réunion", "Nuit", "Appeler"))
+    // Juste assez / un dp de moins (blocs de ROW_NARROW_DP).
+    val exact = WidgetPlan.DAY_CHROME_DP + WidgetPlan.NOW_DP + 4 * WidgetPlan.ROW_NARROW_DP
+    eq(rows(WidgetPlan.dayRows(day, "06:00", exact, narrow = true)).size, 5)
+    eq(rows(WidgetPlan.dayRows(day, "06:00", exact - 1, narrow = true)), listOf("—", "Méditer", "Réunion", "Nuit", "+1"))
+    // 2 × 2 (110 dp) : pas la place de la ligne « maintenant » et d'un bloc : le prochain bloc et « +3 autres ».
+    eq(rows(WidgetPlan.dayRows(day, "06:00", 110, narrow = true)), listOf("Méditer", "+3"))
+    // Le format large ne change pas à 110 dp (4 × 2).
+    eq(rows(WidgetPlan.dayRows(day, "06:00", 110, narrow = false)), listOf("—", "Méditer", "+3"))
+    // Bloc en cours : il reste affiché en premier, même en 2 × 3.
+    eq(rows(WidgetPlan.dayRows(day, "09:10", 180, narrow = true)), listOf("*Méditer", "—", "Réunion", "Nuit", "+1"))
+  })
+
+  t("textes de l'en-tête et des heures (étroit et large)", {
+    eq(WidgetPlan.dayTitle("Mar 8", narrow = false), "Aujourd’hui · Mar 8")
+    eq(WidgetPlan.dayTitle("Mar 8", narrow = true), "Mar 8")
+    val meditate = b("Méditer", "09:00", "09:30")
+    val night = b("Nuit", "23:30", "01:00")
+    // Large : seulement le début, « — » sans heure (comme en 1.7.0).
+    eq(WidgetPlan.timeLabel(meditate, current = true, narrow = false), "09:00")
+    eq(WidgetPlan.timeLabel(b("Appeler"), current = false, narrow = false), "—")
+    // Étroit : le bloc en cours montre son heure de fin.
+    eq(WidgetPlan.timeLabel(meditate, current = false, narrow = true), "09:00")
+    eq(WidgetPlan.timeLabel(meditate, current = true, narrow = true), "09:00 – 09:30")
+    eq(WidgetPlan.timeLabel(night, current = true, narrow = true), "23:30 – 24:00") // passe minuit : fin de journée
+    eq(WidgetPlan.timeLabel(b("Appeler"), current = false, narrow = true), "Dans la journée")
+    eq(WidgetPlan.moreLabel(1), "+1 autre")
+    eq(WidgetPlan.moreLabel(3), "+3 autres")
+  })
+
   t("prochain rafraîchissement", {
     eq(WidgetPlan.nextRefresh(day, "06:00"), "09:00")
     eq(WidgetPlan.nextRefresh(day, "09:00"), "09:30")

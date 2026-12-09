@@ -6,6 +6,7 @@ Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, coc
 - [x] Phase A2 — Écran plein au réveil (module natif, version Android) — code fait ; à valider sur le téléphone avec la version 1.6.0
 - [x] Lot 5 — Semaine (grille), Analyse (facteurs, jours difficiles, 30 jours, sport), Journal (une ligne par jour) — à vérifier sur le téléphone (mise à jour à distance, pas de nouvelle version Android)
 - [x] Lot 6 — Widgets Android : agenda (journée / semaine) et note rapide — code fait ; à vérifier sur le téléphone avec la version 1.7.0
+- [ ] Version 1.7.1 (après validation de la 1.7.0 sur le téléphone) — Journée en format étroit (2 × 3, 2 × 4 ou plus haut) : largeur minimale ramenée à 2 cases ; en étroit, heure au-dessus du titre (bloc en cours avec son heure de fin), en-tête date + batterie de Volt sans % + « + » pour la note ; autant de blocs que la hauteur permet, le reste en « +N autres ». Le format large 4 × 2 reste tel quel, le widget choisit selon sa largeur. La Semaine ne descend plus sous 4 cases de large.
 - Chantier « fluidité » (rester rapide avec plusieurs années de données ; chiffres dans `docs/mesures-fluidite.md`) :
   - [x] Lot F1 — Mesure : 3 ans de données de test (`?seed=annees`), temps de chargement et d'ouverture des onglets (ralenti ×6), rappels
   - [x] Lot F2 — Données partagées : un seul chargement, rechargé après une écriture, à minuit ou après une longue pause

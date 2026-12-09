@@ -65,6 +65,9 @@ object WidgetRender {
 
   private fun blockLink(ctx: Context, day: String, b: WBlock) = open(ctx, WidgetPlan.blockQuery(day, Uri.encode(b.key)))
 
+  /** Largeur du widget en dp, téléphone en portrait (0 : inconnue). */
+  private fun widthDp(options: Bundle?): Int = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0
+
   /** Hauteur du widget en dp, téléphone en portrait (inconnue : `fallback`). */
   private fun heightDp(options: Bundle?, fallback: Int): Int {
     val h = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0
@@ -85,9 +88,13 @@ object WidgetRender {
     return v
   }
 
-  /** « Aube · Journée » : blocs restants, ligne « maintenant », mini Volt, « + Note ». */
+  /**
+   * « Aube · Journée » : blocs restants, ligne « maintenant », mini Volt, « + Note ». En 2 ou 3 cases de large
+   * (format étroit), heure au-dessus du titre, date seule, batterie sans % et « + ».
+   */
   fun day(ctx: Context, options: Bundle?): RemoteViews {
-    val v = RemoteViews(ctx.packageName, R.layout.aube_widget_day)
+    val narrow = WidgetPlan.isNarrow(widthDp(options))
+    val v = RemoteViews(ctx.packageName, if (narrow) R.layout.aube_widget_day_narrow else R.layout.aube_widget_day)
     val today = WidgetStore.todayKey()
     val now = WidgetStore.nowHM()
     val openToday = open(ctx, WidgetPlan.dayQuery(today))
@@ -104,26 +111,27 @@ object WidgetRender {
       v.addView(R.id.aube_widget_list, message(ctx, text, openToday))
       return v
     }
-    v.setTextViewText(R.id.aube_widget_title, "Aujourd’hui · ${d.label}")
+    v.setTextViewText(R.id.aube_widget_title, WidgetPlan.dayTitle(d.label, narrow))
     v.setViewVisibility(R.id.aube_widget_volt, View.VISIBLE)
     v.setProgressBar(R.id.aube_widget_volt_bar, 100, d.charge.coerceIn(0, 100), false)
-    v.setTextViewText(R.id.aube_widget_volt_pct, WidgetPlan.percentLabel(d.charge))
+    if (!narrow) v.setTextViewText(R.id.aube_widget_volt_pct, WidgetPlan.percentLabel(d.charge))
     v.setContentDescription(R.id.aube_widget_volt, "Volt chargé à ${d.charge.coerceIn(0, 100)} pour cent")
-    for (row in WidgetPlan.dayRows(d, now, heightDp(options, 110))) {
+    for (row in WidgetPlan.dayRows(d, now, heightDp(options, 110), narrow)) {
       val child = when (row) {
         is DayRow.Block -> {
-          val r = RemoteViews(ctx.packageName, R.layout.aube_widget_row_block)
+          val r = RemoteViews(ctx.packageName, if (narrow) R.layout.aube_widget_row_block_narrow else R.layout.aube_widget_row_block)
           val b = row.block
-          r.setTextViewText(R.id.aube_widget_row_time, if (b.untimed) "—" else b.start)
+          r.setTextViewText(R.id.aube_widget_row_time, WidgetPlan.timeLabel(b, row.current, narrow))
           r.setTextColor(R.id.aube_widget_row_time, if (row.current) ACCENT else TEXT2)
           r.setTextViewText(R.id.aube_widget_row_title, b.title)
           r.setInt(R.id.aube_widget_row_bar, "setColorFilter", colorOf(b.color))
-          r.setContentDescription(R.id.aube_widget_row, if (b.untimed) "${b.title}, dans la journée" else "${b.start}, ${b.title}")
+          val time = if (row.current && !b.untimed) "${b.start} à ${WidgetPlan.endOf(b)}" else b.start
+          r.setContentDescription(R.id.aube_widget_row, if (b.untimed) "${b.title}, dans la journée" else "$time, ${b.title}")
           r.setOnClickPendingIntent(R.id.aube_widget_row, blockLink(ctx, d.day, b))
           r
         }
         is DayRow.Now -> RemoteViews(ctx.packageName, R.layout.aube_widget_row_now)
-        is DayRow.More -> message(ctx, if (row.hidden == 1) "+1 autre" else "+${row.hidden} autres", openToday)
+        is DayRow.More -> message(ctx, WidgetPlan.moreLabel(row.hidden), openToday)
         is DayRow.Empty -> message(ctx, "Plus rien de prévu aujourd’hui.", openToday)
       }
       v.addView(R.id.aube_widget_list, child)
