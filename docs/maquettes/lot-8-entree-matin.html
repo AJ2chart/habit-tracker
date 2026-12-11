@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lot 8 — Entrée du matin (maquette)</title>
+<style>
+:root { --bg-neutral:#f2f2f0; --surface-2:#ffffff; --border:rgba(0,0,0,.1); --border-strong:rgba(0,0,0,.2); --text-primary:#1a1a1a; --text-secondary:#5e5e5e; --text-muted:#878787; --text-accent:#0c447c; --bg-accent:#e6f1fb; --radius:8px; }
+body { margin:0; padding:16px; font-family: system-ui, sans-serif; background:var(--bg-neutral); }
+button { font: inherit; background: var(--surface-2); color: var(--text-primary); border: 0.5px solid var(--border-strong); cursor: pointer; }
+.energy { display:grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap:6px; margin-bottom:18px; }
+.energy > div { display:flex; flex-direction:column; align-items:center; gap:6px; padding:10px 2px; border:0.5px solid var(--border); border-radius:12px; color:var(--text-secondary); font-size:12px; }
+.energy > div.on { background:var(--bg-accent); color:var(--text-accent); font-weight:500; border-color:transparent; }
+</style>
+</head>
+<body>
+<p style="font-size:13px;color:var(--text-secondary);margin:0 0 12px">Maquette de référence, lot 8. Entrée du matin sobre : sommeil (coucher, lever, réveils) puis énergie en cinq cartes avec icônes batterie. Icône : contour gris arrondi avec une petite pointe à droite ; remplissage d'environ 15 %, 35 %, 50 %, 75 %, 100 % pour Vide, Basse, Moyenne, Bonne, Pleine (les barres ont une largeur fixe de 19 unités, rectangle de remplissage de 3, 7, 9, 14, 19 unités). Carte sélectionnée en bleu pâle, libellé en bleu.</p>
+<div style="background: var(--bg-neutral); border-radius: 12px; padding: 1rem; max-width: 380px;">
+  <div style="background: var(--surface-2); border-radius: 12px; padding: 1rem 1.25rem;">
+    <div style="font-size: 18px; font-weight: 500; color: var(--text-primary); margin-bottom: 16px;">Ce matin</div>
+    <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 8px;">Nuit</div>
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px;">
+      <div style="border: 0.5px solid var(--border); border-radius: var(--radius); padding: 8px 10px;"><div style="font-size: 12px; color: var(--text-muted);">Coucher</div><div style="font-size: 15px; color: var(--text-primary);">23:40</div></div>
+      <div style="border: 0.5px solid var(--border); border-radius: var(--radius); padding: 8px 10px;"><div style="font-size: 12px; color: var(--text-muted);">Lever</div><div style="font-size: 15px; color: var(--text-primary);">06:50</div></div>
+    </div>
+    <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;">Durée : 7 h 10</div>
+    <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 8px;">Réveils dans la nuit</div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 18px;">
+      <span style="font-size: 13px; text-align: center; border: 0.5px solid var(--border); border-radius: var(--radius); padding: 6px 0; color: var(--text-secondary);">0</span>
+      <span style="font-size: 13px; text-align: center; background: var(--bg-accent); color: var(--text-accent); font-weight: 500; border-radius: var(--radius); padding: 6px 0;">1</span>
+      <span style="font-size: 13px; text-align: center; border: 0.5px solid var(--border); border-radius: var(--radius); padding: 6px 0; color: var(--text-secondary);">2</span>
+      <span style="font-size: 13px; text-align: center; border: 0.5px solid var(--border); border-radius: var(--radius); padding: 6px 0; color: var(--text-secondary);">3+</span>
+    </div>
+    <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 8px;">Énergie</div>
+    <div class="energy">
+      <div><svg width="30" height="14" viewBox="0 0 30 14" aria-hidden="true"><rect x="1" y="1" width="25" height="12" rx="3" fill="none" stroke="#878787" stroke-width="1.5"/><rect x="27" y="4.5" width="2" height="5" rx="1" fill="#878787"/><rect x="4" y="4" width="3" height="6" fill="#5e5e5e"/></svg>Vide</div>
+      <div><svg width="30" height="14" viewBox="0 0 30 14" aria-hidden="true"><rect x="1" y="1" width="25" height="12" rx="3" fill="none" stroke="#878787" stroke-width="1.5"/><rect x="27" y="4.5" width="2" height="5" rx="1" fill="#878787"/><rect x="4" y="4" width="7" height="6" fill="#5e5e5e"/></svg>Basse</div>
+      <div class="on"><svg width="30" height="14" viewBox="0 0 30 14" aria-hidden="true"><rect x="1" y="1" width="25" height="12" rx="3" fill="none" stroke="#0c447c" stroke-width="1.5"/><rect x="27" y="4.5" width="2" height="5" rx="1" fill="#0c447c"/><rect x="4" y="4" width="9" height="6" fill="#0c447c"/></svg>Moyenne</div>
+      <div><svg width="30" height="14" viewBox="0 0 30 14" aria-hidden="true"><rect x="1" y="1" width="25" height="12" rx="3" fill="none" stroke="#878787" stroke-width="1.5"/><rect x="27" y="4.5" width="2" height="5" rx="1" fill="#878787"/><rect x="4" y="4" width="14" height="6" fill="#5e5e5e"/></svg>Bonne</div>
+      <div><svg width="30" height="14" viewBox="0 0 30 14" aria-hidden="true"><rect x="1" y="1" width="25" height="12" rx="3" fill="none" stroke="#878787" stroke-width="1.5"/><rect x="27" y="4.5" width="2" height="5" rx="1" fill="#878787"/><rect x="4" y="4" width="19" height="6" fill="#5e5e5e"/></svg>Pleine</div>
+    </div>
+    <button style="width: 100%; height: 44px; border-radius: var(--radius); font-size: 15px; font-weight: 500;">Enregistrer</button>
+  </div>
+</div>
+</body>
+</html>
