@@ -7,10 +7,10 @@ import { BlockEditor, type BlockDraft, type EditorTarget, type EditScope } from 
 import { CheckInCard } from '@/components/today/check-in-card';
 import { DayArcView } from '@/components/today/day-arc';
 import { Fold } from '@/components/today/fold';
-import { EveningMoodCard, MorningMoodCard } from '@/components/today/journal-card';
+import { EveningMoodCard } from '@/components/today/journal-card';
+import { MorningEntryCard } from '@/components/today/morning-entry-card';
 import { NotesPreview, NotesSheet } from '@/components/today/notes-card';
 import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
-import { SleepCard } from '@/components/today/sleep-card';
 import { Timeline, type FixedRow, type RemoveMode } from '@/components/today/timeline';
 import { HabitsLine } from '@/components/today/habits-line';
 import { VoltCard } from '@/components/today/volt-card';
@@ -72,7 +72,6 @@ import {
   sortSlots,
   suggestTags,
   topTags,
-  priorityId,
   priorityText,
   ruleShape,
   todoItems,
@@ -226,8 +225,6 @@ export default function TodayScreen() {
   const lastYear = data.journal[lyKey];
   const tags = topTags(data, today);
   const allTags = suggestTags(data);
-  const pinnedId = priorityId(data, day);
-  const pinnedSlot = pinnedId ? slots.find((s) => s.id === pinnedId) : undefined;
   const priority = priorityText(data, day);
   const morningDone = morningEntry?.energy != null || morningEntry?.mood != null;
 
@@ -347,50 +344,29 @@ export default function TodayScreen() {
 
   // ——— Cartes de saisie (check-in en haut, check-in et journal dépliés dans la frise) ———
   const previousSleep = Object.keys(data.sleep).filter((k) => k < day).sort().map((k) => data.sleep[k]).pop();
-  const sleepCard = (startEditing: boolean, after?: () => void) => (
-    <SleepCard
-      day={day}
-      isToday={isToday}
-      entry={sleep}
-      previous={previousSleep}
-      startEditing={startEditing}
-      onSave={(n) => {
-        after?.();
-        void run(() => saveSleep(db, { date: day, ...n }));
-      }}
-      onDelete={() => run(() => deleteSleep(db, day))}
-    />
-  );
-  const morningCard = (startEditing: boolean, pinWhileTyping: boolean) => (
-    <MorningMoodCard
+  const morningEntryCard = (startEditing: boolean, after?: () => void) => (
+    <MorningEntryCard
       key={`${day}-${startEditing}`}
       day={day}
+      sleep={sleep}
       entry={morningEntry}
-      questions={morning.questions}
-      tags={tags}
-      allTags={allTags}
-      slots={slots.filter((s) => !s.skipped)}
-      pinnedId={pinnedId}
-      onNewTask={(title) => {
-        if (pinWhileTyping) setPin('journal');
+      previous={previousSleep}
+      startEditing={startEditing}
+      onSave={(d) => {
+        after?.();
         void run(async () => {
-          const id = await addSlot(db, { date: day, title, start: '', end: '', habitId: null, kind: 'tache', untimed: true }, data);
-          await saveMorning(db, day, { prioritySlot: id });
+          // La qualité d'une nuit notée avant le lot 8 est gardée.
+          await saveSleep(db, { date: day, bed: d.bed, wake: d.wake, awakenings: d.awakenings, quality: sleep?.quality ?? null });
+          await saveMorning(db, day, { energy: d.energy });
         });
       }}
-      startEditing={startEditing}
-      onSave={(e) => {
-        // Humeur choisie depuis le check-in : l'étape reste affichée pour répondre aux questions, jusqu'à « Terminé ».
-        if (pinWhileTyping) setPin('journal');
-        void run(() => saveMorning(db, day, e));
-      }}
-      onDone={pinWhileTyping ? () => setPin(null) : undefined}
+      onDelete={() => run(() => deleteSleep(db, day))}
+      onClose={startEditing ? after : undefined}
     />
   );
 
   const stepBody = (item: MorningItem) => {
-    if (item.key === 'sleep') return sleepCard(false, () => setPin(null));
-    if (item.key === 'journal') return morningCard(false, true);
+    if (item.key === 'sleep') return morningEntryCard(false, () => setPin(null));
     if (item.key === 'plan')
       return item.done ? (
         <Card>
@@ -455,18 +431,13 @@ export default function TodayScreen() {
     },
     body: checkInEditing ? (
       <>
-        {sleepCard(true)}
-        {morningCard(true, false)}
-        <View style={{ alignItems: 'flex-start' }}>
-          <TextButton label="Fermer" onPress={() => setCheckInEditing(false)} accessibilityLabel="Fermer la modification du check-in" />
-        </View>
+        {morningEntryCard(true, () => setCheckInEditing(false))}
       </>
     ) : (
       <View style={[styles.facts, { borderColor: c.line }]}>
         <Fact label="Nuit" value={sleep ? `${sleep.bed} → ${sleep.wake} · ${sleepText}` : 'À noter'} />
         <Fact label="Énergie" value={morningEntry?.energy != null ? `${morningEntry.energy + 1}/5 · ${EnergyLabels[morningEntry.energy].toLowerCase()}` : 'À noter'} />
         {moodLabel ? <Fact label="Humeur" value={moodLabel} /> : null}
-        <Fact label="Priorité" value={priority ? `${pinnedId ? '★ ' : ''}${priority}` : 'Pas choisie'} />
         <View style={{ alignItems: 'flex-start' }}>
           <TextButton label="Modifier" onPress={() => setCheckInEditing(true)} accessibilityLabel="Modifier le check-in" />
         </View>
@@ -597,22 +568,6 @@ export default function TodayScreen() {
               />
             </View>
           ) : null}
-          {pinnedSlot ? (
-            <Pressable
-              onPress={() => openSlot(pinnedSlot)}
-              accessibilityRole="button"
-              accessibilityLabel={`Priorité du jour : ${pinnedSlot.title}. Ouvrir`}
-              style={({ pressed }) => [styles.priority, { borderColor: c.accent }, pressed && { opacity: 0.7 }]}>
-              <Text style={[styles.priorityStar, { color: c.accent }]}>★</Text>
-              <View style={styles.flex}>
-                <Text style={[styles.priorityKicker, { color: c.accent }]}>PRIORITÉ DU JOUR</Text>
-                <Text numberOfLines={2} style={[styles.priorityTitle, { color: pinnedSlot.done ? c.textSecondary : c.text, textDecorationLine: pinnedSlot.done ? 'line-through' : 'none' }]}>
-                  {pinnedSlot.title}
-                </Text>
-              </View>
-              <Text style={[styles.priorityTime, { color: c.textSecondary }]}>{pinnedSlot.done ? 'Fait ✓' : pinnedSlot.untimed ? 'à faire' : pinnedSlot.start}</Text>
-            </Pressable>
-          ) : null}
           <HabitsLine items={todo} onToggleHabit={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlanHabit={planHabit} summary={todoHead} onManageHabits={() => setManaging(true)} />
           {flow.length || untimed.length ? (
             <View onLayout={(e) => (flowY.current = e.nativeEvent.layout.y)}>
@@ -628,7 +583,6 @@ export default function TodayScreen() {
                 onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
                 onOpen={openSlot}
                 onRemove={remove}
-                priorityId={pinnedId}
                 now={isToday ? now : undefined}
                 onNowLayout={(y) => scrollToNow(y)}
               />
@@ -682,8 +636,6 @@ export default function TodayScreen() {
           await reload();
           return id;
         }}
-        pinned={!!editingSlot && editingSlot.id === pinnedId}
-        onPin={editingSlot && !editingSlot.skipped ? (on) => run(() => saveMorning(db, editingSlot.date, { prioritySlot: on ? editingSlot.id : null })) : undefined}
       />
       <SessionSheet
         slot={sessionSlot}
@@ -777,9 +729,4 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 6 },
   noteBtn: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
   noteBtnText: { fontSize: 14, fontWeight: '700' },
-  priority: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, borderWidth: 1, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10 },
-  priorityStar: { fontSize: 22 },
-  priorityKicker: { fontSize: 10, fontWeight: '700', letterSpacing: 1.2 },
-  priorityTitle: { fontSize: 16, fontWeight: '600' },
-  priorityTime: { fontSize: 13, fontFamily: Display.medium },
 });

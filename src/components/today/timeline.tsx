@@ -13,16 +13,8 @@ type RowActions = {
   onToggle: (s: Slot) => void;
   onOpen: (s: Slot) => void;
   onRemove: (s: Slot, mode: RemoveMode) => void;
-  /** Bloc épinglé comme priorité du jour (étoile devant son nom) */
-  priorityId?: string | null;
 };
 
-/** Étoile jaune devant le nom du bloc prioritaire. */
-export function Star({ on }: { on: boolean }) {
-  const c = useTheme();
-  return on ? <Text style={{ color: c.accent }}>{"★ "}</Text> : null;
-}
-export const prioLabel = (on: boolean) => (on ? ", priorité du jour" : "");
 
 /**
  * Ligne de la frise avec ses actions à l'appui long (lot 7, à la place du glisser) : la ligne est « soulevée »
@@ -265,11 +257,10 @@ export function Timeline({
             <View style={styles.row}>
               {timeText(s.start, s.done, current)}
               {rail(i, s.done, current, () => a.onToggle(s), `Marquer ${s.title} comme fait`, s.done)}
-              <Pressable style={styles.main} onPress={() => a.onOpen(s)} onLongPress={() => setMenu(s.id)} accessibilityHint="Appui long : retirer" accessibilityRole="button" accessibilityLabel={`${s.title}, ${s.start} à ${s.end}${prioLabel(s.id === a.priorityId)}. Ouvrir`}>
+              <Pressable style={styles.main} onPress={() => a.onOpen(s)} onLongPress={() => setMenu(s.id)} accessibilityHint="Appui long : retirer" accessibilityRole="button" accessibilityLabel={`${s.title}, ${s.start} à ${s.end}. Ouvrir`}>
                 <View style={styles.titleRow}>
                   <CategoryDot data={a.data} slot={s} />
                   <Text numberOfLines={2} style={[styles.title, styles.flex, { color: s.done ? c.textSecondary : c.text }]}>
-                    <Star on={s.id === a.priorityId} />
                     {s.title}
                   </Text>
                   {s.habitId ? <HabitBadge /> : null}
@@ -317,7 +308,6 @@ function UntimedSection({
         {left ? `SANS HORAIRE · ${left}` : "SANS HORAIRE ✓"}
       </Text>
       {sorted.map((s) => {
-        const prio = s.id === a.priorityId;
         const detail = [carriedLabel(s.carried), detailOf(a.data, s)].filter(Boolean).join(" · ");
         return (
           <View key={s.id}>
@@ -338,12 +328,11 @@ function UntimedSection({
                   onPress={() => a.onOpen(s)}
                   onLongPress={() => setMenu(s.id)}
                   accessibilityRole="button"
-                  accessibilityLabel={`${s.title}, sans horaire${prioLabel(prio)}. Ouvrir`}
+                  accessibilityLabel={`${s.title}, sans horaire. Ouvrir`}
                   accessibilityHint="Appui long : planifier à une heure ou retirer">
                   <View style={styles.titleRow}>
                     <CategoryDot data={a.data} slot={s} />
                     <Text numberOfLines={2} style={[styles.title, styles.flex, { color: s.done ? c.textSecondary : c.text, textDecorationLine: s.done ? "line-through" : "none" }]}>
-                      <Star on={prio} />
                       {s.title}
                     </Text>
                     {s.habitId ? <HabitBadge /> : null}

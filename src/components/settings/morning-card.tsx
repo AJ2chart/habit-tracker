@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { AppState, Linking, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Text, View } from 'react-native';
 
-import { MorningQuestions } from '@/components/settings/morning-questions';
 import { TimeField } from '@/components/time-field';
 import { Button, Card, Chip, Muted, Row } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -172,8 +171,6 @@ export function MorningCard({ settings, habits, onChange }: { settings: MorningS
         </>
       ) : null}
 
-      <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.line }} />
-      <MorningQuestions questions={settings.questions} onChange={(questions) => onChange({ ...settings, questions })} />
     </Card>
   );
 }

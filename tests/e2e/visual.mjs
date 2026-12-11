@@ -209,17 +209,12 @@ async function openFold(page, title) {
   }
 }
 
-/** Déplie le check-in de la frise et passe en modification (cartes Nuit et Matin ouvertes). */
+/** Déplie le check-in de la frise et passe en modification (carte « Ce matin » ouverte : nuit et énergie). */
 async function openCheckInEdit(page) {
   await openFold(page, 'Check-in');
   const edit = page.getByRole('button', { name: 'Modifier le check-in' });
   if (await edit.count()) {
     await edit.click();
-    await page.waitForTimeout(400);
-  }
-  const morning = page.getByRole('button', { name: 'Modifier : ce matin' });
-  if (await morning.count()) {
-    await morning.first().click();
     await page.waitForTimeout(400);
   }
 }
@@ -310,7 +305,7 @@ async function visualPass(browser, data) {
     // Écran Aujourd'hui : chaque partie et chaque texte qui n'apparaît que dans certains cas.
     where.current = `${data} · petit · dark · Aujourd'hui`;
     // Les lignes dépliables (check-in, journal du soir, il y a un an) ont été ouvertes par openFolds.
-    for (const text of ['PLANNING DU JOUR', 'SANS HORAIRE', ' · Gérer', 'CHECK-IN DU MATIN', 'Check-in', 'Journal du soir', 'Priorité', 'Modifier', 'réveil', 'coucher', 'Bonjour Maximilien-Alexandre', 'Séance · rappel 1 h avant', 'RDV · rappel 10 min avant', 'Il y a un an', 'reportée ×2', 'habitude', 'Gourde et serviette'])
+    for (const text of ['PLANNING DU JOUR', 'SANS HORAIRE', ' · Gérer', 'CHECK-IN DU MATIN', 'Nuit et énergie', 'Check-in', 'Journal du soir', 'Modifier', 'réveil', 'coucher', 'Bonjour Maximilien-Alexandre', 'Séance · rappel 1 h avant', 'RDV · rappel 10 min avant', 'Il y a un an', 'reportée ×2', 'habitude', 'Gourde et serviette'])
       if (!(await page.getByText(text, { exact: false }).count())) report(where.current, 'texte absent', `« ${text} » absent d'Aujourd'hui`);
     // Lot 3 : ligne « maintenant » de la frise, couleurs de catégorie (archivée comprise), habitude avec heure marquée.
     if (!(await page.getByLabel(/^Maintenant, \d\d:\d\d$/).count())) report(where.current, 'ligne maintenant absente', 'pas de ligne « maintenant » dans la frise d’aujourd’hui');
@@ -339,28 +334,30 @@ async function visualPass(browser, data) {
       if (box && box.height < 44 && !/^Marquer /.test(name ?? '')) report(where.current, 'cible trop petite', `chip « ${name} » : ${Math.round(box.height)} px de haut`);
     }
     if (await page.getByText('Bloc retiré juste aujourd’hui', { exact: false }).count()) report(where.current, 'bloc retiré affiché', '« Bloc retiré juste aujourd’hui » est revenu dans le planning');
-    // Carte du matin en modification : énergie, priorité, questions mises à jour, anciennes saisies en lecture.
+    // Lot 8 : carte « Ce matin » en modification : nuit (coucher, lever, réveils) puis énergie en cinq batteries.
+    // Plus de qualité de la nuit, de ressenti, de priorité ni de questions guidées.
     where.current = `${data} · petit · dark · matin en modification`;
     await openCheckInEdit(page);
-    for (const text of ['Mon énergie', '4/5 · Bonne', 'Humeur notée ce matin : bien', 'Écrit ce matin :', 'Ressenti au réveil', 'Ma priorité du jour', 'Ce qui pourrait faire dérailler ma journée', 'Ma parade', 'Ce qui me motive aujourd’hui', 'Une chose pour laquelle je suis reconnaissant', 'Autre question', 'Réponse à une question supprimée', '+ Nouvelle tâche', 'Tous les tags'])
-      if (!(await page.getByText(text, { exact: false }).count())) report(where.current, 'texte absent', `« ${text} » absent du matin`);
-    if (!(await page.getByText(/^\+ \d+ autres$/).count())) report(where.current, 'texte absent', '« + N autres » blocs absent de la priorité (beaucoup de blocs)');
-    if (await page.getByText('Ce qui pourrait me freiner', { exact: true }).count()) report(where.current, 'ancien libellé', '« Ce qui pourrait me freiner » encore affiché');
-    if ((await page.getByLabel('Ma parade', { exact: true }).inputValue()) === '') report(where.current, 'parade absente', 'la parade enregistrée n’est pas affichée');
-    // Ordre fixe : énergie, ressenti au réveil, priorité, dérailler, parade, motivation.
+    for (const text of ['Ce matin', 'Nuit', 'Réveils dans la nuit', 'Énergie', 'Vide', 'Basse', 'Moyenne', 'Bonne', 'Pleine'])
+      if (!(await page.getByText(text, { exact: true }).count())) report(where.current, 'texte absent', `« ${text} » absent de la carte « Ce matin »`);
+    if (!(await page.getByText(/^Durée : \d+ h/).count())) report(where.current, 'texte absent', '« Durée : … » absent de la carte « Ce matin »');
+    for (const text of ['Qualité', 'Mon énergie', 'Ressenti au réveil', 'Ma priorité du jour', 'Ce qui pourrait faire dérailler ma journée', 'Ma parade', 'Ce qui me motive aujourd’hui', 'Humeur notée ce matin : bien', 'Priorité', 'Pas choisie'])
+      if (await page.getByText(text, { exact: true }).count()) report(where.current, 'ancien champ', `« ${text} » encore affiché (retiré au lot 8)`);
+    // Énergie déjà notée ce jour-là (données de test : « Bonne ») : sa carte est choisie.
+    if ((await page.getByRole('button', { name: 'Énergie bonne', exact: true }).first().getAttribute('aria-selected')) !== 'true')
+      report(where.current, 'énergie non reprise', 'l’énergie notée (« Bonne ») n’est pas choisie dans la carte');
+    // Ordre fixe : nuit, réveils, énergie, puis « Enregistrer ».
     const order = await page.evaluate(() => {
-      const labels = ['Mon énergie', 'Ressenti au réveil', 'Ma priorité du jour', 'Ce qui pourrait faire dérailler ma journée', 'Ma parade', 'Ce qui me motive aujourd’hui'];
+      const labels = ['Nuit', 'Réveils dans la nuit', 'Énergie', 'Enregistrer'];
       const all = [...document.querySelectorAll('div')].filter((e) => e.childElementCount === 0);
       return labels.map((l) => all.findIndex((e) => e.textContent === l));
     });
     if (order.some((x) => x < 0) || order.some((x, i) => i && x < order[i - 1])) report(where.current, 'ordre du matin', `positions lues : ${order.join(', ')}`);
-    // Les tags du matin vont sur « Ressenti au réveil » (le premier sélecteur de tags suit ce champ).
-    if (!(await page.getByLabel('Ressenti au réveil', { exact: true }).inputValue()).includes('#Mal-de-tête')) report(where.current, 'ressenti absent', 'le ressenti enregistré n’est pas affiché');
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/${data}-matin-modification.png` });
-    await page.getByRole('button', { name: 'Fermer la modification du check-in' }).click();
+    await page.getByRole('button', { name: 'Annuler', exact: true }).last().click();
     await page.waitForTimeout(300);
-    for (const text of ['Énergie', 'Humeur'])
+    for (const text of ['Nuit', 'Énergie', 'Humeur'])
       if (!(await page.getByText(text, { exact: true }).count())) report(`${data} · petit · dark · check-in déplié`, 'texte absent', `« ${text} » absent du check-in déplié`);
 
     // Bloc Séance répété avec des mesures à noter : sa fiche s'ouvre au toucher, puis « Modifier le bloc » ouvre l'éditeur, avec tout son contenu.
@@ -423,7 +420,8 @@ async function visualPass(browser, data) {
       await page.waitForTimeout(500);
       if (!(await page.getByRole('switch', { name: 'Toute la journée', checked: true }).count())) report(where.current, 'toute la journée', '« Toute la journée » n’est pas activé pour une tâche sans heure');
       if (await page.getByRole('button', { name: /^Début : / }).count()) report(where.current, 'heure affichée', 'une heure est proposée pour une tâche « toute la journée »');
-      if (!(await page.getByRole('button', { name: 'Épingler comme priorité du jour' }).count())) report(where.current, 'étoile absente', '« Épingler comme priorité du jour » absent de l’éditeur');
+      // Lot 8 : plus d'étoile « priorité du jour » dans l'éditeur.
+      if (await page.getByRole('button', { name: 'Épingler comme priorité du jour' }).count()) report(where.current, 'étoile restée', '« Épingler comme priorité du jour » encore dans l’éditeur (retiré au lot 8)');
       await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
       await page.waitForTimeout(300);
       if (!(await page.getByRole('button', { name: 'Oui, supprimer' }).count())) report(where.current, 'confirmation absente', 'supprimer un bloc ne demande pas de confirmation');
@@ -543,144 +541,63 @@ async function timedPass(browser, slow) {
   if ((await timeBtn.getAttribute('aria-expanded')) !== 'true') report(where.current, 'appui long sans effet', 'maintenir le doigt sur l’heure n’ouvre pas la roue (ou le relâcher la referme)');
   if ((await timeOf()) !== '22:45') report(where.current, 'heure changée', `l’appui long a changé l’heure : ${await timeOf()}`);
   await timeBtn.click(); // referme
-  // Pastilles de la nuit : même hauteur, pastilles de couleur alignées (« Très mauvaise » passe sur 2 lignes).
-  const quality = [];
-  for (const q of ['Très mauvaise', 'Mauvaise', 'Moyenne', 'Bonne', 'Excellente'])
-    quality.push(await page.getByRole('button', { name: q, exact: true }).first().evaluate((e) => ({ h: Math.round(e.getBoundingClientRect().height), dot: Math.round(e.firstElementChild.getBoundingClientRect().top) })));
-  if (new Set(quality.map((q) => q.h)).size > 1 || new Set(quality.map((q) => q.dot)).size > 1)
-    report(where.current, 'pastilles désalignées', `hauteurs ${quality.map((q) => q.h).join('/')}, pastilles à ${quality.map((q) => q.dot).join('/')}`);
+  // Cartes d'énergie : même hauteur, batteries alignées, libellé entier (« Moyenne » au petit écran).
+  const cards = [];
+  for (const l of ['vide', 'basse', 'moyenne', 'bonne', 'pleine'])
+    cards.push(await page.getByRole('button', { name: `Énergie ${l}`, exact: true }).first().evaluate((e) => ({ h: Math.round(e.getBoundingClientRect().height), icon: Math.round(e.firstElementChild.getBoundingClientRect().top) })));
+  if (new Set(cards.map((q) => q.h)).size > 1 || new Set(cards.map((q) => q.icon)).size > 1)
+    report(where.current, 'cartes désalignées', `hauteurs ${cards.map((q) => q.h).join('/')}, batteries à ${cards.map((q) => q.icon).join('/')}`);
 
-  // b) Matin : énergie, priorité (nouvelle tâche épinglée), réponses et tag tapés puis « Terminé » aussitôt : tout est gardé.
-  where.current = `interactions ${tag} · matin puis Terminé`;
-  await openCheckInEdit(page);
-  await page.getByRole('button', { name: 'Énergie 4 sur 5', exact: true }).first().click();
+  // b) Ce matin (lot 8) : réveils et énergie choisis, « Enregistrer » garde tout (nuit et énergie ensemble).
+  where.current = `interactions ${tag} · ce matin enregistré`;
+  await page.getByRole('button', { name: 'Réveils : 1', exact: true }).click();
+  const bonne = page.getByRole('button', { name: 'Énergie bonne', exact: true });
+  await bonne.click();
   await page.waitForTimeout(300);
-  if ((await page.getByRole('button', { name: 'Énergie 4 sur 5', exact: true }).first().getAttribute('aria-selected')) !== 'true')
-    report(where.current, 'énergie non choisie', 'le cran 4 de la batterie n’est pas sélectionné après le toucher');
-  if (!(await page.getByText('4/5 · Bonne', { exact: true }).count())) report(where.current, 'texte absent', 'énergie choisie : « 4/5 · Bonne » absent');
-  // Le champ grandit avec le texte (4 lignes visibles en entier, sans défilement interne), puis revient.
-  const grow = page.getByLabel('Ce qui pourrait faire dérailler ma journée', { exact: true });
-  const h0 = await grow.evaluate((e) => e.clientHeight);
-  await grow.fill('Ligne 1\nLigne 2\nLigne 3\nLigne 4');
-  await page.waitForTimeout(200);
-  const g = await grow.evaluate((e) => ({ h: e.clientHeight, sh: e.scrollHeight }));
-  if (g.h <= h0 || g.sh > g.h + 2) report(where.current, 'champ qui ne grandit pas', `hauteur ${h0} → ${g.h}, contenu ${g.sh}`);
-  await grow.fill('Les réunions');
-  // Tag : recherche, puis création d'un tag absent (tiret, accent, majuscules) ; il s'ajoute à « Ressenti au réveil ».
-  const wake = page.getByLabel('Ressenti au réveil', { exact: true });
-  await wake.fill('Groggy');
-  const tagSearch = page.getByLabel('Chercher ou créer un tag').first();
-  await tagSearch.fill('Zz Éclair');
-  await page.getByRole('button', { name: 'Créer l\'étiquette zz-éclair' }).click();
+  if ((await bonne.getAttribute('aria-selected')) !== 'true') report(where.current, 'énergie non choisie', '« Bonne » n’est pas choisie après le toucher');
+  // Toucher la carte choisie la retire ; une autre carte remplace la précédente.
+  await bonne.click();
   await page.waitForTimeout(300);
-  if ((await wake.inputValue()) !== 'Groggy #zz-éclair') report(where.current, 'tag non ajouté', `« Ressenti au réveil » : « ${await wake.inputValue()} »`);
-  if ((await grow.inputValue()).includes('#')) report(where.current, 'tag mal placé', `le tag est allé sur « dérailler » : « ${await grow.inputValue()} »`);
-  if (await tagSearch.inputValue()) report(where.current, 'recherche non vidée', 'le champ de recherche garde le texte après avoir créé le tag');
-  // Feuille « Tous les tags » : la liste complète, le tag créé en tête (sélectionné).
-  await page.getByRole('button', { name: 'Tous les tags' }).first().click();
-  await page.waitForTimeout(500);
-  if (!(await page.getByRole('button', { name: 'Retirer l\'étiquette zz-éclair' }).count())) report(where.current, 'feuille des tags', '« #zz-éclair » absent ou non sélectionné dans « Tous les tags »');
-  if ((await page.getByRole('button', { name: /^Ajouter l'étiquette / }).count()) < 7) report(where.current, 'feuille des tags', 'moins de 7 étiquettes dans « Tous les tags »');
-  await check(page, `${where.current} · Tous les tags`);
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(400);
-  // Priorité : nouvelle tâche créée et épinglée depuis le matin.
-  await page.getByRole('button', { name: 'Nouvelle tâche prioritaire' }).click();
-  await page.getByLabel('Nom de la nouvelle tâche prioritaire').fill('Priorité éclair');
-  await page.getByLabel('Nom de la nouvelle tâche prioritaire').press('Enter');
-  await page.waitForTimeout(1000);
-  if (!(await page.getByRole('button', { name: 'Retirer la priorité Priorité éclair' }).count())) report(where.current, 'priorité non épinglée', 'la nouvelle tâche n’est pas étoilée dans le matin');
-  await page.getByLabel('Ma parade', { exact: true }).fill('Parade éclair');
-  // Dernière question tapée juste avant « Terminé » : elle aussi doit être gardée.
-  await page.getByLabel('Ce qui me motive aujourd’hui', { exact: true }).fill('Réponse éclair');
-  await page.getByRole('button', { name: 'Terminé' }).first().click();
+  if ((await bonne.getAttribute('aria-selected')) === 'true') report(where.current, 'énergie non retirée', 'toucher « Bonne » choisie ne la retire pas');
+  await page.getByRole('button', { name: 'Énergie basse', exact: true }).click();
+  await bonne.click();
+  await page.waitForTimeout(300);
+  if ((await page.getByRole('button', { name: /^Énergie / }).evaluateAll((els) => els.filter((e) => e.getAttribute('aria-selected') === 'true').length)) !== 1)
+    report(where.current, 'plusieurs énergies', 'plus d’une carte d’énergie choisie');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/ce-matin-${slow ? 'ralenti' : 'normal'}.png` });
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await page.waitForTimeout(1200);
   await page.reload();
   await waitReady(page);
-  // Check-in déplié : nuit, énergie et priorité résumées ; étoile dans le planning.
   await openFold(page, 'Check-in');
-  if (!(await page.getByText('★ Priorité éclair', { exact: false }).count())) report(where.current, 'priorité perdue', '« ★ Priorité éclair » absent du check-in après rechargement');
-  if (!(await page.getByText(/^Check-in : nuit à noter · énergie 4\/5$/).count()) && !(await page.getByRole('button', { name: 'Check-in : nuit à noter · énergie 4/5' }).count()))
-    report(where.current, 'résumé du check-in', '« nuit à noter · énergie 4/5 » absent de la ligne Check-in');
-  if (!(await page.getByRole('button', { name: 'Priorité éclair, sans horaire, priorité du jour. Ouvrir' }).count())) report(where.current, 'étoile absente', 'la tâche prioritaire n’est pas marquée dans « À faire »');
-  // Priorité en tête du planning.
-  if (!(await page.getByRole('button', { name: 'Priorité du jour : Priorité éclair. Ouvrir' }).count()) || !(await page.getByText('PRIORITÉ DU JOUR', { exact: true }).count()))
-    report(where.current, 'priorité absente', 'la priorité n’est pas affichée en tête du planning');
+  if (!(await page.getByRole('button', { name: /^Check-in : nuit \d+ h.* · énergie 4\/5$/ }).count()))
+    report(where.current, 'résumé du check-in', `ligne Check-in : « ${await page.getByRole('button', { name: /^Check-in : / }).first().getAttribute('aria-label')} » (nuit et « énergie 4/5 » attendues)`);
+  if (!(await page.getByText('4/5 · bonne', { exact: true }).count())) report(where.current, 'énergie perdue', '« 4/5 · bonne » absent du check-in après rechargement');
   await openCheckInEdit(page);
-  for (const [label, want] of [['Ce qui me motive aujourd’hui', 'Réponse éclair'], ['Ma parade', 'Parade éclair'], ['Ce qui pourrait faire dérailler ma journée', 'Les réunions'], ['Ressenti au réveil', 'Groggy #zz-éclair']])
-    if ((await page.getByLabel(label, { exact: true }).inputValue()) !== want) report(where.current, 'réponse perdue', `« ${label} » : « ${await page.getByLabel(label, { exact: true }).inputValue()} » au lieu de « ${want} »`);
-  await page.getByRole('button', { name: 'Terminé' }).first().click();
+  if ((await page.getByRole('button', { name: 'Énergie bonne', exact: true }).getAttribute('aria-selected')) !== 'true') report(where.current, 'énergie perdue', '« Bonne » n’est plus choisie après rechargement');
+  if ((await page.getByRole('button', { name: 'Réveils : 1', exact: true }).getAttribute('aria-selected')) !== 'true') report(where.current, 'réveils perdus', '« 1 » réveil n’est plus choisi après rechargement');
+  if ((await timeOf()) !== '22:45') report(where.current, 'coucher perdu', `coucher relu : ${await timeOf()} (22:45 attendu)`);
+  if (!(await page.getByRole('button', { name: 'Effacer la nuit', exact: true }).count())) report(where.current, 'bouton absent', '« Effacer la nuit » absent d’une nuit notée');
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+  await page.waitForTimeout(300);
+  if (await page.getByRole('button', { name: 'Enregistrer', exact: true }).count()) report(where.current, 'carte non refermée', '« Annuler » ne referme pas la carte « Ce matin »');
 
-  // b2) Le soir : la priorité du matin est rappelée, « En partie » est gardé.
-  where.current = `interactions ${tag} · priorité tenue le soir`;
-  // Avant 17 h, la section « Ce soir » est repliée : on l'ouvre (elle le reste en changeant d'onglet).
-  const openEvening = () => openFold(page, 'Journal du soir');
-  await openEvening();
-  await page.waitForTimeout(400);
-  if (!(await page.getByText('Ta priorité de ce matin').count())) report(where.current, 'rappel absent', 'la priorité du matin n’est pas rappelée dans « Journal du soir »');
-  else {
-    // Analyse avant le bilan : explication ; après : taux (textes conditionnels vus au moins une fois).
-    const analyse = async (expected, what) => {
-      await page.getByRole('link', { name: 'Analyse' }).first().click();
-      await page.waitForTimeout(800);
-      if (!(await page.getByText(expected, { exact: false }).count())) report(where.current, 'analyse de la priorité', `${what} : « ${expected} » absent`);
-      await check(page, `${where.current} · analyse (${what})`);
-      await page.getByRole('link', { name: /Aujourd.hui/ }).first().click();
-      await page.waitForTimeout(800);
-    };
-    await analyse('dis si ta priorité du matin a été tenue', 'avant le bilan');
-    await openEvening();
-    await page.getByRole('button', { name: 'En partie', exact: true }).click();
-    await page.waitForTimeout(800);
-    await page.reload();
-    await waitReady(page);
-    await openEvening();
-    if ((await page.getByRole('button', { name: 'En partie', exact: true }).getAttribute('aria-selected')) !== 'true')
-      report(where.current, 'bilan perdu', '« En partie » n’est plus sélectionné après rechargement');
-    await analyse('0 % de priorités tenues · 1 bilan sur 1 priorité choisie', 'après le bilan');
-  }
-
-  // b3) Réglages : renommer une question garde ses réponses ; en ajouter une la fait apparaître le matin.
-  where.current = `interactions ${tag} · questions dans Réglages`;
+  // b2) Réglages : plus de questions du matin.
+  where.current = `interactions ${tag} · Réglages du matin`;
   // Réglages : derrière l'icône en haut d'Aujourd'hui, avec un bouton retour.
   await page.getByRole('button', { name: 'Réglages' }).first().click();
-  await page.waitForTimeout(800);
-  await page.getByLabel('Renommer la question Ce qui me motive aujourd’hui').fill('Merci pour');
-  await page.getByLabel('Nouvelle question du matin').fill('Mon défi du jour');
-  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
-  await page.waitForTimeout(800);
+  await page.getByLabel('Prénom', { exact: true }).waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(500);
+  if (await page.getByLabel('Nouvelle question du matin').count()) report(where.current, 'questions restées', 'les questions du matin sont encore réglables (retirées au lot 8)');
+  // Le rappel ne s'active pas sur le web (pas de notifications) : l'étape « Nuit et énergie » est vérifiée sur la pastille
+  // du check-in (données de test, ancienne étape « Énergie du matin » comprise) et par tests/logic.test.ts.
+  await check(page, where.current);
   // Prénom : sans prénom, « Bonjour. » ; tapé dans Réglages puis retour aussitôt, il apparaît dans le bonjour.
   await page.getByLabel('Prénom', { exact: true }).fill('  Camille  ');
   await page.getByRole('button', { name: 'Retour' }).first().click();
   await page.waitForTimeout(1000);
   if (!(await page.getByText('Bonjour Camille.', { exact: true }).count())) report(where.current, 'prénom absent', '« Bonjour Camille. » absent après avoir tapé le prénom dans Réglages');
-  await page.waitForTimeout(800);
-  await openCheckInEdit(page);
-  const renamed = page.getByLabel('Merci pour', { exact: true });
-  if (!(await renamed.count())) report(where.current, 'question non renommée', '« Merci pour » absent du matin');
-  else if ((await renamed.inputValue()) !== 'Réponse éclair') report(where.current, 'réponses perdues au renommage', `réponse : « ${await renamed.inputValue()} »`);
-  if (!(await page.getByLabel('Mon défi du jour', { exact: true }).count())) report(where.current, 'question ajoutée absente', '« Mon défi du jour » absent du matin');
-  await check(page, where.current);
-  await page.getByRole('button', { name: 'Terminé' }).first().click();
-
-  // b4) Fiche de la tâche prioritaire : épinglée ; la retirer du planning retire aussi la priorité.
-  where.current = `interactions ${tag} · priorité retirée`;
-  // Le bandeau de priorité ouvre l'éditeur de la tâche.
-  await page.getByRole('button', { name: 'Priorité du jour : Priorité éclair. Ouvrir' }).click();
-  await page.getByLabel('Titre du bloc').waitFor({ timeout: 30_000 });
-  await page.waitForTimeout(500);
-  if (!(await page.getByRole('button', { name: 'Retirer de la priorité du jour' }).count())) report(where.current, 'éditeur sans priorité', '« ★ Priorité du jour » absent de l’éditeur de la tâche épinglée');
-  await check(page, `${where.current} · éditeur`);
-  await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
-  await page.getByRole('button', { name: 'Oui, supprimer' }).click();
-  await page.waitForTimeout(1000);
-  if (await page.getByText('Priorité éclair').count()) report(where.current, 'tâche toujours là', '« Priorité éclair » encore affichée après « Supprimer »');
-  if (await page.getByText('PRIORITÉ DU JOUR', { exact: true }).count()) report(where.current, 'priorité restée', 'le bandeau de priorité reste après suppression de la tâche');
-  await openFold(page, 'Check-in');
-  const closeEdit = page.getByRole('button', { name: 'Fermer la modification du check-in' });
-  if (await closeEdit.count()) await closeEdit.click();
-  await page.waitForTimeout(300);
-  if (!(await page.getByText('Pas choisie', { exact: true }).count())) report(where.current, 'texte absent', 'priorité retirée : « Pas choisie » absent du check-in');
 
   // c) Notes rapides : ajouter, modifier, relire après rechargement.
   where.current = `interactions ${tag} · notes rapides`;
@@ -977,9 +894,9 @@ async function timedPass(browser, slow) {
     await write.click();
     await page.waitForTimeout(800);
     if ((await page.getByRole('button', { name: /^Journal du soir : / }).getAttribute('aria-expanded')) !== 'true') report(where.current, 'journal fermé', '« Écrire maintenant » n’a pas déplié le journal du soir');
-    // Repère : le champ de note du soir (la priorité du matin a été retirée en b4, son rappel n'est plus affiché).
+    // Repère : le champ de note du soir (aucune priorité choisie depuis le lot 8 : pas de rappel le soir).
     if (!(await page.getByLabel('Ce soir : note', { exact: true }).count())) report(where.current, 'journal absent', 'le journal du soir n’est pas affiché après « Écrire maintenant »');
-    if (await page.getByText('Ta priorité de ce matin').count()) report(where.current, 'priorité retirée affichée', 'le soir rappelle une priorité dont le bloc a été retiré');
+    if (await page.getByText('Ta priorité de ce matin').count()) report(where.current, 'priorité affichée', 'le soir rappelle une priorité alors qu’aucune n’a été choisie');
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/journal-du-soir-${slow ? 'ralenti' : 'normal'}.png` });
   }
@@ -1688,7 +1605,7 @@ async function lot5Pass(browser) {
     await chips.first().click();
     await checkDaySheet(page, where, 'jour d’un facteur');
   }
-  for (const t of [/séance sautée la veille/, /séance sautée ce jour/, 'Nuit non notée, aucune séance sautée', /^Veille : #/, /^Ce jour : #/, /^Et \d+ autres jours/, 'SÉANCES PAR SEMAINE', 'PROGRESSION', /^Énergie du matin le lendemain d’une séance/, /la période précédente/])
+  for (const t of [/séance sautée la veille/, /séance sautée ce jour/, 'Nuit non notée, aucune séance sautée', /^Veille : #/, /^Ce jour : #/, /^Et \d+ autres jours/, 'SÉANCES PAR SEMAINE', 'PROGRESSION', /^Énergie du matin le lendemain d’une séance/, /la période précédente/, /% de priorités tenues · \d+ bilans sur \d+ priorités choisies$/])
     await expectText(page, where, t, 'de l’Analyse');
   await page.getByRole('button', { name: /^Jour difficile, / }).first().click();
   await checkDaySheet(page, where, 'jour difficile');

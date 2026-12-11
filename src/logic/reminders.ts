@@ -81,8 +81,11 @@ export function plannedReminders(data: Data, r: ReminderSettings, now: Date, day
 
 // ——— Rappel du matin : une routine à cocher, configurable ———
 
-/** Étapes possibles de la routine du matin (en plus des habitudes choisies). */
-export type MorningStep = 'sleep' | 'plan' | 'journal';
+/**
+ * Étapes possibles de la routine du matin (en plus des habitudes choisies). Depuis le lot 8, « sleep » est
+ * l'étape « Ce matin » : nuit et énergie, notées ensemble (l'ancienne étape « journal » s'y fond).
+ */
+export type MorningStep = 'sleep' | 'plan';
 
 export interface MorningSettings {
   enabled: boolean;
@@ -97,19 +100,18 @@ export interface MorningSettings {
   durations: Record<string, number>;
   /** Étape « habitude » qui lance un préréglage d'intervalles (stretching, méditation…) ; prime sur la durée */
   sequences: Record<string, PresetId>;
-  /** Questions guidées réglables (« Ma priorité du jour » passe toujours devant, hors liste) */
+  /** Questions guidées d'avant le lot 8 : plus posées, gardées pour lire les anciennes réponses */
   questions: MorningQuestion[];
 }
 
 export const DEFAULT_MORNING: MorningSettings = { enabled: false, time: '08:00', sticky: true, steps: ['sleep'], habits: [], durations: {}, sequences: {}, questions: DEFAULT_QUESTIONS };
 
 export const MORNING_STEP_LABELS: Record<MorningStep, string> = {
-  sleep: 'Nuit notée',
+  sleep: 'Nuit et énergie',
   plan: 'Planning validé',
-  journal: 'Énergie du matin',
 };
 
-const ALL_STEPS: MorningStep[] = ['sleep', 'plan', 'journal'];
+const ALL_STEPS: MorningStep[] = ['sleep', 'plan'];
 
 /** Durée d'étape acceptée : de 1 à 180 minutes, nombre entier. */
 export const MAX_STEP_MIN = 180;
@@ -124,7 +126,11 @@ export function parseMorningSettings(s: Record<string, string>): MorningSettings
   try {
     if (s.morning_steps) {
       const parsed = JSON.parse(s.morning_steps) as { steps?: unknown; habits?: unknown };
-      if (Array.isArray(parsed.steps)) steps = ALL_STEPS.filter((x) => (parsed.steps as unknown[]).includes(x));
+      if (Array.isArray(parsed.steps)) {
+        const old = parsed.steps as unknown[];
+        // Ancienne étape « Énergie du matin » (avant le lot 8) : fondue dans « Ce matin ».
+        steps = ALL_STEPS.filter((x) => old.includes(x) || (x === 'sleep' && old.includes('journal')));
+      }
       if (Array.isArray(parsed.habits)) habits = parsed.habits.filter((x): x is string => typeof x === 'string');
       const d = (parsed as { durations?: unknown }).durations;
       if (d && typeof d === 'object')
@@ -178,13 +184,18 @@ export interface MorningItem {
   preset?: PresetId;
 }
 
-/** Liste des étapes de la routine, dans l'ordre : nuit, planning, humeur, puis habitudes. */
+/**
+ * « Ce matin » noté : la nuit et l'énergie (avant déc. 2026, l'humeur du matin en tenait lieu ; toujours
+ * comptée pour les anciens jours).
+ */
+export const isMorningEntryDone = (data: Data, day: DayKey) =>
+  !!data.sleep[day] && (data.morning[day]?.energy != null || data.morning[day]?.mood != null);
+
+/** Liste des étapes de la routine, dans l'ordre : « Ce matin » (nuit et énergie), planning, puis habitudes. */
 export function morningChecklist(data: Data, day: DayKey, m: MorningSettings): MorningItem[] {
   const items: MorningItem[] = [];
-  if (m.steps.includes('sleep')) items.push({ key: 'sleep', label: MORNING_STEP_LABELS.sleep, done: !!data.sleep[day] });
+  if (m.steps.includes('sleep')) items.push({ key: 'sleep', label: MORNING_STEP_LABELS.sleep, done: isMorningEntryDone(data, day) });
   if (m.steps.includes('plan')) items.push({ key: 'plan', label: MORNING_STEP_LABELS.plan, done: !!data.plans[day] });
-  // Énergie du matin (avant déc. 2026 : humeur du matin, toujours comptée pour les anciens jours).
-  if (m.steps.includes('journal')) items.push({ key: 'journal', label: MORNING_STEP_LABELS.journal, done: data.morning[day]?.energy != null || data.morning[day]?.mood != null });
   for (const id of m.habits) {
     const h = data.habits.find((x) => x.id === id && !x.archived);
     if (h)

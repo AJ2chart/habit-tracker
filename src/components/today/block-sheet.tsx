@@ -145,8 +145,6 @@ export function BlockEditor({
   onDuplicate,
   onDelete,
   onAddMeasureType,
-  pinned = false,
-  onPin,
 }: {
   target: EditorTarget | null;
   data: Data;
@@ -156,10 +154,6 @@ export function BlockEditor({
   onDelete: (scope: EditScope) => void;
   /** Crée un type de mesure et renvoie son identifiant */
   onAddMeasureType: (name: string, unit: string) => Promise<string>;
-  /** Ce bloc est la priorité du jour */
-  pinned?: boolean;
-  /** Épingler (ou retirer) ce bloc comme priorité du jour ; absent pour un nouveau bloc */
-  onPin?: (on: boolean) => void;
 }) {
   const c = useTheme();
   const [d, setD] = useState<BlockDraft>(() => (target ? initialDraft(target, data) : initialDraft({ mode: 'new', day: toKey(new Date()) }, data)));
@@ -234,20 +228,7 @@ export function BlockEditor({
           returnKeyType="done"
           style={[styles.title, { color: c.text, borderBottomColor: d.title ? c.accent : c.line }]}
         />
-        {onPin ? (
-          <Pressable
-            onPress={() => onPin(!pinned)}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityState={{ selected: pinned }}
-            aria-selected={pinned}
-            accessibilityLabel={pinned ? 'Retirer de la priorité du jour' : 'Épingler comme priorité du jour'}
-            style={({ pressed }) => [styles.star, pressed && { opacity: 0.6 }]}>
-            <Text style={[styles.starText, { color: pinned ? c.accent : c.textSecondary }]}>{pinned ? '★' : '☆'}</Text>
-          </Pressable>
-        ) : null}
       </View>
-      {pinned ? <Text style={[styles.hint, { color: c.accent }]}>★ Priorité du jour</Text> : null}
 
       {/* Date · début → fin */}
       <View style={styles.group}>
@@ -517,9 +498,6 @@ const styles = StyleSheet.create({
   kicker: { fontSize: 11, fontWeight: '600', letterSpacing: 1.2 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   title: { flex: 1, fontFamily: Display.semibold, fontSize: 26, minHeight: 56, borderBottomWidth: 2, paddingVertical: 6 },
-  star: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  starText: { fontSize: 26 },
-  hint: { fontSize: 13, fontWeight: '600', marginTop: -Spacing.two },
   dateRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
   dateBtn: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
   dateChevron: { fontSize: 24, lineHeight: 28 },
