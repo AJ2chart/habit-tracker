@@ -30,6 +30,13 @@ object WidgetPlan {
   /** Hauteurs des lignes de la Journée, en dp (voir les mises en page aube_widget_row_*). */
   const val ROW_DP = 20
   const val NOW_DP = 12
+  /** Hauteur d'un bloc en format étroit : heure au-dessus du titre (aube_widget_row_block_narrow). */
+  const val ROW_NARROW_DP = 34
+  /**
+   * Largeur en dessous de laquelle la Journée passe en format étroit, en dp : 2 cases (≈ 110 dp) et
+   * 3 cases sur un petit écran ; à partir de 4 cases, format large (heure à gauche du titre).
+   */
+  const val NARROW_BELOW_DP = 200
   /** Place prise par le cadre et l'en-tête de la Journée, en dp. */
   const val DAY_CHROME_DP = 46
   /** Place prise par le cadre et le titre de la Semaine, et hauteur minimale d'un jour, en dp. */
@@ -54,7 +61,7 @@ object WidgetPlan {
    * premier bloc à venir (après les blocs en cours ; aucune sans bloc à heure fixe), et « +N autres » à la
    * place de ce qui ne tient pas. Rien à faire : une seule ligne Empty.
    */
-  fun dayRows(day: WDay, now: String, heightDp: Int): List<DayRow> {
+  fun dayRows(day: WDay, now: String, heightDp: Int, narrow: Boolean = false): List<DayRow> {
     val rest = remaining(day, now)
     if (rest.isEmpty()) return listOf(DayRow.Empty)
     val items = mutableListOf<DayRow>()
@@ -69,21 +76,34 @@ object WidgetPlan {
     if (!nowPlaced) items.add(DayRow.Now)
     // Pas de ligne « maintenant » s'il n'y a que des blocs sans heure.
     if (rest.all { it.untimed }) items.remove(DayRow.Now)
-    return fit(items, heightDp - DAY_CHROME_DP)
+    val avail = heightDp - DAY_CHROME_DP
+    val blockDp = if (narrow) ROW_NARROW_DP else ROW_DP
+    val out = fit(items, avail, blockDp)
+    // Très peu de place (étroit en 2 × 2) : mieux vaut le prochain bloc que la ligne « maintenant ».
+    if (out.none { it is DayRow.Block } && items.contains(DayRow.Now)) return fit(items.filter { it != DayRow.Now }, avail, blockDp)
+    return out
   }
 
-  private fun height(r: DayRow) = if (r is DayRow.Now) NOW_DP else ROW_DP
+  /** Hauteur d'une ligne : `blockDp` pour un bloc, NOW_DP pour « maintenant », ROW_DP pour un message. */
+  private fun height(r: DayRow, blockDp: Int) = when (r) {
+    is DayRow.Block -> blockDp
+    is DayRow.Now -> NOW_DP
+    else -> ROW_DP
+  }
 
-  /** Garde ce qui tient dans `avail` dp ; s'il en manque, la dernière ligne devient « +N autres ». */
-  fun fit(items: List<DayRow>, avail: Int): List<DayRow> {
-    val total = items.sumOf { height(it) }
+  /**
+   * Garde ce qui tient dans `avail` dp (un bloc mesure `blockDp`) ; s'il en manque, la dernière ligne
+   * devient « +N autres » (une ligne de message, ROW_DP).
+   */
+  fun fit(items: List<DayRow>, avail: Int, blockDp: Int = ROW_DP): List<DayRow> {
+    val total = items.sumOf { height(it, blockDp) }
     if (total <= avail) return items
     val out = mutableListOf<DayRow>()
     var used = 0
     for (r in items) {
-      if (used + height(r) + ROW_DP > avail) break
+      if (used + height(r, blockDp) + ROW_DP > avail) break
       out.add(r)
-      used += height(r)
+      used += height(r, blockDp)
     }
     while (out.isNotEmpty() && out.last() is DayRow.Now) out.removeAt(out.size - 1)
     val shown = out.count { it is DayRow.Block }
@@ -91,6 +111,25 @@ object WidgetPlan {
     if (hidden > 0) out.add(DayRow.More(hidden))
     return out
   }
+
+  /** Format étroit pour une largeur de `widthDp` (0 : inconnue, format large comme avant la 1.7.1). */
+  fun isNarrow(widthDp: Int): Boolean = widthDp in 1 until NARROW_BELOW_DP
+
+  /** Titre de l'en-tête : « Aujourd’hui · Mar 8 » ; en étroit, « Mar 8 » seul (place du Volt et du « + »). */
+  fun dayTitle(label: String, narrow: Boolean): String = if (narrow) label else "Aujourd’hui · $label"
+
+  /**
+   * Heure d'un bloc. Large : « 09:00 » (« — » sans heure). Étroit (heure au-dessus du titre) : « 09:00 »,
+   * « 09:00 – 10:30 » pour le bloc en cours (on voit quand il finit), « Dans la journée » sans heure.
+   */
+  fun timeLabel(b: WBlock, current: Boolean, narrow: Boolean): String = when {
+    b.untimed -> if (narrow) "Dans la journée" else "—"
+    narrow && current -> "${b.start} – ${endOf(b)}"
+    else -> b.start
+  }
+
+  /** « +1 autre », « +3 autres ». */
+  fun moreLabel(hidden: Int): String = if (hidden == 1) "+1 autre" else "+$hidden autres"
 
   /**
    * Prochain moment où la Journée change (début ou fin d'un bloc à heure fixe pas fait), après `now` ;

@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- « Aube · Journée » en format étroit (2 cases de large, version 1.7.1) : en-tête (date, batterie de Volt sans %,
+     « + » pour la note), puis les blocs restants, heure au-dessus du titre (aube_widget_row_block_narrow). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/aube_widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/aube_widget_bg"
+  android:orientation="vertical"
+  android:paddingLeft="12dp"
+  android:paddingTop="8dp"
+  android:paddingRight="8dp"
+  android:paddingBottom="8dp">
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="26dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <TextView
+      android:id="@+id/aube_widget_title"
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:ellipsize="end"
+      android:fontFamily="@font/aube_widget_grotesk_bold"
+      android:singleLine="true"
+      android:text="Aujourd’hui"
+      android:textColor="@color/aube_widget_accent"
+      android:textSize="13sp" />
+
+    <!-- Mini Volt : batterie seule (le % ne tient pas en 2 cases), même charge que dans l'appli. -->
+    <LinearLayout
+      android:id="@+id/aube_widget_volt"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginLeft="4dp"
+      android:layout_marginRight="5dp"
+      android:gravity="center_vertical"
+      android:orientation="horizontal">
+
+      <FrameLayout
+        android:layout_width="28dp"
+        android:layout_height="14dp"
+        android:background="@drawable/aube_widget_volt_frame"
+        android:padding="2.5dp">
+
+        <ProgressBar
+          android:id="@+id/aube_widget_volt_bar"
+          style="?android:attr/progressBarStyleHorizontal"
+          android:layout_width="match_parent"
+          android:layout_height="match_parent"
+          android:indeterminate="false"
+          android:max="100"
+          android:progress="0"
+          android:progressDrawable="@drawable/aube_widget_volt_progress" />
+      </FrameLayout>
+
+      <ImageView
+        android:layout_width="2.5dp"
+        android:layout_height="6dp"
+        android:layout_marginLeft="1dp"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/aube_widget_volt_nub" />
+
+    </LinearLayout>
+
+    <TextView
+      android:id="@+id/aube_widget_note_btn"
+      android:layout_width="26dp"
+      android:layout_height="26dp"
+      android:background="@drawable/aube_widget_btn"
+      android:contentDescription="Nouvelle note rapide"
+      android:fontFamily="@font/aube_widget_grotesk_bold"
+      android:gravity="center"
+      android:includeFontPadding="false"
+      android:singleLine="true"
+      android:text="+"
+      android:textColor="@color/aube_widget_on_accent"
+      android:textSize="16sp" />
+  </LinearLayout>
+
+  <LinearLayout
+    android:id="@+id/aube_widget_list"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_marginTop="4dp"
+    android:layout_weight="1"
+    android:orientation="vertical" />
+</LinearLayout>

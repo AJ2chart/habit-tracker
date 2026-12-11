@@ -21,10 +21,10 @@ abstract class AubeWidgetProvider : AppWidgetProvider() {
   }
 }
 
-/** « Aube · Journée » (4×2). */
+/** « Aube · Journée » (4×2, ou 2 cases de large en format étroit). */
 class DayWidgetProvider : AubeWidgetProvider()
 
-/** « Aube · Semaine » (4×3). */
+/** « Aube · Semaine » (4×3, jamais moins de 4 cases de large). */
 class WeekWidgetProvider : AubeWidgetProvider()
 
 /** « Aube · + Note » (1×1). */
