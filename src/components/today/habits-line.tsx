@@ -92,13 +92,13 @@ export function HabitsLine({
 }
 
 const styles = StyleSheet.create({
-  line: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 40 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44 },
   flex: { flex: 1 },
-  head: { minHeight: 40, justifyContent: 'center' },
+  head: { minHeight: 44, justifyContent: 'center' },
   headText: { fontSize: 13, fontWeight: '600' },
   count: { fontFamily: Display.bold, fontSize: 15, fontVariant: ['tabular-nums'] },
   items: { alignItems: 'center', gap: Spacing.three },
-  item: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 40 },
+  item: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44 },
   mark: { fontSize: 13, fontWeight: '700' },
   name: { fontSize: 14, maxWidth: 160 },
   menu: { alignItems: 'center', paddingBottom: Spacing.one, flexWrap: 'wrap' },
