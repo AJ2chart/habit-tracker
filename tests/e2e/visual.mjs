@@ -224,19 +224,18 @@ async function openCheckInEdit(page) {
   }
 }
 
-/** Glisse une ligne du planning vers la gauche à la souris, comme un doigt, pour révéler les boutons de retrait. */
-async function swipeLeft(page, row) {
+/**
+ * Appui long sur une ligne du planning (lot 7, à la place du glisser) : la ligne est soulevée et ses actions
+ * (Planifier, Juste aujourd'hui, Ne plus répéter, Retirer, Annuler) apparaissent dessous.
+ */
+async function longPress(page, row) {
   await row.first().scrollIntoViewIfNeeded();
   const box = await row.first().boundingBox();
-  const y = box.y + box.height / 2;
-  await page.mouse.move(box.x + box.width - 10, y);
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
   await page.mouse.down();
-  for (let i = 1; i <= 14; i++) {
-    await page.mouse.move(box.x + box.width - 10 - i * 20, y);
-    await page.waitForTimeout(30);
-  }
-  await page.mouse.up();
   await page.waitForTimeout(900);
+  await page.mouse.up();
+  await page.waitForTimeout(600);
 }
 
 // ——— Passage visuel : toutes les combinaisons ———
@@ -762,7 +761,7 @@ async function timedPass(browser, slow) {
     if ((await good.first().inputValue()) !== 'Revue tapée vite') report(where.current, 'revue perdue', 'le texte tapé juste avant de changer d’onglet a disparu');
   } else report(where.current, 'champ introuvable', 'champ « Qu’est-ce qui a bien marché ? » absent de Semaine');
 
-  // e) Nouveau bloc, Volt, glisser pour retirer, répétition (base vide, routine du matin désactivée).
+  // e) Nouveau bloc, Volt, appui long pour retirer, répétition (base vide, routine du matin désactivée).
   where.current = `interactions ${tag} · nouveau bloc et Volt`;
   await page.getByRole('link', { name: /Aujourd.hui/ }).first().click();
   await page.waitForTimeout(800);
@@ -829,10 +828,16 @@ async function timedPass(browser, slow) {
   await charge(50, 'Volt après « Fait »');
   if (!(await page.getByRole('checkbox', { name: 'Marquer Rdv éclair comme fait', checked: true }).count())) report(where.current, 'bloc non coché', '« Fait » de Volt n’a pas coché « Rdv éclair » dans la frise');
 
-  // Glisser vers la gauche : bloc ponctuel retiré ; relâcher ne doit pas ouvrir la fiche.
-  where.current = `interactions ${tag} · glisser pour retirer`;
-  await swipeLeft(page, task);
-  if (await page.getByLabel('Fermer').count()) report(where.current, 'fiche ouverte au glisser', 'relâcher à la fin du glisser a ouvert la fiche du bloc');
+  // Appui long (lot 7, plus de glisser) : bloc ponctuel retiré ; relâcher ne doit pas ouvrir la fiche.
+  where.current = `interactions ${tag} · appui long pour retirer`;
+  await longPress(page, task);
+  if (await page.getByLabel('Fermer').count()) report(where.current, 'fiche ouverte à l’appui long', 'relâcher à la fin de l’appui long a ouvert la fiche du bloc');
+  // « Annuler » referme le menu sans rien retirer.
+  await page.getByRole('button', { name: 'Annuler : Tâche éclair' }).click();
+  await page.waitForTimeout(500);
+  if (await page.getByRole('button', { name: 'Retirer : Tâche éclair' }).count()) report(where.current, 'menu resté ouvert', '« Annuler » ne referme pas le menu de l’appui long');
+  if (!(await task.count())) report(where.current, 'bloc retiré par Annuler', '« Annuler » a retiré « Tâche éclair »');
+  await longPress(page, task);
   await page.getByRole('button', { name: 'Retirer : Tâche éclair' }).click();
   await page.waitForTimeout(1000);
   if (await task.count()) report(where.current, 'bloc non retiré', '« Tâche éclair » encore là après « Retirer »');
@@ -856,11 +861,13 @@ async function timedPass(browser, slow) {
   await expectText('1/1', 'compteur des habitudes cochées');
 
   // Bloc répété : « Juste aujourd'hui », puis le lendemain « Ne plus répéter ».
-  await swipeLeft(page, rdv);
-  // Boutons du glisser : jaune (accent), plus d'orange.
+  await longPress(page, rdv);
+  if (await page.getByLabel('Fermer').count()) report(where.current, 'fiche ouverte à l’appui long', 'relâcher à la fin de l’appui long a ouvert la fiche du bloc répété');
+  await check(page, `${where.current} · menu d’un bloc répété`);
+  // Boutons de l'appui long : jaune (accent), plus d'orange.
   for (const [name, prop] of [['Juste aujourd’hui : Rdv éclair', 'backgroundColor'], ['Ne plus répéter : Rdv éclair', 'borderTopColor']]) {
     const color = await page.getByRole('button', { name }).evaluate((e, p) => getComputedStyle(e)[p], prop);
-    if (color !== 'rgb(255, 210, 63)') report(where.current, 'couleur du glisser', `« ${name} » : ${color} au lieu du jaune de l’appli`);
+    if (color !== 'rgb(255, 210, 63)') report(where.current, 'couleur de l’appui long', `« ${name} » : ${color} au lieu du jaune de l’appli`);
   }
   await page.getByRole('button', { name: 'Juste aujourd’hui : Rdv éclair' }).click();
   await page.waitForTimeout(1000);
@@ -885,7 +892,7 @@ async function timedPass(browser, slow) {
     if (await page.getByText(/Juste ce jour-là/).count()) report(where.current, 'occurrence', '« cette occurrence » a changé aussi le jour suivant');
     await page.getByRole('button', { name: 'Jour précédent' }).click();
     await page.waitForTimeout(1200);
-    await swipeLeft(page, rdv);
+    await longPress(page, rdv);
     await page.getByRole('button', { name: 'Ne plus répéter : Rdv éclair' }).click();
     await page.waitForTimeout(1000);
     if (await rdv.count()) report(where.current, 'bloc non retiré', '« Rdv éclair » encore là après « Ne plus répéter »');
@@ -898,14 +905,17 @@ async function timedPass(browser, slow) {
 
   // e2) Sans horaire (lot 7) : tâches ajoutées par « + Ajouter », en tête de la frise ; appui long « Planifier », dupliquer.
   where.current = `interactions ${tag} · sans horaire et planifier`;
-  for (const n of [1, 2]) {
-    await page.getByRole('button', { name: 'Ajouter un bloc' }).click();
+  /** Ajoute une tâche sans heure par « + Ajouter » (le champ d'ajout rapide a disparu au lot 7). */
+  const addUntimed = async (title) => {
+    await page.getByRole('button', { name: 'Ajouter un bloc', exact: true }).click();
     await blockName.waitFor({ timeout: 30_000 });
-    await blockName.fill(`Tâche rapide ${n}`);
+    await blockName.fill(title);
     await page.getByRole('switch', { name: 'Toute la journée' }).click();
     await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-    await page.waitForTimeout(1200);
-  }
+    await blockName.waitFor({ state: 'detached', timeout: 30_000 });
+    await page.getByRole('button', { name: `${title}, sans horaire. Ouvrir` }).first().waitFor({ timeout: 30_000 });
+  };
+  for (const n of [1, 2]) await addUntimed(`Tâche rapide ${n}`);
   for (const n of [1, 2])
     if (!(await page.getByRole('button', { name: `Tâche rapide ${n}, sans horaire. Ouvrir` }).count())) report(where.current, 'tâche absente', `« Tâche rapide ${n} » absente de « Sans horaire »`);
   if (!(await page.getByLabel('Sans horaire, 2 à faire', { exact: true }).count())) report(where.current, 'compteur sans horaire', '« SANS HORAIRE · 2 » absent de la frise');
@@ -925,7 +935,7 @@ async function timedPass(browser, slow) {
   await page.mouse.up();
   await page.waitForTimeout(600);
   if (await blockName.count()) report(where.current, 'éditeur ouvert au relâcher', 'l’appui long a aussi ouvert l’éditeur');
-  const plan = page.getByRole('button', { name: 'Planifier', exact: true });
+  const plan = page.getByRole('button', { name: 'Planifier : Tâche rapide 1', exact: true });
   if (!(await plan.count())) report(where.current, 'menu absent', '« Planifier » absent après un appui long');
   else {
     await check(page, `${where.current} · menu appui long`);
@@ -947,12 +957,7 @@ async function timedPass(browser, slow) {
   await page.waitForTimeout(800);
   if ((await page.getByRole('button', { name: 'Tâche rapide 2, sans horaire. Ouvrir' }).count()) !== 2) report(where.current, 'copie absente', '« Dupliquer » n’a pas créé de copie');
   // Assez de tâches pour que la frise du soir soit sous l'écran (défilement automatique vérifié en f).
-  await quick.click();
-  for (let n = 3; n <= 14; n++) {
-    await quick.fill(`Tâche rapide ${n}`);
-    await quick.press('Enter');
-    await page.waitForTimeout(slow ? 900 : 400);
-  }
+  for (let n = 3; n <= 14; n++) await addUntimed(`Tâche rapide ${n}`);
 
   // f) À 21:30, journal pas écrit : Volt passe sur « Journal du soir » ; « Écrire maintenant » déplie le journal.
   where.current = `interactions ${tag} · journal du soir à 21:30`;

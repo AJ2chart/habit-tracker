@@ -12,7 +12,7 @@ import { NotesPreview, NotesSheet } from '@/components/today/notes-card';
 import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
 import { SleepCard } from '@/components/today/sleep-card';
 import { Timeline, type FixedRow, type RemoveMode } from '@/components/today/timeline';
-import { TodoCard } from '@/components/today/todo-card';
+import { HabitsLine } from '@/components/today/habits-line';
 import { VoltCard } from '@/components/today/volt-card';
 import { Button, Card, IconButton, Muted, Screen, TextButton, type ScreenScroll } from '@/components/ui';
 import { Display, EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
@@ -613,7 +613,7 @@ export default function TodayScreen() {
               <Text style={[styles.priorityTime, { color: c.textSecondary }]}>{pinnedSlot.done ? 'Fait ✓' : pinnedSlot.untimed ? 'à faire' : pinnedSlot.start}</Text>
             </Pressable>
           ) : null}
-          <TodoCard items={todo} onToggleHabit={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlanHabit={planHabit} summary={todoHead} onManageHabits={() => setManaging(true)} />
+          <HabitsLine items={todo} onToggleHabit={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlanHabit={planHabit} summary={todoHead} onManageHabits={() => setManaging(true)} />
           {flow.length || untimed.length ? (
             <View onLayout={(e) => (flowY.current = e.nativeEvent.layout.y)}>
               <Timeline

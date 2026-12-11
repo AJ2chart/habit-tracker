@@ -1,12 +1,8 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import Swipeable, {
-  type SwipeableMethods,
-} from "react-native-gesture-handler/ReanimatedSwipeable";
 
 import { Display, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
-import { Button, Row } from "@/components/ui";
 import { blockDetail, carriedLabel, categoryOf, nowIndex, slotNote, type Data, type FlowItem, type Slot } from "@/logic";
 
 /** Ce qu'on fait d'un bloc retiré : seulement ce jour-là, ou toute la répétition à partir de ce jour. */
@@ -29,42 +25,37 @@ export function Star({ on }: { on: boolean }) {
 export const prioLabel = (on: boolean) => (on ? ", priorité du jour" : "");
 
 /**
- * Ligne qu'on glisse vers la gauche pour la retirer : « Juste aujourd'hui » ou « Ne plus répéter »
- * pour un bloc répété, « Retirer » pour un bloc ponctuel.
+ * Ligne de la frise avec ses actions à l'appui long (lot 7, à la place du glisser) : la ligne est « soulevée »
+ * (contour jaune, légère ombre) et ses actions s'affichent dessous : « Planifier » pour un bloc sans heure,
+ * « Juste aujourd'hui » et « Ne plus répéter » pour un bloc répété, « Retirer » pour un bloc ponctuel, « Annuler ».
  */
-export function SwipeToRemove({
+export function LongPressRow({
   slot,
+  open,
+  onClose,
   onRemove,
+  onPlan,
   children,
 }: {
   slot: Slot;
+  /** Menu ouvert sur cette ligne */
+  open: boolean;
+  onClose: () => void;
   onRemove: RowActions["onRemove"];
-  /** `guard` protège les touchers de la ligne : ignorés juste après un glisser, ou referment la ligne ouverte */
-  children: (guard: (fn: () => void) => () => void) => ReactNode;
+  /** Bloc sans heure : « Planifier » (lui donner une heure) */
+  onPlan?: (s: Slot) => void;
+  children: ReactNode;
 }) {
   const c = useTheme();
-  const ref = useRef<SwipeableMethods>(null);
-  // Les boutons ne sont posés qu'au glisser : la ligne reste transparente sur le fond dégradé.
-  const [revealed, setRevealed] = useState(false);
-  // Relâcher le doigt (ou la souris) à la fin d'un glisser ne doit pas compter comme un toucher sur la ligne.
-  const dragAt = useRef(0);
-  const dragged = () => {
-    dragAt.current = Date.now();
-  };
-  const guard = (fn: () => void) => () => {
-    if (Date.now() - dragAt.current < 400) return;
-    if (revealed) return ref.current?.close();
+  const act = (fn: () => void) => () => {
+    onClose();
     fn();
   };
-  const act = (mode: RemoveMode) => {
-    ref.current?.close();
-    onRemove(slot, mode);
-  };
   /** `filled` : bouton jaune plein ; sinon contour jaune (« Ne plus répéter », l'action la plus forte, se distingue). */
-  const action = (label: string, mode: RemoveMode, filled: boolean) => (
+  const action = (label: string, onPress: () => void, filled: boolean) => (
     <Pressable
-      key={mode}
-      onPress={() => act(mode)}
+      key={label}
+      onPress={act(onPress)}
       accessibilityRole="button"
       accessibilityLabel={`${label} : ${slot.title}`}
       style={({ pressed }) => [
@@ -77,45 +68,35 @@ export function SwipeToRemove({
     </Pressable>
   );
   return (
-    <Swipeable
-      ref={ref}
-      friction={1.5}
-      rightThreshold={40}
-      overshootRight={false}
-      onSwipeableOpenStartDrag={() => {
-        dragged();
-        setRevealed(true);
-      }}
-      onSwipeableCloseStartDrag={dragged}
-      onSwipeableWillOpen={dragged}
-      onSwipeableWillClose={dragged}
-      onSwipeableClose={() => setRevealed(false)}
-      renderRightActions={() => (
-        <View
-          style={[styles.actions, !revealed && styles.hidden]}
-          aria-hidden={!revealed}
-        >
-          {slot.ruleId
-            ? [
-                action("Juste aujourd’hui", "today", true),
-                action("Ne plus répéter", "stop", false),
-              ]
-            : action("Retirer", "today", true)}
-        </View>
-      )}
-    >
-      {/* Ligne glissée : contour jaune et légère ombre, comme soulevée (bordure transparente sinon : rien ne bouge). */}
+    <View>
+      {/* Ligne soulevée : contour jaune et légère ombre (bordure transparente sinon : rien ne bouge). */}
       <View
         style={[
           styles.lift,
-          revealed
+          open
             ? { borderColor: c.accent, backgroundColor: c.backgroundElement, boxShadow: `0 4px 14px rgba(0,0,0,0.45), 0 0 8px ${c.accent}55` }
             : { borderColor: "transparent" },
         ]}
       >
-        {children(guard)}
+        {children}
       </View>
-    </Swipeable>
+      {open ? (
+        <View style={styles.actions}>
+          {onPlan ? action("Planifier", () => onPlan(slot), true) : null}
+          {slot.ruleId
+            ? [action("Juste aujourd’hui", () => onRemove(slot, "today"), !onPlan), action("Ne plus répéter", () => onRemove(slot, "stop"), false)]
+            : action("Retirer", () => onRemove(slot, "today"), !onPlan)}
+          <Pressable
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel={`Annuler : ${slot.title}`}
+            style={({ pressed }) => [styles.action, styles.cancel, { borderColor: c.line }, pressed && { opacity: 0.7 }]}
+          >
+            <Text style={[styles.actionText, { color: c.textSecondary }]}>Annuler</Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -203,6 +184,8 @@ export function Timeline({
   onNowLayout?: (y: number) => void;
 }) {
   const c = useTheme();
+  /** Ligne dont le menu d'appui long est ouvert (une seule à la fois, sans horaire comprise) */
+  const [menu, setMenu] = useState<string | null>(null);
   const nowAt = now ? nowIndex(items, now) : -1;
   const nowLine = (
     <View key="now" style={styles.nowRow} onLayout={onNowLayout ? (e) => onNowLayout(e.nativeEvent.layout.y) : undefined} accessibilityLabel={`Maintenant, ${now}`}>
@@ -233,7 +216,7 @@ export function Timeline({
 
   return (
     <View>
-      {untimed.length ? <UntimedSection slots={untimed} onPlan={onPlan} {...a} /> : null}
+      {untimed.length ? <UntimedSection slots={untimed} onPlan={onPlan} menu={menu} setMenu={setMenu} {...a} /> : null}
       {items.map((item, i) => {
         const row = renderItem(item, i);
         return i === nowAt ? [nowLine, row] : row;
@@ -278,29 +261,27 @@ export function Timeline({
         const current = s.id === currentId;
         const detail = detailOf(a.data, s);
         return (
-          <SwipeToRemove key={s.id} slot={s} onRemove={a.onRemove}>
-            {(guard) => (
-              <View style={styles.row}>
-                {timeText(s.start, s.done, current)}
-                {rail(i, s.done, current, guard(() => a.onToggle(s)), `Marquer ${s.title} comme fait`, s.done)}
-                <Pressable style={styles.main} onPress={guard(() => a.onOpen(s))} accessibilityRole="button" accessibilityLabel={`${s.title}, ${s.start} à ${s.end}${prioLabel(s.id === a.priorityId)}. Ouvrir`}>
-                  <View style={styles.titleRow}>
-                    <CategoryDot data={a.data} slot={s} />
-                    <Text numberOfLines={2} style={[styles.title, styles.flex, { color: s.done ? c.textSecondary : c.text }]}>
-                      <Star on={s.id === a.priorityId} />
-                      {s.title}
-                    </Text>
-                    {s.habitId ? <HabitBadge /> : null}
-                  </View>
-                  {detail ? (
-                    <Text numberOfLines={1} style={[styles.detail, { color: current ? c.accent : c.textSecondary }]}>
-                      {detail}
-                    </Text>
-                  ) : null}
-                </Pressable>
-              </View>
-            )}
-          </SwipeToRemove>
+          <LongPressRow key={s.id} slot={s} open={menu === s.id} onClose={() => setMenu(null)} onRemove={a.onRemove}>
+            <View style={styles.row}>
+              {timeText(s.start, s.done, current)}
+              {rail(i, s.done, current, () => a.onToggle(s), `Marquer ${s.title} comme fait`, s.done)}
+              <Pressable style={styles.main} onPress={() => a.onOpen(s)} onLongPress={() => setMenu(s.id)} accessibilityHint="Appui long : retirer" accessibilityRole="button" accessibilityLabel={`${s.title}, ${s.start} à ${s.end}${prioLabel(s.id === a.priorityId)}. Ouvrir`}>
+                <View style={styles.titleRow}>
+                  <CategoryDot data={a.data} slot={s} />
+                  <Text numberOfLines={2} style={[styles.title, styles.flex, { color: s.done ? c.textSecondary : c.text }]}>
+                    <Star on={s.id === a.priorityId} />
+                    {s.title}
+                  </Text>
+                  {s.habitId ? <HabitBadge /> : null}
+                </View>
+                {detail ? (
+                  <Text numberOfLines={1} style={[styles.detail, { color: current ? c.accent : c.textSecondary }]}>
+                    {detail}
+                  </Text>
+                ) : null}
+              </Pressable>
+            </View>
+          </LongPressRow>
         );
   }
 }
@@ -320,10 +301,14 @@ function Check({ on }: { on: boolean }) {
  * ce qui reste à faire d'abord. Case carrée à cocher, toucher le titre ouvre le bloc, appui long → « Planifier »
  * (le bloc reçoit une heure et descend dans la frise : pas de doublon), glisser vers la gauche pour retirer.
  */
-function UntimedSection({ slots, onPlan, ...a }: RowActions & { slots: Slot[]; onPlan?: (s: Slot) => void }) {
+function UntimedSection({
+  slots,
+  onPlan,
+  menu,
+  setMenu,
+  ...a
+}: RowActions & { slots: Slot[]; onPlan?: (s: Slot) => void; menu: string | null; setMenu: (id: string | null) => void }) {
   const c = useTheme();
-  /** Ligne dont le menu d'appui long est ouvert */
-  const [menu, setMenu] = useState<string | null>(null);
   const sorted = [...slots.filter((s) => !s.done), ...slots.filter((s) => s.done)];
   const left = slots.filter((s) => !s.done).length;
   return (
@@ -336,57 +321,41 @@ function UntimedSection({ slots, onPlan, ...a }: RowActions & { slots: Slot[]; o
         const detail = [carriedLabel(s.carried), detailOf(a.data, s)].filter(Boolean).join(" · ");
         return (
           <View key={s.id}>
-            <SwipeToRemove slot={s} onRemove={a.onRemove}>
-              {(guard) => (
-                <View style={styles.untimedRow}>
-                  <View style={styles.time} />
-                  <Pressable
-                    onPress={guard(() => a.onToggle(s))}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: s.done }}
-                    aria-checked={s.done}
-                    accessibilityLabel={`Marquer ${s.title} comme fait`}
-                    style={styles.checkHit}>
-                    <Check on={s.done} />
-                  </Pressable>
-                  <Pressable
-                    style={styles.main}
-                    onPress={guard(() => a.onOpen(s))}
-                    onLongPress={onPlan ? guard(() => setMenu(s.id)) : undefined}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${s.title}, sans horaire${prioLabel(prio)}. Ouvrir`}
-                    accessibilityHint={onPlan ? "Appui long : planifier à une heure" : undefined}>
-                    <View style={styles.titleRow}>
-                      <CategoryDot data={a.data} slot={s} />
-                      <Text numberOfLines={2} style={[styles.title, styles.flex, { color: s.done ? c.textSecondary : c.text, textDecorationLine: s.done ? "line-through" : "none" }]}>
-                        <Star on={prio} />
-                        {s.title}
-                      </Text>
-                      {s.habitId ? <HabitBadge /> : null}
-                    </View>
-                    {detail ? (
-                      <Text numberOfLines={1} style={[styles.detail, { color: c.textSecondary }]}>
-                        {detail}
-                      </Text>
-                    ) : null}
-                  </Pressable>
-                </View>
-              )}
-            </SwipeToRemove>
-            {menu === s.id && onPlan ? (
-              <Row style={styles.menu}>
-                <Button
-                  label="Planifier"
-                  variant="small"
-                  onPress={() => {
-                    setMenu(null);
-                    onPlan(s);
-                  }}
-                />
-                <Button label="Annuler" variant="small" onPress={() => setMenu(null)} />
-                <Text style={[styles.menuHint, { color: c.textSecondary }]} numberOfLines={1}>{`« ${s.title} » à une heure`}</Text>
-              </Row>
-            ) : null}
+            <LongPressRow slot={s} open={menu === s.id} onClose={() => setMenu(null)} onRemove={a.onRemove} onPlan={onPlan}>
+              <View style={styles.untimedRow}>
+                <View style={styles.time} />
+                <Pressable
+                  onPress={() => a.onToggle(s)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: s.done }}
+                  aria-checked={s.done}
+                  accessibilityLabel={`Marquer ${s.title} comme fait`}
+                  style={styles.checkHit}>
+                  <Check on={s.done} />
+                </Pressable>
+                <Pressable
+                  style={styles.main}
+                  onPress={() => a.onOpen(s)}
+                  onLongPress={() => setMenu(s.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${s.title}, sans horaire${prioLabel(prio)}. Ouvrir`}
+                  accessibilityHint="Appui long : planifier à une heure ou retirer">
+                  <View style={styles.titleRow}>
+                    <CategoryDot data={a.data} slot={s} />
+                    <Text numberOfLines={2} style={[styles.title, styles.flex, { color: s.done ? c.textSecondary : c.text, textDecorationLine: s.done ? "line-through" : "none" }]}>
+                      <Star on={prio} />
+                      {s.title}
+                    </Text>
+                    {s.habitId ? <HabitBadge /> : null}
+                  </View>
+                  {detail ? (
+                    <Text numberOfLines={1} style={[styles.detail, { color: c.textSecondary }]}>
+                      {detail}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              </View>
+            </LongPressRow>
           </View>
         );
       })}
@@ -400,8 +369,6 @@ const styles = StyleSheet.create({
   section: { marginLeft: 46, fontSize: 11, fontWeight: "700", letterSpacing: 1.2, marginBottom: 2 },
   sectionLine: { height: StyleSheet.hairlineWidth, marginLeft: 46, marginTop: Spacing.one },
   untimedRow: { flexDirection: "row", alignItems: "stretch", minHeight: 52 },
-  menu: { alignItems: "center", paddingLeft: 90, paddingBottom: Spacing.two, flexWrap: "wrap" },
-  menuHint: { flexShrink: 1, fontSize: 12 },
   row: { flexDirection: "row", alignItems: "stretch", minHeight: 60 },
   time: {
     width: 46,
@@ -448,11 +415,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   checkMark: { fontSize: 14, fontWeight: "700" },
-  actions: { flexDirection: "row", gap: 4, paddingLeft: 6 },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingLeft: 90, paddingTop: 6, paddingBottom: Spacing.two },
+  cancel: { borderWidth: 1 },
   lift: { borderWidth: 1, borderRadius: 12 },
-  hidden: { opacity: 0, pointerEvents: "none" },
   action: {
-    width: 104,
+    minHeight: 40,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
