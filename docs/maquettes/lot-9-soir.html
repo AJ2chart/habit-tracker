@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lot 9 — Journal du soir sobre (maquette)</title>
+<style>
+:root { --bg-neutral:#f2f2f0; --surface-2:#ffffff; --border:rgba(0,0,0,.1); --border-strong:rgba(0,0,0,.2); --text-primary:#1a1a1a; --text-secondary:#5e5e5e; --text-muted:#878787; --text-accent:#0c447c; --bg-accent:#e6f1fb; --radius:8px; }
+body { margin:0; padding:16px; font-family: system-ui, sans-serif; background:var(--bg-neutral); }
+button { font: inherit; background: var(--surface-2); color: var(--text-secondary); border: 0; cursor: pointer; }
+.mood { display:grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap:6px; margin-bottom:18px; }
+.mood > button { display:flex; flex-direction:column; align-items:center; gap:8px; padding:10px 2px; border-radius:12px; font-size:12px; border:0.5px solid var(--border); }
+.mood > button.on { background:var(--bg-accent); color:var(--text-accent); font-weight:500; border-color:transparent; }
+.dot { width:12px; height:12px; border-radius:50%; display:block; }
+</style>
+</head>
+<body>
+<p style="font-size:13px;color:var(--text-secondary);margin:0 0 12px">Maquette de référence, lot 9. Journal du soir sobre : humeur en cinq choix colorés, bilan des tâches du planning (calculé), note repliée. Sans énergie ni priorité ni étiquettes.</p>
+<div style="background: var(--bg-neutral); border-radius: 12px; padding: 1rem; max-width: 380px;">
+  <div style="background: var(--surface-2); border-radius: 12px; padding: 1rem 1.25rem;">
+    <div style="font-size: 18px; font-weight: 500; color: var(--text-primary); margin-bottom: 16px;">Ce soir</div>
+    <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 8px;">Humeur</div>
+    <div class="mood" id="mood">
+      <button><span class="dot" style="background:#e24b4a"></span>Difficile</button>
+      <button><span class="dot" style="background:#d85a30"></span>Bof</button>
+      <button><span class="dot" style="background:#ba7517"></span>Correct</button>
+      <button><span class="dot" style="background:#97c459"></span>Bien</button>
+      <button><span class="dot" style="background:#1d9e75"></span>Super</button>
+    </div>
+    <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 8px;">Tâches du planning</div>
+    <div style="display: flex; align-items: baseline; justify-content: space-between; border: 0.5px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 18px;">
+      <span style="font-size: 15px; color: var(--text-primary);">3 faites sur 4</span>
+      <span style="font-size: 13px; color: var(--text-secondary);">calculé</span>
+    </div>
+    <div style="font-size: 14px; color: var(--text-accent); margin-bottom: 18px;">+ Une note</div>
+    <button style="width: 100%; height: 44px; border-radius: var(--radius); font-size: 15px; font-weight: 500; color: var(--text-primary); border: 0.5px solid var(--border-strong); background: var(--surface-2);">Enregistrer</button>
+  </div>
+</div>
+<script>
+(function () {
+  var buttons = document.querySelectorAll('#mood > button');
+  buttons.forEach(function (b) {
+    b.addEventListener('click', function () {
+      buttons.forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+    });
+  });
+  buttons[3].classList.add('on');
+})();
+</script>
+</body>
+</html>
