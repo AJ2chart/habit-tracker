@@ -172,9 +172,10 @@ const styles = StyleSheet.create({
   label: { fontSize: 13 },
   big: { fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
   times: { fontSize: 14, fontVariant: ['tabular-nums'] },
-  energy: { flexDirection: 'row', gap: 6 },
-  energyCard: { flex: 1, minWidth: 0, alignItems: 'center', gap: 6, paddingVertical: 10, paddingHorizontal: 2, borderWidth: 1, borderRadius: 12 },
-  energyText: { fontSize: 12 },
+  // 5 cartes sur une ligne : écart et marges réduits pour que « Moyenne » tienne sur un écran de 320 px.
+  energy: { flexDirection: 'row', gap: 4 },
+  energyCard: { flex: 1, minWidth: 0, alignItems: 'center', gap: 6, paddingVertical: 10, paddingHorizontal: 0, borderWidth: 1, borderRadius: 12 },
+  energyText: { fontSize: 11, letterSpacing: -0.4 },
   energyOn: { fontWeight: '600' },
   battery: { flexDirection: 'row', alignItems: 'center' },
   batteryBody: { width: 26, height: 14, borderWidth: 1.5, borderRadius: 4, padding: 1.5 },
