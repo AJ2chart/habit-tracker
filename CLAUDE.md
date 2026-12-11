@@ -22,7 +22,15 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
 - **Données très sensibles** (journal intime, humeur, sommeil) : elles restent chiffrées sur le téléphone. Ne jamais les envoyer vers un service extérieur, les écrire en clair (journaux, fichiers de debug) ni affaiblir le chiffrement sans en parler d'abord à l'utilisateur.
 - Base : ne jamais modifier un bloc de migration déjà publié (`src/db/schema.ts`) ; ajouter une nouvelle version.
 - Les données de test (`?seed=extreme`, `?seed=empty`) ne servent que sur la version web, jamais sur le téléphone.
-- Plan de dev : docs/plan.md, à cocher à la fin de chaque phase.
+- Plan de dev : docs/plan.md, à cocher à la fin de chaque lot (case cochée + date).
+
+## Processus de travail (validé par l'utilisateur le 11 déc. 2026)
+- **Rôles** : le Claude du chat cadre les lots avec l'utilisateur (objectif, critère de fin), sans écrire de code. Toi, Claude Code, tu développes un lot à la fois, une fois le lot validé.
+- **Une branche par lot**, supprimée après fusion. Pas de branche de sauvegarde, ni de branche créée à partir d'une autre branche.
+- **Rien sur `main` sans le « oui » de l'utilisateur.** Une fusion vaut validation.
+- **À la fin d'un lot** : cocher le lot dans `docs/plan.md` avec sa date, et ajouter une ligne dans `docs/decisions.md` pour chaque choix tranché par l'utilisateur.
+- **Avant de coder** : lire CLAUDE.md, `docs/decisions.md` et `docs/plan.md`, puis annoncer le temps estimé et les commandes prévues, en une fois.
+- **Un point flou** : poser la question avant de coder, au lieu de supposer.
 
 ## Règles Expo, clavier et Contrôle béton détaillées
 @AGENTS.md
