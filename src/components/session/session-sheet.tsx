@@ -75,6 +75,7 @@ export function SessionSheet({
   onStart,
   onEditExercises,
   onEditBlock,
+  onPlan,
 }: {
   slot: Slot | null;
   data: Data;
@@ -82,6 +83,8 @@ export function SessionSheet({
   onStart: () => void;
   onEditExercises: () => void;
   onEditBlock: () => void;
+  /** Séance sans heure (importée sans heure) : lui donner une heure, le même bloc descend dans la frise */
+  onPlan?: () => void;
 }) {
   const c = useTheme();
   const program = slot?.programId ? data.programs.find((p) => p.id === slot.programId) : undefined;
@@ -107,7 +110,10 @@ export function SessionSheet({
         <Text style={[styles.title, { color: c.text }]} numberOfLines={2} accessibilityRole="header">
           {slot.title}
         </Text>
-        <Text style={[styles.when, { color: c.textSecondary }]}>{`${formatDayShort(slot.date, true)} · ${slotTimeLabel(slot)}`}</Text>
+        <Row style={styles.whenRow}>
+          <Text style={[styles.when, { color: c.textSecondary }]}>{`${formatDayShort(slot.date, true)} · ${slotTimeLabel(slot)}`}</Text>
+          {slot.untimed && !slot.done && onPlan ? <Button label="Choisir l’heure" variant="small" onPress={onPlan} /> : null}
+        </Row>
         <Muted>{plan ? `Modèle : ${program.name} · programme ${plan.name}` : `Modèle : ${program.name}`}</Muted>
         {note ? (
           <Text style={[styles.blockNote, { color: c.text }]} numberOfLines={4}>
@@ -138,6 +144,7 @@ export function SessionSheet({
 }
 
 const styles = StyleSheet.create({
+  whenRow: { alignItems: 'center', flexWrap: 'wrap' },
   flex: { flex: 1 },
   head: { gap: 2 },
   title: { fontSize: 22, fontFamily: Display.semibold },

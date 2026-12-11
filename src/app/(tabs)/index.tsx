@@ -206,6 +206,10 @@ export default function TodayScreen() {
   const slots = sortSlots(data.slots[day] ?? []);
   const timed = slots.filter((s) => !s.untimed);
   const todo = todoItems(data, day);
+  /** Blocs sans heure : section « Sans horaire » en tête de la frise */
+  const untimed = todo.flatMap((i) => (i.kind === 'slot' ? [i.slot] : []));
+  /** Donner une heure à un bloc sans heure : le même bloc descend dans la frise (pas de second bloc). */
+  const planSlot = (s: Slot) => setEditor({ mode: 'edit', slot: s, timed: true });
   const todoHead = todoSummary(data, day, todo);
   const editingSlot = editor?.mode === 'edit' ? editor.slot : null;
   const sessionSlot = sessionId ? (slots.find((s) => s.id === sessionId) ?? null) : null;
@@ -339,7 +343,6 @@ export default function TodayScreen() {
     });
   };
 
-  const addTask = (title: string) => run(() => addSlot(db, { date: day, title, start: '', end: '', habitId: null, kind: 'tache', untimed: true }, data));
   const planHabit = (h: Habit) => setEditor({ mode: 'new', day, prefill: { title: h.name, habitId: h.id, repeat: 'daily' } });
 
   // ——— Cartes de saisie (check-in en haut, check-in et journal dépliés dans la frise) ———
@@ -610,24 +613,13 @@ export default function TodayScreen() {
               <Text style={[styles.priorityTime, { color: c.textSecondary }]}>{pinnedSlot.done ? 'Fait ✓' : pinnedSlot.untimed ? 'à faire' : pinnedSlot.start}</Text>
             </Pressable>
           ) : null}
-          <TodoCard
-            items={todo}
-            data={data}
-            priorityId={pinnedId}
-            onAdd={addTask}
-            onToggleSlot={(s) => run(() => setSlotDone(db, s, !s.done))}
-            onToggleHabit={(h, on) => run(() => setHabitChecked(db, day, h.id, on))}
-            onOpen={openSlot}
-            onRemove={remove}
-            onPlanSlot={(s) => setEditor({ mode: 'edit', slot: s, timed: true })}
-            onPlanHabit={planHabit}
-            summary={todoHead}
-            onManageHabits={() => setManaging(true)}
-          />
-          {flow.length ? (
+          <TodoCard items={todo} onToggleHabit={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlanHabit={planHabit} summary={todoHead} onManageHabits={() => setManaging(true)} />
+          {flow.length || untimed.length ? (
             <View onLayout={(e) => (flowY.current = e.nativeEvent.layout.y)}>
               <Timeline
                 items={flow}
+                untimed={untimed}
+                onPlan={planSlot}
                 currentId={current?.slot.id ?? null}
                 data={data}
                 checkIn={checkInRow}
@@ -642,7 +634,7 @@ export default function TodayScreen() {
               />
             </View>
           ) : null}
-          {!timed.length ? <Muted>{todo.length ? 'Rien à heure fixe.' : 'Rien de prévu. Ajoute un bloc, avec ou sans heure.'}</Muted> : null}
+          {!timed.length ? <Muted>{untimed.length ? 'Rien à heure fixe.' : 'Rien de prévu. Ajoute un bloc, avec ou sans heure.'}</Muted> : null}
         </View>
 
         {lastYear && (lastYear.text || lastYear.mood !== null) ? (
@@ -713,6 +705,12 @@ export default function TodayScreen() {
           setSessionId(null);
           // Laisse la fiche se fermer avant d'ouvrir l'éditeur (deux fenêtres à la suite).
           setTimeout(() => setEditor({ mode: 'edit', slot: s }), 350);
+        }}
+        onPlan={() => {
+          if (!sessionSlot) return;
+          const s = sessionSlot;
+          setSessionId(null);
+          setTimeout(() => planSlot(s), 350);
         }}
       />
       <ManageHabitsSheet

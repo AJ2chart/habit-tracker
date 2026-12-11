@@ -47,7 +47,7 @@ import {
   setWorkoutRpe,
   startWorkout,
 } from "../src/db/actions";
-import { INTERVAL_PRESETS, parseProgram, sessionsBetween, weeklyVolume, exerciseProgress } from "../src/logic";
+import { INTERVAL_PRESETS, dayFlow, parseProgram, sessionsBetween, todoItems, weeklyVolume, exerciseProgress } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -1345,6 +1345,37 @@ async function main() {
     await restoreDatabase(dst as never, JSON.parse(JSON.stringify(dump)));
     const back = await loadData(dst as never);
     assert.deepEqual([back.imports.length, back.workouts.length, back.programs[1].exercises[0].intervals?.groups[0].repeat], [1, 1, 8]);
+  });
+
+  // Lot 7 : une séance importée sans heure apparaissait deux fois (dans « À faire », puis dans la frise
+  // une fois recréée à la main avec une heure). « Planifier » lui donne une heure : le même bloc descend
+  // dans la frise, toujours relié à son modèle et à son programme.
+  await t("lot 7 : séance importée sans heure planifiée à une heure, affichée une seule fois", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const r = parseProgram(`{
+      "version": 1, "nom": "Prépa", "semaines": 1,
+      "modeles": [ { "id": "c", "nom": "Cardio", "exercices": [ { "nom": "Course", "mode": "duree", "series": 1, "duree": "30:00" } ] } ],
+      "seances": [ { "semaine": 1, "jour": "jeudi", "modele": "c" } ]
+    }`);
+    assert.ok(r.ok, JSON.stringify(r));
+    if (!r.ok) return;
+    const planId = await importPlan(db as never, r.program, "2026-12-07");
+    const day = "2026-12-10";
+    let data = await loadData(db as never);
+    const [s] = data.slots[day];
+    // Avant : dans « Sans horaire », pas dans la frise.
+    assert.deepEqual(todoItems(data, day).flatMap((i) => (i.kind === "slot" ? [i.slot.id] : [])), [s.id]);
+    assert.equal(dayFlow(data.slots[day], "07:00", day, day).filter((i) => i.kind === "slot").length, 0);
+    // « Planifier » : l'éditeur enregistre le même bloc avec une heure (comme saveBlock de l'écran Aujourd'hui).
+    await updateSlotBlock(db as never, s.id, { title: s.title, start: "18:00", end: "18:45", habitId: null, kind: "seance", untimed: false, reminderMin: 15, measureIds: [], programId: s.programId, categoryId: s.categoryId, date: day, note: "" });
+    data = await loadData(db as never);
+    assert.equal(data.slots[day].length, 1);
+    const [after] = data.slots[day];
+    assert.deepEqual([after.id, after.start, after.untimed, after.programId], [s.id, "18:00", false, s.programId]);
+    assert.equal(data.programs.find((p) => p.id === after.programId)?.planId, planId);
+    assert.equal(todoItems(data, day).filter((i) => i.kind === "slot").length, 0);
+    assert.deepEqual(dayFlow(data.slots[day], "07:00", day, day).flatMap((i) => (i.kind === "slot" ? [i.slot.id] : [])), [s.id]);
   });
 
   // Données de test de la version web (?seed=extreme) : une erreur SQL y bloquait tout le contrôle visuel

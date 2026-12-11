@@ -4,9 +4,10 @@ import Swipeable, {
   type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
 
-import { Display } from "@/constants/theme";
+import { Display, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
-import { blockDetail, categoryOf, nowIndex, slotNote, type Data, type FlowItem, type Slot } from "@/logic";
+import { Button, Row } from "@/components/ui";
+import { blockDetail, carriedLabel, categoryOf, nowIndex, slotNote, type Data, type FlowItem, type Slot } from "@/logic";
 
 /** Ce qu'on fait d'un bloc retiré : seulement ce jour-là, ou toute la répétition à partir de ce jour. */
 export type RemoveMode = "today" | "stop";
@@ -176,6 +177,8 @@ function Dot({ done, current }: { done: boolean; current: boolean }) {
  */
 export function Timeline({
   items,
+  untimed = [],
+  onPlan,
   currentId,
   checkIn,
   evening,
@@ -185,6 +188,10 @@ export function Timeline({
   ...a
 }: RowActions & {
   items: FlowItem[];
+  /** Blocs sans heure du jour (tâches, séances importées) : section « Sans horaire » en tête de la frise */
+  untimed?: Slot[];
+  /** Appui long sur un bloc sans heure → « Planifier » : lui donner une heure (le même bloc descend dans la frise) */
+  onPlan?: (s: Slot) => void;
   currentId: string | null;
   checkIn?: FixedRow;
   evening?: FixedRow;
@@ -226,6 +233,7 @@ export function Timeline({
 
   return (
     <View>
+      {untimed.length ? <UntimedSection slots={untimed} onPlan={onPlan} {...a} /> : null}
       {items.map((item, i) => {
         const row = renderItem(item, i);
         return i === nowAt ? [nowLine, row] : row;
@@ -297,7 +305,103 @@ export function Timeline({
   }
 }
 
+/** Case carrée d'un bloc sans heure, jaune une fois cochée. */
+function Check({ on }: { on: boolean }) {
+  const c = useTheme();
+  return (
+    <View style={[styles.check, { borderColor: on ? c.accent : c.faint, backgroundColor: on ? c.accent : "transparent" }]}>
+      {on ? <Text style={[styles.checkMark, { color: c.onAccent }]}>✓</Text> : null}
+    </View>
+  );
+}
+
+/**
+ * « Sans horaire », en tête de la frise : tâches et blocs sans heure (séance importée sans heure comprise),
+ * ce qui reste à faire d'abord. Case carrée à cocher, toucher le titre ouvre le bloc, appui long → « Planifier »
+ * (le bloc reçoit une heure et descend dans la frise : pas de doublon), glisser vers la gauche pour retirer.
+ */
+function UntimedSection({ slots, onPlan, ...a }: RowActions & { slots: Slot[]; onPlan?: (s: Slot) => void }) {
+  const c = useTheme();
+  /** Ligne dont le menu d'appui long est ouvert */
+  const [menu, setMenu] = useState<string | null>(null);
+  const sorted = [...slots.filter((s) => !s.done), ...slots.filter((s) => s.done)];
+  const left = slots.filter((s) => !s.done).length;
+  return (
+    <View style={styles.untimed}>
+      <Text style={[styles.section, { color: c.textSecondary }]} accessibilityRole="header" accessibilityLabel={`Sans horaire, ${left} à faire`}>
+        {left ? `SANS HORAIRE · ${left}` : "SANS HORAIRE ✓"}
+      </Text>
+      {sorted.map((s) => {
+        const prio = s.id === a.priorityId;
+        const detail = [carriedLabel(s.carried), detailOf(a.data, s)].filter(Boolean).join(" · ");
+        return (
+          <View key={s.id}>
+            <SwipeToRemove slot={s} onRemove={a.onRemove}>
+              {(guard) => (
+                <View style={styles.untimedRow}>
+                  <View style={styles.time} />
+                  <Pressable
+                    onPress={guard(() => a.onToggle(s))}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: s.done }}
+                    aria-checked={s.done}
+                    accessibilityLabel={`Marquer ${s.title} comme fait`}
+                    style={styles.checkHit}>
+                    <Check on={s.done} />
+                  </Pressable>
+                  <Pressable
+                    style={styles.main}
+                    onPress={guard(() => a.onOpen(s))}
+                    onLongPress={onPlan ? guard(() => setMenu(s.id)) : undefined}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${s.title}, sans horaire${prioLabel(prio)}. Ouvrir`}
+                    accessibilityHint={onPlan ? "Appui long : planifier à une heure" : undefined}>
+                    <View style={styles.titleRow}>
+                      <CategoryDot data={a.data} slot={s} />
+                      <Text numberOfLines={2} style={[styles.title, styles.flex, { color: s.done ? c.textSecondary : c.text, textDecorationLine: s.done ? "line-through" : "none" }]}>
+                        <Star on={prio} />
+                        {s.title}
+                      </Text>
+                      {s.habitId ? <HabitBadge /> : null}
+                    </View>
+                    {detail ? (
+                      <Text numberOfLines={1} style={[styles.detail, { color: c.textSecondary }]}>
+                        {detail}
+                      </Text>
+                    ) : null}
+                  </Pressable>
+                </View>
+              )}
+            </SwipeToRemove>
+            {menu === s.id && onPlan ? (
+              <Row style={styles.menu}>
+                <Button
+                  label="Planifier"
+                  variant="small"
+                  onPress={() => {
+                    setMenu(null);
+                    onPlan(s);
+                  }}
+                />
+                <Button label="Annuler" variant="small" onPress={() => setMenu(null)} />
+                <Text style={[styles.menuHint, { color: c.textSecondary }]} numberOfLines={1}>{`« ${s.title} » à une heure`}</Text>
+              </Row>
+            ) : null}
+          </View>
+        );
+      })}
+      <View style={[styles.sectionLine, { backgroundColor: c.line }]} />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  untimed: { marginBottom: Spacing.one },
+  section: { marginLeft: 46, fontSize: 11, fontWeight: "700", letterSpacing: 1.2, marginBottom: 2 },
+  sectionLine: { height: StyleSheet.hairlineWidth, marginLeft: 46, marginTop: Spacing.one },
+  untimedRow: { flexDirection: "row", alignItems: "stretch", minHeight: 52 },
+  menu: { alignItems: "center", paddingLeft: 90, paddingBottom: Spacing.two, flexWrap: "wrap" },
+  menuHint: { flexShrink: 1, fontSize: 12 },
   row: { flexDirection: "row", alignItems: "stretch", minHeight: 60 },
   time: {
     width: 46,
