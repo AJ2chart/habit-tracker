@@ -118,3 +118,5 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 13 déc. 2026 — Lot 9 : les pastilles et la recherche d'étiquettes du soir sont retirées, mais un #mot tapé dans la note reste une étiquette (recherche, Analyse), anciennes comprises.
 - 13 déc. 2026 — Lot 9 : la note du soir est repliée derrière « + Une note » tant qu'elle est vide ; une note déjà écrite s'affiche directement, ouverte avec son texte.
 - 13 déc. 2026 — Lot 9 : l'énergie du soir n'est plus demandée ; celle déjà notée est gardée (jamais effacée à l'enregistrement) et reste lisible dans le détail d'un jour et l'Analyse.
+- 13 déc. 2026 — Chantier « Séances » : 5ᵉ onglet « Séances », au centre de la barre, pour lancer et préparer le sport (séance du jour, tuiles « Lancer », programme, modèles, historique) ; le suivi reste dans l'Analyse. Programme et modèles quittent Réglages. Ordre : lot 10, puis S1 à S4, un lot à la fois.
+- 13 déc. 2026 — Règle générale : toute liste alimentée par l'utilisateur se nettoie par appui long › Supprimer, sans jamais effacer l'historique ni l'Analyse.

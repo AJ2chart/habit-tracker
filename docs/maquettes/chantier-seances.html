@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chantier Séances — maquettes (S1 à S4)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;padding:16px;background:#f2f2f0;font-family:system-ui,sans-serif;color:#1a1a1a}
+h2{font-size:16px;font-weight:500;margin:28px 0 6px}
+p.info{font-size:13px;color:#5e5e5e;margin:0 0 12px;max-width:640px;line-height:1.5}
+.wrap{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+.ph{width:340px;background:#0b0b0b;border-radius:28px;padding:18px 14px 12px;color:#f2f2f2;box-sizing:border-box}
+.c{background:#171717;border-radius:16px;padding:14px;margin-bottom:12px}
+.k{font-size:11px;letter-spacing:.06em;color:#8a8a8a;margin:0 0 8px}
+.g{font-family:'Space Grotesk',system-ui,sans-serif}
+.t{background:#171717;border-radius:14px;padding:12px 10px;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.r{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-top:0.5px solid #262626;font-size:14px}
+.e{display:flex;justify-content:space-between;font-size:13px;padding:7px 0;border-top:0.5px solid #262626}
+.m{color:#8a8a8a;font-size:12px}
+.d{width:22px;height:22px;margin:4px auto 0;border-radius:50%;box-sizing:border-box}
+.sel{background:#1f1f1f;border-radius:10px;padding:4px 0 6px}
+.y{height:46px;border-radius:12px;background:#f5d90a;color:#111;display:flex;align-items:center;justify-content:center;font-weight:500;font-size:15px}
+.s{height:44px;border-radius:12px;background:#262626;display:flex;align-items:center;justify-content:center;font-weight:500;font-size:15px;margin-top:12px}
+.n{height:34px;border-radius:9px;background:#1c1c1c;display:flex;align-items:center;justify-content:center;font-size:13px;color:#cfcfcf}
+.h{background:#262626;border-radius:9px;padding:6px 12px;font-size:15px}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin:0 2px 16px;text-align:center}
+</style>
+</head>
+<body>
+
+<h2>S1 — Onglet Séances (jour courant)</h2>
+<p class="info">5ᵉ onglet, au centre de la barre. Pastilles = navigation entre les jours de la semaine (plein jaune : séance faite ; contour jaune : aujourd'hui ; pointillés : séance prévue ; gris : rien). Compteur « faites / prévues » de la semaine (blocs Séance seulement). Le jaune plein du bouton est réservé à « Commencer », le jour même ; « Commencer » ouvre l'écran Séance existant, comme depuis Aujourd'hui. Tuiles « Lancer » : voir S3. Programme, Modèles, Historique : écrans existants, déplacés depuis Réglages ; l'Historique sert aux semaines passées.</p>
+<div class="wrap">
+<div class="ph">
+<div style="display:flex;justify-content:space-between;align-items:baseline;margin:0 4px 14px"><span style="font-family:Georgia,serif;font-size:26px">Séances</span><span class="m g" style="font-size:13px">2 / 4 cette semaine</span></div>
+<div class="week">
+<div><div class="m">L</div><div class="d" style="background:#f5d90a"></div></div>
+<div><div class="m">M</div><div class="d" style="background:#1c1c1c"></div></div>
+<div><div class="m">M</div><div class="d" style="background:#f5d90a"></div></div>
+<div class="sel"><div style="color:#f5d90a;font-size:12px">J</div><div class="d" style="border:1.5px solid #f5d90a"></div></div>
+<div><div class="m">V</div><div class="d" style="background:#1c1c1c"></div></div>
+<div><div class="m">S</div><div class="d" style="border:1.5px dashed #555"></div></div>
+<div><div class="m">D</div><div class="d" style="background:#1c1c1c"></div></div>
+</div>
+<div class="c" style="border:1px solid #f5d90a33">
+<p class="k">AUJOURD'HUI · 18:00</p>
+<div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:22px;font-weight:500">Pull B</span><span class="g" style="font-size:15px;color:#cfcfcf">~55 min</span></div>
+<div class="m" style="margin-top:2px">6 exercices · 18 séries · semaine 3/8</div>
+<div style="margin-top:10px;padding:8px 10px;border-radius:10px;background:#f5d90a14;color:#f5d90a;font-size:13px"><i class="ti ti-pin"></i> Forme au rowing · ajouter des dips</div>
+<div class="y" style="margin-top:12px">Commencer</div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px">
+<div class="t"><i class="ti ti-yoga" style="font-size:20px;color:#f5d90a"></i><span style="font-size:13px">Stretching</span><span class="m g">6 min</span></div>
+<div class="t"><i class="ti ti-wind" style="font-size:20px;color:#f5d90a"></i><span style="font-size:13px">Méditation</span><span class="m g">10 min</span></div>
+<div class="t"><i class="ti ti-bolt" style="font-size:20px;color:#f5d90a"></i><span style="font-size:13px">Fractionné</span><span class="m g">30/30</span></div>
+</div>
+<div class="c" style="padding-top:4px;padding-bottom:2px">
+<div class="r" style="border-top:0"><span><i class="ti ti-route" style="color:#8a8a8a;margin-right:8px"></i>Programme</span><span class="m g">Force · 3 / 8 ›</span></div>
+<div class="r"><span><i class="ti ti-list-details" style="color:#8a8a8a;margin-right:8px"></i>Modèles</span><span class="m">3 ›</span></div>
+<div class="r"><span><i class="ti ti-history" style="color:#8a8a8a;margin-right:8px"></i>Historique</span><span class="m">›</span></div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(5,1fr);text-align:center;border-top:0.5px solid #262626;padding-top:8px;font-size:10.5px;color:#777">
+<div><i class="ti ti-sun" style="font-size:18px"></i><div>Aujourd'hui</div></div>
+<div><i class="ti ti-calendar" style="font-size:18px"></i><div>Semaine</div></div>
+<div style="color:#f5d90a"><i class="ti ti-barbell" style="font-size:18px"></i><div>Séances</div></div>
+<div><i class="ti ti-chart-dots" style="font-size:18px"></i><div>Analyse</div></div>
+<div><i class="ti ti-notebook" style="font-size:18px"></i><div>Journal</div></div>
+</div>
+</div>
+</div>
+
+<h2>S1 / S2 — Pastille d'un autre jour</h2>
+<p class="info">Toucher une pastille remplace la carte par celle de ce jour, sans quitter l'écran. Jour passé : détail par exercice directement dans la carte (séries identiques « 4 × 8 · 70 kg », sinon « 8 · 8 · 7 · 6 · 70 kg »), ressenti, note laissée en fin de séance, bouton « Modifier » (S2). Jour prévu : même liste avec les valeurs prévues, bouton « Voir la séance ». Jour sans séance : « Repos », bouton « + Planifier une séance ». Seul le jour même a le bouton jaune.</p>
+<div class="wrap">
+<div class="ph">
+<div class="week">
+<div class="sel"><div class="m">L</div><div class="d" style="background:#f5d90a"></div></div>
+<div><div class="m">M</div><div class="d" style="background:#1c1c1c"></div></div>
+<div><div class="m">M</div><div class="d" style="background:#f5d90a"></div></div>
+<div><div style="color:#f5d90a;font-size:12px">J</div><div class="d" style="border:1.5px solid #f5d90a"></div></div>
+<div><div class="m">V</div><div class="d" style="background:#1c1c1c"></div></div>
+<div><div class="m">S</div><div class="d" style="border:1.5px dashed #555"></div></div>
+<div><div class="m">D</div><div class="d" style="background:#1c1c1c"></div></div>
+</div>
+<div class="c">
+<p class="k">LUN. 8 · FAITE</p>
+<div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:22px;font-weight:500">Push A</span><span class="g" style="font-size:15px;color:#cfcfcf">52 min</span></div>
+<div class="m" style="margin:2px 0 10px">ressenti 7/10</div>
+<div class="e"><span>Développé couché</span><span class="g m" style="font-size:13px">4 × 8 · 70 kg</span></div>
+<div class="e"><span>Incliné haltères</span><span class="g m" style="font-size:13px">3 × 10 · 24 kg</span></div>
+<div class="e"><span>Dips</span><span class="g m" style="font-size:13px">3 × 12 · PdC</span></div>
+<div class="e"><span>Élévations latérales</span><span class="g m" style="font-size:13px">3 × 15 · 8 kg</span></div>
+<div class="e"><span>Extension triceps</span><span class="g m" style="font-size:13px">3 × 12 · 25 kg</span></div>
+<div style="margin-top:10px;font-size:13px;color:#f5d90a"><i class="ti ti-pin"></i> Forme au rowing · ajouter des dips</div>
+<div class="s">Modifier</div>
+</div>
+</div>
+<div class="ph">
+<div class="week">
+<div><div class="m">L</div><div class="d" style="background:#f5d90a"></div></div>
+<div class="sel"><div class="m">M</div><div class="d" style="background:#1c1c1c"></div></div>
+<div><div class="m">M</div><div class="d" style="background:#f5d90a"></div></div>
+<div><div style="color:#f5d90a;font-size:12px">J</div><div class="d" style="border:1.5px solid #f5d90a"></div></div>
+<div><div class="m">V</div><div class="d" style="background:#1c1c1c"></div></div>
+<div><div class="m">S</div><div class="d" style="border:1.5px dashed #555"></div></div>
+<div><div class="m">D</div><div class="d" style="background:#1c1c1c"></div></div>
+</div>
+<div class="c">
+<p class="k">MAR. 9</p>
+<div style="font-size:22px;font-weight:500;color:#8a8a8a">Repos</div>
+<div class="m" style="margin-top:2px">Aucune séance ce jour-là</div>
+<div style="margin-top:12px;height:44px;border-radius:12px;border:1px dashed #333;display:flex;align-items:center;justify-content:center;font-size:15px;color:#cfcfcf">+ Planifier une séance</div>
+</div>
+</div>
+</div>
+
+<h2>S2 — Fin de séance</h2>
+<p class="info">Durée et nombre de séries, ressenti 1 à 10 (facultatif), note « Pour la prochaine fois » préremplie avec la note précédente du même modèle (modifiable ou effaçable ; une nouvelle note remplace l'ancienne). Le champ ne doit jamais être recouvert par le clavier. Le récap des séries quitte cet écran (il est dans la carte du jour). « Terminer » enregistre et revient d'où l'on vient. Pas de confirmation : la correction se fait après coup par « Modifier ». Durée estimée (« ~55 min ») : moyenne des 3 dernières séances réelles du modèle ; à défaut, calcul (~3 s par répétition ou durée prévue, plus repos prévus), arrondi à 5 min.</p>
+<div class="wrap">
+<div class="ph">
+<div style="text-align:center;margin-bottom:18px"><div class="m">Séance terminée</div><div style="font-size:24px;font-weight:500;margin-top:4px">Pull B</div><div class="g" style="font-size:15px;color:#cfcfcf;margin-top:4px">54 min · 18 séries</div></div>
+<div class="c">
+<p class="k">RESSENTI</p>
+<div class="g" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px">
+<div class="n">1</div><div class="n">2</div><div class="n">3</div><div class="n">4</div><div class="n">5</div>
+<div class="n">6</div><div class="n" style="background:#f5d90a;color:#111;font-weight:500">7</div><div class="n">8</div><div class="n">9</div><div class="n">10</div>
+</div>
+</div>
+<div class="c" style="margin-bottom:16px">
+<p class="k">POUR LA PROCHAINE FOIS</p>
+<div style="min-height:58px;border-radius:10px;border:1px solid #333;padding:10px;font-size:14px;box-sizing:border-box">Forme au rowing · ajouter des dips</div>
+<div class="m" style="margin-top:8px">Reprise de la dernière fois. Modifie ou efface.</div>
+</div>
+<div class="y" style="height:48px">Terminer</div>
+</div>
+</div>
+
+<h2>S3 — Appui long sur une tuile « Lancer »</h2>
+<p class="info">Appui court : lance le préréglage par défaut de la tuile (choisi par l'utilisateur). Appui long : panneau des préréglages de la tuile ; toucher une ligne la lance une fois sans changer le défaut ; appui long sur une ligne : définir par défaut, modifier, supprimer ; « + Nouveau préréglage » (éditeur d'intervalles) ; « Rétablir les préréglages d'origine » en bas. Tout ce qui est lancé depuis une tuile est enregistré (durée faite), visible dans l'Analyse, et coche l'habitude liée s'il y en a une.</p>
+<div class="wrap">
+<div class="ph" style="padding:0;overflow:hidden">
+<div style="padding:16px 14px 70px;opacity:.35"><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px"><div style="background:#171717;border-radius:14px;height:64px"></div><div style="background:#171717;border-radius:14px;height:64px;border:1px solid #f5d90a"></div><div style="background:#171717;border-radius:14px;height:64px"></div></div></div>
+<div style="background:#171717;border-radius:22px 22px 0 0;padding:10px 16px 16px;margin-top:-50px;position:relative">
+<div style="width:36px;height:4px;border-radius:2px;background:#3a3a3a;margin:0 auto 14px"></div>
+<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><i class="ti ti-wind" style="font-size:20px;color:#f5d90a"></i><span style="font-size:18px;font-weight:500">Méditation</span></div>
+<div class="r" style="border-top:0;font-size:15px"><span>10 min <span style="font-size:11px;color:#f5d90a;border:1px solid #f5d90a55;border-radius:6px;padding:1px 6px;margin-left:6px">par défaut</span></span><i class="ti ti-player-play" style="color:#cfcfcf"></i></div>
+<div class="r" style="font-size:15px"><span>5 min</span><i class="ti ti-player-play" style="color:#cfcfcf"></i></div>
+<div class="r" style="font-size:15px"><span>20 min</span><i class="ti ti-player-play" style="color:#cfcfcf"></i></div>
+<div class="r" style="font-size:15px"><span>Respiration 4-7-8 <span class="m g">· 6 min</span></span><i class="ti ti-player-play" style="color:#cfcfcf"></i></div>
+<div style="margin-top:14px;height:44px;border-radius:12px;border:1px dashed #3a3a3a;display:flex;align-items:center;justify-content:center;font-size:15px;color:#cfcfcf">+ Nouveau préréglage</div>
+<div class="m" style="text-align:center;margin-top:10px">Appui long sur une ligne : définir par défaut, modifier, supprimer</div>
+<div class="m" style="text-align:center;margin-top:6px;text-decoration:underline">Rétablir les préréglages d'origine</div>
+</div>
+</div>
+</div>
+
+<h2>S4 — Import de programme : heure par jour</h2>
+<p class="info">Après « Vérifier » : semaine de départ (existante), puis une heure par jour de la semaine utilisé par le programme, appliquée aux séances de ce jour. Les heures présentes dans le fichier servent de valeurs de départ. Vide = séance sans heure (« Sans horaire »). Décaler une seule séance ensuite : par sa fiche, comme aujourd'hui.</p>
+<div class="wrap">
+<div class="ph">
+<div class="m">Importer un programme</div>
+<div style="font-size:22px;font-weight:500;margin:4px 0 2px">Force 8 semaines</div>
+<div class="m g" style="margin-bottom:16px">8 semaines · 32 séances · 3 modèles</div>
+<div class="c"><p class="k">COMMENCE LE</p><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:20px;color:#cfcfcf">‹</span><span class="g" style="font-size:15px">lun. 14 déc.</span><span style="font-size:20px;color:#cfcfcf">›</span></div></div>
+<div class="c" style="padding:6px 14px 4px;margin-bottom:16px">
+<p class="k" style="margin-top:8px">HEURE DES SÉANCES</p>
+<div class="r" style="border-top:0;font-size:15px"><span>Lundi <span class="m">· Push</span></span><span class="h g">18:30</span></div>
+<div class="r" style="font-size:15px"><span>Mercredi <span class="m">· Jambes</span></span><span class="h g">18:30</span></div>
+<div class="r" style="font-size:15px"><span>Jeudi <span class="m">· Pull</span></span><span class="h g">18:00</span></div>
+<div class="r" style="font-size:15px"><span>Samedi <span class="m">· Push</span></span><span class="h g">10:00</span></div>
+<div class="m" style="padding:8px 0 10px">Laisse vide pour un jour sans heure fixe.</div>
+</div>
+<div class="y" style="height:48px">Importer 32 séances</div>
+</div>
+</div>
+
+</body>
+</html>
