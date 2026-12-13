@@ -1,6 +1,7 @@
 // Écran Aujourd'hui : types de bloc, rappels avant les blocs, Volt (la batterie de la routine) et arc de la journée.
 import { fromKey } from "./dates";
 import { currentOrNext, plannedOccurrences, sortSlots } from "./recurring";
+import { formatDuration } from "./sleep";
 import type { MorningItem, MorningSettings } from "./reminders";
 import type { BlockKind, Data, DayKey, RuleType, Slot } from "./types";
 import { voltCharge } from "./widgets";
@@ -36,9 +37,20 @@ export const reminderText = (m: number | null | undefined) => (m == null ? "" : 
  * Détail d'un bloc sous son titre dans le planning : horaire, type (sauf « Tâche », le type par défaut),
  * rappel, répétition, habitude liée, début de la description. Vide s'il n'y a rien à dire.
  */
+/** Durée d'un bloc en minutes (un bloc qui passe minuit compte jusqu'au lendemain). */
+const blockMinutes = (start: string, end: string) => {
+  const m = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const d = m(end) - m(start);
+  return d > 0 ? d : d + 1440;
+};
+
+/**
+ * Ligne sous le titre d'un bloc de la frise. Lot 13 : la durée (« 3 h », « 45 min ») plutôt que « 09:00–12:00 »,
+ * l'heure de début étant déjà dans la colonne de gauche.
+ */
 export function blockDetail(slot: Slot, habitName?: string): string {
   return [
-    slot.untimed || !slot.start ? "" : `${slot.start}–${slot.end}`,
+    slot.untimed || !slot.start || !slot.end ? "" : formatDuration(blockMinutes(slot.start, slot.end)),
     slot.kind && slot.kind !== "tache" ? KIND_LABELS[slot.kind] : "",
     slot.untimed ? "" : reminderText(slot.reminderMin),
     slot.ruleId ? "↻" : "",

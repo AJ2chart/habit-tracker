@@ -128,7 +128,8 @@ export function NotesPreview({ notes, onOpen, onNew }: { notes: DayNote[]; onOpe
           </Text>
         ) : null}
         <View style={styles.flex} />
-        {notes.length ? <TextButton label="Tout voir" onPress={() => onOpen()} accessibilityLabel="Voir toutes les notes" /> : null}
+        {/* Lot 13 : « Tout voir » seulement s'il y a des notes cachées (plus que l'aperçu). */}
+        {more > 0 ? <TextButton label="Tout voir" onPress={() => onOpen()} accessibilityLabel="Voir toutes les notes" /> : null}
         <TextButton label="+ Note" onPress={onNew} accessibilityLabel="Ajouter une note du jour" />
       </View>
       {shown.map((n) => (

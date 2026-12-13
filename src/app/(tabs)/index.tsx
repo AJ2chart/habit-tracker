@@ -511,7 +511,11 @@ export default function TodayScreen() {
           </View>
         ) : null}
 
-        {showCheckIn ? (
+        {/* Lot 13 : une seule étape (souvent « Nuit et énergie ») : sa carte suffit, sans le cadre du check-in
+            ni sa pastille unique (le check-in apparaissait sinon trois fois). */}
+        {showCheckIn && routine.length === 1 ? (
+          stepBody(activeStep!)
+        ) : showCheckIn ? (
           <CheckInCard items={routine} percent={volt.phase === 'routine' ? volt.percent : 100} active={activeStep} onPick={setPin}>
             {stepBody(activeStep!)}
           </CheckInCard>
@@ -573,6 +577,16 @@ export default function TodayScreen() {
           </View>
         </View>
 
+        <NotesPreview
+          notes={notes}
+          onNew={() => setNotesOpen('new')}
+          onOpen={(id) => {
+            setNotesEdit(id ?? null);
+            setNotesOpen('list');
+          }}
+        />
+
+        {/* Lot 13 : « Il y a un an » tout en bas, pour ne pas couper le rythme des sections. */}
         {lastYear && (lastYear.text || lastYear.mood !== null) ? (
           <Fold
             title="Il y a un an"
@@ -585,15 +599,6 @@ export default function TodayScreen() {
             </Pressable>
           </Fold>
         ) : null}
-
-        <NotesPreview
-          notes={notes}
-          onNew={() => setNotesOpen('new')}
-          onOpen={(id) => {
-            setNotesEdit(id ?? null);
-            setNotesOpen('list');
-          }}
-        />
       </Screen>
 
       <NotesSheet

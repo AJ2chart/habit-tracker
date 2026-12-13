@@ -1108,12 +1108,15 @@ t("blocs retirés « juste aujourd'hui » : jamais recréés par la répétition
 
 t("ligne de détail d'un bloc dans le planning", () => {
   const base = { id: "s", date: "2026-12-03", start: "18:00", end: "19:00", title: "Course", habitId: null, ruleId: null, done: false };
-  assert.equal(L.blockDetail(base), "18:00–19:00"); // type « Tâche » par défaut : pas affiché
-  assert.equal(L.blockDetail({ ...base, kind: "seance", reminderMin: 30, ruleId: "r" }, "Sport"), "18:00–19:00 · Séance · rappel 30 min avant · ↻ · Sport");
-  assert.equal(L.blockDetail({ ...base, reminderMin: 60, note: "Prendre la gourde\nsuite" }), "18:00–19:00 · rappel 1 h avant · Prendre la gourde");
+  assert.equal(L.blockDetail(base), "1 h"); // lot 13 : durée, l'heure est déjà dans la colonne de gauche // type « Tâche » par défaut : pas affiché
+  assert.equal(L.blockDetail({ ...base, kind: "seance", reminderMin: 30, ruleId: "r" }, "Sport"), "1 h · Séance · rappel 30 min avant · ↻ · Sport");
+  assert.equal(L.blockDetail({ ...base, reminderMin: 60, note: "Prendre la gourde\nsuite" }), "1 h · rappel 1 h avant · Prendre la gourde");
   // Sans heure : ni horaire vide, ni rappel
   assert.equal(L.blockDetail({ ...base, start: "", end: "", untimed: true, kind: "rdv", reminderMin: 10 }), "RDV");
   assert.equal(L.blockDetail({ ...base, start: "", end: "", untimed: true }), "");
+  assert.equal(L.blockDetail({ ...base, start: "09:00", end: "12:00" }), "3 h");
+  assert.equal(L.blockDetail({ ...base, start: "18:00", end: "18:45" }), "45 min");
+  assert.equal(L.blockDetail({ ...base, start: "23:30", end: "00:15" }), "45 min"); // passe minuit
 });
 
 t("feuille Nouveau bloc : résumé des options et rappel par défaut", () => {
@@ -1269,7 +1272,7 @@ t("lot 3 : rappels à l'heure, 5, 15, 30 min ; anciens rappels lisibles", () => 
   assert.equal(L.reminderText(60), "rappel 1 h avant"); // ancien choix, toujours affiché
   assert.equal(L.reminderText(null), "");
   const base = { id: "s", date: "2026-12-03", start: "18:00", end: "19:00", title: "Course", habitId: null, ruleId: null, done: false };
-  assert.equal(L.blockDetail({ ...base, reminderMin: 0 }), "18:00–19:00 · rappel à l’heure");
+  assert.equal(L.blockDetail({ ...base, reminderMin: 0 }), "1 h · rappel à l’heure");
   // Notification « à l'heure » : pas de « dans À l'heure ».
   const d = empty();
   d.slots["2026-12-03"] = [{ ...base, reminderMin: 0 }];
