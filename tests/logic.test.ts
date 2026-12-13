@@ -2006,4 +2006,54 @@ t("changements qui concernent les rappels", () => {
     assert.doesNotMatch(src, /\.(measures|workouts|programs|imports|goals|reviews)\b/, `src/${f}.ts lit une donnée hors rappels`);
   }
 });
+// ——— Chantier Séances, S1 : onglet Séances ———
+
+t("S1 : pastilles de la semaine (faite, prévue, manquée, repos) et compteur", () => {
+  const d = empty();
+  const seance = (id: string, date: string, done = false) => ({ id, date, start: "18:00", end: "19:00", title: "Push", habitId: null, ruleId: null, done, kind: "seance" as const });
+  // Semaine du lundi 7 déc. 2026 ; aujourd'hui jeudi 10.
+  d.slots["2026-12-07"] = [seance("a", "2026-12-07", true)];
+  d.slots["2026-12-08"] = [seance("b", "2026-12-08")]; // passée, pas faite
+  d.slots["2026-12-09"] = [{ ...seance("c", "2026-12-09"), kind: "tache" as const }]; // pas une séance
+  d.slots["2026-12-10"] = [seance("e", "2026-12-10")];
+  d.slots["2026-12-12"] = [seance("f", "2026-12-12"), { ...seance("g", "2026-12-12"), skipped: true }];
+  d.workouts = [{ id: "w", slotId: "f", date: "2026-12-12", programId: null, planId: null, durationSec: 3000, rpe: null }]; // finie = faite
+  const week = L.sessionWeek(d, "2026-12-10", "2026-12-10");
+  assert.deepEqual(week.map((x) => x.day), ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"]);
+  assert.deepEqual(week.map((x) => x.state), ["faite", "manquee", "repos", "prevue", "repos", "faite", "repos"]);
+  assert.deepEqual(L.sessionWeekCount(d, week), { done: 2, planned: 4 }); // bloc sauté et tâche non comptés
+  // Un dimanche ouvre la même semaine (lundi → dimanche).
+  assert.equal(L.sessionWeek(d, "2026-12-13", "2026-12-10")[0].day, "2026-12-07");
+});
+
+t("S1 : ce qui a été fait par exercice (séries identiques ou non, charge, durée, distance)", () => {
+  const reps = { kind: "reps" as const };
+  assert.equal(L.doneSummary(reps, [{ value: 8, load: 70 }, { value: 8, load: 70 }, { value: 8, load: 70 }, { value: 8, load: 70 }]), "4 × 8 · 70 kg");
+  assert.equal(L.doneSummary(reps, [{ value: 8, load: 70 }, { value: 8, load: 70 }, { value: 7, load: 70 }, { value: 6, load: 67.5 }]), "8 · 8 · 7 · 6 · 70 kg");
+  assert.equal(L.doneSummary(reps, [{ value: 12 }, { value: 12 }, { value: 12 }]), "3 × 12");
+  assert.equal(L.doneSummary(reps, [{ value: 10 }]), "10");
+  assert.equal(L.doneSummary({ kind: "duree" }, [{ value: 45 }, { value: 40 }]), "45 s · 40 s");
+  assert.equal(L.doneSummary({ kind: "distance" }, [{ value: 5250 }]), "5,25 km");
+  assert.equal(L.doneSummary(reps, []), "—");
+});
+
+t("S1 : résumé d'une séance prévue (exercices, séries, semaine du programme)", () => {
+  const d = empty();
+  d.programs = [{ id: "p", name: "Pull B", planId: "pl", exercises: [
+    { id: "e1", name: "Tractions", kind: "reps", sets: 4, target: 8, restSec: 90, measureTypeId: "t1" },
+    { id: "e2", name: "Rowing", kind: "reps", sets: 3, target: 10, restSec: 90, measureTypeId: "t2", load: 40 },
+  ] }];
+  d.imports = [{ id: "pl", name: "Force", weeks: 8, start: "2026-11-23" }];
+  const s = { id: "s", date: "2026-12-10", start: "18:00", end: "19:00", title: "Pull B", habitId: null, ruleId: null, done: false, kind: "seance" as const, programId: "p" };
+  assert.equal(L.sessionMeta(d, s), "2 exercices · 7 séries · semaine 3/8");
+  d.imports[0].removed = true;
+  assert.equal(L.sessionMeta(d, s), "2 exercices · 7 séries");
+  d.measures["2026-12-10"] = [
+    { id: "m1", date: "2026-12-10", typeId: "t1", value: 8, time: "18:05", slotId: "s" },
+    { id: "m2", date: "2026-12-10", typeId: "t1", value: 7, time: "18:08", slotId: "s" },
+    { id: "m3", date: "2026-12-10", typeId: "t2", value: 10, time: "18:20", slotId: "autre" },
+  ];
+  assert.deepEqual(L.doneExercises(d, s), [{ name: "Tractions", summary: "8 · 7" }, { name: "Rowing", summary: "—" }]);
+});
+
 console.log(`${passed} groupes au total (avec lot F3)`);

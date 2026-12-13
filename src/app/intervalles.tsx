@@ -59,7 +59,8 @@ function scheduleChanges(flat: FlatInterval[], cd: Countdown, plan: IntervalPlan
  * Ouvert depuis l'écran Séance (`slot` + `ex`) ou une étape de la routine du matin (`habit`).
  */
 export default function IntervalsScreen() {
-  const { slot: slotId, ex: exParam, habit: habitId } = useLocalSearchParams<{ slot?: string; ex?: string; habit?: string }>();
+  // `preset` : lancé depuis une tuile de l'onglet Séances (S1), sans habitude liée.
+  const { slot: slotId, ex: exParam, habit: habitId, preset: presetParam } = useLocalSearchParams<{ slot?: string; ex?: string; habit?: string; preset?: string }>();
   const { db, data, today } = useAppData();
   const c = useTheme();
 
@@ -72,8 +73,9 @@ export default function IntervalsScreen() {
     void loadSettings(db).then((s) => setMorningPlan(presetById(parseMorningSettings(s).sequences[habitId])?.plan ?? null));
   }, [db, habitId]);
 
-  const plan = exercise?.intervals ?? morningPlan ?? null;
-  const title = exercise?.name ?? habit?.name ?? 'Intervalles';
+  const preset = presetById(presetParam);
+  const plan = exercise?.intervals ?? morningPlan ?? preset?.plan ?? null;
+  const title = exercise?.name ?? habit?.name ?? preset?.name ?? 'Intervalles';
   const flat = plan ? flattenPlan(plan) : [];
   const total = flat.reduce((n, i) => n + i.sec, 0);
 

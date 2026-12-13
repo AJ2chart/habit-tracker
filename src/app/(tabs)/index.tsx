@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { SessionSheet } from '@/components/session/session-sheet';
-import { BlockEditor, type BlockDraft, type EditorTarget, type EditScope } from '@/components/today/block-sheet';
 import { CheckInCard } from '@/components/today/check-in-card';
 import { DayArcView } from '@/components/today/day-arc';
 import { Fold } from '@/components/today/fold';
@@ -11,23 +10,18 @@ import { EveningCard } from '@/components/today/journal-card';
 import { MorningEntryCard } from '@/components/today/morning-entry-card';
 import { NotesPreview, NotesSheet } from '@/components/today/notes-card';
 import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
-import { Timeline, type FixedRow, type RemoveMode } from '@/components/today/timeline';
+import { Timeline, type FixedRow } from '@/components/today/timeline';
 import { HabitsLine } from '@/components/today/habits-line';
 import { VoltCard } from '@/components/today/volt-card';
 import { Button, Card, IconButton, Muted, Screen, TextButton, type ScreenScroll } from '@/components/ui';
 import { Display, EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
 import {
   addHabit,
-  addMeasureType,
   addNote,
-  addRule,
   addSlot,
   archiveHabit,
   carryOverTasks,
   deleteNote,
-  duplicateSlot,
-  endRuleAfter,
-  makeSlotRepeat,
   deleteSleep,
   ensureOccurrences,
   saveJournal,
@@ -36,20 +30,16 @@ import {
   setHabitChecked,
   setPlanValidated,
   setSlotDone,
-  skipSlot,
-  stopRepeating,
   updateHabit,
   updateNote,
-  updateRule,
-  updateSlotBlock,
 } from '@/db/actions';
 import { addQuickNote } from '@/db/quick-note';
 import { ExactAlarmSheet, WakeScreenSheet } from '@/components/today/alarm-sheet';
 import { loadSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
+import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
-import { requestReminderPermission } from '@/notifications/reminders';
 import {
   addDays,
   checkInSummary,
@@ -71,7 +61,6 @@ import {
   sleepMinutes,
   sortSlots,
   planBalance,
-  ruleShape,
   todoItems,
   todoSummary,
   voltState,
@@ -94,8 +83,8 @@ export default function TodayScreen() {
   const { db, data, today, reload } = useAppData();
   const scrollRef = useRef<ScreenScroll>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  /** Éditeur de bloc ouvert : nouveau bloc, ou bloc existant */
-  const [editor, setEditor] = useState<EditorTarget | null>(null);
+  /** Éditeur de bloc ouvert (nouveau bloc ou bloc existant), partagé avec l'onglet Séances */
+  const { setEditor, remove, sheet: blockSheet } = useBlockEditor();
   /** Fiche du bloc Séance ouverte (identifiant du bloc) : relue dans les données pour rester à jour. */
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [addingHabit, setAddingHabit] = useState(false);
@@ -208,7 +197,6 @@ export default function TodayScreen() {
   /** Donner une heure à un bloc sans heure : le même bloc descend dans la frise (pas de second bloc). */
   const planSlot = (s: Slot) => setEditor({ mode: 'edit', slot: s, timed: true });
   const todoHead = todoSummary(data, day, todo);
-  const editingSlot = editor?.mode === 'edit' ? editor.slot : null;
   const sessionSlot = sessionId ? (slots.find((s) => s.id === sessionId) ?? null) : null;
   /** Toucher un bloc : un bloc Séance lié à un modèle ouvre sa fiche (exercices, Commencer) ; les autres, l'éditeur. */
   const openSlot = (s: Slot) => (opensSession(s) ? setSessionId(s.id) : setEditor({ mode: 'edit', slot: s }));
@@ -264,75 +252,6 @@ export default function TodayScreen() {
     if (next.kind === 'step') return setPin(next.item.key);
     if (opensSession(next.slot)) return openSession(next.slot.id);
     return void run(() => setSlotDone(db, next.slot, true));
-  };
-
-  const remove = (s: Slot, mode: RemoveMode) =>
-    run(async () => {
-      if (mode === 'stop') await stopRepeating(db, s);
-      else await skipSlot(db, s);
-      setEditor(null);
-    });
-
-  /**
-   * Enregistre l'éditeur. Nouveau bloc : ponctuel ou répété à partir de sa date. Bloc existant : « cette
-   * occurrence » ne change que lui (une date changée le détache de sa répétition) ; « toutes » change la
-   * répétition à partir de ce jour (ou l'arrête après ce jour si « Aucune » est choisie).
-   */
-  const saveBlock = (b: BlockDraft, scope: EditScope) =>
-    run(async () => {
-      // Un rappel demandé : l'autorisation d'envoyer des notifications est demandée si besoin (une seule fois).
-      if (b.reminderMin != null && !b.untimed) await requestReminderPermission();
-      const fields = {
-        title: b.title,
-        start: b.start,
-        end: b.end,
-        habitId: b.habitId,
-        kind: b.kind,
-        untimed: b.untimed,
-        reminderMin: b.reminderMin,
-        measureIds: b.measureIds,
-        programId: b.programId,
-        categoryId: b.categoryId,
-      };
-      const shape = ruleShape(b.repeat, b.days, b.date);
-      const s = editingSlot;
-      setEditor(null);
-      if (!s) {
-        if (!shape) await addSlot(db, { date: b.date, ...fields, note: b.note }, data);
-        else await addRule(db, { ...fields, ...shape, from: b.date, work: b.work, note: b.note });
-        return;
-      }
-      const rule = s.ruleId ? data.rules.find((r) => r.id === s.ruleId && !r.until) : undefined;
-      if (!rule) {
-        await updateSlotBlock(db, s.id, { ...fields, date: b.date, note: b.note });
-        if (shape) await makeSlotRepeat(db, s.id, { ...fields, ...shape, from: b.date, work: b.work, note: b.note });
-        return;
-      }
-      if (scope === 'one') return void (await updateSlotBlock(db, s.id, { ...fields, date: b.date, note: b.note }));
-      // « Toutes » : la description va sur la répétition ; une description propre à ce jour est gardée si elle existait.
-      await updateSlotBlock(db, s.id, { ...fields, ...(s.note ? { note: b.note } : {}) });
-      if (!shape) return void (await endRuleAfter(db, rule.id, s.date));
-      const from = s.date >= today ? addDays(s.date, 1) : today;
-      await updateRule(db, rule.id, { ...fields, ...shape, work: b.work, note: b.note }, from);
-    });
-
-  const deleteBlock = (scope: EditScope) => {
-    const s = editingSlot;
-    if (!s) return;
-    void remove(s, scope === 'all' ? 'stop' : 'today');
-  };
-
-  const duplicateBlock = () => {
-    const s = editingSlot;
-    if (!s) return;
-    const ruleNote = s.ruleId ? data.rules.find((r) => r.id === s.ruleId)?.note ?? '' : '';
-    void run(async () => {
-      const id = await duplicateSlot(db, s, data, ruleNote);
-      setEditor(null);
-      // Ouvre la copie, pour la modifier aussitôt (laisse la feuille se fermer avant).
-      const copy = { ...s, id, ruleId: null, done: false, carried: 0, note: s.note || ruleNote };
-      setTimeout(() => setEditor({ mode: 'edit', slot: copy }), 350);
-    });
   };
 
   const planHabit = (h: Habit) => setEditor({ mode: 'new', day, prefill: { title: h.name, habitId: h.id, repeat: 'daily' } });
@@ -611,19 +530,7 @@ export default function TodayScreen() {
         onUpdate={(id, text) => run(() => updateNote(db, id, text))}
         onDelete={(id) => run(() => deleteNote(db, id))}
       />
-      <BlockEditor
-        target={editor}
-        data={data}
-        onClose={() => setEditor(null)}
-        onSave={saveBlock}
-        onDuplicate={duplicateBlock}
-        onDelete={deleteBlock}
-        onAddMeasureType={async (name, unit) => {
-          const id = await addMeasureType(db, { name, unit, kind: 'nombre' });
-          await reload();
-          return id;
-        }}
-      />
+      {blockSheet}
       <SessionSheet
         slot={sessionSlot}
         data={data}

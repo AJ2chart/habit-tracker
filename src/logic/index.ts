@@ -22,3 +22,4 @@ export * from "./program-import";
 export * from "./days";
 export * from "./widgets";
 export * from "./changes";
+export * from "./seances";

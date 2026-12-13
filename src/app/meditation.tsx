@@ -42,7 +42,8 @@ const notifyEnd = (cd: Countdown) => {
  * Inspire / Expire (4 s / 4 s), pause, « Terminer ». La durée faite est notée et l'étape cochée.
  */
 export default function MeditationScreen() {
-  const { habit: habitId } = useLocalSearchParams<{ habit?: string }>();
+  // `min` : lancée depuis la tuile de l'onglet Séances (S1), sans habitude liée.
+  const { habit: habitId, min: minParam } = useLocalSearchParams<{ habit?: string; min?: string }>();
   const { db, data, today } = useAppData();
   const c = useTheme();
   /** Durée réglée (minutes) ; undefined pendant le chargement, 0 = étape sans minuteur */
@@ -60,7 +61,7 @@ export default function MeditationScreen() {
     let off = false;
     void loadSettings(db).then((s) => {
       if (off) return;
-      const min = habitId ? (parseMorningSettings(s).durations[habitId] ?? 0) : 0;
+      const min = habitId ? (parseMorningSettings(s).durations[habitId] ?? 0) : Math.max(0, Math.round(Number(minParam) || 0));
       setMinutes(min);
       if (!min) return;
       const start = startCountdown(Date.now(), min * 60);
@@ -71,7 +72,7 @@ export default function MeditationScreen() {
       off = true;
       void cancelTimerEnd();
     };
-  }, [db, habitId]);
+  }, [db, habitId, minParam]);
 
   const habit = data?.habits.find((h) => h.id === habitId);
   const title = (
@@ -81,7 +82,7 @@ export default function MeditationScreen() {
     </Text>
   );
 
-  if (minutes === 0 || (data && !habit))
+  if (minutes === 0 || (data && habitId && !habit))
     return (
       <FocusScreen title={title}>
         <View style={styles.center}>
@@ -92,7 +93,7 @@ export default function MeditationScreen() {
       </FocusScreen>
     );
 
-  if (!cd || !habit) return <FocusScreen title={title}>{null}</FocusScreen>;
+  if (!cd) return <FocusScreen title={title}>{null}</FocusScreen>;
 
   const toggle = () => {
     if (finished) return;
@@ -112,7 +113,8 @@ export default function MeditationScreen() {
     setError('');
     try {
       await cancelTimerEnd();
-      await saveTimedStep(db, { date: today, time: nowHM(), habitId: habit.id, name: habit.name, seconds: Math.round(elapsedMs(cd, Date.now()) / 1000) });
+      // Sans habitude (tuile de l'onglet Séances) : rien à enregistrer pour l'instant (lot S3).
+      if (habit) await saveTimedStep(db, { date: today, time: nowHM(), habitId: habit.id, name: habit.name, seconds: Math.round(elapsedMs(cd, Date.now()) / 1000) });
       if (router.canGoBack()) router.back();
       else router.navigate('/');
     } catch {
