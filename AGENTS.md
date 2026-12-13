@@ -74,6 +74,8 @@ Un repère du contrôle visuel ne dépend jamais d'une donnée que le contrôle 
 
 Un repère du contrôle visuel n'est jamais un texte que l'écran précédent garde en mémoire derrière le nouveau (la pile de navigation garde les écrans quittés) : le repère serait trouvé deux fois, ou avant la fin de l'action. Attendre plutôt un élément propre au nouvel écran, ou un nombre d'éléments (vu au lot 4 : après l'import, « Prépa 10 km » existait sur la page d'import cachée et dans Réglages).
 
+Un texte attendu par le contrôle visuel se cherche seulement parmi les éléments visibles (`.filter({ visible: true })`), jamais avec un simple `.first()` : l'écran précédent, caché derrière dans la pile, peut contenir le même texte et donner une fausse alerte (vu au Contrôle béton des lots 7 à 13 : « Durée » de fin de séance confondu avec « Durée : 7 h 15 » de la carte « Ce matin »).
+
 Un élément rogné par un conteneur qui masque le débordement (carte aux coins arrondis, ligne qui glisse) est une alerte « bloc coupé en silence », même s'il n'a pas de texte : vu au lot 3, la marque « habitude » était coupée au bord de la carte « À faire » sans qu'aucun détecteur ne le voie. La version web doit rendre comme Android (textes et champs qui rétrécissent dans leur ligne, règle dans `src/app/_layout.tsx`) : un écart du web donne de fausses alertes ou en cache de vraies.
 
 Avant le Contrôle béton, fusionner `main` dans la branche du chantier (`git fetch` puis `git merge origin/main`) et contrôler la version fusionnée : d'autres sessions publient sur `main` pendant un chantier et peuvent avoir modifié les mêmes écrans (vu à la phase A : la carte « À faire » refaite en parallèle par une autre session).
