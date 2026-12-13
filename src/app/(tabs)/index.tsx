@@ -524,6 +524,9 @@ export default function TodayScreen() {
           <VoltCard volt={volt} now={now} onGo={onGo} />
         ) : null}
 
+        {/* Lot 11 : les habitudes ne sont pas des blocs du planning : leur ligne passe au-dessus. */}
+        <HabitsLine items={todo} onToggleHabit={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlanHabit={planHabit} summary={todoHead} onManageHabits={() => setManaging(true)} />
+
         <View style={styles.section} onLayout={(e) => (sectionY.current = e.nativeEvent.layout.y)}>
           <View style={styles.sectionHead}>
             <View style={styles.titleRow}>
@@ -554,7 +557,6 @@ export default function TodayScreen() {
               />
             </View>
           ) : null}
-          <HabitsLine items={todo} onToggleHabit={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlanHabit={planHabit} summary={todoHead} onManageHabits={() => setManaging(true)} />
           <View onLayout={(e) => (flowY.current = e.nativeEvent.layout.y)}>
             <Timeline
               items={flow}

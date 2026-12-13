@@ -73,7 +73,7 @@ export function LongPressRow({
         {children}
       </View>
       {open ? (
-        <View style={styles.actions}>
+        <View style={[styles.actions, slot.untimed && { paddingLeft: 32 }]}>
           {onPlan ? action("Planifier", () => onPlan(slot), true) : null}
           {slot.ruleId
             ? [action("Juste aujourd’hui", () => onRemove(slot, "today"), !onPlan), action("Ne plus répéter", () => onRemove(slot, "stop"), false)]
@@ -248,7 +248,14 @@ export function Timeline({
                   </Text>
                 </Pressable>
               </View>
-              {f.open ? <View style={styles.body}>{f.body}</View> : null}
+              {/* Lot 11 : le contenu déplié reste dans la colonne des titres ; la ligne des heures continue à gauche. */}
+              {f.open ? (
+                <View style={styles.bodyRow}>
+                  <View style={styles.time} />
+                  <View style={styles.rail}>{i < items.length - 1 ? <View style={[styles.line, { backgroundColor: c.line }]} /> : null}</View>
+                  <View style={[styles.body, styles.flex]}>{f.body}</View>
+                </View>
+              ) : null}
             </View>
           );
         }
@@ -280,12 +287,12 @@ export function Timeline({
   }
 }
 
-/** Case carrée d'un bloc sans heure, jaune une fois cochée. */
+/** Case fine d'une tâche sans heure ; une fois cochée, elle s'efface (gris, sans jaune) comme la tâche. */
 function Check({ on }: { on: boolean }) {
   const c = useTheme();
   return (
-    <View style={[styles.check, { borderColor: on ? c.accent : c.faint, backgroundColor: on ? c.accent : "transparent" }]}>
-      {on ? <Text style={[styles.checkMark, { color: c.onAccent }]}>✓</Text> : null}
+    <View style={[styles.check, { borderColor: on ? c.faint : c.textSecondary }]}>
+      {on ? <Text style={[styles.checkMark, { color: c.textSecondary }]}>✓</Text> : null}
     </View>
   );
 }
@@ -316,18 +323,18 @@ function UntimedSection({
           <View key={s.id}>
             <LongPressRow slot={s} open={menu === s.id} onClose={() => setMenu(null)} onRemove={a.onRemove} onPlan={onPlan}>
               <View style={styles.untimedRow}>
-                <View style={styles.time} />
                 <Pressable
                   onPress={() => a.onToggle(s)}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: s.done }}
                   aria-checked={s.done}
                   accessibilityLabel={`Marquer ${s.title} comme fait`}
-                  style={styles.checkHit}>
+                  hitSlop={6}
+                  style={styles.untimedCheck}>
                   <Check on={s.done} />
                 </Pressable>
                 <Pressable
-                  style={styles.main}
+                  style={[styles.main, styles.untimedMain]}
                   onPress={() => a.onOpen(s)}
                   onLongPress={() => setMenu(s.id)}
                   accessibilityRole="button"
@@ -352,7 +359,7 @@ function UntimedSection({
         );
       })}
       {onAdd ? <QuickAdd onAdd={onAdd} /> : null}
-      {slots.length ? <View style={[styles.sectionLine, { backgroundColor: c.line }]} /> : null}
+      <View style={[styles.sectionLine, { backgroundColor: c.line }]} />
     </View>
   );
 }
@@ -413,8 +420,12 @@ function QuickAdd({ onAdd }: { onAdd: (title: string) => void }) {
 
 const styles = StyleSheet.create({
   untimed: { marginBottom: Spacing.one },
-  sectionLine: { height: StyleSheet.hairlineWidth, marginLeft: 46, marginTop: Spacing.one },
-  untimedRow: { flexDirection: "row", alignItems: "stretch", minHeight: 52 },
+  // Tâches sans heure (lot 11) : liste compacte au bord gauche, comme les habitudes ; trait pleine largeur avant la frise.
+  sectionLine: { height: StyleSheet.hairlineWidth, marginTop: Spacing.one },
+  untimedRow: { flexDirection: "row", alignItems: "stretch", minHeight: 44 },
+  untimedCheck: { width: 32, justifyContent: "center" },
+  untimedMain: { paddingVertical: 6 },
+  bodyRow: { flexDirection: "row", alignItems: "stretch" },
   row: { flexDirection: "row", alignItems: "stretch", minHeight: 60 },
   time: {
     width: 46,
@@ -451,18 +462,17 @@ const styles = StyleSheet.create({
   main: { flex: 1, paddingVertical: 9, gap: 2, justifyContent: "center" },
   title: { fontSize: 16, fontWeight: "500" },
   detail: { fontSize: 13 },
-  checkHit: { width: 44, alignItems: "center", justifyContent: "center" },
   check: {
-    width: 24,
-    height: 24,
-    borderRadius: 7,
-    borderWidth: 2,
+    width: 20,
+    height: 20,
+    borderRadius: 5,
+    borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
   },
-  checkMark: { fontSize: 14, fontWeight: "700" },
-  // Colonne des titres : heure (46) + rail (44).
-  quickRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingLeft: 90 },
+  checkMark: { fontSize: 12, fontWeight: "700" },
+  // Aligné sur les titres des tâches (case de 32).
+  quickRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 40, paddingLeft: 32 },
   quickLabel: { fontSize: 14 },
   quickInput: { flex: 1, minWidth: 0, fontSize: 15, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
   quickBtn: { width: 32, height: 32, borderRadius: 9, alignItems: "center", justifyContent: "center" },

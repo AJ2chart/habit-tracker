@@ -881,6 +881,10 @@ async function timedPass(browser, slow) {
     const yTask = (await page.getByRole('button', { name: 'Tâche rapide 2, sans horaire. Ouvrir' }).boundingBox())?.y ?? 0;
     const yCheckIn = (await page.getByRole('button', { name: /^Check-in : / }).first().boundingBox())?.y ?? 0;
     if (yCheckIn && yTask > yCheckIn) report(where.current, 'ordre de la frise', '« Sans horaire » n’est pas en tête de la frise');
+    // Lot 11 : la ligne des habitudes est au-dessus du titre « PLANNING DU JOUR » (une habitude n'est pas un bloc).
+    const yHabits = (await page.getByRole('button', { name: 'Gérer les habitudes', exact: true }).first().boundingBox())?.y ?? 0;
+    const yPlanning = (await page.getByText('PLANNING DU JOUR').first().boundingBox())?.y ?? 0;
+    if (yHabits && yPlanning && yHabits > yPlanning) report(where.current, 'ordre de la page', 'la ligne des habitudes est sous « PLANNING DU JOUR »');
   }
   await check(page, `${where.current} · ajout rapide`);
   // Appui long : le menu « Planifier » apparaît, et le relâcher n'ouvre pas l'éditeur.
