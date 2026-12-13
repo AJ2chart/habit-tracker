@@ -384,6 +384,8 @@ function QuickAdd({ onAdd }: { onAdd: (title: string) => void }) {
         onChangeText={setDraft}
         onSubmitEditing={add}
         submitBehavior="submit"
+        // La version web ne connaît que l’ancien nom : sans lui, Entrée ferait perdre le curseur.
+        {...({ blurOnSubmit: false } as object)}
         returnKeyType="done"
         placeholder="Ajouter une tâche sans heure"
         placeholderTextColor={c.textSecondary}
