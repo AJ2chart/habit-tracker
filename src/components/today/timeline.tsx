@@ -358,7 +358,7 @@ function UntimedSection({
 }
 
 /**
- * Ligne « + » discrète en tête de la frise, alignée sur les titres des blocs : « + Tâche sans heure » en petit
+ * Ligne « + » discrète en tête de la frise, alignée sur les titres des blocs : « + Tâche » en petit
  * et en gris. La toucher ouvre le champ ; on valide par Entrée ou « + », comme une note, et le clavier reste
  * ouvert pour enchaîner. Le champ se referme quand on le quitte vide.
  */
@@ -376,7 +376,7 @@ function QuickAdd({ onAdd }: { onAdd: (title: string) => void }) {
   if (!open)
     return (
       <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel="Ajouter une tâche sans heure" style={styles.quickRow}>
-        <Text style={[styles.quickLabel, { color: c.textSecondary }]}>+ Tâche sans heure</Text>
+        <Text style={[styles.quickLabel, { color: c.textSecondary }]}>+ Tâche</Text>
       </Pressable>
     );
   return (
@@ -393,7 +393,7 @@ function QuickAdd({ onAdd }: { onAdd: (title: string) => void }) {
         // La version web ne connaît que l’ancien nom : sans lui, Entrée ferait perdre le curseur.
         {...({ blurOnSubmit: false } as object)}
         returnKeyType="done"
-        placeholder="Tâche sans heure"
+        placeholder="Tâche"
         placeholderTextColor={c.faint}
         accessibilityLabel="Nouvelle tâche sans horaire"
         style={[styles.quickInput, { color: c.text, borderBottomColor: c.line }]}

@@ -298,14 +298,14 @@ async function visualPass(browser, data) {
   }
   if (data === 'empty') {
     // Base vide : textes des listes vides.
-    for (const text of ['Aucun bloc au planning', 'Aucune note pour ce jour.', '+ Tâche sans heure', 'Habitudes · Gérer', 'Aucune habitude pour l’instant : « Gérer » pour en ajouter une.'])
+    for (const text of ['Aucun bloc au planning', 'Aucune note pour ce jour.', '+ Tâche', 'Habitudes · Gérer', 'Aucune habitude pour l’instant : « Gérer » pour en ajouter une.'])
       if (!(await page.getByText(text, { exact: true }).count())) report(`${data} · petit · dark · Aujourd'hui`, 'texte absent', `« ${text} » absent de la base vide`);
   }
   if (data === 'extreme') {
     // Écran Aujourd'hui : chaque partie et chaque texte qui n'apparaît que dans certains cas.
     where.current = `${data} · petit · dark · Aujourd'hui`;
     // Les lignes dépliables (check-in, journal du soir, il y a un an) ont été ouvertes par openFolds.
-    for (const text of ['PLANNING DU JOUR', '+ Tâche sans heure', ' · Gérer', 'CHECK-IN DU MATIN', 'Nuit et énergie', 'Check-in', 'Journal du soir', 'Modifier', 'réveil', 'coucher', 'Bonjour Maximilien-Alexandre', 'Séance · rappel 1 h avant', 'RDV · rappel 10 min avant', 'Il y a un an', 'reportée ×2', 'habitude', 'Gourde et serviette'])
+    for (const text of ['PLANNING DU JOUR', '+ Tâche', ' · Gérer', 'CHECK-IN DU MATIN', 'Nuit et énergie', 'Check-in', 'Journal du soir', 'Modifier', 'réveil', 'coucher', 'Bonjour Maximilien-Alexandre', 'Séance · rappel 1 h avant', 'RDV · rappel 10 min avant', 'Il y a un an', 'reportée ×2', 'habitude', 'Gourde et serviette'])
       if (!(await page.getByText(text, { exact: false }).count())) report(where.current, 'texte absent', `« ${text} » absent d'Aujourd'hui`);
     // Lot 9 : soir sobre (aucune entrée ce soir dans les données de test : carte ouverte par openFolds).
     for (const text of ['Humeur', 'Tâches du planning', 'calculé', '+ Une note'])
@@ -704,9 +704,9 @@ async function timedPass(browser, slow) {
       report(where.current, 'résumé des options', `« ${summary} » attendu, lu « ${await page.getByRole('button', { name: /^Plus d’options : / }).getAttribute('aria-label')} »`);
   };
   await expectText('Rien de prévu pour l’instant.', 'Volt sans bloc');
-  // Lot 10 (revu) : planning vide = seulement la ligne « + Tâche sans heure », discrète ; plus de titre « Sans horaire »
+  // Lot 10 (revu) : planning vide = seulement la ligne « + Tâche », discrète ; plus de titre « Sans horaire »
   // ni de phrase « Rien de prévu » (doublons des boutons d'ajout).
-  await expectText('+ Tâche sans heure', 'ligne « + » au planning vide');
+  await expectText('+ Tâche', 'ligne « + » au planning vide');
   for (const gone of ['SANS HORAIRE', 'Rien de prévu. Ajoute un bloc, avec ou sans heure.', 'Rien à heure fixe.'])
     if (await page.getByText(gone).count()) report(where.current, 'texte en trop', `« ${gone} » est encore affiché au planning`);
   await page.getByRole('button', { name: 'Ajouter : Ajouter un bloc' }).click(); // le bouton de Volt
@@ -725,7 +725,7 @@ async function timedPass(browser, slow) {
   };
   await charge(0, 'Volt avec un bloc');
   // Lot 7 : le bloc sans heure est dans la section « Sans horaire » en tête de la frise (plus de carte « À faire »).
-  if ((await page.getByRole('button', { name: 'Ajouter une tâche sans heure', exact: true }).count()) !== 1) report(where.current, 'ajout rapide', 'il faut une seule ligne « + Tâche sans heure »');
+  if ((await page.getByRole('button', { name: 'Ajouter une tâche sans heure', exact: true }).count()) !== 1) report(where.current, 'ajout rapide', 'il faut une seule ligne « + Tâche »');
   const task = page.getByRole('button', { name: /^Tâche éclair, sans horaire\. Ouvrir$/ });
   if (!(await task.count())) report(where.current, 'bloc absent', '« Tâche éclair » absent de « Sans horaire »');
 
@@ -856,7 +856,7 @@ async function timedPass(browser, slow) {
   };
   if (await quick.count()) report(where.current, 'ajout rapide', 'le champ « + » est ouvert avant d’être touché');
   await openQuick();
-  if (!(await quick.evaluate((e) => e === document.activeElement))) report(where.current, 'ajout rapide', 'toucher « + Tâche sans heure » ne met pas le curseur dans le champ');
+  if (!(await quick.evaluate((e) => e === document.activeElement))) report(where.current, 'ajout rapide', 'toucher « + Tâche » ne met pas le curseur dans le champ');
   await quick.fill('Tâche rapide 1');
   await quick.press('Enter');
   await page.getByRole('button', { name: 'Tâche rapide 1, sans horaire. Ouvrir' }).waitFor({ timeout: 30_000 });
