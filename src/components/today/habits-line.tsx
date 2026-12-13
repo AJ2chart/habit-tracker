@@ -66,14 +66,6 @@ export function HabitsLine({
             ))}
           </ScrollView>
         ) : null}
-        {/* Lot 13 : léger fondu au bord droit, pour montrer que la rangée continue (sans bibliothèque de dégradé). */}
-        {habits.length > 2 ? (
-          <View pointerEvents="none" style={styles.fade}>
-            {FADE.map((a) => (
-              <View key={a} style={[styles.fadeStep, { backgroundColor: `${c.background}${a}` }]} />
-            ))}
-          </View>
-        ) : null}
       </View>
       {menu ? (
         <Row style={styles.menu}>
@@ -94,15 +86,10 @@ export function HabitsLine({
   );
 }
 
-/** Opacités du fondu (hexadécimal), de transparent à opaque. */
-const FADE = ['22', '55', '88', 'BB', 'EE'];
-
 const styles = StyleSheet.create({
   headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 28 },
   kicker: { fontSize: 11, fontWeight: '600', letterSpacing: 1.4 },
   line: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  fade: { position: 'absolute', right: 0, top: 0, bottom: 0, flexDirection: 'row' },
-  fadeStep: { width: 5 },
   flex: { flex: 1 },
   count: { fontFamily: Display.bold, fontSize: 15, fontVariant: ['tabular-nums'] },
   items: { alignItems: 'center', gap: Spacing.three },
