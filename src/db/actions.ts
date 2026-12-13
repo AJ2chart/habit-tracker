@@ -813,6 +813,12 @@ export async function setWorkoutRpe(db: SQLiteDatabase, slotId: string, rpe: num
   await db.runAsync('UPDATE workouts SET rpe = ? WHERE slot_id = ?', rpe, slotId);
 }
 
+/** Note « pour la prochaine fois » (fin de séance) : '' l'efface ; jamais plus de 500 caractères. */
+export const WORKOUT_NOTE_MAX = 500;
+export async function setWorkoutNote(db: SQLiteDatabase, slotId: string, note: string) {
+  await db.runAsync('UPDATE workouts SET note = ? WHERE slot_id = ?', note.trim().slice(0, WORKOUT_NOTE_MAX), slotId);
+}
+
 // ——— Programmes importés ———
 
 /**

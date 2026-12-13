@@ -109,7 +109,7 @@ type ExerciseRow = {
   intervals: string | null;
 };
 type MeasureRow = { id: string; date: string; type_id: string; value: number; time: string; slot_id: string | null; load: number | null; seconds: number | null };
-type WorkoutRow = { id: string; slot_id: string; date: string; program_id: string | null; plan_id: string | null; duration_sec: number | null; rpe: number | null };
+type WorkoutRow = { id: string; slot_id: string; date: string; program_id: string | null; plan_id: string | null; duration_sec: number | null; rpe: number | null; note: string | null };
 type PlanImportRow = { id: string; name: string; weeks: number; start_date: string; removed: number };
 
 /** Liste d'identifiants enregistrée en JSON ; un contenu abîmé donne une liste vide. */
@@ -360,8 +360,8 @@ const PARTS: Part[] = [
   {
     tables: ['workouts'],
     load: async (db) => ({
-      workouts: (await db.getAllAsync<WorkoutRow>('SELECT id, slot_id, date, program_id, plan_id, duration_sec, rpe FROM workouts ORDER BY date, created_at, rowid')).map(
-        (w): Workout => ({ id: w.id, slotId: w.slot_id, date: w.date, programId: w.program_id, planId: w.plan_id, durationSec: w.duration_sec, rpe: w.rpe }),
+      workouts: (await db.getAllAsync<WorkoutRow>('SELECT id, slot_id, date, program_id, plan_id, duration_sec, rpe, note FROM workouts ORDER BY date, created_at, rowid')).map(
+        (w): Workout => ({ id: w.id, slotId: w.slot_id, date: w.date, programId: w.program_id, planId: w.plan_id, durationSec: w.duration_sec, rpe: w.rpe, note: w.note }),
       ),
     }),
   },

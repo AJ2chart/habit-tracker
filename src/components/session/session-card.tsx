@@ -7,10 +7,12 @@ import {
   blockMinutes,
   doneExercises,
   doneLength,
+  estimateLabel,
   exerciseSummary,
   formatDuration,
   fromKey,
   opensSession,
+  previousNote,
   sessionDone,
   sessionMeta,
   sessionProgram,
@@ -50,13 +52,17 @@ export function SessionCard({
   const missed = !isDone && slot.date < today;
   const program = sessionProgram(data, slot);
   const note = slotNote(data, slot);
+  /** Faite : la note laissée en fin de séance ; sinon celle de la dernière séance du même modèle (S2). */
+  const nextNote = isDone ? (data.workouts.find((w) => w.slotId === slot.id)?.note ?? '') : previousNote(data, slot);
 
   const kicker = [isToday ? "AUJOURD'HUI" : dayTag(slot.date), slot.untimed || !slot.start ? '' : slot.start, isDone ? 'FAITE' : ''].filter(Boolean).join(' · ');
   const length = isDone
     ? doneLength(data, slot)
-    : slot.untimed || !slot.start || !slot.end
-      ? ''
-      : formatDuration(blockMinutes(slot.start, slot.end));
+    : program?.exercises.length
+      ? estimateLabel(data, slot)
+      : slot.untimed || !slot.start || !slot.end
+        ? ''
+        : formatDuration(blockMinutes(slot.start, slot.end));
   /** Faite : ce qui a été fait ; à venir ou manquée (autre jour) : ce qui est prévu. Aujourd'hui pas faite : le résumé suffit. */
   const lines = isDone
     ? doneExercises(data, slot)
@@ -90,10 +96,16 @@ export function SessionCard({
           ))}
         </View>
       ) : null}
+      {nextNote ? (
+        <Text style={[styles.nextNote, { color: c.text }]}>
+          <Text style={{ color: c.textSecondary }}>{isDone ? 'Pour la prochaine fois : ' : 'Note de la dernière fois : '}</Text>
+          {nextNote}
+        </Text>
+      ) : null}
       {note ? <Muted style={styles.note}>{note}</Muted> : null}
 
       {isToday && !isDone && opensSession(slot) && onStart ? (
-        <Button label={started ? 'Reprendre' : 'Commencer'} onPress={onStart} style={styles.action} />
+        <Button label={started ? 'Reprendre' : 'Commencer'} accessibilityLabel={`${started ? 'Reprendre' : 'Commencer'} ${slot.title}`} onPress={onStart} style={styles.action} />
       ) : missed && onDoNow && onMove ? (
         <View style={styles.actionsRow}>
           <Button label="Faire maintenant" variant="ghost" onPress={onDoNow} />
@@ -109,6 +121,7 @@ export function SessionCard({
 }
 
 const styles = StyleSheet.create({
+  nextNote: { fontSize: 14, lineHeight: 20, marginTop: Spacing.two },
   kickerRow: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.two },
   kicker: { fontSize: 12, fontWeight: '700', letterSpacing: 1 },
   title: { fontSize: 24, fontWeight: '700', marginTop: 4 },

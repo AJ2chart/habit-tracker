@@ -1,12 +1,12 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BigButton, FocusScreen, RoundButton, useNow } from '@/components/session/focus';
 import { ExerciseList } from '@/components/session/session-sheet';
-import { Button, Field, Row, Sheet } from '@/components/ui';
+import { Button, Field, Row, Screen, Sheet } from '@/components/ui';
 import { Display, Spacing } from '@/constants/theme';
-import { addMeasure, finishWorkout, setSlotDone, setWorkoutRpe, startWorkout } from '@/db/actions';
+import { addMeasure, finishWorkout, setSlotDone, setWorkoutNote, setWorkoutRpe, startWorkout, WORKOUT_NOTE_MAX } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -26,6 +26,7 @@ import {
   LOAD_STEP,
   MAX_DISTANCE_KM,
   MAX_LOAD_KG,
+  notePrefill,
   nowHM,
   paceSecPerKm,
   parseCount,
@@ -160,7 +161,19 @@ export default function SessionScreen() {
     </Text>
   );
 
-  if (!pos || !ex) return <Finished program={program} slot={slot} data={data} header={header} onRpe={(n) => void setWorkoutRpe(db, slot.id, n).then(reload)} />;
+  if (!pos || !ex)
+    return (
+      <Finished
+        program={program}
+        slot={slot}
+        data={data}
+        onRpe={(n) => void setWorkoutRpe(db, slot.id, n).then(reload)}
+        onNote={async (note) => {
+          await setWorkoutNote(db, slot.id, note);
+          await reload();
+        }}
+      />
+    );
 
   const schedule = (cd: Countdown) => {
     const at = countdownAlarm(cd, Date.now());
@@ -393,85 +406,88 @@ function DoneSheet({ visible, exercise: ex, value, onClose, onSave }: { visible:
 }
 
 /** Fin de séance : le bloc est coché ; récapitulatif des séries notées, durée et ressenti de l'effort (facultatif). */
+/**
+ * Fin de séance (S2) : durée et nombre de séries, ressenti 1 à 10 (facultatif), note « Pour la prochaine fois »
+ * pré-remplie avec celle de la dernière séance du même modèle (modifiable ou effaçable), « Terminer » enregistre
+ * et revient d'où l'on vient. Dans un `Screen` : le champ n'est jamais recouvert par le clavier. Le détail des
+ * séries est dans la carte du jour (onglet Séances), plus ici.
+ */
 function Finished({
   program,
   slot,
   data,
-  header,
   onRpe,
+  onNote,
 }: {
   program: Program;
   slot: Slot;
   data: NonNullable<ReturnType<typeof useAppData>['data']>;
-  header: ReactNode;
   onRpe: (n: number | null) => void;
+  onNote: (note: string) => Promise<void>;
 }) {
   const c = useTheme();
   const workout = data.workouts.find((w) => w.slotId === slot.id);
   const [rpe, setRpe] = useState<number | null>(workout?.rpe ?? null);
-  const measures = Object.values(data.measures)
-    .flat()
-    .filter((m) => m.slotId === slot.id);
+  // Pré-remplie une seule fois, à l'arrivée sur l'écran.
+  const [prefill] = useState(() => notePrefill(data, slot));
+  const [note, setNote] = useState(prefill.note);
+  const [edited, setEdited] = useState(false);
+  const sets = setsDoneForSlot(program, Object.values(data.measures).flat(), slot.id);
   const pick = (n: number) => {
     const next = rpe === n ? null : n;
     setRpe(next);
     onRpe(next);
   };
+  const finish = async () => {
+    await onNote(note);
+    if (router.canGoBack()) router.back();
+    else router.navigate('/seances');
+  };
   return (
-    <FocusScreen title={header}>
-      <View style={styles.center}>
+    <Screen title="Séance terminée" subtitle={program.name} back="/seances">
+      <View style={styles.doneHead}>
         <Text style={[styles.kicker, { color: c.accent }]}>ϟ CHARGÉ À BLOC</Text>
-        <Text style={[styles.exercise, { color: c.text }]} accessibilityRole="header">
-          Séance terminée
+        <Text style={[styles.doneLine, { color: c.text }]}>
+          {[workout?.durationSec != null ? formatSeconds(workout.durationSec) : '', `${sets} série${sets > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}
         </Text>
-        {workout?.durationSec != null ? (
-          <Text style={[styles.hint, { color: c.textSecondary }]}>
-            {'Durée : '}
-            <Text style={[styles.num, { color: c.text }]}>{formatSeconds(workout.durationSec)}</Text>
-          </Text>
-        ) : null}
-        <View style={styles.recap}>
-          {program.exercises.map((e) => {
-            const vals = measures
-              .filter((m) => m.typeId === e.measureTypeId)
-              .map((m) =>
-                e.kind === 'duree' || e.kind === 'intervalles'
-                  ? formatClock(m.value)
-                  : e.kind === 'distance'
-                    ? `${formatDistance(m.value)}${m.seconds ? ` en ${formatClock(m.seconds)}` : ''}`
-                    : `${m.value}${m.load ? ` × ${formatLoad(m.load)}` : ''}`,
-              );
-            return (
-              <Text key={e.id} style={[styles.hint, { color: c.textSecondary }]}>
-                {`${e.name} : `}
-                <Text style={[styles.num, { color: c.text }]}>{vals.join(' · ') || '—'}</Text>
-              </Text>
-            );
-          })}
-        </View>
-        <Text style={[styles.kicker, { color: c.textSecondary, marginTop: Spacing.three }]}>RESSENTI DE L’EFFORT (FACULTATIF)</Text>
-        <View style={styles.rpe}>
-          {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
-            <Pressable
-              key={n}
-              onPress={() => pick(n)}
-              accessibilityRole="button"
-              accessibilityLabel={`Effort ${n} sur 10`}
-              accessibilityState={{ selected: rpe === n }}
-              aria-selected={rpe === n}
-              style={({ pressed }) => [
-                styles.rpeDot,
-                { borderColor: rpe === n ? c.accent : c.line, backgroundColor: rpe === n ? c.accent : 'transparent' },
-                pressed && { opacity: 0.6 },
-              ]}>
-              <Text style={[styles.rpeText, { color: rpe === n ? c.onAccent : c.text }]}>{n}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <Text style={[styles.hint, { color: c.textSecondary }]}>1 = très facile · 10 = maximal</Text>
       </View>
-      <BigButton label="Retour à Aujourd’hui" onPress={() => router.navigate('/')} />
-    </FocusScreen>
+      <Text style={[styles.kicker, { color: c.textSecondary, marginTop: Spacing.three }]}>RESSENTI (FACULTATIF)</Text>
+      <View style={styles.rpe}>
+        {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+          <Pressable
+            key={n}
+            onPress={() => pick(n)}
+            accessibilityRole="button"
+            accessibilityLabel={`Effort ${n} sur 10`}
+            accessibilityState={{ selected: rpe === n }}
+            aria-selected={rpe === n}
+            style={({ pressed }) => [
+              styles.rpeDot,
+              { borderColor: rpe === n ? c.accent : c.line, backgroundColor: rpe === n ? c.accent : 'transparent' },
+              pressed && { opacity: 0.6 },
+            ]}>
+            <Text style={[styles.rpeText, { color: rpe === n ? c.onAccent : c.text }]}>{n}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <Text style={[styles.hint, { color: c.textSecondary }]}>1 = très facile · 10 = maximal</Text>
+      <Field
+        label="Pour la prochaine fois"
+        accessibilityLabel="Pour la prochaine fois"
+        value={note}
+        onChangeText={(t) => {
+          setNote(t);
+          setEdited(true);
+        }}
+        onBlur={() => void onNote(note)}
+        multiline
+        maxLength={WORKOUT_NOTE_MAX}
+        placeholder="Ex. forme au rowing, ajouter des dips"
+        style={styles.noteField}
+      />
+      {prefill.fromLast && !edited ? <Text style={[styles.noteHint, { color: c.textSecondary }]}>Reprise de la dernière fois. Modifie ou efface.</Text> : null}
+      <Button label="Terminer" onPress={() => void finish()} style={styles.finish} />
+    </Screen>
   );
 }
 
@@ -492,6 +508,11 @@ const styles = StyleSheet.create({
   hint: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
   kicker: { fontSize: 13, letterSpacing: 1.3, fontWeight: '600' },
+  doneHead: { alignItems: 'center', gap: 6, marginTop: Spacing.two },
+  doneLine: { fontFamily: Display.medium, fontSize: 20, fontVariant: ['tabular-nums'] },
+  noteField: { minHeight: 88, textAlignVertical: 'top' },
+  noteHint: { fontSize: 13, marginTop: -Spacing.one },
+  finish: { marginTop: Spacing.four },
   huge: { fontFamily: Display.regular, fontSize: 96, lineHeight: 104, letterSpacing: -2.5, fontVariant: ['tabular-nums'] },
   value: { flex: 1, textAlign: 'center' },
   bar: { width: 200, height: 3, borderRadius: 2, overflow: 'hidden', marginTop: 10 },

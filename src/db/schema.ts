@@ -6,7 +6,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 12;
+export const DB_VERSION = 13;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -367,6 +367,17 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
         CREATE INDEX IF NOT EXISTS idx_workouts_date ON workouts (date);
 
         PRAGMA user_version = 12;
+      `);
+    });
+  }
+
+  if (version < 13) {
+    // Chantier Séances, S2 : note « pour la prochaine fois » laissée en fin de séance. NULL = jamais saisie
+    // (la note de la séance précédente du même modèle est alors reprise) ; '' = effacée volontairement.
+    await inTransaction(db, async () => {
+      await db.execAsync(`
+        ALTER TABLE workouts ADD COLUMN note TEXT;
+        PRAGMA user_version = 13;
       `);
     });
   }

@@ -4,19 +4,22 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { dayTag, SessionCard } from '@/components/session/session-card';
 import { SessionSheet } from '@/components/session/session-sheet';
-import { Button, Card, Muted, Screen } from '@/components/ui';
+import { Button, Card, IconButton, Muted, Screen, TextButton } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { ensureOccurrences, updateSlotBlock } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useTheme } from '@/hooks/use-theme';
 import {
+  addDays,
   fromKey,
   planLabel,
   sessionHistory,
   sessionModels,
   sessionWeek,
   sessionWeekCount,
+  weekRange,
+  weekRelative,
   type SessionDay,
   type Slot,
 } from '@/logic';
@@ -49,6 +52,14 @@ export default function SessionsScreen() {
   const day = picked ?? today;
   const week = sessionWeek(data, day, today);
   const { done, planned } = sessionWeekCount(data, week);
+  const relative = weekRelative(day, today);
+  const isCurrentWeek = relative === 'cette semaine';
+  // Autre semaine : la semaine d'abord (« Semaine prochaine · 0 / 8 »), pour ne jamais lire « 8 semaine ».
+  const subtitle = isCurrentWeek
+    ? planned
+      ? `${done} / ${planned} cette semaine`
+      : 'Aucune séance prévue cette semaine'
+    : `${relative.charAt(0).toUpperCase()}${relative.slice(1)} · ${planned ? `${done} / ${planned}` : 'aucune séance prévue'}`;
   const selected = week.find((d) => d.day === day)!;
   const sheetSlot = sheetId ? (selected.sessions.find((s) => s.id === sheetId) ?? null) : null;
 
@@ -75,7 +86,19 @@ export default function SessionsScreen() {
   };
 
   return (
-    <Screen title="Séances" subtitle={planned ? `${done} / ${planned} cette semaine` : 'Aucune séance prévue cette semaine'}>
+    <Screen title="Séances" subtitle={subtitle}>
+      <View style={styles.weekNav}>
+        <IconButton label="Semaine précédente" glyph="‹" onPress={() => setPicked(addDays(day, -7))} />
+        <Text style={[styles.weekLabel, { color: c.text }]} numberOfLines={1}>
+          {weekRange(day)}
+        </Text>
+        <IconButton label="Semaine suivante" glyph="›" onPress={() => setPicked(addDays(day, 7))} />
+      </View>
+      {isCurrentWeek ? null : (
+        <View style={styles.backToday}>
+          <TextButton label="Revenir à aujourd’hui" onPress={() => setPicked(null)} />
+        </View>
+      )}
       <Pills week={week} day={day} today={today} onPick={setPicked} />
 
       {selected.sessions.length ? (
@@ -221,5 +244,8 @@ const styles = StyleSheet.create({
   linkLabel: { fontSize: 16, fontWeight: '600' },
   linkValue: { flex: 1, minWidth: 0, fontSize: 15, textAlign: 'right' },
   chevron: { fontSize: 22 },
+  weekNav: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, marginBottom: Spacing.two },
+  weekLabel: { flex: 1, minWidth: 0, textAlign: 'center', fontSize: 16, fontWeight: '600' },
+  backToday: { alignItems: 'center', marginBottom: Spacing.two },
   pressed: { opacity: 0.6 },
 });

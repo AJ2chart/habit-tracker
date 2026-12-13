@@ -255,6 +255,8 @@ export interface Workout {
   durationSec: number | null;
   /** Ressenti de l'effort, de 1 à 10 ; null = non noté */
   rpe: number | null;
+  /** Note « pour la prochaine fois » ; null = jamais saisie, '' = effacée */
+  note?: string | null;
 }
 
 /** Programme importé : plan de plusieurs semaines qui a créé des blocs Séance. */

@@ -2034,6 +2034,7 @@ t("S1 : ce qui a été fait par exercice (séries identiques ou non, charge, dur
   assert.equal(L.doneSummary(reps, [{ value: 10 }]), "10");
   assert.equal(L.doneSummary({ kind: "duree" }, [{ value: 45 }, { value: 40 }]), "45 s · 40 s");
   assert.equal(L.doneSummary({ kind: "distance" }, [{ value: 5250 }]), "5,25 km");
+  assert.equal(L.doneSummary({ kind: "distance" }, [{ value: 5250, seconds: 1638 }]), "5,25 km en 27:18");
   assert.equal(L.doneSummary(reps, []), "—");
 });
 
@@ -2082,6 +2083,64 @@ t("S1b : ligne Programme, modèles listés, historique des séances faites", () 
   assert.deepEqual(L.sessionHistory(d).map((x) => x.id), ["c", "a", "b"]);
   assert.equal(L.doneLength(d, d.slots["2026-12-08"][0]), "30 min 14 · ressenti 7/10");
   assert.equal(L.doneLength(d, d.slots["2026-12-07"][0]), "");
+});
+
+t("S2 : note « pour la prochaine fois » reprise du même modèle (copie du jour comprise), effacée = rien", () => {
+  const d = empty();
+  d.programs = [
+    { id: "p", name: "Pull", exercises: [{ id: "e", name: "Tractions", kind: "reps", sets: 4, target: 8, restSec: 90, measureTypeId: "t" }] },
+    { id: "pc", name: "Pull", exercises: [], sourceId: "p" }, // copie « juste aujourd'hui »
+    { id: "q", name: "Push", exercises: [] },
+  ];
+  const s = (id: string, date: string, programId: string) => ({ id, date, start: "18:00", end: "19:00", title: id, habitId: null, ruleId: null, done: false, kind: "seance" as const, programId });
+  const w = (slotId: string, date: string, programId: string, note: string | null | undefined, durationSec: number | null = 3000) => ({ id: `w${slotId}`, slotId, date, programId, planId: null, durationSec, rpe: null, note });
+  const today = s("now", "2026-12-10", "p");
+  assert.deepEqual(L.notePrefill(d, today), { note: "", fromLast: false });
+  d.workouts = [w("a", "2026-12-01", "p", "Forme au rowing"), w("b", "2026-12-03", "pc", null), w("c", "2026-12-05", "q", "Pas celle-ci")];
+  assert.equal(L.previousNote(d, today), "Forme au rowing"); // la séance du 3 (copie, note jamais saisie) ne masque pas
+  assert.deepEqual(L.notePrefill(d, today), { note: "Forme au rowing", fromLast: true });
+  d.workouts.push(w("b2", "2026-12-04", "pc", "Ajouter des dips"));
+  assert.equal(L.previousNote(d, today), "Ajouter des dips"); // une nouvelle note remplace l'ancienne
+  d.workouts.push(w("e", "2026-12-06", "p", ""));
+  assert.deepEqual(L.notePrefill(d, today), { note: "", fromLast: false }); // effacée : rien de repris
+  d.workouts.push(w("now", "2026-12-10", "p", "La mienne"));
+  assert.deepEqual(L.notePrefill(d, today), { note: "La mienne", fromLast: false });
+  // Une séance future ou commencée sans être finie ne compte pas.
+  d.workouts.push(w("f", "2026-12-12", "p", "Futur"), w("g", "2026-12-09", "p", "Pas finie", null));
+  assert.equal(L.previousNote(d, today), "");
+});
+
+t("S2 : durée estimée (moyenne des 3 dernières, sinon calcul arrondi à 5 min)", () => {
+  const d = empty();
+  d.programs = [
+    { id: "p", name: "Force", exercises: [
+      { id: "a", name: "Squat", kind: "reps", sets: 4, target: 8, restSec: 120, measureTypeId: "t1" }, // 96 + 480 s
+      { id: "b", name: "Gainage", kind: "duree", sets: 3, target: 45, restSec: 60, measureTypeId: "t2" }, // 135 + 180 s
+      { id: "c", name: "Footing", kind: "distance", sets: 1, target: 5000, restSec: 0, measureTypeId: "t3" }, // 1800 s
+      { id: "e", name: "HIIT", kind: "intervalles", sets: 1, target: 1, restSec: 0, measureTypeId: "t4", intervals: { warmupSec: 60, groups: [{ repeat: 4, steps: [{ name: "Effort", sec: 30 }, { name: "Repos", sec: 30 }] }], cooldownSec: 0, sound: "bip" } }, // 300 s
+    ] },
+    { id: "vide", name: "Vide", exercises: [] },
+  ];
+  const s = { id: "s", date: "2026-12-10", start: "18:00", end: "19:00", title: "Force", habitId: null, ruleId: null, done: false, kind: "seance" as const, programId: "p" };
+  assert.equal(L.estimateMinutes(d, s), 50); // 2991 s ≈ 49,9 min
+  assert.equal(L.estimateLabel(d, s), "~50 min");
+  const w = (id: string, date: string, sec: number | null) => ({ id, slotId: id, date, programId: "p", planId: null, durationSec: sec, rpe: null });
+  d.workouts = [w("1", "2026-11-01", 9999), w("2", "2026-12-01", 3000), w("3", "2026-12-03", 3300), w("4", "2026-12-05", 3600), w("5", "2026-12-08", null)];
+  assert.equal(L.estimateMinutes(d, s), 55); // 3 dernières finies : 50, 55, 60 min
+  d.workouts.push(w("6", "2026-12-09", 4500));
+  assert.equal(L.estimateLabel(d, s), "~1 h 05"); // (3300 + 3600 + 4500) / 3 = 3800 s ≈ 63 min → 65
+  assert.equal(L.estimateMinutes(d, { ...s, programId: "vide" }), null);
+  assert.equal(L.estimateMinutes(d, { ...s, programId: null }), null);
+});
+
+t("S2 : semaines de l'onglet Séances (relative, dates)", () => {
+  assert.equal(L.weekRelative("2026-12-13", "2026-12-07"), "cette semaine");
+  assert.equal(L.weekRelative("2026-12-14", "2026-12-13"), "semaine prochaine");
+  assert.equal(L.weekRelative("2026-12-06", "2026-12-07"), "semaine dernière");
+  assert.equal(L.weekRelative("2027-01-04", "2026-12-10"), "dans 4 semaines");
+  assert.equal(L.weekRelative("2026-11-16", "2026-12-10"), "il y a 3 semaines");
+  assert.equal(L.weekRange("2026-12-10"), "7 – 13 déc.");
+  assert.equal(L.weekRange("2026-12-30"), "28 déc. – 3 janv.");
 });
 
 console.log(`${passed} groupes au total (avec lot F3)`);

@@ -44,6 +44,7 @@ import {
   importPlan,
   removePlan,
   saveProgramForSlot,
+  setWorkoutNote,
   setWorkoutRpe,
   startWorkout,
 } from "../src/db/actions";
@@ -233,6 +234,17 @@ async function main() {
     assert.equal(version(db), DB_VERSION);
     await migrate(db as never); // déjà à jour
     assert.equal(version(db), DB_VERSION);
+  });
+
+  await t("migration v12 → v13 : note de fin de séance ajoutée, séances gardées", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    db.raw.exec(`ALTER TABLE workouts DROP COLUMN note;
+      INSERT INTO workouts (id, slot_id, date, program_id, plan_id, started_ms, duration_sec, rpe) VALUES ('w', 's', '2026-12-08', 'p', NULL, 0, 1814, 7);
+      PRAGMA user_version = 12;`);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    assert.deepEqual({ ...(db.raw.prepare("SELECT duration_sec, rpe, note FROM workouts").get() as object) }, { duration_sec: 1814, rpe: 7, note: null });
   });
 
   await t("migration d'une base v3 existante (données gardées)", async () => {
@@ -1306,6 +1318,15 @@ async function main() {
     const sid2 = await addSlot(db as never, { date: "2026-12-08", start: "18:00", end: "19:00", title: "Mix", habitId: null, kind: "seance", programId: pid }, data);
     await startWorkout(db as never, { id: sid2, date: "2026-12-08", programId: pid }, t0);
     assert.equal(sessionsBetween(await loadData(db as never), "2026-12-01", "2026-12-31").length, 1);
+    // S2 (v13) : note de fin de séance, NULL tant que jamais saisie, '' si effacée, nettoyée et coupée à 500 caractères.
+    const noteOf = async () => (await loadData(db as never)).workouts.find((w) => w.slotId === sid)!.note;
+    assert.equal(await noteOf(), null);
+    await setWorkoutNote(db as never, sid, "  Forme au rowing · ajouter des dips  ");
+    assert.equal(await noteOf(), "Forme au rowing · ajouter des dips");
+    await setWorkoutNote(db as never, sid, "x".repeat(600));
+    assert.equal((await noteOf())!.length, 500);
+    await setWorkoutNote(db as never, sid, "");
+    assert.equal(await noteOf(), "");
   });
 
   await t("lot 4 : import d'un programme (modèles, blocs Séance Sport datés), retrait sans toucher aux séances faites", async () => {

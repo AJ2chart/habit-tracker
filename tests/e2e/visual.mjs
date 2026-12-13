@@ -1228,12 +1228,52 @@ async function sessionPass(browser) {
   }
   if (!lastSeen) report(where.current, 'texte absent', '« Ensuite : fin de la séance » jamais affiché');
   await page.getByText('Séance terminée').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Séance terminée » absent'));
-  for (const t of ['ϟ CHARGÉ À BLOC', '14 · 15 · 15 · 15', '0:50 · 0:45 · 0:45', '8 · 8 · 8']) await has(t, 'du récapitulatif');
+  // S2 : durée et nombre de séries (le détail des séries est dans la carte du jour), ressenti, note pour la prochaine fois.
+  await has('ϟ CHARGÉ À BLOC', 'en fin de séance');
+  await page.getByText(/ · 10 séries$/).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', '« … · 10 séries » absent en fin de séance'));
+  if (await page.getByText('Reprise de la dernière fois. Modifie ou efface.', { exact: true }).filter({ visible: true }).count())
+    report(where.current, 'texte en trop', '« Reprise de la dernière fois » sans note précédente');
+  const nextField = page.getByLabel('Pour la prochaine fois', { exact: true });
+  await nextField.fill('Forme au rowing · Ajouter des dips — 2 séries en plus');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-fin.png` });
-  await page.getByRole('button', { name: 'Retour à Aujourd’hui' }).click();
+  // Le champ, touché en bas de l'écran, reste au-dessus du clavier (Screen) : vérifié par le détecteur de recouvrement.
+  await page.getByRole('button', { name: 'Terminer', exact: true }).click();
+  await page.getByText('PLANNING DU JOUR').filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'retour absent', '« Terminer » ne revient pas à Aujourd’hui (d’où la séance a été ouverte)'));
   await openBlock('Séance haut du corps', 'Voir la séance'); // bouton « Voir » : le bloc est coché
   await page.keyboard.press('Escape');
+
+  // S2 : la note revient sur la carte de la prochaine séance du même modèle (Séance du soir = Haut du corps), puis
+  // pré-remplie à la fin de cette séance, avec « Reprise de la dernière fois ».
+  where.current = 'Séance · note pour la prochaine fois';
+  await page.goto(`${BASE}/seances`);
+  const lastNote = page.getByText(/Forme au rowing · Ajouter des dips — 2 séries en plus$/).filter({ visible: true });
+  await lastNote.first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'note absente', 'la note de fin de séance n’apparaît pas sur la carte de la séance suivante du même modèle'));
+  await has(/^Note de la dernière fois : /, 'sur la carte de la séance suivante');
+  await has(/^~\d+ min$|^~\d+ h/, 'durée estimée sur la carte du jour');
+  await check(page, where.current);
+  await page.getByRole('button', { name: 'Commencer Séance du soir' }).click();
+  await validate.waitFor({ timeout: 30_000 });
+  for (let i = 0; i < 12 && (await validate.count()); i++) {
+    await validate.click();
+    await page.waitForTimeout(400);
+    if (await skip.count()) await skip.click();
+    await page.waitForTimeout(250);
+  }
+  await page.getByText('Séance terminée').filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Séance terminée » absent (Séance du soir)'));
+  if ((await nextField.inputValue().catch(() => '')) !== 'Forme au rowing · Ajouter des dips — 2 séries en plus') report(where.current, 'note non reprise', 'la note de la dernière fois n’est pas pré-remplie');
+  await has('Reprise de la dernière fois. Modifie ou efface.', 'sous la note reprise');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/seance-fin-note-reprise.png` });
+  // Effacer la note : la suivante n'a plus rien de repris.
+  await nextField.fill('');
+  if (await page.getByText('Reprise de la dernière fois. Modifie ou efface.', { exact: true }).filter({ visible: true }).count()) report(where.current, 'texte en trop', '« Reprise de la dernière fois » encore affiché après modification');
+  await page.getByRole('button', { name: 'Terminer', exact: true }).click();
+  await page.waitForTimeout(800);
+  await page.goto(`${BASE}/seances`);
+  await page.getByText(/cette semaine$/).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+  if (await page.getByText(/^Note de la dernière fois : /).filter({ visible: true }).count()) report(where.current, 'note pas effacée', 'la note effacée apparaît encore sur la carte d’une séance du même modèle');
+  if (!(await page.getByText(/^AUJOURD'HUI · 22:15 · FAITE$/).filter({ visible: true }).count())) report(where.current, 'séance non faite', 'la Séance du soir n’est pas « FAITE » après « Terminer »');
 
   // f) Programme extrême : nom très long, 20 séries (points), sans repos entre les séries.
   where.current = 'Séance · programme extrême';
@@ -1350,16 +1390,19 @@ async function sessionPass(browser) {
 
   where.current = 'Séance · fin et ressenti';
   await page.getByText('Séance terminée').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Séance terminée » absent après les intervalles'));
-  await has(/8 × 62,5 kg · 7 × 65 kg/, 'dans le récapitulatif (charges)');
-  await has(/5,25 km en 27:18/, 'dans le récapitulatif (distance)');
-  // Seulement un « Durée » visible : la carte « Ce matin » d'Aujourd'hui (« Durée : 7 h 15 », lot 8) reste cachée
-  // derrière dans la pile et était prise à sa place (fausse alerte vue au Contrôle béton des lots 7 à 13).
-  await page.getByText(/^Durée : /).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', '« Durée » absent en fin de séance'));
+  // Seulement un texte visible : l'écran précédent reste caché derrière dans la pile (règle des repères visibles).
+  await page.getByText(/^\d+ (min|s|h)\b.* · \d+ séries?$/).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', '« durée · séries » absent en fin de séance'));
   await page.getByRole('button', { name: 'Effort 7 sur 10' }).click();
   await page.waitForTimeout(600);
   if ((await page.getByRole('button', { name: 'Effort 7 sur 10' }).getAttribute('aria-selected')) !== 'true') report(where.current, 'ressenti non noté', '« Effort 7 sur 10 » non sélectionné après un toucher');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-fin-ressenti.png` });
+  // Le détail des séries a quitté la fin de séance : il est dans la carte du jour (charges, distance et temps).
+  await page.goto(`${BASE}/seances`);
+  await page.getByText(/cette semaine$/).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+  await has(/^8 · 7 · 65 kg$/, 'dans la carte du jour (charges)');
+  await has(/^5,25 km en 27:18$/, 'dans la carte du jour (distance)');
+  await has(/· ressenti 7\/10$/, 'dans la carte du jour (ressenti)');
 
   // i) Modifier depuis l'écran Séance : « Juste aujourd'hui » (la séance reprend avec la copie ; le modèle ne change pas).
   where.current = 'Séance · modifier juste aujourd’hui';
@@ -2027,6 +2070,32 @@ async function seancesPass(browser) {
   await page.waitForURL(/\/intervalles/, { timeout: 30_000 }).catch(() => report(where.current, 'tuile', '« Stretching » n’ouvre pas le minuteur d’intervalles'));
   await page.waitForTimeout(600);
   await expect(/Stretching 8 postures/, 'du minuteur lancé par la tuile');
+  await check(page, where.current);
+
+  // f1) Flèches ‹ › : semaine suivante (séances à venir), « Revenir à aujourd’hui », semaine précédente.
+  where.current = 'Séances · semaines';
+  await open();
+  await page.getByRole('button', { name: 'Semaine suivante' }).click();
+  await visible(/^Semaine prochaine · \d+ \/ \d+$/).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', 'le compteur ne dit pas « Semaine prochaine · 0 / n »'));
+  await expect('30 nov. – 6 déc.', 'des dates de la semaine prochaine');
+  await expect('Revenir à aujourd’hui', 'hors de la semaine en cours');
+  await pill('lundi 30').click().catch(() => report(where.current, 'pastille absente', 'pas de pastille « lundi 30 novembre »'));
+  await page.waitForTimeout(300);
+  await expect('Séance A importée', 'de la séance importée de la semaine prochaine');
+  await expect('Voir la séance', 'd’une séance à venir');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/seances-semaine-prochaine.png`, fullPage: true });
+  await visible('Revenir à aujourd’hui').first().click();
+  await page.waitForTimeout(300);
+  if (!(await visible(/^\d+ \/ \d+ cette semaine$/).count())) report(where.current, 'retour raté', '« Revenir à aujourd’hui » ne ramène pas à la semaine en cours');
+  if (await visible('Revenir à aujourd’hui').count()) report(where.current, 'lien en trop', '« Revenir à aujourd’hui » affiché sur la semaine en cours');
+  await page.getByRole('button', { name: 'Semaine précédente' }).click();
+  await visible(/^Semaine dernière · /).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', 'le compteur ne dit pas « semaine dernière »'));
+  await expect('16 – 22 nov.', 'des dates de la semaine dernière');
+  await page.getByRole('button', { name: 'Semaine précédente' }).click();
+  await visible(/^Il y a 2 semaines · /).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', 'le compteur ne dit pas « il y a 2 semaines »'));
+  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Semaine suivante' }).click();
+  await visible(/^Dans 2 semaines · /).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', 'le compteur ne dit pas « dans 2 semaines »'));
   await check(page, where.current);
 
   // f2) Programme, Modèles, Historique (S1b, déplacés de Réglages) : lignes de l'onglet, écrans, carte de l'historique.
