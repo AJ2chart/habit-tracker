@@ -705,6 +705,9 @@ async function timedPass(browser, slow) {
   };
   await expectText('Rien de prévu pour l’instant.', 'Volt sans bloc');
   await expectText('Rien de prévu. Ajoute un bloc, avec ou sans heure.', 'planning vide');
+  // Lot 10 : « Sans horaire » reste affichée, même vide, avec sa ligne « + » d'ajout rapide.
+  await expectText('SANS HORAIRE', 'section « Sans horaire » vide');
+  if (!(await page.getByLabel('Nouvelle tâche sans horaire', { exact: true }).count())) report(where.current, 'ajout rapide absent', 'la ligne « + » de « Sans horaire » manque au planning vide');
   await page.getByRole('button', { name: 'Ajouter : Ajouter un bloc' }).click(); // le bouton de Volt
   const blockName = page.getByLabel('Titre du bloc');
   await blockName.waitFor({ timeout: 30_000 });
@@ -723,7 +726,7 @@ async function timedPass(browser, slow) {
   await charge(0, 'Volt avec un bloc');
   // Lot 7 : le bloc sans heure est dans la section « Sans horaire » en tête de la frise (plus de carte « À faire »).
   await expectText('SANS HORAIRE · 1', 'section « Sans horaire » avec un bloc sans heure');
-  if (await page.getByLabel('Ajouter une tâche', { exact: true }).count()) report(where.current, 'champ d’ajout', 'le champ « Ajouter une tâche » est encore là (lot 7 : on passe par « + Ajouter »)');
+  if ((await page.getByLabel('Nouvelle tâche sans horaire', { exact: true }).count()) !== 1) report(where.current, 'ajout rapide', 'il faut une seule ligne « + » dans « Sans horaire »');
   const task = page.getByRole('button', { name: /^Tâche éclair, sans horaire\. Ouvrir$/ });
   if (!(await task.count())) report(where.current, 'bloc absent', '« Tâche éclair » absent de « Sans horaire »');
 
@@ -846,7 +849,22 @@ async function timedPass(browser, slow) {
     await blockName.waitFor({ state: 'detached', timeout: 30_000 });
     await page.getByRole('button', { name: `${title}, sans horaire. Ouvrir` }).first().waitFor({ timeout: 30_000 });
   };
-  for (const n of [1, 2]) await addUntimed(`Tâche rapide ${n}`);
+  // Lot 10 : les deux premières par la ligne « + » (Entrée du clavier, puis bouton « + ») ; sans catégorie.
+  const quick = page.getByLabel('Nouvelle tâche sans horaire', { exact: true });
+  await quick.click();
+  await quick.fill('Tâche rapide 1');
+  await quick.press('Enter');
+  await page.getByRole('button', { name: 'Tâche rapide 1, sans horaire. Ouvrir' }).waitFor({ timeout: 30_000 });
+  if ((await quick.inputValue()) !== '') report(where.current, 'ajout rapide', 'le champ « + » ne se vide pas après Entrée');
+  if (!(await quick.evaluate((e) => e === document.activeElement))) report(where.current, 'ajout rapide', 'le clavier quitte la ligne « + » après Entrée (on ne peut pas enchaîner)');
+  await quick.fill('Tâche rapide 2');
+  await page.getByRole('button', { name: 'Ajouter la tâche sans horaire', exact: true }).click();
+  await page.getByRole('button', { name: 'Tâche rapide 2, sans horaire. Ouvrir' }).waitFor({ timeout: 30_000 });
+  await quick.fill('   ');
+  await quick.press('Enter');
+  await page.waitForTimeout(600);
+  if (await page.getByRole('button', { name: /^\s*, sans horaire\. Ouvrir$/ }).count()) report(where.current, 'ajout rapide', 'un titre vide crée une tâche');
+  await quick.fill('');
   for (const n of [1, 2])
     if (!(await page.getByRole('button', { name: `Tâche rapide ${n}, sans horaire. Ouvrir` }).count())) report(where.current, 'tâche absente', `« Tâche rapide ${n} » absente de « Sans horaire »`);
   if (!(await page.getByLabel('Sans horaire, 2 à faire', { exact: true }).count())) report(where.current, 'compteur sans horaire', '« SANS HORAIRE · 2 » absent de la frise');
@@ -887,6 +905,15 @@ async function timedPass(browser, slow) {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(800);
   if ((await page.getByRole('button', { name: 'Tâche rapide 2, sans horaire. Ouvrir' }).count()) !== 2) report(where.current, 'copie absente', '« Dupliquer » n’a pas créé de copie');
+  // Lot 10 : sur un autre jour, la ligne « + » ajoute la tâche au jour affiché (pas à aujourd'hui).
+  await page.getByRole('button', { name: 'Jour suivant' }).click();
+  await page.waitForTimeout(1200);
+  await quick.fill('Tâche de demain');
+  await quick.press('Enter');
+  await page.getByRole('button', { name: 'Tâche de demain, sans horaire. Ouvrir' }).waitFor({ timeout: 30_000 });
+  await page.getByRole('button', { name: "Revenir à aujourd'hui" }).click();
+  await page.waitForTimeout(1200);
+  if (await page.getByRole('button', { name: 'Tâche de demain, sans horaire. Ouvrir' }).count()) report(where.current, 'mauvais jour', '« Tâche de demain » ajoutée sur un autre jour apparaît aujourd’hui');
   // Assez de tâches pour que la frise du soir soit sous l'écran (défilement automatique vérifié en f).
   for (let n = 3; n <= 14; n++) await addUntimed(`Tâche rapide ${n}`);
 

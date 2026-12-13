@@ -555,25 +555,24 @@ export default function TodayScreen() {
             </View>
           ) : null}
           <HabitsLine items={todo} onToggleHabit={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlanHabit={planHabit} summary={todoHead} onManageHabits={() => setManaging(true)} />
-          {flow.length || untimed.length ? (
-            <View onLayout={(e) => (flowY.current = e.nativeEvent.layout.y)}>
-              <Timeline
-                items={flow}
-                untimed={untimed}
-                onPlan={planSlot}
-                currentId={current?.slot.id ?? null}
-                data={data}
-                checkIn={checkInRow}
-                evening={journalRow}
-                onJournalLayout={(y) => (journalY.current = y)}
-                onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
-                onOpen={openSlot}
-                onRemove={remove}
-                now={isToday ? now : undefined}
-                onNowLayout={(y) => scrollToNow(y)}
-              />
-            </View>
-          ) : null}
+          <View onLayout={(e) => (flowY.current = e.nativeEvent.layout.y)}>
+            <Timeline
+              items={flow}
+              untimed={untimed}
+              onPlan={planSlot}
+              onAddUntimed={(title) => run(() => addSlot(db, { date: day, start: '', end: '', title, habitId: null, untimed: true }, data))}
+              currentId={current?.slot.id ?? null}
+              data={data}
+              checkIn={checkInRow}
+              evening={journalRow}
+              onJournalLayout={(y) => (journalY.current = y)}
+              onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
+              onOpen={openSlot}
+              onRemove={remove}
+              now={isToday ? now : undefined}
+              onNowLayout={(y) => scrollToNow(y)}
+            />
+          </View>
           {!timed.length ? <Muted>{untimed.length ? 'Rien à heure fixe.' : 'Rien de prévu. Ajoute un bloc, avec ou sans heure.'}</Muted> : null}
         </View>
 

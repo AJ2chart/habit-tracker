@@ -518,6 +518,8 @@ async function main() {
     const by = (id: string) => data.slots[day].find((s) => s.id === id || s.title === id)!;
     assert.deepEqual([by(a).kind, by(a).untimed, by(a).reminderMin], ["rdv", false, 60]);
     assert.deepEqual([by(b).start, by(b).end, by(b).untimed, by(b).kind, by(b).reminderMin], ["", "", true, "tache", null]);
+    // Lot 10 : la ligne « + » de « Sans horaire » ajoute une tâche sans catégorie.
+    assert.equal(by(b).categoryId ?? null, null);
     assert.deepEqual([by("Bureau").ruleId, by("Bureau").kind, by("Bureau").reminderMin], [r, "tache", 15]);
     assert.deepEqual([by("Révision").untimed, by("Révision").kind, by("Révision").start], [true, "tssr", ""]);
     assert.deepEqual(data.slots[day].map((s) => s.title).slice(0, 2).sort(), ["Courses", "Révision"]); // sans heure en tête

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { Display, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
@@ -152,6 +152,7 @@ export function Timeline({
   items,
   untimed = [],
   onPlan,
+  onAddUntimed,
   currentId,
   checkIn,
   evening,
@@ -165,6 +166,8 @@ export function Timeline({
   untimed?: Slot[];
   /** Appui long sur un bloc sans heure → « Planifier » : lui donner une heure (le même bloc descend dans la frise) */
   onPlan?: (s: Slot) => void;
+  /** Ligne « + » d'ajout rapide en bas de « Sans horaire » (lot 10) : titre seul, sans heure ni catégorie */
+  onAddUntimed?: (title: string) => void;
   currentId: string | null;
   checkIn?: FixedRow;
   evening?: FixedRow;
@@ -208,7 +211,7 @@ export function Timeline({
 
   return (
     <View>
-      {untimed.length ? <UntimedSection slots={untimed} onPlan={onPlan} menu={menu} setMenu={setMenu} {...a} /> : null}
+      {untimed.length || onAddUntimed ? <UntimedSection slots={untimed} onPlan={onPlan} onAdd={onAddUntimed} menu={menu} setMenu={setMenu} {...a} /> : null}
       {items.map((item, i) => {
         const row = renderItem(item, i);
         return i === nowAt ? [nowLine, row] : row;
@@ -290,22 +293,24 @@ function Check({ on }: { on: boolean }) {
 /**
  * « Sans horaire », en tête de la frise : tâches et blocs sans heure (séance importée sans heure comprise),
  * ce qui reste à faire d'abord. Case carrée à cocher, toucher le titre ouvre le bloc, appui long → « Planifier »
- * (le bloc reçoit une heure et descend dans la frise : pas de doublon), glisser vers la gauche pour retirer.
+ * (le bloc reçoit une heure et descend dans la frise : pas de doublon), ou « Retirer ».
+ * En bas, la ligne « + » ajoute une tâche sans heure en un geste (lot 10) : la section reste affichée, même vide.
  */
 function UntimedSection({
   slots,
   onPlan,
+  onAdd,
   menu,
   setMenu,
   ...a
-}: RowActions & { slots: Slot[]; onPlan?: (s: Slot) => void; menu: string | null; setMenu: (id: string | null) => void }) {
+}: RowActions & { slots: Slot[]; onPlan?: (s: Slot) => void; onAdd?: (title: string) => void; menu: string | null; setMenu: (id: string | null) => void }) {
   const c = useTheme();
   const sorted = [...slots.filter((s) => !s.done), ...slots.filter((s) => s.done)];
   const left = slots.filter((s) => !s.done).length;
   return (
     <View style={styles.untimed}>
       <Text style={[styles.section, { color: c.textSecondary }]} accessibilityRole="header" accessibilityLabel={`Sans horaire, ${left} à faire`}>
-        {left ? `SANS HORAIRE · ${left}` : "SANS HORAIRE ✓"}
+        {left ? `SANS HORAIRE · ${left}` : slots.length ? "SANS HORAIRE ✓" : "SANS HORAIRE"}
       </Text>
       {sorted.map((s) => {
         const detail = [carriedLabel(s.carried), detailOf(a.data, s)].filter(Boolean).join(" · ");
@@ -348,7 +353,52 @@ function UntimedSection({
           </View>
         );
       })}
+      {onAdd ? <QuickAdd onAdd={onAdd} /> : null}
       <View style={[styles.sectionLine, { backgroundColor: c.line }]} />
+    </View>
+  );
+}
+
+/**
+ * Ligne « + » de « Sans horaire » : on tape un titre et on valide (touche Entrée du clavier ou « + »), comme une
+ * note. Le clavier reste ouvert pour enchaîner une autre tâche.
+ */
+function QuickAdd({ onAdd }: { onAdd: (title: string) => void }) {
+  const c = useTheme();
+  const [draft, setDraft] = useState("");
+  const ok = !!draft.trim();
+  const add = () => {
+    const t = draft.trim();
+    if (!t) return;
+    onAdd(t);
+    setDraft("");
+  };
+  return (
+    <View style={styles.untimedRow}>
+      <View style={styles.time} />
+      <View style={styles.checkHit}>
+        <Text style={[styles.plus, { color: c.textSecondary }]}>+</Text>
+      </View>
+      <TextInput
+        value={draft}
+        onChangeText={setDraft}
+        onSubmitEditing={add}
+        submitBehavior="submit"
+        returnKeyType="done"
+        placeholder="Ajouter une tâche sans heure"
+        placeholderTextColor={c.textSecondary}
+        accessibilityLabel="Nouvelle tâche sans horaire"
+        style={[styles.title, styles.quickInput, { color: c.text }]}
+      />
+      {ok ? (
+        <Pressable
+          onPress={add}
+          accessibilityRole="button"
+          accessibilityLabel="Ajouter la tâche sans horaire"
+          style={({ pressed }) => [styles.quickBtn, { backgroundColor: c.accent }, pressed && { opacity: 0.7 }]}>
+          <Text style={[styles.quickBtnText, { color: c.onAccent }]}>+</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -404,6 +454,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   checkMark: { fontSize: 14, fontWeight: "700" },
+  plus: { fontSize: 22, lineHeight: 26 },
+  quickInput: { flex: 1, minWidth: 0, paddingVertical: 9 },
+  quickBtn: { alignSelf: "center", width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  quickBtnText: { fontSize: 20, fontWeight: "700" },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingLeft: 90, paddingTop: 6, paddingBottom: Spacing.two },
   cancel: { borderWidth: 1 },
   lift: { borderWidth: 1, borderRadius: 12 },
