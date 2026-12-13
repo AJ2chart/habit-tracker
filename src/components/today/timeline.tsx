@@ -195,7 +195,7 @@ export function Timeline({
     const line = <View style={[styles.line, { backgroundColor: c.line }, i === 0 && styles.lineFirst, i === items.length - 1 && styles.lineLast]} />;
     if (!onPress)
       return (
-        <View style={styles.rail}>
+        <View style={styles.rail} accessibilityLabel={label || undefined}>
           {line}
           <Dot done={done} current={current} />
         </View>
@@ -231,7 +231,7 @@ export function Timeline({
             <View key={item.kind} onLayout={item.kind === 'journal' && onJournalLayout ? (e) => onJournalLayout(e.nativeEvent.layout.y) : undefined}>
               <View style={styles.row}>
                 {timeText(item.time, f.done, current)}
-                {rail(i, f.done, current, undefined, '', undefined)}
+                {rail(i, f.done, current, undefined, f.done ? `${f.title} fait` : '', undefined)}
                 <Pressable
                   style={styles.main}
                   onPress={f.onToggle}
@@ -241,7 +241,8 @@ export function Timeline({
                   accessibilityLabel={`${f.title} : ${f.detail}`}>
                   <View style={styles.titleRow}>
                     <Text numberOfLines={1} style={[styles.title, styles.flex, { color: f.done ? c.textSecondary : c.text }]}>
-                      {f.done ? `${f.title} ✓` : f.title}
+                      {/* Lot 12 : pas de ✓ après le titre, le rond coché de la frise suffit. */}
+                      {f.title}
                     </Text>
                     <Text style={[styles.chevron, { color: c.textSecondary }]}>{f.open ? '⌃' : '⌄'}</Text>
                   </View>
@@ -386,11 +387,13 @@ function QuickAdd({ onAdd }: { onAdd: (title: string) => void }) {
   if (!open)
     return (
       <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel="Ajouter une tâche sans heure" style={styles.quickRow}>
-        <Text style={[styles.quickLabel, { color: c.textSecondary }]}>+ Tâche</Text>
+        {/* Lot 12 : « + » dans la colonne des cases, « Tâche » dans celle des titres : aligné avec ou sans tâches. */}
+        <Text style={[styles.quickPlus, { color: c.textSecondary }]}>+</Text>
+        <Text style={[styles.quickLabel, { color: c.textSecondary }]}>Tâche</Text>
       </Pressable>
     );
   return (
-    <View style={styles.quickRow}>
+    <View style={[styles.quickRow, { paddingLeft: 32, gap: 8 }]}>
       <TextInput
         autoFocus
         value={draft}
@@ -475,7 +478,8 @@ const styles = StyleSheet.create({
   },
   checkMark: { fontSize: 12, fontWeight: "700" },
   // Aligné sur les titres des tâches (case de 32).
-  quickRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 40, paddingLeft: 32 },
+  quickRow: { flexDirection: "row", alignItems: "center", minHeight: 40 },
+  quickPlus: { width: 32, paddingLeft: 4, fontSize: 18 },
   quickLabel: { fontSize: 14 },
   quickInput: { flex: 1, minWidth: 0, fontSize: 15, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
   quickBtn: { width: 32, height: 32, borderRadius: 9, alignItems: "center", justifyContent: "center" },

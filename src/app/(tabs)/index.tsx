@@ -466,13 +466,6 @@ export default function TodayScreen() {
           {isToday ? greeting(settings.first_name) : capitalize(longDate(day))}
           <Text style={{ color: c.accent }}>.</Text>
         </Text>
-        <Pressable
-          onPress={() => setNotesOpen('new')}
-          accessibilityRole="button"
-          accessibilityLabel="Nouvelle note rapide"
-          style={({ pressed }) => [styles.noteBtn, { backgroundColor: c.accent }, pressed && { opacity: 0.8 }]}>
-          <Text style={[styles.noteBtnText, { color: c.onAccent }]}>+ Note</Text>
-        </Pressable>
         <IconButton label="Réglages" glyph={'⚙︎'} onPress={() => router.navigate('/reglages')} />
       </View>
       <View style={styles.metaRow}>
@@ -539,8 +532,9 @@ export default function TodayScreen() {
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel={validated ? 'Planning validé' : 'Planning à valider'}
-                  style={({ pressed }) => [styles.validIcon, { borderColor: validated ? c.accent : c.faint, backgroundColor: validated ? c.accent : 'transparent' }, pressed && { opacity: 0.6 }]}>
-                  <Text style={[styles.validMark, { color: validated ? c.onAccent : c.textSecondary }]}>✓</Text>
+                  // Lot 12 : petit ✓ gris au trait (plus de pastille jaune pleine).
+                  style={({ pressed }) => [styles.validIcon, { borderColor: validated ? c.textSecondary : c.faint }, pressed && { opacity: 0.6 }]}>
+                  <Text style={[styles.validMark, { color: validated ? c.textSecondary : c.faint }]}>✓</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -715,6 +709,4 @@ const styles = StyleSheet.create({
   alertText: { flex: 1, fontSize: 14, fontWeight: '500' },
   lastYear: { flexDirection: 'row', gap: Spacing.two, alignItems: 'flex-start', minHeight: 44 },
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 6 },
-  noteBtn: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
-  noteBtnText: { fontSize: 14, fontWeight: '700' },
 });

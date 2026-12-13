@@ -131,7 +131,6 @@ export function NotesPreview({ notes, onOpen, onNew }: { notes: DayNote[]; onOpe
         {notes.length ? <TextButton label="Tout voir" onPress={() => onOpen()} accessibilityLabel="Voir toutes les notes" /> : null}
         <TextButton label="+ Note" onPress={onNew} accessibilityLabel="Ajouter une note du jour" />
       </View>
-      {!notes.length ? <Muted>Aucune note pour ce jour.</Muted> : null}
       {shown.map((n) => (
         <Pressable
           key={n.id}

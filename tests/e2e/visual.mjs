@@ -269,7 +269,7 @@ async function visualPass(browser, data) {
   await openFolds(page);
   // « Gérer les habitudes » est toujours là, base vide comprise : c'est le seul point d'ajout d'une habitude.
   if (await page.getByRole('button', { name: 'Nouvelle habitude' }).count()) report(`${data} · petit · dark`, 'bouton en trop', '« Nouvelle habitude » encore sur Aujourd’hui (attendu seulement dans « Gérer »)');
-  for (const name of ['Ajouter un bloc', 'Gérer les habitudes', 'Nouvelle note rapide', 'Ajouter une note du jour']) {
+  for (const name of ['Ajouter un bloc', 'Gérer les habitudes', 'Ajouter une note du jour']) {
     const btn = page.getByRole('button', { name }).first();
     if (!(await btn.count())) {
       report(`${data} · petit · dark`, 'bouton absent', `« ${name} » introuvable sur Aujourd'hui`);
@@ -298,7 +298,7 @@ async function visualPass(browser, data) {
   }
   if (data === 'empty') {
     // Base vide : textes des listes vides.
-    for (const text of ['Aucun bloc au planning', 'Aucune note pour ce jour.', '+ Tâche', 'Habitudes · Gérer', 'Aucune habitude pour l’instant : « Gérer » pour en ajouter une.'])
+    for (const text of ['Aucun bloc au planning', '+ Tâche', 'HABITUDES', 'Gérer', 'Aucune habitude pour l’instant : « Gérer » pour en ajouter une.'])
       if (!(await page.getByText(text, { exact: true }).count())) report(`${data} · petit · dark · Aujourd'hui`, 'texte absent', `« ${text} » absent de la base vide`);
   }
   if (data === 'extreme') {
@@ -325,8 +325,8 @@ async function visualPass(browser, data) {
     if (!(await page.getByLabel(/^Maintenant, \d\d:\d\d$/).count())) report(where.current, 'ligne maintenant absente', 'pas de ligne « maintenant » dans la frise d’aujourd’hui');
     for (const cat of ['Travail', 'Sport', 'TSSR', 'Catégorie Anticonstitutionnellementpasdutoutraisonnable'])
       if (!(await page.getByLabel(`Catégorie ${cat}`, { exact: true }).count())) report(where.current, 'catégorie absente', `pastille « ${cat} » absente du planning`);
-    if (!(await page.getByRole('button', { name: 'Nouvelle note rapide', exact: true }).count()))
-      report(where.current, 'bouton absent', '« + Note » absent de l’en-tête');
+    if (await page.getByRole('button', { name: 'Nouvelle note rapide', exact: true }).count())
+      report(where.current, 'bouton en trop', '« + Note » encore dans l’en-tête (lot 12 : seulement dans « Notes du jour »)');
     // Aperçu des notes : les 3 dernières, puis « + 9 autres notes » (12 notes ce jour-là).
     if ((await page.getByRole('button', { name: /^Note de \d\d:\d\d : / }).count()) !== 3) report(where.current, 'aperçu des notes', `${await page.getByRole('button', { name: /^Note de \d\d:\d\d : / }).count()} note(s) dans l’aperçu (3 attendues)`);
     for (const text of ['NOTES DU JOUR', '+ 9 autres notes', 'Tout voir'])
@@ -615,24 +615,10 @@ async function timedPass(browser, slow) {
 
   // c) Notes rapides : ajouter, modifier, relire après rechargement.
   where.current = `interactions ${tag} · notes rapides`;
-  // « + Note » dans l'en-tête (plus de bouton flottant qui recouvrait le bouton jaune du check-in) : en haut, sans rien chevaucher.
-  // Remonte l'écran tout en haut (le défilement est celui du panneau d'Aujourd'hui, pas de la fenêtre).
-  await page.getByRole('button', { name: 'Nouvelle note rapide' }).evaluate((btn) => {
-    for (let p = btn.parentElement; p; p = p.parentElement) if (p.scrollHeight > p.clientHeight + 1) p.scrollTop = 0;
-  });
-  await page.waitForTimeout(400);
-  const noteBox = await page.getByRole('button', { name: 'Nouvelle note rapide' }).boundingBox();
-  if (!noteBox || noteBox.y > 120) report(where.current, '+ Note mal placé', `« + Note » à ${noteBox ? Math.round(noteBox.y) : '?'} px du haut (en-tête attendu)`);
-  const overlap = await page.getByRole('button', { name: 'Nouvelle note rapide' }).evaluate((btn) => {
-    const r = btn.getBoundingClientRect();
-    // Ligne médiane (les coins arrondis ne comptent pas comme le bouton pour le navigateur).
-    const my = (r.top + r.bottom) / 2;
-    const pts = [[r.left + r.height / 2, my], [(r.left + r.right) / 2, my], [r.right - r.height / 2, my], [(r.left + r.right) / 2, r.top + 3], [(r.left + r.right) / 2, r.bottom - 3]];
-    return pts.filter(([x, y]) => !btn.contains(document.elementFromPoint(x, y))).length;
-  });
-  if (overlap) report(where.current, 'chevauchement', `« + Note » recouvert en ${overlap} point(s)`);
+  // Lot 12 : plus de « + Note » dans l'en-tête (trop voyant, doublon) ; on ajoute par « + Note » de « Notes du jour ».
+  if (await page.getByRole('button', { name: 'Nouvelle note rapide', exact: true }).count()) report(where.current, 'bouton en trop', '« + Note » est encore dans l’en-tête');
   // « + Note » : la feuille s'ouvre, clavier sur la nouvelle note.
-  await page.getByRole('button', { name: 'Nouvelle note rapide' }).click();
+  await page.getByRole('button', { name: 'Ajouter une note du jour' }).click();
   await page.waitForTimeout(600);
   if (!(await page.getByLabel('Nouvelle note', { exact: true }).evaluate((e) => e === document.activeElement))) report(where.current, 'champ sans focus', '« + Note » n’a pas mis le curseur dans « Nouvelle note »');
   await page.getByLabel('Nouvelle note', { exact: true }).fill('Ressenti à chaud #test');
@@ -1577,7 +1563,9 @@ async function voltPass(browser) {
   }
   if (steps >= 15) report(where.current, 'routine sans fin', 'le check-in reste affiché après 15 étapes');
   if (!(await page.getByRole('button', { name: /^(Fait|Go) : / }).count())) report(where.current, 'Volt absent', 'Volt ne propose pas de bloc une fois le check-in fait');
-  if (!(await page.getByText('Check-in ✓').count())) report(where.current, 'texte absent', '« Check-in ✓ » absent de la frise une fois la routine faite');
+  // Lot 12 : le rond coché de la frise dit « fait » ; plus de ✓ après le titre.
+  if (!(await page.getByLabel('Check-in fait', { exact: true }).count())) report(where.current, 'check-in non coché', 'le rond du check-in n’est pas coché une fois la routine faite');
+  if (await page.getByText('Check-in ✓').count()) report(where.current, 'coche en double', '« Check-in ✓ » : le ✓ après le titre est revenu');
   if (!sequenceSeen) report(where.current, 'intervalles jamais ouverts', '« Go · Stretching… » absent de la routine (étape avec préréglage)');
   if (!meditationHabit) report(where.current, 'méditation jamais ouverte', '« Go » sur l’étape minutée n’a pas ouvert l’écran Méditation');
   // Planning validé : petite icône ✓ à côté du titre ; un toucher propose d'annuler.
@@ -1824,7 +1812,7 @@ async function partagePass(browser) {
   if ((await loads()) !== before) report(where.current, 'relecture au changement d’onglet', `${(await loads()) - before} relecture(s) complète(s) de la base en passant d’un onglet à l’autre`);
 
   // b) Une note ajoutée sur Aujourd'hui (tiret, accent, majuscules) : trouvée par la recherche du Journal déjà ouvert.
-  await page.getByRole('button', { name: 'Nouvelle note rapide' }).click();
+  await page.getByRole('button', { name: 'Ajouter une note du jour' }).click();
   await page.getByLabel('Nouvelle note', { exact: true }).fill('Partage Éclair #mal-de-tête');
   await page.getByRole('button', { name: 'Ajouter la note' }).click();
   await page.getByRole('button', { name: 'Partage Éclair #mal-de-tête', exact: true }).waitFor({ timeout: 30_000 });
