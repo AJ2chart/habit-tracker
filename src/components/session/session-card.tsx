@@ -37,6 +37,7 @@ export function SessionCard({
   onView,
   onDoNow,
   onMove,
+  onEdit,
 }: {
   data: Data;
   slot: Slot;
@@ -45,6 +46,8 @@ export function SessionCard({
   onView?: () => void;
   onDoNow?: () => void;
   onMove?: () => void;
+  /** Séance faite : « Modifier » (S2b) */
+  onEdit?: () => void;
 }) {
   const c = useTheme();
   const isDone = sessionDone(data, slot);
@@ -113,6 +116,8 @@ export function SessionCard({
         </View>
       ) : !isDone && opensSession(slot) && onView ? (
         <Button label="Voir la séance" variant="ghost" onPress={onView} style={styles.action} />
+      ) : isDone && opensSession(slot) && onEdit ? (
+        <Button label="Modifier" accessibilityLabel={`Modifier la séance faite ${slot.title}`} variant="ghost" onPress={onEdit} style={styles.action} />
       ) : !opensSession(slot) && onMove ? (
         <Button label="Modifier le bloc" variant="ghost" onPress={onMove} style={styles.action} />
       ) : null}

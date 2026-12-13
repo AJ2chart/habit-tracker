@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { EditSessionSheet } from '@/components/session/edit-session-sheet';
 import { SessionCard } from '@/components/session/session-card';
+import { saveWorkoutEdit } from '@/db/actions';
 import { Card, ListScreen, Muted, Sheet } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useAppData } from '@/hooks/use-app-data';
@@ -14,8 +16,10 @@ import { doneLength, formatDayShort, sessionHistory, type Slot } from '@/logic';
  */
 export default function HistoryScreen() {
   const c = useTheme();
-  const { data, today } = useAppData();
+  const { db, data, today, reload } = useAppData();
   const [open, setOpen] = useState<Slot | null>(null);
+  /** « Modifier » depuis la carte : la carte se ferme, puis la correction s'ouvre (deux fenêtres à la suite). */
+  const [edit, setEdit] = useState<Slot | null>(null);
   const items = data ? sessionHistory(data) : [];
 
   return (
@@ -49,8 +53,28 @@ export default function HistoryScreen() {
       />
       {open && data ? (
         <Sheet visible onClose={() => setOpen(null)} title="Séance">
-          <SessionCard data={data} slot={open} today={today} />
+          <SessionCard
+            data={data}
+            slot={open}
+            today={today}
+            onEdit={() => {
+              const s = open;
+              setOpen(null);
+              setTimeout(() => setEdit(s), 350);
+            }}
+          />
         </Sheet>
+      ) : null}
+      {edit && data ? (
+        <EditSessionSheet
+          slot={edit}
+          data={data}
+          onClose={() => setEdit(null)}
+          onSave={async (e, typeIds) => {
+            await saveWorkoutEdit(db, edit, typeIds, e);
+            await reload();
+          }}
+        />
       ) : null}
     </>
   );

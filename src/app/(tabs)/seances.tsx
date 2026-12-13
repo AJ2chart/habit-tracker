@@ -2,11 +2,12 @@ import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { EditSessionSheet } from '@/components/session/edit-session-sheet';
 import { dayTag, SessionCard } from '@/components/session/session-card';
 import { SessionSheet } from '@/components/session/session-sheet';
 import { Button, Card, IconButton, Muted, Screen, TextButton } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { ensureOccurrences, updateSlotBlock } from '@/db/actions';
+import { ensureOccurrences, saveWorkoutEdit, updateSlotBlock } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useTheme } from '@/hooks/use-theme';
@@ -46,6 +47,8 @@ export default function SessionsScreen() {
   const [picked, setPicked] = useState<string | null>(null);
   /** Fiche « Voir la séance » ouverte */
   const [sheetId, setSheetId] = useState<string | null>(null);
+  /** Séance faite en cours de correction (« Modifier », S2b) */
+  const [editId, setEditId] = useState<string | null>(null);
 
   if (!data) return <Screen title="Séances" subtitle="Chargement…" />;
 
@@ -61,6 +64,7 @@ export default function SessionsScreen() {
       : 'Aucune séance prévue cette semaine'
     : `${relative.charAt(0).toUpperCase()}${relative.slice(1)} · ${planned ? `${done} / ${planned}` : 'aucune séance prévue'}`;
   const selected = week.find((d) => d.day === day)!;
+  const editSlot = editId ? (selected.sessions.find((s) => s.id === editId) ?? null) : null;
   const sheetSlot = sheetId ? (selected.sessions.find((s) => s.id === sheetId) ?? null) : null;
 
   /** Une répétition pas encore créée (id « v… ») est créée en base avant d'être ouverte ou déplacée. */
@@ -112,6 +116,7 @@ export default function SessionsScreen() {
             onView={() => setSheetId(s.id)}
             onDoNow={() => void doNow(s)}
             onMove={() => void move(s)}
+            onEdit={() => setEditId(s.id)}
           />
         ))
       ) : (
@@ -162,6 +167,17 @@ export default function SessionsScreen() {
       </View>
 
       {blockSheet}
+      {editSlot ? (
+        <EditSessionSheet
+          slot={editSlot}
+          data={data}
+          onClose={() => setEditId(null)}
+          onSave={async (edit, typeIds) => {
+            await saveWorkoutEdit(db, editSlot, typeIds, edit);
+            await reload();
+          }}
+        />
+      ) : null}
       <SessionSheet
         slot={sheetSlot}
         data={data}

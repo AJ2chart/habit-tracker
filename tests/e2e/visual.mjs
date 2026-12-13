@@ -2030,6 +2030,38 @@ async function seancesPass(browser) {
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seances-faite.png`, fullPage: true });
 
+  // b2) « Modifier » une séance faite (S2b) : erreur lisible, série corrigée, ajoutée, retirée, durée, ressenti, note.
+  where.current = 'Séances · modifier une séance faite';
+  const editBtn = page.getByRole('button', { name: 'Modifier la séance faite Séance course et force' }).filter({ visible: true }).first();
+  await editBtn.click();
+  await visible('Modifier la séance').first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'fenêtre absente', '« Modifier » n’ouvre pas la correction de la séance'));
+  await check(page, where.current);
+  await page.waitForTimeout(600); // fin de l'animation de la fenêtre
+  await page.screenshot({ path: `${OUT}/seances-modifier.png`, fullPage: true });
+  const squatValue = page.getByLabel('Squat, série 1 : répétitions', { exact: true });
+  await squatValue.fill('abc');
+  await page.getByRole('button', { name: 'Enregistrer les corrections' }).click();
+  await expect('Squat, série 1 : nombre de répétitions invalide.', 'pour une série illisible');
+  await squatValue.fill('6');
+  await page.getByLabel('Squat, série 1 : charge en kg', { exact: true }).fill('72,5');
+  await page.getByRole('button', { name: 'Ajouter une série à Squat' }).click();
+  if ((await page.getByLabel('Squat, série 2 : répétitions', { exact: true }).inputValue().catch(() => '')) !== '6') report(where.current, 'série non recopiée', 'la série ajoutée ne recopie pas la précédente');
+  await page.getByLabel('Durée de la séance', { exact: true }).fill('50');
+  await page.getByRole('button', { name: 'Ressenti 8 sur 10' }).click();
+  await page.getByLabel('Note pour la prochaine fois', { exact: true }).fill('Corrigé après coup');
+  await check(page, `${where.current} · saisie`);
+  await page.getByRole('button', { name: 'Enregistrer les corrections' }).click();
+  await visible('2 × 6 · 72,5 kg').first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'correction absente', '« 2 × 6 · 72,5 kg » absent de la carte après correction'));
+  await expect('50 min · ressenti 8/10', 'de la carte après correction');
+  await expect(/Corrigé après coup$/, 'de la carte après correction (note)');
+  await expect('Pour la prochaine fois : ', 'de la carte d’une séance faite avec note');
+  await editBtn.click();
+  await page.getByRole('button', { name: 'Retirer la série 2 de Squat' }).click();
+  if (await page.getByLabel('Squat, série 2 : répétitions', { exact: true }).count()) report(where.current, 'série non retirée', '« × » ne retire pas la série');
+  await page.getByRole('button', { name: 'Enregistrer les corrections' }).click();
+  await visible('6 · 72,5 kg').first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'série non retirée', 'la carte ne montre pas « 6 · 72,5 kg » après avoir retiré une série'));
+  await check(page, where.current);
+
   // c) Mardi : séance manquée (rouge discret), « Faire maintenant » et « Déplacer ».
   where.current = 'Séances · jour manqué';
   await pill('mardi 24').click();
@@ -2122,6 +2154,14 @@ async function seancesPass(browser) {
   await visible(/^LUN\. 23 · 22:15 · FAITE$/).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'carte absente', 'toucher une séance de l’historique n’ouvre pas sa carte'));
   await expect('Tractions', 'de la carte ouverte depuis l’historique');
   await check(page, `${where.current} · carte`);
+  // Séance cochée sans chrono (lundi soir) : « Modifier » depuis l'historique, « Aucune série notée ».
+  await page.getByRole('button', { name: 'Modifier la séance faite Séance du soir' }).click();
+  await visible('Aucune série notée.').first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'texte absent', '« Aucune série notée. » absent de la correction d’une séance sans séries'));
+  await check(page, `${where.current} · modifier`);
+  await page.getByRole('button', { name: 'Ajouter une série à Tractions' }).click();
+  await page.getByRole('button', { name: 'Enregistrer les corrections' }).click();
+  await page.waitForTimeout(800);
+  if (!(await page.getByRole('button', { name: /^lun\. 23 nov\., Séance du soir/ }).filter({ visible: true }).count())) report(where.current, 'liste perdue', 'la liste de l’historique n’est plus affichée après une correction');
   await page.goto(`${BASE}/reglages`);
   await page.getByText('Réglages', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
   if (await page.getByRole('button', { name: 'Importer un programme' }).filter({ visible: true }).count()) report('Réglages', 'rubrique en trop', 'Réglages montre encore les programmes (déplacés dans Séances)');

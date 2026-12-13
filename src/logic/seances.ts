@@ -4,7 +4,7 @@ import { planTotalSec } from "./intervals";
 import { slotsForDay } from "./reminders";
 import { formatDuration } from "./sleep";
 import { formatClock, formatSeconds } from "./timer";
-import { formatDistance, formatLoad, totalSets } from "./workout";
+import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, parseCount, parseDecimal, parseDuration, totalSets } from "./workout";
 import type { Data, DayKey, Exercise, Measure, Program, Slot, Workout } from "./types";
 
 /** État d'un jour dans la rangée des pastilles. */
@@ -197,4 +197,106 @@ export function weekRange(day: DayKey): string {
   const f = (k: DayKey, month: boolean) => fromKey(k).toLocaleDateString("fr-FR", month ? { day: "numeric", month: "short" } : { day: "numeric" });
   const sameMonth = monday.slice(0, 7) === sunday.slice(0, 7);
   return `${f(monday, !sameMonth)} – ${f(sunday, true)}`;
+}
+
+// ——— S2b : « Modifier » une séance faite ———
+
+/** Une série en cours de correction (champs texte) ; id null = série ajoutée. */
+export interface SetDraft {
+  id: string | null;
+  /** Répétitions, durée (« 0:45 ») ou distance en km (« 5,25 ») */
+  value: string;
+  /** Charge en kg (répétitions) ; vide = sans charge */
+  load: string;
+  /** Temps mis (distance), « 27:18 » ; vide = non noté */
+  time: string;
+}
+
+export interface WorkoutEditDraft {
+  groups: { exerciseId: string; name: string; kind: Exercise["kind"]; typeId: string; sets: SetDraft[] }[];
+  /** Durée de la séance, « 54:12 » ou « 54 » (minutes) */
+  duration: string;
+  rpe: number | null;
+  note: string;
+}
+
+/** Une série vide prête à remplir : la dernière de l'exercice recopiée, sinon la valeur prévue. */
+export function newSetDraft(e: Pick<Exercise, "kind" | "target" | "load">, last?: SetDraft): SetDraft {
+  if (last) return { ...last, id: null };
+  const value = e.kind === "reps" ? String(e.target) : e.kind === "distance" ? decimalInput(e.target / 1000) : formatClock(e.target);
+  return { id: null, value, load: e.kind === "reps" && e.load ? decimalInput(e.load) : "", time: "" };
+}
+
+/** Brouillon de correction d'une séance faite : ses séries notées par exercice du modèle, durée, ressenti, note. */
+export function workoutEditDraft(data: Data, s: Slot): WorkoutEditDraft {
+  const program = sessionProgram(data, s);
+  const w = data.workouts.find((x) => x.slotId === s.id);
+  const measures = (data.measures[s.date] ?? []).filter((m) => m.slotId === s.id);
+  const groups = (program?.exercises ?? [])
+    .filter((e) => e.measureTypeId)
+    .map((e) => ({
+      exerciseId: e.id,
+      name: e.name,
+      kind: e.kind,
+      typeId: e.measureTypeId!,
+      sets: measures
+        .filter((m) => m.typeId === e.measureTypeId)
+        .map((m) => ({
+          id: m.id,
+          value: e.kind === "reps" ? String(m.value) : e.kind === "distance" ? decimalInput(m.value / 1000) : formatClock(m.value),
+          load: m.load ? decimalInput(m.load) : "",
+          time: e.kind === "distance" && m.seconds ? formatClock(m.seconds) : "",
+        })),
+    }));
+  return { groups, duration: w?.durationSec != null ? formatClock(w.durationSec) : "", rpe: w?.rpe ?? null, note: w?.note ?? "" };
+}
+
+export interface WorkoutEdit {
+  sets: { id: string | null; typeId: string; value: number; load: number | null; seconds: number | null }[];
+  durationSec: number | null;
+  rpe: number | null;
+  note: string;
+}
+
+/** Durée de séance : « 54 » (minutes), « 54:12 » (minutes:secondes) ; vide = non notée. */
+function parseSessionDuration(t: string): number | null | undefined {
+  const v = t.trim();
+  if (!v) return null;
+  let m = /^(\d{1,3})$/.exec(v);
+  if (m) return Number(m[1]) * 60;
+  m = /^(\d{1,3}):([0-5]\d)$/.exec(v);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  return undefined;
+}
+
+/** Vérifie une correction : chaque série lisible, sinon un message qui dit laquelle. */
+export function checkWorkoutEdit(d: WorkoutEditDraft): { ok: true; value: WorkoutEdit } | { ok: false; error: string } {
+  const sets: WorkoutEdit["sets"] = [];
+  for (const g of d.groups) {
+    for (const [i, set] of g.sets.entries()) {
+      const where = `${g.name}, série ${i + 1}`;
+      let value: number | null;
+      let seconds: number | null = null;
+      if (g.kind === "reps") value = parseCount(set.value, 0, 9999);
+      else if (g.kind === "distance") {
+        const km = parseDecimal(set.value, 0, MAX_DISTANCE_KM);
+        value = km == null ? null : Math.round(km * 1000);
+        if (set.time.trim()) {
+          seconds = parseDuration(set.time);
+          if (seconds == null) return { ok: false, error: `${where} : temps invalide (ex. 27:18).` };
+        }
+      } else value = parseDuration(set.value);
+      if (value == null) return { ok: false, error: `${where} : ${g.kind === "reps" ? "nombre de répétitions" : g.kind === "distance" ? "distance" : "durée"} invalide.` };
+      let load: number | null = null;
+      if (g.kind === "reps" && set.load.trim()) {
+        load = parseDecimal(set.load, 0, MAX_LOAD_KG);
+        if (load == null) return { ok: false, error: `${where} : charge invalide (en kg, ex. 62,5).` };
+      }
+      sets.push({ id: set.id, typeId: g.typeId, value, load: load || null, seconds });
+    }
+  }
+  const durationSec = parseSessionDuration(d.duration);
+  if (durationSec === undefined) return { ok: false, error: "Durée invalide (en minutes, ex. 54 ou 54:12)." };
+  if (d.rpe != null && (!Number.isInteger(d.rpe) || d.rpe < 1 || d.rpe > 10)) return { ok: false, error: "Ressenti invalide (1 à 10)." };
+  return { ok: true, value: { sets, durationSec, rpe: d.rpe, note: d.note.trim() } };
 }

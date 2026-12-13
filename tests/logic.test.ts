@@ -2143,4 +2143,68 @@ t("S2 : semaines de l'onglet Séances (relative, dates)", () => {
   assert.equal(L.weekRange("2026-12-30"), "28 déc. – 3 janv.");
 });
 
+t("S2b : corriger une séance faite (brouillon, ajout de série, vérification)", () => {
+  const d = empty();
+  d.programs = [{ id: "p", name: "Mix", exercises: [
+    { id: "a", name: "Développé-couché à l'élastique", kind: "reps", sets: 3, target: 8, restSec: 90, measureTypeId: "t1", load: 60 },
+    { id: "b", name: "Gainage", kind: "duree", sets: 2, target: 45, restSec: 30, measureTypeId: "t2" },
+    { id: "c", name: "Footing", kind: "distance", sets: 1, target: 5000, restSec: 0, measureTypeId: "t3" },
+    { id: "e", name: "Note libre", kind: "reps", sets: 1, target: 1, restSec: 0, measureTypeId: null },
+  ] }];
+  const s = { id: "s", date: "2026-12-08", start: "18:00", end: "19:00", title: "Mix", habitId: null, ruleId: null, done: true, kind: "seance" as const, programId: "p" };
+  d.measures["2026-12-08"] = [
+    { id: "m1", date: "2026-12-08", typeId: "t1", value: 8, time: "18:05", slotId: "s", load: 62.5 },
+    { id: "m2", date: "2026-12-08", typeId: "t2", value: 45, time: "18:20", slotId: "s" },
+    { id: "m3", date: "2026-12-08", typeId: "t3", value: 5250, time: "18:40", slotId: "s", seconds: 1638 },
+    { id: "m4", date: "2026-12-08", typeId: "t1", value: 99, time: "20:00", slotId: "autre" },
+  ];
+  d.workouts = [{ id: "w", slotId: "s", date: "2026-12-08", programId: "p", planId: null, durationSec: 3254, rpe: 7, note: "Dips" }];
+  const draft = L.workoutEditDraft(d, s);
+  assert.deepEqual(draft.groups.map((g) => [g.name, g.sets]), [
+    ["Développé-couché à l'élastique", [{ id: "m1", value: "8", load: "62,5", time: "" }]],
+    ["Gainage", [{ id: "m2", value: "0:45", load: "", time: "" }]],
+    ["Footing", [{ id: "m3", value: "5,25", load: "", time: "27:18" }]],
+  ]); // exercice sans type de mesure : pas de série à corriger
+  assert.deepEqual([draft.duration, draft.rpe, draft.note], ["54:14", 7, "Dips"]);
+  // Ajouter une série : la dernière recopiée, sinon la valeur prévue.
+  assert.deepEqual(L.newSetDraft(d.programs[0].exercises[0], draft.groups[0].sets[0]), { id: null, value: "8", load: "62,5", time: "" });
+  assert.deepEqual(L.newSetDraft(d.programs[0].exercises[0]), { id: null, value: "8", load: "60", time: "" });
+  assert.deepEqual(L.newSetDraft(d.programs[0].exercises[1]), { id: null, value: "0:45", load: "", time: "" });
+  assert.deepEqual(L.newSetDraft(d.programs[0].exercises[2]), { id: null, value: "5", load: "", time: "" });
+
+  draft.groups[0].sets[0] = { ...draft.groups[0].sets[0], value: "6", load: "72,5" };
+  draft.groups[0].sets.push({ id: null, value: "5", load: "", time: "" });
+  draft.groups[1].sets = []; // série retirée
+  draft.duration = "50";
+  draft.rpe = 8;
+  draft.note = "  Plus lourd  ";
+  const r = L.checkWorkoutEdit(draft);
+  assert.ok(r.ok);
+  if (r.ok)
+    assert.deepEqual(r.value, {
+      sets: [
+        { id: "m1", typeId: "t1", value: 6, load: 72.5, seconds: null },
+        { id: null, typeId: "t1", value: 5, load: null, seconds: null },
+        { id: "m3", typeId: "t3", value: 5250, load: null, seconds: 1638 },
+      ],
+      durationSec: 3000,
+      rpe: 8,
+      note: "Plus lourd",
+    });
+  const err = (patch: (x: typeof draft) => void) => {
+    const x = structuredClone(draft);
+    patch(x);
+    const res = L.checkWorkoutEdit(x);
+    return res.ok ? "" : res.error;
+  };
+  assert.equal(err((x) => (x.groups[0].sets[1].value = "abc")), "Développé-couché à l'élastique, série 2 : nombre de répétitions invalide.");
+  assert.equal(err((x) => (x.groups[0].sets[0].load = "-3")), "Développé-couché à l'élastique, série 1 : charge invalide (en kg, ex. 62,5).");
+  assert.equal(err((x) => (x.groups[2].sets[0].value = "")), "Footing, série 1 : distance invalide.");
+  assert.equal(err((x) => (x.groups[2].sets[0].time = "vingt")), "Footing, série 1 : temps invalide (ex. 27:18).");
+  assert.equal(err((x) => (x.groups[1].sets = [{ id: null, value: "1 heure", load: "", time: "" }])), "Gainage, série 1 : durée invalide.");
+  assert.equal(err((x) => (x.duration = "1h")), "Durée invalide (en minutes, ex. 54 ou 54:12).");
+  assert.equal(err((x) => (x.duration = "54:12")), "");
+  assert.equal(err((x) => (x.duration = "")), ""); // vide = non notée
+});
+
 console.log(`${passed} groupes au total (avec lot F3)`);

@@ -23,6 +23,7 @@ import {
   type PriorityKept,
   type RecurringRule,
   type Slot,
+  type WorkoutEdit,
   type ExerciseValue,
   type ImportedProgram,
   CATEGORY_NAME_MAX,
@@ -817,6 +818,56 @@ export async function setWorkoutRpe(db: SQLiteDatabase, slotId: string, rpe: num
 export const WORKOUT_NOTE_MAX = 500;
 export async function setWorkoutNote(db: SQLiteDatabase, slotId: string, note: string) {
   await db.runAsync('UPDATE workouts SET note = ? WHERE slot_id = ?', note.trim().slice(0, WORKOUT_NOTE_MAX), slotId);
+}
+
+/**
+ * « Modifier » une séance faite (S2b) : séries corrigées, ajoutées ou retirées (seulement les exercices du modèle,
+ * `typeIds`), durée, ressenti et note. Tout ou rien. Une séance cochée sans avoir été chronométrée reçoit sa ligne
+ * de séance (comptée dans l'Analyse avec la durée saisie).
+ */
+export async function saveWorkoutEdit(
+  db: SQLiteDatabase,
+  slot: { id: string; date: DayKey; start: string; programId?: string | null },
+  typeIds: string[],
+  edit: WorkoutEdit,
+) {
+  const kept = edit.sets.filter((x) => x.id).map((x) => x.id!);
+  const time = /^\d\d:\d\d$/.test(slot.start) ? slot.start : '12:00';
+  await inTransaction(db, async () => {
+    const existing = await db.getAllAsync<{ id: string; type_id: string }>('SELECT id, type_id FROM measures WHERE slot_id = ?', slot.id);
+    for (const m of existing) if (typeIds.includes(m.type_id) && !kept.includes(m.id)) await db.runAsync('DELETE FROM measures WHERE id = ?', m.id);
+    for (const x of edit.sets) {
+      if (x.id) await db.runAsync('UPDATE measures SET value = ?, load = ?, seconds = ? WHERE id = ? AND slot_id = ?', finite(x.value), x.load || null, x.seconds || null, x.id, slot.id);
+      else
+        await db.runAsync(
+          'INSERT INTO measures (id, date, type_id, value, time, slot_id, load, seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          newId(),
+          slot.date,
+          x.typeId,
+          finite(x.value),
+          time,
+          slot.id,
+          x.load || null,
+          x.seconds || null,
+        );
+    }
+    const note = edit.note.trim().slice(0, WORKOUT_NOTE_MAX);
+    const w = await db.getFirstAsync<{ id: string }>('SELECT id FROM workouts WHERE slot_id = ?', slot.id);
+    if (w) await db.runAsync('UPDATE workouts SET duration_sec = ?, rpe = ?, note = ? WHERE id = ?', edit.durationSec, edit.rpe, note, w.id);
+    else
+      await db.runAsync(
+        'INSERT INTO workouts (id, slot_id, date, program_id, plan_id, started_ms, duration_sec, rpe, note) SELECT ?, ?, ?, ?, (SELECT plan_id FROM slots WHERE id = ?), 0, ?, ?, ?',
+        newId(),
+        slot.id,
+        slot.date,
+        slot.programId ?? null,
+        slot.id,
+        edit.durationSec,
+        edit.rpe,
+        note,
+      );
+    await db.runAsync("UPDATE slots SET done = 1, updated_at = datetime('now') WHERE id = ?", slot.id);
+  });
 }
 
 // ——— Programmes importés ———

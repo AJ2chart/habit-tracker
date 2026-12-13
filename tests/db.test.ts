@@ -44,6 +44,7 @@ import {
   importPlan,
   removePlan,
   saveProgramForSlot,
+  saveWorkoutEdit,
   setWorkoutNote,
   setWorkoutRpe,
   startWorkout,
@@ -1327,6 +1328,52 @@ async function main() {
     assert.equal((await noteOf())!.length, 500);
     await setWorkoutNote(db as never, sid, "");
     assert.equal(await noteOf(), "");
+    // S2b : « Modifier » une séance faite. Une série corrigée, une retirée, une ajoutée ; les mesures d'un autre
+    // type (hors modèle) gardées ; durée, ressenti, note ; tout ou rien.
+    data = await loadData(db as never);
+    const own = (data.measures["2026-12-07"] ?? []).filter((m) => m.slotId === sid);
+    const [sq1, sq2] = own.filter((m) => m.typeId === squat.measureTypeId);
+    await addMeasures(db as never, [{ date: "2026-12-07", typeId: "hors-modele", value: 3, time: "18:30", slotId: sid }]);
+    await saveWorkoutEdit(db as never, { id: sid, date: "2026-12-07", start: "18:00", programId: pid }, [squat.measureTypeId!, run.measureTypeId!], {
+      sets: [
+        { id: sq1.id, typeId: squat.measureTypeId!, value: 9, load: 45, seconds: null },
+        { id: null, typeId: squat.measureTypeId!, value: 7, load: null, seconds: null },
+      ],
+      durationSec: 3000,
+      rpe: 8,
+      note: "Plus lourd",
+    });
+    data = await loadData(db as never);
+    const after = (data.measures["2026-12-07"] ?? []).filter((m) => m.slotId === sid);
+    assert.deepEqual(
+      after.map((m) => [m.typeId === squat.measureTypeId ? "squat" : m.typeId === run.measureTypeId ? "course" : m.typeId, m.value, m.load ?? null]).sort(),
+      [["hors-modele", 3, null], ["squat", 7, null], ["squat", 9, 45]],
+    );
+    assert.ok(!after.some((m) => m.id === sq2.id)); // retirée
+    assert.ok(after.some((m) => m.time === "18:00")); // série ajoutée : heure du bloc
+    assert.deepEqual(data.workouts.filter((w) => w.slotId === sid).map((w) => [w.durationSec, w.rpe, w.note]), [[3000, 8, "Plus lourd"]]);
+    // Une erreur au milieu : rien n'est changé.
+    await assert.rejects(
+      saveWorkoutEdit(db as never, { id: sid, date: "2026-12-07", start: "18:00", programId: pid }, [squat.measureTypeId!], {
+        sets: [{ id: sq1.id, typeId: squat.measureTypeId!, value: Number.NaN, load: null, seconds: null }],
+        durationSec: 10,
+        rpe: null,
+        note: "",
+      }),
+    );
+    assert.equal((await loadData(db as never)).measures["2026-12-07"].filter((m) => m.slotId === sid).length, 3);
+    // Séance cochée sans chrono : la correction lui donne sa ligne de séance (durée comptée), le bloc reste fait.
+    const sid3 = await addSlot(db as never, { date: "2026-12-09", start: "", end: "", untimed: true, title: "Mix", habitId: null, kind: "seance", programId: pid }, data);
+    await saveWorkoutEdit(db as never, { id: sid3, date: "2026-12-09", start: "", programId: pid }, [squat.measureTypeId!], {
+      sets: [{ id: null, typeId: squat.measureTypeId!, value: 10, load: 40, seconds: null }],
+      durationSec: 1800,
+      rpe: null,
+      note: "",
+    });
+    data = await loadData(db as never);
+    assert.deepEqual(data.workouts.filter((w) => w.slotId === sid3).map((w) => [w.programId, w.durationSec]), [[pid, 1800]]);
+    assert.equal(data.slots["2026-12-09"].find((x) => x.id === sid3)!.done, true);
+    assert.equal(data.measures["2026-12-09"].find((m) => m.slotId === sid3)!.time, "12:00");
   });
 
   await t("lot 4 : import d'un programme (modèles, blocs Séance Sport datés), retrait sans toucher aux séances faites", async () => {
