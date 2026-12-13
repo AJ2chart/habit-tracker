@@ -514,6 +514,10 @@ async function main() {
     await addRule(db as never, { title: "Révision", start: "", end: "", untimed: true, habitId: null, type: "daily", days: [], from: "2026-11-01", kind: "tssr" });
     data = await loadData(db as never);
     assert.equal(await ensureOccurrences(db as never, data, day), 2);
+    // Bug vu au lot 13 (« Lecture » en double) : un second appel avec les mêmes données pas encore relues
+    // ne doit pas recréer les répétitions déjà en base.
+    assert.equal(await ensureOccurrences(db as never, data, day), 0);
+    assert.equal((await loadData(db as never)).slots[day].filter((x) => x.ruleId).length, 2);
     data = await loadData(db as never);
     const by = (id: string) => data.slots[day].find((s) => s.id === id || s.title === id)!;
     assert.deepEqual([by(a).kind, by(a).untimed, by(a).reminderMin], ["rdv", false, 60]);

@@ -119,8 +119,13 @@ export async function addRule(db: SQLiteDatabase, r: Omit<RecurringRule, 'id'>) 
 export async function ensureOccurrences(db: SQLiteDatabase, data: Data, day: DayKey): Promise<number> {
   const missing = plannedOccurrences(data, day, newId);
   if (!missing.length) return 0;
+  let added = 0;
   await inTransaction(db, async () => {
-    for (const s of missing)
+    for (const s of missing) {
+      // Deux appels rapprochés avec des données pas encore relues créaient la même répétition deux fois
+      // (« Lecture » en double) : on vérifie dans la base, dans la transaction, qu'elle n'existe pas déjà.
+      if (await db.getFirstAsync('SELECT 1 FROM slots WHERE rule_id = ? AND date = ?', s.ruleId, s.date)) continue;
+      added++;
       await db.runAsync(
         'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids, program_id, category_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         s.id,
@@ -138,8 +143,9 @@ export async function ensureOccurrences(db: SQLiteDatabase, data: Data, day: Day
         s.programId ?? null,
         s.categoryId ?? null,
       );
+    }
   });
-  return missing.length;
+  return added;
 }
 
 export async function saveSlotNote(db: SQLiteDatabase, slotId: string, note: string) {
