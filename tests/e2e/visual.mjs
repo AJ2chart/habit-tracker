@@ -834,7 +834,10 @@ async function timedPass(browser, slow) {
     await page.getByRole('switch', { name: 'Toute la journée' }).click();
     await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await blockName.waitFor({ state: 'detached', timeout: 30_000 });
-    await page.getByRole('button', { name: `${title}, sans horaire. Ouvrir` }).first().waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: `${title}, sans horaire. Ouvrir` }).first().waitFor({ timeout: 30_000 }).catch(async (e) => {
+      await page.screenshot({ path: `${OUT}/echec-${title}.png`, fullPage: true }); // pour comprendre une alerte rare
+      throw e;
+    });
   };
   // Lot 10 : les deux premières par la ligne « + » (Entrée du clavier, puis bouton « + ») ; sans catégorie.
   const quick = page.getByLabel('Nouvelle tâche sans horaire', { exact: true });
