@@ -21,6 +21,7 @@ import {
   setDaysOff,
   setHabitChecked,
   setPlanValidated,
+  setSlotDone,
   startWorkout,
   finishWorkout,
   skipSlot,
@@ -220,6 +221,13 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   await ensureOccurrences(db, data, today);
   const occ = (await loadData(db)).slots[today]?.find((s) => s.ruleId === skipped);
   if (occ) await skipSlot(db, occ);
+  // Onglet Séances (S1) : lundi de la semaine entièrement fait (pastille pleine, carte « FAITE » avec le détail
+  // des séries), les autres jours passés manqués (cercle rouge, « Manquée », « Faire maintenant »).
+  const monday = mondayOf(today);
+  if (monday < today) {
+    await ensureOccurrences(db, await loadData(db), monday);
+    for (const s of (await loadData(db)).slots[monday] ?? []) if (s.kind === 'seance' && !s.done) await setSlotDone(db, s, true);
+  }
 
   // Widgets (lot 6) : identifiants fixes visés par le contrôle visuel pour ouvrir un bloc comme le fait un widget
   // (?w=1&day=…&block=…) : un bloc enregistré aujourd'hui, et une répétition qui commence demain (pas encore créée).

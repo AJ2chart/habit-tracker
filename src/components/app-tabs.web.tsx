@@ -9,11 +9,12 @@ const c = Colors.dark;
 const ICONS = {
   index: require('@/assets/images/tabIcons/today.png'),
   semaine: require('@/assets/images/tabIcons/week.png'),
+  seances: require('@/assets/images/tabIcons/sessions.png'),
   analyse: require('@/assets/images/tabIcons/analysis.png'),
   journal: require('@/assets/images/tabIcons/journal.png'),
 };
 
-/** Version web : contenu au-dessus, barre d'onglets en bas (comme sur le téléphone), quatre colonnes égales. */
+/** Version web : contenu au-dessus, barre d'onglets en bas (comme sur le téléphone), cinq colonnes égales. */
 export default function AppTabs() {
   return (
     <Tabs style={styles.flex}>
@@ -25,6 +26,9 @@ export default function AppTabs() {
           </TabTrigger>
           <TabTrigger name="semaine" href="/semaine" asChild>
             <TabButton icon={ICONS.semaine}>Semaine</TabButton>
+          </TabTrigger>
+          <TabTrigger name="seances" href="/seances" asChild>
+            <TabButton icon={ICONS.seances}>Séances</TabButton>
           </TabTrigger>
           <TabTrigger name="analyse" href="/analyse" asChild>
             <TabButton icon={ICONS.analyse}>Analyse</TabButton>

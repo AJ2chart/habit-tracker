@@ -38,7 +38,7 @@ export const reminderText = (m: number | null | undefined) => (m == null ? "" : 
  * rappel, répétition, habitude liée, début de la description. Vide s'il n'y a rien à dire.
  */
 /** Durée d'un bloc en minutes (un bloc qui passe minuit compte jusqu'au lendemain). */
-const blockMinutes = (start: string, end: string) => {
+export const blockMinutes = (start: string, end: string) => {
   const m = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
   const d = m(end) - m(start);
   return d > 0 ? d : d + 1440;
