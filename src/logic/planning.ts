@@ -95,6 +95,19 @@ export function todoSummary(data: Data, day: DayKey, items: TodoItem[]): TodoSum
   };
 }
 
+/**
+ * Bilan du soir (lot 9) : blocs du planning faits sur prévus ce jour-là, avec ou sans heure,
+ * sauf ceux sautés. Calculé à l'affichage, jamais enregistré ; les habitudes n'y sont pas (Volt les compte).
+ */
+export function planBalance(data: Data, day: DayKey): { done: number; total: number } {
+  const slots = (data.slots[day] ?? []).filter((s) => !s.skipped);
+  return { done: slots.filter((s) => s.done).length, total: slots.length };
+}
+
+/** Texte du bilan du soir : « 3 faites sur 4 », ou « Aucun bloc au planning ». */
+export const planBalanceLabel = ({ done, total }: { done: number; total: number }) =>
+  total ? `${done} ${done > 1 ? "faites" : "faite"} sur ${total}` : "Aucun bloc au planning";
+
 /** Indicateur discret d'une tâche reportée : « reportée ×2 », ou "" si jamais reportée. */
 export const carriedLabel = (n: number | undefined) => (n && n > 0 ? `reportée ×${n}` : "");
 

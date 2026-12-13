@@ -35,6 +35,11 @@ export function useAutosaveText(key: string, saved: string, save: (t: string) =>
       timer.current = setTimeout(() => flush(t), delay);
     },
     blur: () => flush(text),
+    /** Abandonne l'enregistrement en attente (le texte part avec un autre enregistrement, « Enregistrer » du soir) */
+    cancel: () => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+    },
     /** Remplace le texte et l'enregistre aussitôt (étiquette touchée…) */
     set: (t: string) => {
       setText(t);

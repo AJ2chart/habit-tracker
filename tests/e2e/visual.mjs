@@ -298,7 +298,7 @@ async function visualPass(browser, data) {
   }
   if (data === 'empty') {
     // Base vide : textes des listes vides.
-    for (const text of ['Aucune note pour ce jour.', 'Rien de prévu. Ajoute un bloc, avec ou sans heure.', 'Habitudes · Gérer', 'Aucune habitude pour l’instant : « Gérer » pour en ajouter une.'])
+    for (const text of ['Aucun bloc au planning', 'Aucune note pour ce jour.', 'Rien de prévu. Ajoute un bloc, avec ou sans heure.', 'Habitudes · Gérer', 'Aucune habitude pour l’instant : « Gérer » pour en ajouter une.'])
       if (!(await page.getByText(text, { exact: true }).count())) report(`${data} · petit · dark · Aujourd'hui`, 'texte absent', `« ${text} » absent de la base vide`);
   }
   if (data === 'extreme') {
@@ -307,6 +307,20 @@ async function visualPass(browser, data) {
     // Les lignes dépliables (check-in, journal du soir, il y a un an) ont été ouvertes par openFolds.
     for (const text of ['PLANNING DU JOUR', 'SANS HORAIRE', ' · Gérer', 'CHECK-IN DU MATIN', 'Nuit et énergie', 'Check-in', 'Journal du soir', 'Modifier', 'réveil', 'coucher', 'Bonjour Maximilien-Alexandre', 'Séance · rappel 1 h avant', 'RDV · rappel 10 min avant', 'Il y a un an', 'reportée ×2', 'habitude', 'Gourde et serviette'])
       if (!(await page.getByText(text, { exact: false }).count())) report(where.current, 'texte absent', `« ${text} » absent d'Aujourd'hui`);
+    // Lot 9 : soir sobre (aucune entrée ce soir dans les données de test : carte ouverte par openFolds).
+    for (const text of ['Humeur', 'Tâches du planning', 'calculé', '+ Une note'])
+      if (!(await page.getByText(text, { exact: true }).count())) report(where.current, 'texte absent', `« ${text} » absent de la carte du soir`);
+    if (!(await page.getByText(/^\d+ faites? sur \d+$/).count())) report(where.current, 'bilan absent', 'bilan « N faites sur M » absent de la carte du soir');
+    for (const text of ['Chercher ou créer un tag', 'Tous les tags', 'Ta priorité de ce matin'])
+      if (await page.getByText(text, { exact: true }).count()) report(where.current, 'reste du soir', `« ${text} » encore affiché (retiré au lot 9)`);
+    // Cartes d'humeur : libellé entier au petit écran (« Difficile »), même hauteur.
+    for (const l of ['difficile', 'bof', 'correct', 'bien', 'super']) {
+      const fit = await page.getByRole('button', { name: `Humeur ${l}`, exact: true }).first().evaluate((e) => {
+        const t = e.lastElementChild;
+        return { text: Math.ceil(t.scrollWidth), box: Math.floor(t.clientWidth) };
+      });
+      if (fit.text > fit.box) report(where.current, 'humeur coupée', `« ${l} » : texte ${fit.text} px dans ${fit.box} px`);
+    }
     // Lot 3 : ligne « maintenant » de la frise, couleurs de catégorie (archivée comprise), habitude avec heure marquée.
     if (!(await page.getByLabel(/^Maintenant, \d\d:\d\d$/).count())) report(where.current, 'ligne maintenant absente', 'pas de ligne « maintenant » dans la frise d’aujourd’hui');
     for (const cat of ['Travail', 'Sport', 'TSSR', 'Catégorie Anticonstitutionnellementpasdutoutraisonnable'])
@@ -894,11 +908,60 @@ async function timedPass(browser, slow) {
     await write.click();
     await page.waitForTimeout(800);
     if ((await page.getByRole('button', { name: /^Journal du soir : / }).getAttribute('aria-expanded')) !== 'true') report(where.current, 'journal fermé', '« Écrire maintenant » n’a pas déplié le journal du soir');
-    // Repère : le champ de note du soir (aucune priorité choisie depuis le lot 8 : pas de rappel le soir).
-    if (!(await page.getByLabel('Ce soir : note', { exact: true }).count())) report(where.current, 'journal absent', 'le journal du soir n’est pas affiché après « Écrire maintenant »');
-    if (await page.getByText('Ta priorité de ce matin').count()) report(where.current, 'priorité affichée', 'le soir rappelle une priorité alors qu’aucune n’a été choisie');
-    await check(page, where.current);
-    await page.screenshot({ path: `${OUT}/journal-du-soir-${slow ? 'ralenti' : 'normal'}.png` });
+    // Repère : « + Une note » (lot 9 : note repliée tant qu'elle est vide).
+    const addNote = page.getByRole('button', { name: 'Ajouter une note du soir', exact: true });
+    if (!(await addNote.count())) report(where.current, 'journal absent', 'le journal du soir n’est pas affiché après « Écrire maintenant »');
+    else {
+      if (await page.getByLabel('Ce soir : note', { exact: true }).count()) report(where.current, 'note dépliée', 'la note du soir est ouverte alors qu’elle est vide');
+      if (await page.getByText('Ta priorité de ce matin').count()) report(where.current, 'priorité affichée', 'le soir rappelle une priorité (retirée au lot 9)');
+      // Bilan calculé (le calcul lui-même est vérifié dans tests/logic.test.ts) : les tâches rapides ajoutées plus haut.
+      if (!(await page.getByText(/^\d+ faites? sur \d+$/).count())) report(where.current, 'bilan absent', `bilan lu : « ${await page.getByText(/ sur \d+$|Aucun bloc/).first().textContent().catch(() => '?')} » (« N faites sur M » attendu)`);
+      const save = page.getByRole('button', { name: 'Enregistrer ce soir', exact: true });
+      if (!(await save.isDisabled())) report(where.current, 'enregistrer actif', '« Enregistrer » actif sans humeur ni note');
+      // « + Une note » ouvre le champ, avec le curseur dedans.
+      await addNote.click();
+      const field = page.getByLabel('Ce soir : note', { exact: true });
+      await field.waitFor({ timeout: 10_000 });
+      if (!(await field.evaluate((e) => e === document.activeElement))) report(where.current, 'note sans curseur', 'le champ de note ouvert par « + Une note » n’a pas le curseur');
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/journal-du-soir-${slow ? 'ralenti' : 'normal'}.png` });
+      // Humeur au toucher : retirée en la touchant de nouveau, remplacée par une autre.
+      const bien = page.getByRole('button', { name: 'Humeur bien', exact: true });
+      await bien.click();
+      await bien.click();
+      await page.waitForTimeout(300);
+      if ((await bien.getAttribute('aria-selected')) === 'true') report(where.current, 'humeur non retirée', 'toucher « Bien » choisie ne la retire pas');
+      await page.getByRole('button', { name: 'Humeur bof', exact: true }).click();
+      await bien.click();
+      await page.waitForTimeout(300);
+      if ((await page.getByRole('button', { name: /^Humeur / }).evaluateAll((els) => els.filter((e) => e.getAttribute('aria-selected') === 'true').length)) !== 1)
+        report(where.current, 'plusieurs humeurs', 'plus d’une carte d’humeur choisie');
+      await field.fill('Soirée calme #mal-de-tête');
+      await save.click();
+      await page.waitForTimeout(1500);
+      // Enregistré : une ligne de résumé, gardée après rechargement.
+      where.current = `interactions ${tag} · ce soir enregistré`;
+      await page.reload();
+      await waitReady(page);
+      await openFold(page, 'Journal du soir');
+      const summary = page.getByRole('button', { name: 'Modifier : ce soir', exact: true });
+      if (!(await summary.count())) report(where.current, 'résumé absent', 'pas de ligne de résumé « Ce soir » après « Enregistrer »');
+      else {
+        for (const text of ['Bien', /Soirée calme #mal-de-tête/])
+          if (!(await summary.getByText(text).count())) report(where.current, 'résumé incomplet', `« ${text} » absent du résumé du soir`);
+        if (!(await page.getByRole('button', { name: /^Journal du soir : Fait · bien/ }).count())) report(where.current, 'ligne du soir', '« Fait · bien » absent de la ligne « Journal du soir »');
+        // Rouvrir : humeur choisie, note dépliée avec son texte ; « Annuler » referme sans rien changer.
+        await summary.click();
+        await page.waitForTimeout(400);
+        if ((await page.getByRole('button', { name: 'Humeur bien', exact: true }).getAttribute('aria-selected')) !== 'true') report(where.current, 'humeur perdue', '« Bien » n’est plus choisie après rechargement');
+        if ((await page.getByLabel('Ce soir : note', { exact: true }).inputValue().catch(() => '')) !== 'Soirée calme #mal-de-tête') report(where.current, 'note perdue', 'la note du soir n’est pas relue (ou repliée) après rechargement');
+        await page.getByRole('button', { name: 'Humeur super', exact: true }).click();
+        await page.getByRole('button', { name: 'Annuler : ce soir', exact: true }).click();
+        await page.waitForTimeout(600);
+        if (!(await summary.getByText('Bien', { exact: true }).count())) report(where.current, 'annuler sans effet', '« Annuler » n’a pas gardé l’humeur enregistrée (Bien)');
+        await check(page, where.current);
+      }
+    }
   }
 
   await check(page, `interactions ${tag} · écran final`);

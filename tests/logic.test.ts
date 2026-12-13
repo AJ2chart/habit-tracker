@@ -1328,6 +1328,27 @@ t("lot 3 : liste À faire (tâches puis habitudes, cochées en bas de chaque gro
   assert.deepEqual(L.todoSummary(empty(), day, []), { tasksLeft: 0, allDone: false, habitsDone: 0, habitsTotal: 0 });
 });
 
+t("bilan du soir : blocs du planning faits sur prévus (lot 9)", () => {
+  const d = empty();
+  const day = "2026-12-13";
+  const s = (id: string, extra: Partial<L.Slot>): L.Slot => ({ id, date: day, start: "09:00", end: "10:00", title: id, habitId: null, ruleId: null, done: false, ...extra });
+  assert.deepEqual(L.planBalance(d, day), { done: 0, total: 0 });
+  assert.equal(L.planBalanceLabel(L.planBalance(d, day)), "Aucun bloc au planning");
+  d.slots[day] = [
+    s("Réunion", { done: true }),
+    s("Courses", { untimed: true, start: "", end: "", done: true }), // sans heure : compte aussi
+    s("Sport", { habitId: "h1", done: true }),
+    s("Appeler", {}),
+    s("Ménage", { skipped: true }), // sauté : ne compte pas
+  ];
+  assert.deepEqual(L.planBalance(d, day), { done: 3, total: 4 });
+  assert.equal(L.planBalanceLabel(L.planBalance(d, day)), "3 faites sur 4");
+  assert.equal(L.planBalanceLabel({ done: 1, total: 2 }), "1 faite sur 2");
+  assert.equal(L.planBalanceLabel({ done: 0, total: 1 }), "0 faite sur 1");
+  // Les autres jours ne comptent pas.
+  assert.deepEqual(L.planBalance(d, "2026-12-12"), { done: 0, total: 0 });
+});
+
 t("lot 3 : ligne « maintenant » dans la frise", () => {
   const f = [
     { kind: "checkin" as const, time: "07:00" },

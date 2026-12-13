@@ -7,7 +7,7 @@ import { BlockEditor, type BlockDraft, type EditorTarget, type EditScope } from 
 import { CheckInCard } from '@/components/today/check-in-card';
 import { DayArcView } from '@/components/today/day-arc';
 import { Fold } from '@/components/today/fold';
-import { EveningMoodCard } from '@/components/today/journal-card';
+import { EveningCard } from '@/components/today/journal-card';
 import { MorningEntryCard } from '@/components/today/morning-entry-card';
 import { NotesPreview, NotesSheet } from '@/components/today/notes-card';
 import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
@@ -70,9 +70,7 @@ import {
   sameDayLastYear,
   sleepMinutes,
   sortSlots,
-  suggestTags,
-  topTags,
-  priorityText,
+  planBalance,
   ruleShape,
   todoItems,
   todoSummary,
@@ -223,9 +221,6 @@ export default function TodayScreen() {
   const notes = data.notes[day] ?? [];
   const lyKey = sameDayLastYear(day);
   const lastYear = data.journal[lyKey];
-  const tags = topTags(data, today);
-  const allTags = suggestTags(data);
-  const priority = priorityText(data, day);
   const morningDone = morningEntry?.energy != null || morningEntry?.mood != null;
 
   const morning = parseMorningSettings(settings);
@@ -453,17 +448,8 @@ export default function TodayScreen() {
     open: !!open.journal,
     onToggle: () => toggle('journal'),
     body: (
-      <EveningMoodCard
-        key={day}
-        day={day}
-        entry={evening}
-        tags={tags}
-        allTags={allTags}
-        onSave={(e) => run(() => saveJournal(db, day, e))}
-        priority={priority}
-        kept={morningEntry?.priorityKept ?? null}
-        onPriorityKept={(v) => run(() => saveMorning(db, day, { priorityKept: v }))}
-      />
+      <EveningCard key={day} day={day} entry={evening} balance={planBalance(data, day)} onSave={(e) => run(() => saveJournal(db, day, e))} />
+
     ),
   };
 

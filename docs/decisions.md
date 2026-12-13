@@ -113,3 +113,8 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 11 déc. 2026 — Lot 8 : la priorité du jour disparaît partout dès maintenant (entrée du matin, étoile dans la fiche d'un bloc, bandeau en tête du planning) ; les priorités déjà notées restent lisibles dans le détail d'un jour et l'Analyse, le soir est revu au lot 9.
 - 11 déc. 2026 — Lot 8 : nuit et énergie forment une seule étape du check-in (« Nuit et énergie », faite quand les deux sont notées), enregistrée par un seul bouton ; l'ancienne étape « Énergie du matin » s'y fond dans les réglages existants.
 - 11 déc. 2026 — Lot 8 : fait d'un bloc (environ 1 h 15) plutôt qu'en deux lots, et publié sur `main` avec l'accord de l'utilisateur.
+- 13 déc. 2026 — Lot 9, bilan du soir : « Tâches du planning » compte tous les blocs du jour, avec ou sans heure, sauf ceux sautés ; les habitudes n'y sont pas (Volt les compte déjà). Calculé à l'affichage, jamais enregistré.
+- 13 déc. 2026 — Lot 9 : l'humeur du soir s'enregistre par le bouton « Enregistrer », comme la carte « Ce matin » du lot 8 ; la note s'enregistre aussi au fil de la frappe pour qu'aucun texte ne se perde.
+- 13 déc. 2026 — Lot 9 : les pastilles et la recherche d'étiquettes du soir sont retirées, mais un #mot tapé dans la note reste une étiquette (recherche, Analyse), anciennes comprises.
+- 13 déc. 2026 — Lot 9 : la note du soir est repliée derrière « + Une note » tant qu'elle est vide ; une note déjà écrite s'affiche directement, ouverte avec son texte.
+- 13 déc. 2026 — Lot 9 : l'énergie du soir n'est plus demandée ; celle déjà notée est gardée (jamais effacée à l'enregistrement) et reste lisible dans le détail d'un jour et l'Analyse.
