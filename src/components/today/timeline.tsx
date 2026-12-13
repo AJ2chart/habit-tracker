@@ -123,6 +123,8 @@ export interface FixedRow {
   onToggle: () => void;
   /** Contenu déplié */
   body: ReactNode;
+  /** Formulaire (saisie du matin, journal du soir) : toute la largeur, sinon ses choix seraient coupés au petit écran */
+  wide?: boolean;
 }
 
 /** Point de la frise : creux à venir, jaune lumineux en cours, gris avec ✓ une fois fait. */
@@ -248,8 +250,9 @@ export function Timeline({
                   </Text>
                 </Pressable>
               </View>
-              {/* Lot 11 : le contenu déplié reste dans la colonne des titres ; la ligne des heures continue à gauche. */}
-              {f.open ? (
+              {/* Lot 11 : un résumé déplié reste dans la colonne des titres (la ligne des heures continue) ; un formulaire prend toute la largeur. */}
+              {f.open && f.wide ? <View style={styles.body}>{f.body}</View> : null}
+              {f.open && !f.wide ? (
                 <View style={styles.bodyRow}>
                   <View style={styles.time} />
                   <View style={styles.rail}>{i < items.length - 1 ? <View style={[styles.line, { backgroundColor: c.line }]} /> : null}</View>

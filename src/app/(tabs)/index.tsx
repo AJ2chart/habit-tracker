@@ -424,6 +424,7 @@ export default function TodayScreen() {
       toggle('checkin');
       setCheckInEditing(false);
     },
+    wide: checkInEditing,
     body: checkInEditing ? (
       <>
         {morningEntryCard(true, () => setCheckInEditing(false))}
@@ -447,6 +448,7 @@ export default function TodayScreen() {
     current: eveningDue,
     open: !!open.journal,
     onToggle: () => toggle('journal'),
+    wide: true,
     body: (
       <EveningCard key={day} day={day} entry={evening} balance={planBalance(data, day)} onSave={(e) => run(() => saveJournal(db, day, e))} />
 
