@@ -294,7 +294,9 @@ function Check({ on }: { on: boolean }) {
  * « Sans horaire », en tête de la frise : tâches et blocs sans heure (séance importée sans heure comprise),
  * ce qui reste à faire d'abord. Case carrée à cocher, toucher le titre ouvre le bloc, appui long → « Planifier »
  * (le bloc reçoit une heure et descend dans la frise : pas de doublon), ou « Retirer ».
- * En bas, la ligne « + » ajoute une tâche sans heure en un geste (lot 10) : la section reste affichée, même vide.
+ * En bas, la ligne « + » discrète ajoute une tâche sans heure en un geste (lot 10). Pas de titre de section
+ * (jugé inutile par l'utilisateur) : les tâches sans heure sont simplement en tête de la frise, sans heure.
+ * Sans tâche sans heure, il ne reste que la ligne « + », sans trait de séparation.
  */
 function UntimedSection({
   slots,
@@ -306,12 +308,8 @@ function UntimedSection({
 }: RowActions & { slots: Slot[]; onPlan?: (s: Slot) => void; onAdd?: (title: string) => void; menu: string | null; setMenu: (id: string | null) => void }) {
   const c = useTheme();
   const sorted = [...slots.filter((s) => !s.done), ...slots.filter((s) => s.done)];
-  const left = slots.filter((s) => !s.done).length;
   return (
     <View style={styles.untimed}>
-      <Text style={[styles.section, { color: c.textSecondary }]} accessibilityRole="header" accessibilityLabel={`Sans horaire, ${left} à faire`}>
-        {left ? `SANS HORAIRE · ${left}` : slots.length ? "SANS HORAIRE ✓" : "SANS HORAIRE"}
-      </Text>
       {sorted.map((s) => {
         const detail = [carriedLabel(s.carried), detailOf(a.data, s)].filter(Boolean).join(" · ");
         return (
@@ -354,17 +352,19 @@ function UntimedSection({
         );
       })}
       {onAdd ? <QuickAdd onAdd={onAdd} /> : null}
-      <View style={[styles.sectionLine, { backgroundColor: c.line }]} />
+      {slots.length ? <View style={[styles.sectionLine, { backgroundColor: c.line }]} /> : null}
     </View>
   );
 }
 
 /**
- * Ligne « + » de « Sans horaire » : on tape un titre et on valide (touche Entrée du clavier ou « + »), comme une
- * note. Le clavier reste ouvert pour enchaîner une autre tâche.
+ * Ligne « + » discrète en tête de la frise, alignée sur les titres des blocs : « + Tâche sans heure » en petit
+ * et en gris. La toucher ouvre le champ ; on valide par Entrée ou « + », comme une note, et le clavier reste
+ * ouvert pour enchaîner. Le champ se referme quand on le quitte vide.
  */
 function QuickAdd({ onAdd }: { onAdd: (title: string) => void }) {
   const c = useTheme();
+  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const ok = !!draft.trim();
   const add = () => {
@@ -373,24 +373,30 @@ function QuickAdd({ onAdd }: { onAdd: (title: string) => void }) {
     onAdd(t);
     setDraft("");
   };
+  if (!open)
+    return (
+      <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel="Ajouter une tâche sans heure" style={styles.quickRow}>
+        <Text style={[styles.quickLabel, { color: c.textSecondary }]}>+ Tâche sans heure</Text>
+      </Pressable>
+    );
   return (
-    <View style={styles.untimedRow}>
-      <View style={styles.time} />
-      <View style={styles.checkHit}>
-        <Text style={[styles.plus, { color: c.textSecondary }]}>+</Text>
-      </View>
+    <View style={styles.quickRow}>
       <TextInput
+        autoFocus
         value={draft}
         onChangeText={setDraft}
         onSubmitEditing={add}
+        onBlur={() => {
+          if (!draft.trim()) setOpen(false);
+        }}
         submitBehavior="submit"
         // La version web ne connaît que l’ancien nom : sans lui, Entrée ferait perdre le curseur.
         {...({ blurOnSubmit: false } as object)}
         returnKeyType="done"
-        placeholder="Ajouter une tâche sans heure"
-        placeholderTextColor={c.textSecondary}
+        placeholder="Tâche sans heure"
+        placeholderTextColor={c.faint}
         accessibilityLabel="Nouvelle tâche sans horaire"
-        style={[styles.title, styles.quickInput, { color: c.text }]}
+        style={[styles.quickInput, { color: c.text, borderBottomColor: c.line }]}
       />
       {ok ? (
         <Pressable
@@ -407,7 +413,6 @@ function QuickAdd({ onAdd }: { onAdd: (title: string) => void }) {
 
 const styles = StyleSheet.create({
   untimed: { marginBottom: Spacing.one },
-  section: { marginLeft: 46, fontSize: 11, fontWeight: "700", letterSpacing: 1.2, marginBottom: 2 },
   sectionLine: { height: StyleSheet.hairlineWidth, marginLeft: 46, marginTop: Spacing.one },
   untimedRow: { flexDirection: "row", alignItems: "stretch", minHeight: 52 },
   row: { flexDirection: "row", alignItems: "stretch", minHeight: 60 },
@@ -456,9 +461,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   checkMark: { fontSize: 14, fontWeight: "700" },
-  plus: { fontSize: 22, lineHeight: 26 },
-  quickInput: { flex: 1, minWidth: 0, paddingVertical: 9 },
-  quickBtn: { alignSelf: "center", width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  // Colonne des titres : heure (46) + rail (44).
+  quickRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingLeft: 90 },
+  quickLabel: { fontSize: 14 },
+  quickInput: { flex: 1, minWidth: 0, fontSize: 15, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  quickBtn: { width: 32, height: 32, borderRadius: 9, alignItems: "center", justifyContent: "center" },
   quickBtnText: { fontSize: 20, fontWeight: "700" },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingLeft: 90, paddingTop: 6, paddingBottom: Spacing.two },
   cancel: { borderWidth: 1 },

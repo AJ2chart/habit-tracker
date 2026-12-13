@@ -573,7 +573,6 @@ export default function TodayScreen() {
               onNowLayout={(y) => scrollToNow(y)}
             />
           </View>
-          {!timed.length ? <Muted>{untimed.length ? 'Rien à heure fixe.' : 'Rien de prévu. Ajoute un bloc, avec ou sans heure.'}</Muted> : null}
         </View>
 
         {lastYear && (lastYear.text || lastYear.mood !== null) ? (
