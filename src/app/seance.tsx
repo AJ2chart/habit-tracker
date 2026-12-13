@@ -146,7 +146,7 @@ export default function SessionScreen() {
       <FocusScreen title={<Text style={[styles.top, { color: c.textSecondary }]}>Séance</Text>}>
         <View style={styles.center}>
           <Text style={[styles.empty, { color: c.text }]}>{!slot ? 'Bloc introuvable.' : 'Ce bloc n’a pas de modèle de séance avec des exercices.'}</Text>
-          <Text style={[styles.hint, { color: c.textSecondary }]}>Crée ou modifie un modèle dans Réglages, puis lie-le au bloc Séance.</Text>
+          <Text style={[styles.hint, { color: c.textSecondary }]}>Crée ou modifie un modèle dans Séances › Modèles, puis lie-le au bloc Séance.</Text>
         </View>
         <BigButton label="Retour" variant="ghost" onPress={() => (router.canGoBack() ? router.back() : router.navigate('/'))} />
       </FocusScreen>

@@ -381,7 +381,7 @@ export function BlockEditor({
                   ))}
                 </View>
               ) : (
-                <Muted>Aucun modèle de séance pour l’instant : crée-le dans Réglages (Sport), puis lie-le ici.</Muted>
+                <Muted>Aucun modèle de séance pour l’instant : crée-le dans Séances › Modèles, puis lie-le ici.</Muted>
               )}
             </View>
           ) : null}

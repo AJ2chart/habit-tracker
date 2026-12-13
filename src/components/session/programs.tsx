@@ -5,20 +5,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Muted, Row } from '@/components/ui';
 import { Display, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { addDays, exerciseSummary, formatDayShort, type Plan, type Program } from '@/logic';
+import { addDays, exerciseSummary, formatDayShort, sessionModels, type Plan, type Program } from '@/logic';
 
-/**
- * Sport (Réglages) : modèles de séance (ouverts dans l'éditeur plein écran) et programmes importés,
- * avec « Retirer ce programme » (ses blocs à venir partent, les séances faites restent).
- */
-export function ProgramsCard({ programs, imports, onRemovePlan }: { programs: Program[]; imports: Plan[]; onRemovePlan: (id: string) => Promise<void> }) {
+/** Modèles de séance (écran Modèles, ouvert depuis l'onglet Séances) : toucher = éditeur plein écran. */
+export function ModelsList({ programs }: { programs: Program[] }) {
   const c = useTheme();
-  const [confirm, setConfirm] = useState<string | null>(null);
-  // Les copies « juste aujourd'hui » sont propres à un bloc : jamais listées.
-  const models = programs.filter((p) => !p.archived && !p.sourceId);
-  const plans = imports.filter((p) => !p.removed);
+  const models = sessionModels({ programs });
   return (
-    <Card title="Sport">
+    <Card>
       <Muted>Un modèle se lie à un bloc Séance : l’écran Séance enchaîne ses séries et ses repos.</Muted>
       {models.map((p) => (
         <Pressable
@@ -37,8 +31,20 @@ export function ProgramsCard({ programs, imports, onRemovePlan }: { programs: Pr
         </Pressable>
       ))}
       <Button label="+ Nouveau modèle" variant="small" onPress={() => router.push('/modele')} />
+    </Card>
+  );
+}
 
-      <Text style={[styles.section, { color: c.text }]}>Programmes</Text>
+/**
+ * Programmes importés (écran Programmes, ouvert depuis l'onglet Séances), avec « Retirer ce programme »
+ * (ses blocs à venir partent, les séances faites restent), et « Importer un programme ».
+ */
+export function PlansList({ imports, onRemovePlan }: { imports: Plan[]; onRemovePlan: (id: string) => Promise<void> }) {
+  const c = useTheme();
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const plans = imports.filter((p) => !p.removed);
+  return (
+    <Card>
       {plans.length ? null : <Muted>Un programme de plusieurs semaines (en JSON) remplit le planning de ses séances.</Muted>}
       {plans.map((p) => (
         <View key={p.id} style={[styles.plan, { borderTopColor: c.line }]}>
@@ -70,7 +76,6 @@ const styles = StyleSheet.create({
   itemName: { fontSize: 16, fontWeight: '600' },
   itemMeta: { fontSize: 13, fontFamily: Display.regular },
   chevron: { fontSize: 22 },
-  section: { fontSize: 15, fontFamily: Display.semibold, marginTop: Spacing.two },
   plan: { gap: Spacing.one, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.two },
   confirm: { gap: Spacing.one },
 });

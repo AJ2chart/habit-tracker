@@ -105,9 +105,12 @@ export function ListScreen<T>({
   keyOf,
   renderItem,
   footer,
+  back,
 }: {
   title: string;
   subtitle?: string;
+  /** Écran ouvert par-dessus (Historique) : flèche retour, titre centré, comme `Screen` */
+  back?: Href;
   top?: ReactNode;
   items: readonly T[];
   keyOf: (item: T) => string;
@@ -128,11 +131,15 @@ export function ListScreen<T>({
         windowSize={7}
         ListHeaderComponent={
           <View style={styles.listTop}>
-            <View style={styles.header}>
-              <Text style={[styles.title, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>
-                {title}
-              </Text>
-              {subtitle ? <Text style={[styles.subtitle, { color: c.textSecondary }]}>{subtitle}</Text> : null}
+            <View style={[styles.header, back && styles.headerRow]}>
+              {back ? <BackButton fallback={back} /> : null}
+              <View style={[styles.flex, back && styles.center]}>
+                <Text style={[styles.title, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>
+                  {title}
+                </Text>
+                {subtitle ? <Text style={[styles.subtitle, { color: c.textSecondary }]}>{subtitle}</Text> : null}
+              </View>
+              {back ? <View style={styles.backSpacer} /> : null}
             </View>
             {top}
           </View>

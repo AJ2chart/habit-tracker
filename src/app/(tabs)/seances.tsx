@@ -2,6 +2,7 @@ import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { dayTag, SessionCard } from '@/components/session/session-card';
 import { SessionSheet } from '@/components/session/session-sheet';
 import { Button, Card, Muted, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -10,29 +11,18 @@ import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useTheme } from '@/hooks/use-theme';
 import {
-  blockMinutes,
-  doneExercises,
-  exerciseSummary,
-  formatDuration,
-  formatSeconds,
   fromKey,
-  opensSession,
-  sessionDone,
-  sessionMeta,
-  sessionProgram,
+  planLabel,
+  sessionHistory,
+  sessionModels,
   sessionWeek,
   sessionWeekCount,
-  setsDoneForSlot,
-  slotNote,
-  type Data,
   type SessionDay,
   type Slot,
 } from '@/logic';
 
 const LETTERS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const STATE_SPOKEN = { faite: 'séance faite', prevue: 'séance prévue', manquee: 'séance manquée', repos: 'repos' } as const;
-/** « LUN. 8 » */
-const dayTag = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' }).toUpperCase();
 const longDay = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 
 /** Tuiles « Lancer » : réglage actuel (les préréglages au choix arrivent en S3). */
@@ -127,6 +117,27 @@ export default function SessionsScreen() {
         ))}
       </View>
 
+      <View style={[styles.links, { borderColor: c.cardBorder, backgroundColor: c.backgroundElement }]}>
+        {[
+          { label: 'Programme', value: planLabel(data, today), href: '/programmes' as const },
+          { label: 'Modèles', value: String(sessionModels(data).length), href: '/modeles' as const },
+          { label: 'Historique', value: String(sessionHistory(data).length), href: '/historique' as const },
+        ].map((l, i) => (
+          <Pressable
+            key={l.href}
+            accessibilityRole="button"
+            accessibilityLabel={`${l.label} : ${l.value}`}
+            onPress={() => router.push(l.href)}
+            style={({ pressed }) => [styles.link, i > 0 && { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }, pressed && styles.pressed]}>
+            <Text style={[styles.linkLabel, { color: c.text }]}>{l.label}</Text>
+            <Text style={[styles.linkValue, { color: c.textSecondary }]} numberOfLines={1}>
+              {l.value}
+            </Text>
+            <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
+          </Pressable>
+        ))}
+      </View>
+
       {blockSheet}
       <SessionSheet
         slot={sheetSlot}
@@ -191,110 +202,24 @@ function Pills({ week, day, today, onPick }: { week: SessionDay[]; day: string; 
   );
 }
 
-/** Carte d'une séance du jour choisi. */
-function SessionCard({
-  data,
-  slot,
-  today,
-  onStart,
-  onView,
-  onDoNow,
-  onMove,
-}: {
-  data: Data;
-  slot: Slot;
-  today: string;
-  onStart: () => void;
-  onView: () => void;
-  onDoNow: () => void;
-  onMove: () => void;
-}) {
-  const c = useTheme();
-  const isDone = sessionDone(data, slot);
-  const isToday = slot.date === today;
-  const missed = !isDone && slot.date < today;
-  const program = sessionProgram(data, slot);
-  const workout = data.workouts.find((w) => w.slotId === slot.id);
-  const note = slotNote(data, slot);
-
-  const kicker = [isToday ? "AUJOURD'HUI" : dayTag(slot.date), slot.untimed || !slot.start ? '' : slot.start, isDone ? 'FAITE' : ''].filter(Boolean).join(' · ');
-  const length = isDone
-    ? [workout?.durationSec ? formatSeconds(workout.durationSec) : '', workout?.rpe ? `ressenti ${workout.rpe}/10` : ''].filter(Boolean).join(' · ')
-    : slot.untimed || !slot.start || !slot.end
-      ? ''
-      : formatDuration(blockMinutes(slot.start, slot.end));
-  /** Faite : ce qui a été fait ; à venir ou manquée (autre jour) : ce qui est prévu. Aujourd'hui pas faite : le résumé suffit. */
-  const lines = isDone
-    ? doneExercises(data, slot)
-    : !isToday && program
-      ? program.exercises.map((e) => ({ name: e.name, summary: exerciseSummary(e) }))
-      : [];
-  const started = !!program && setsDoneForSlot(program, data.measures[slot.date] ?? [], slot.id) > 0;
-
-  return (
-    <Card>
-      <View style={styles.kickerRow}>
-        <Text style={[styles.kicker, { color: c.textSecondary }]}>{kicker}</Text>
-        {missed ? <Text style={[styles.kicker, { color: c.warn }]}>MANQUÉE</Text> : null}
-      </View>
-      <Text style={[styles.title, { color: c.text }]} numberOfLines={2}>
-        {slot.title}
-      </Text>
-      {length ? <Text style={[styles.length, { color: c.text }]}>{length}</Text> : null}
-      {!isDone && program ? <Muted>{sessionMeta(data, slot)}</Muted> : null}
-      {lines.length ? (
-        <View style={styles.lines}>
-          {lines.map((l, i) => (
-            <View key={i} style={[styles.line, { borderTopColor: c.line }]}>
-              <Text style={[styles.lineName, { color: c.text }]} numberOfLines={2}>
-                {l.name}
-              </Text>
-              <Text style={[styles.lineValue, { color: c.textSecondary }]} numberOfLines={2}>
-                {l.summary}
-              </Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-      {note ? <Muted style={styles.note}>{note}</Muted> : null}
-
-      {isToday && !isDone && opensSession(slot) ? (
-        <Button label={started ? 'Reprendre' : 'Commencer'} onPress={onStart} style={styles.action} />
-      ) : missed ? (
-        <View style={styles.actionsRow}>
-          <Button label="Faire maintenant" variant="ghost" onPress={onDoNow} />
-          <Button label="Déplacer" variant="ghost" onPress={onMove} />
-        </View>
-      ) : !isDone && opensSession(slot) ? (
-        <Button label="Voir la séance" variant="ghost" onPress={onView} style={styles.action} />
-      ) : !opensSession(slot) ? (
-        <Button label="Modifier le bloc" variant="ghost" onPress={onMove} style={styles.action} />
-      ) : null}
-    </Card>
-  );
-}
-
 const styles = StyleSheet.create({
   pills: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: Spacing.three },
   pillCol: { alignItems: 'center', gap: 6, minWidth: 40 },
   pill: { width: 38, height: 38, borderRadius: 19, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   pillText: { fontSize: 14, fontWeight: '600' },
   pillMark: { width: 5, height: 5, borderRadius: 3 },
-  kickerRow: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.two },
   kicker: { fontSize: 12, fontWeight: '700', letterSpacing: 1 },
   title: { fontSize: 24, fontWeight: '700', marginTop: 4 },
-  length: { fontSize: 16, fontWeight: '600', marginTop: 2 },
-  lines: { marginTop: Spacing.two },
-  line: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.three, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth },
-  lineName: { fontSize: 15, flexShrink: 1 },
-  lineValue: { fontSize: 15, flexShrink: 1, textAlign: 'right' },
-  note: { marginTop: Spacing.two, fontStyle: 'italic' },
   action: { marginTop: Spacing.three },
-  actionsRow: { gap: Spacing.two, marginTop: Spacing.three },
   section: { fontSize: 12, fontWeight: '700', letterSpacing: 1, marginTop: Spacing.four, marginBottom: Spacing.two },
   tiles: { flexDirection: 'row', gap: Spacing.two },
   tile: { flex: 1, minWidth: 0, borderWidth: 1, borderRadius: 16, paddingVertical: 14, paddingHorizontal: 10, gap: 4 },
   tileLabel: { fontSize: 15, fontWeight: '600' },
   tileHint: { fontSize: 13 },
+  links: { borderWidth: 1, borderRadius: 16, marginTop: Spacing.four, overflow: 'hidden' },
+  link: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 52, paddingHorizontal: Spacing.three },
+  linkLabel: { fontSize: 16, fontWeight: '600' },
+  linkValue: { flex: 1, minWidth: 0, fontSize: 15, textAlign: 'right' },
+  chevron: { fontSize: 22 },
   pressed: { opacity: 0.6 },
 });

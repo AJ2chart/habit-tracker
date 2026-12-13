@@ -91,3 +91,31 @@ export function sessionMeta(data: Data, s: Slot): string {
     .filter(Boolean)
     .join(" · ");
 }
+
+/** Ligne « Programme » de l'onglet : « Force · 3 / 8 » (semaine en cours), « Force · dès le 14 déc. », sinon « Aucun ». */
+export function planLabel(data: Data, today: DayKey): string {
+  const plans = data.imports.filter((p) => !p.removed).sort((a, b) => a.start.localeCompare(b.start));
+  const days = (p: { start: DayKey }) => Math.floor((fromKey(today).getTime() - fromKey(p.start).getTime()) / 86_400_000);
+  const current = plans.find((p) => days(p) >= 0 && days(p) < p.weeks * 7);
+  if (current) return `${current.name} · ${Math.floor(days(current) / 7) + 1} / ${current.weeks}`;
+  const next = plans.find((p) => days(p) < 0);
+  if (next) return `${next.name} · dès le ${fromKey(next.start).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`;
+  return "Aucun";
+}
+
+/** Modèles de séance listés (ni archivés, ni copies « juste aujourd'hui »). */
+export const sessionModels = (data: Pick<Data, "programs">): Program[] => data.programs.filter((p) => !p.archived && !p.sourceId);
+
+/** Historique : les séances faites, la plus récente d'abord. */
+export function sessionHistory(data: Data): Slot[] {
+  return Object.values(data.slots)
+    .flat()
+    .filter((s) => isSession(s) && sessionDone(data, s))
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.start || "99").localeCompare(a.start || "99"));
+}
+
+/** « 30 min 14 · ressenti 7/10 » : durée réelle et ressenti d'une séance faite (vide si rien de noté). */
+export function doneLength(data: Data, s: Slot): string {
+  const w = data.workouts.find((x) => x.slotId === s.id);
+  return [w?.durationSec ? formatSeconds(w.durationSec) : "", w?.rpe ? `ressenti ${w.rpe}/10` : ""].filter(Boolean).join(" · ");
+}

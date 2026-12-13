@@ -10,7 +10,7 @@ mkdirSync(OUT, { recursive: true });
 
 const VIEWPORTS = { petit: { width: 360, height: 740 }, telephone: { width: 393, height: 851 }, tablette: { width: 820, height: 1180 } };
 const SCHEMES = ['light', 'dark'];
-const ROUTES = { aujourdhui: '/', semaine: '/semaine', objectifs: '/objectifs', seances: '/seances', analyse: '/analyse', journal: '/journal', reglages: '/reglages', seance: '/seance', meditation: '/meditation', modele: '/modele', importer: '/import-programme', intervalles: '/intervalles' };
+const ROUTES = { aujourdhui: '/', semaine: '/semaine', objectifs: '/objectifs', seances: '/seances', modeles: '/modeles', programmes: '/programmes', historique: '/historique', analyse: '/analyse', journal: '/journal', reglages: '/reglages', seance: '/seance', meditation: '/meditation', modele: '/modele', importer: '/import-programme', intervalles: '/intervalles' };
 const MORNING = '2026-11-25T08:00:00';
 const EVENING = '2026-11-25T19:30:00';
 const NIGHT = '2026-11-25T21:30:00';
@@ -1378,15 +1378,15 @@ async function sessionPass(browser) {
   await validate.waitFor({ timeout: 30_000 });
   await has('Série 2 sur 20', 'après « Juste aujourd’hui » (séries déjà faites gardées)');
   await page.getByLabel('12 répétitions', { exact: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'copie non appliquée', 'la série n’est pas pré-remplie à 12 après « Juste aujourd’hui »'));
-  await page.goto(`${BASE}/reglages`);
+  await page.goto(`${BASE}/modeles`);
   const extremeModel = page.getByRole('button', { name: /^Modifier le modèle Programme / });
   await extremeModel.first().waitFor({ timeout: 60_000 });
   if ((await extremeModel.count()) !== 1) report(where.current, 'copie listée', 'la copie « juste aujourd’hui » apparaît dans la liste des modèles');
-  await has(/^Exercice .+ 20 × 9999/, 'dans Réglages : le modèle reste à 9999 (modifié juste aujourd’hui)');
+  await has(/^Exercice .+ 20 × 9999/, 'dans Modèles : le modèle reste à 9999 (modifié juste aujourd’hui)');
 
-  // h) Éditeur de modèle (Réglages) : erreurs de saisie, modes, intervalles, glisser-déposer, archivage.
+  // h) Éditeur de modèle (Séances › Modèles) : erreurs de saisie, modes, intervalles, glisser-déposer, archivage.
   where.current = 'Modèle · erreurs';
-  await page.goto(`${BASE}/reglages`);
+  await page.goto(`${BASE}/modeles`);
   await page.getByRole('button', { name: 'Modifier le modèle Haut du corps' }).click();
   await page.getByLabel('Nom du modèle').waitFor({ timeout: 30_000 });
   await page.getByRole('button', { name: '+ Ajouter un exercice' }).click();
@@ -1455,7 +1455,7 @@ async function sessionPass(browser) {
   await page.waitForTimeout(1000);
   if (await page.getByRole('button', { name: /^Modifier le modèle Programme / }).count()) report(where.current, 'modèle non archivé', 'le modèle archivé est encore listé');
   await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/reglages-sport.png`, fullPage: true });
+  await page.screenshot({ path: `${OUT}/seances-modeles.png`, fullPage: true });
 
   // j) Import : erreurs avec la ligne, aperçu, import, puis « Retirer ce programme ».
   where.current = 'Import · erreurs';
@@ -1476,11 +1476,11 @@ async function sessionPass(browser) {
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/import-apercu.png`, fullPage: true });
   await page.getByRole('button', { name: 'Importer 2 séances' }).click();
-  // La page d'import reste en mémoire derrière Réglages : on attend le 2e « Retirer ce programme » (seed + import).
-  await page.getByRole('button', { name: 'Retirer ce programme' }).nth(1).waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'programme absent', '« Prépa 10 km » non listé dans Réglages après import'));
-  await has('2 semaines · du 7 déc. au 20 déc.', 'dans Réglages après import (semaine 1 décalée d’une semaine)');
+  // La page d'import reste en mémoire derrière Programmes : on attend le 2e « Retirer ce programme » (seed + import).
+  await page.getByRole('button', { name: 'Retirer ce programme' }).nth(1).waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'programme absent', '« Prépa 10 km » non listé dans Programmes après import'));
+  await has('2 semaines · du 7 déc. au 20 déc.', 'dans Programmes après import (semaine 1 décalée d’une semaine)');
   where.current = 'Import · retirer';
-  await has(/^Programme importé /, 'dans Réglages (données de test)');
+  await has(/^Programme importé /, 'dans Programmes (données de test)');
   await page.getByRole('button', { name: 'Retirer ce programme' }).first().click();
   await has('Ses séances à venir quittent le planning. Les séances déjà faites restent.', 'avant de retirer');
   await check(page, where.current);
@@ -1511,7 +1511,7 @@ async function sessionPass(browser) {
   await page.getByRole('button', { name: /^Plus d’options : / }).click();
   await page.getByRole('button', { name: 'Type : Séance', exact: true }).click();
   await page.waitForTimeout(400);
-  await has('Aucun modèle de séance pour l’instant : crée-le dans Réglages (Sport), puis lie-le ici.', 'dans Nouveau bloc sans modèle');
+  await has('Aucun modèle de séance pour l’instant : crée-le dans Séances › Modèles, puis lie-le ici.', 'dans Nouveau bloc sans modèle');
   await check(page, where.current);
   await page.keyboard.press('Escape');
   await page.goto(`${BASE}/seance?slot=inconnu`);
@@ -2029,6 +2029,34 @@ async function seancesPass(browser) {
   await expect(/Stretching 8 postures/, 'du minuteur lancé par la tuile');
   await check(page, where.current);
 
+  // f2) Programme, Modèles, Historique (S1b, déplacés de Réglages) : lignes de l'onglet, écrans, carte de l'historique.
+  where.current = 'Séances · liens';
+  await open();
+  for (const [label, value] of [['Programme', /^Programme : Programme importé .+ · dès le /], ['Modèles', /^Modèles : \d+$/], ['Historique', /^Historique : \d+$/]])
+    if (!(await page.getByRole('button', { name: value }).filter({ visible: true }).count())) report(where.current, 'ligne absente', `ligne « ${label} » absente ou mal remplie`);
+  await page.getByRole('button', { name: /^Programme : / }).click();
+  await page.getByRole('button', { name: 'Importer un programme' }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', 'Programme n’ouvre pas la liste des programmes'));
+  await expect(/^Programme importé /, 'de l’écran Programmes');
+  await check(page, `${where.current} · Programmes`);
+  await open();
+  await page.getByRole('button', { name: /^Modèles : / }).click();
+  await page.getByRole('button', { name: 'Modifier le modèle Haut du corps' }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', 'Modèles n’ouvre pas la liste des modèles'));
+  await check(page, `${where.current} · Modèles`);
+  where.current = 'Séances · historique';
+  await open();
+  await page.getByRole('button', { name: /^Historique : / }).click();
+  await visible(/^\d+ séances? faites?$/).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', 'Historique ne s’ouvre pas'));
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/seances-historique.png`, fullPage: true });
+  // La séance du soir de lundi (faite, seed) : toucher la ligne ouvre la même carte (FAITE, détail des exercices).
+  await page.getByRole('button', { name: /^lun\. 23 nov\., Séance du soir/ }).first().click();
+  await visible(/^LUN\. 23 · 22:15 · FAITE$/).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'carte absente', 'toucher une séance de l’historique n’ouvre pas sa carte'));
+  await expect('Tractions', 'de la carte ouverte depuis l’historique');
+  await check(page, `${where.current} · carte`);
+  await page.goto(`${BASE}/reglages`);
+  await page.getByText('Réglages', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+  if (await page.getByRole('button', { name: 'Importer un programme' }).filter({ visible: true }).count()) report('Réglages', 'rubrique en trop', 'Réglages montre encore les programmes (déplacés dans Séances)');
+
   // g) Base vide : semaine de repos, « + Planifier une séance » ouvre un nouveau bloc.
   where.current = 'Séances · base vide';
   await page.goto(`${BASE}/?seed=empty`);
@@ -2041,6 +2069,13 @@ async function seancesPass(browser) {
   await visible('Nouveau bloc').first().waitFor({ timeout: 15_000 }).catch(() => {});
   await expect('Nouveau bloc', ': « + Planifier une séance » n’ouvre pas un nouveau bloc');
   await check(page, `${where.current} · nouveau bloc`);
+  await page.goto(`${BASE}/historique`);
+  await visible('0 séance faite').first().waitFor({ timeout: 30_000 }).catch(() => {});
+  for (const t of ['0 séance faite', 'Aucune séance faite pour l’instant. Elles s’ajoutent ici à la fin de chaque séance.']) await expect(t, 'de l’historique vide');
+  await page.goto(`${BASE}/programmes`);
+  await visible('Importer un programme').first().waitFor({ timeout: 30_000 }).catch(() => {});
+  await expect('Un programme de plusieurs semaines (en JSON) remplit le planning de ses séances.', 'des programmes vides');
+  await check(page, `${where.current} · programmes`);
   await context.close();
 }
 

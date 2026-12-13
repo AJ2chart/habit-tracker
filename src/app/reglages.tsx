@@ -6,10 +6,9 @@ import { StyleSheet, Text, View } from 'react-native';
 import { BackupCard } from '@/components/settings/backup-card';
 import { CategoriesCard } from '@/components/settings/categories-card';
 import { MorningCard } from '@/components/settings/morning-card';
-import { ProgramsCard } from '@/components/settings/programs-card';
 import { ReminderCard } from '@/components/settings/reminder-card';
 import { RulesCard } from '@/components/settings/rules-card';
-import { addCategory, archiveCategory, removePlan, stopRule, updateCategory } from '@/db/actions';
+import { addCategory, archiveCategory, stopRule, updateCategory } from '@/db/actions';
 import { loadSettings, saveSettings } from '@/db/settings';
 import {
   cleanFirstName,
@@ -99,17 +98,6 @@ export default function SettingsScreen() {
       </Card>
 
       <MorningCard settings={morning} habits={(data?.habits ?? []).filter((h) => !h.archived)} onChange={(m) => void changeMorning(m)} />
-
-      {data ? (
-        <ProgramsCard
-          programs={data.programs}
-          imports={data.imports}
-          onRemovePlan={async (id) => {
-            await removePlan(db, id, today);
-            await reload();
-          }}
-        />
-      ) : null}
 
       {data ? (
         <CategoriesCard

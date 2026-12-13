@@ -2056,4 +2056,32 @@ t("S1 : résumé d'une séance prévue (exercices, séries, semaine du programme
   assert.deepEqual(L.doneExercises(d, s), [{ name: "Tractions", summary: "8 · 7" }, { name: "Rowing", summary: "—" }]);
 });
 
+t("S1b : ligne Programme, modèles listés, historique des séances faites", () => {
+  const d = empty();
+  assert.equal(L.planLabel(d, "2026-12-10"), "Aucun");
+  d.imports = [{ id: "a", name: "Force", weeks: 8, start: "2026-11-23" }, { id: "b", name: "Course", weeks: 4, start: "2027-01-04" }];
+  assert.equal(L.planLabel(d, "2026-12-10"), "Force · 3 / 8");
+  assert.equal(L.planLabel(d, "2026-11-23"), "Force · 1 / 8");
+  assert.equal(L.planLabel(d, "2027-01-17"), "Force · 8 / 8"); // dernier jour de Force
+  assert.equal(L.planLabel(d, "2027-01-18"), "Course · 3 / 4");
+  d.imports[0].removed = true;
+  assert.equal(L.planLabel(d, "2026-12-10"), "Course · dès le 4 janv.");
+  d.programs = [
+    { id: "p", name: "Pull", exercises: [] },
+    { id: "q", name: "Vieux", exercises: [], archived: true },
+    { id: "r", name: "Pull", exercises: [], sourceId: "p" },
+  ];
+  assert.deepEqual(L.sessionModels(d).map((p) => p.id), ["p"]);
+  const s = (id: string, date: string, start: string, done = false) => ({ id, date, start, end: start ? "19:00" : "", title: id, habitId: null, ruleId: null, done, kind: "seance" as const, untimed: !start });
+  d.slots["2026-12-07"] = [s("a", "2026-12-07", "18:00", true), s("b", "2026-12-07", "07:00", true), { ...s("t", "2026-12-07", "08:00", true), kind: "tache" as const }];
+  d.slots["2026-12-08"] = [s("c", "2026-12-08", ""), s("d", "2026-12-08", "07:00")];
+  d.workouts = [
+    { id: "w", slotId: "c", date: "2026-12-08", programId: null, planId: null, durationSec: 1814, rpe: 7 },
+    { id: "x", slotId: "d", date: "2026-12-08", programId: null, planId: null, durationSec: null, rpe: null }, // commencée, pas finie
+  ];
+  assert.deepEqual(L.sessionHistory(d).map((x) => x.id), ["c", "a", "b"]);
+  assert.equal(L.doneLength(d, d.slots["2026-12-08"][0]), "30 min 14 · ressenti 7/10");
+  assert.equal(L.doneLength(d, d.slots["2026-12-07"][0]), "");
+});
+
 console.log(`${passed} groupes au total (avec lot F3)`);

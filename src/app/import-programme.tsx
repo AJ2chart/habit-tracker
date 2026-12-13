@@ -39,7 +39,7 @@ export default function ImportProgramScreen() {
       await importPlan(db, program, start);
       await reload();
       if (router.canGoBack()) router.back();
-      else router.navigate('/reglages');
+      else router.navigate('/programmes');
     } catch {
       setError('Le programme n’a pas pu être importé. Rien n’a été ajouté.');
       setBusy(false);
@@ -47,7 +47,7 @@ export default function ImportProgramScreen() {
   };
 
   return (
-    <Screen title="Importer" back="/reglages">
+    <Screen title="Importer" back="/programmes">
       <Muted>Colle le programme au format JSON (demande-le à Claude avec le format de docs/format-programme.md).</Muted>
       <Field
         label="PROGRAMME (JSON)"

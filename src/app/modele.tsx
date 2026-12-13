@@ -54,7 +54,7 @@ export default function ModelScreen() {
     setOpen(current ? null : 0);
   });
 
-  const leave = () => (router.canGoBack() ? router.back() : router.navigate('/reglages'));
+  const leave = () => (router.canGoBack() ? router.back() : router.navigate('/modeles'));
 
   const save = async (mode: 'model' | 'today') => {
     const r = checkProgramDraft({ name, exercises: rows.map((x) => x.d) });
@@ -86,13 +86,13 @@ export default function ModelScreen() {
 
   if (data && (id || slotId) && !current)
     return (
-      <Screen title="Modèle" back="/reglages">
+      <Screen title="Modèle" back="/modeles">
         <Muted>{slotId ? 'Ce bloc n’a pas de modèle de séance.' : 'Modèle introuvable.'}</Muted>
       </Screen>
     );
 
   return (
-    <Screen title={slot ? 'Séance du bloc' : current ? 'Modèle' : 'Nouveau modèle'} back="/reglages" scrollEnabled={!dragging}>
+    <Screen title={slot ? 'Séance du bloc' : current ? 'Modèle' : 'Nouveau modèle'} back="/modeles" scrollEnabled={!dragging}>
       <Field label="NOM DU MODÈLE" accessibilityLabel="Nom du modèle" value={name} onChangeText={setName} placeholder="Haut du corps" maxLength={60} />
 
       <Muted>Touche un exercice pour le modifier. Appui long sur ≡ puis glisse pour changer l’ordre.</Muted>
