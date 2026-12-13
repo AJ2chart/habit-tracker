@@ -1352,7 +1352,9 @@ async function sessionPass(browser) {
   await page.getByText('Séance terminée').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Séance terminée » absent après les intervalles'));
   await has(/8 × 62,5 kg · 7 × 65 kg/, 'dans le récapitulatif (charges)');
   await has(/5,25 km en 27:18/, 'dans le récapitulatif (distance)');
-  await page.getByText(/Durée/).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', '« Durée » absent en fin de séance'));
+  // Seulement un « Durée » visible : la carte « Ce matin » d'Aujourd'hui (« Durée : 7 h 15 », lot 8) reste cachée
+  // derrière dans la pile et était prise à sa place (fausse alerte vue au Contrôle béton des lots 7 à 13).
+  await page.getByText(/^Durée : /).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', '« Durée » absent en fin de séance'));
   await page.getByRole('button', { name: 'Effort 7 sur 10' }).click();
   await page.waitForTimeout(600);
   if ((await page.getByRole('button', { name: 'Effort 7 sur 10' }).getAttribute('aria-selected')) !== 'true') report(where.current, 'ressenti non noté', '« Effort 7 sur 10 » non sélectionné après un toucher');
