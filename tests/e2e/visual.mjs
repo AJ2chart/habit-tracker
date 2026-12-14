@@ -1116,7 +1116,7 @@ async function sessionPass(browser) {
   const tap = async () => {
     shift += 3;
     await page.clock.setFixedTime(new Date(t0 + (cur + shift) * 1000));
-    await tap();
+    await validate.click();
   };
   const skip = page.getByRole('button', { name: 'Passer le repos' });
   const openBlock = async (title, button) => {
@@ -2370,16 +2370,16 @@ async function gardesPass(browser) {
   const n2 = await historyCount();
   if (n2 !== n1) report(where.current, 'séance perdue', `Historique : ${n2} séances au lieu de ${n1} après « Garder les séries »`);
   where.current = 'Garde-fous · historique, bloc retiré';
-  const removedRow = page.getByRole('button', { name: /^ven\. 20 nov\., Séance course et force, .*bloc retiré du planning$/ });
+  const removedRow = page.getByRole('button', { name: /^ven\. 20 nov\., .*bloc retiré du planning$/ });
   if (!(await removedRow.count())) report(where.current, 'séance absente', 'la séance gardée n’est pas listée « bloc retiré du planning »');
   await check(page, where.current);
   await removedRow.first().click();
   await expect('Son bloc a été retiré du planning, mais elle compte encore dans l’Analyse.', 'de la carte');
-  await page.getByRole('button', { name: 'Supprimer la séance Séance course et force' }).click();
+  await page.getByRole('button', { name: /^Supprimer la séance / }).click();
   await expect('Ses séries, sa durée et son ressenti sont effacés : elle ne compte plus dans l’Analyse.', 'avant de supprimer');
   await check(page, `${where.current} · confirmation`);
   await page.screenshot({ path: `${OUT}/garde-historique.png` });
-  await page.getByRole('button', { name: 'Supprimer définitivement Séance course et force' }).click();
+  await page.getByRole('button', { name: /^Supprimer définitivement / }).click();
   await page.waitForTimeout(1000);
   const n3 = Number((await visible(/^\d+ séances? faites?$/).first().textContent()).split(' ')[0]);
   if (n3 !== n1 - 1) report(where.current, 'séance non supprimée', `Historique : ${n3} séances au lieu de ${n1 - 1} après « Supprimer »`);
@@ -2393,18 +2393,19 @@ async function gardesPass(browser) {
     await page.getByLabel('Titre du bloc').fill(title);
     await page.getByRole('button', { name: /^Plus d’options : / }).click();
     await page.getByRole('button', { name: 'Type : Séance', exact: true }).click();
-    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Enregistrer', exact: true }).click();
   };
-  const untimedBefore = await page.getByRole('button', { name: /^Séance .*, sans horaire\. Ouvrir$/ }).count();
+  const untimedRows = () => page.getByRole('button', { name: /, sans horaire\. Ouvrir$/ }).count();
+  const untimedBefore = await untimedRows();
   await addSession('Séance en double');
   await expect('Séance déjà prévue', 'du titre de la question');
-  await expect(/^« Séance .* » est déjà prévue ce jour-là, sans heure\. La planifier à \d\d:\d\d plutôt que d’ajouter une 2ᵉ séance \?$/, 'de la question');
+  await expect(/^« [\s\S]+ » est déjà prévue ce jour-là, sans heure\. La planifier à \d\d:\d\d plutôt que d’ajouter une 2ᵉ séance \?$/, 'de la question');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/garde-deja-prevue.png` });
-  await page.getByRole('button', { name: /^Planifier « Séance .* » à \d\d:\d\d$/ }).click();
+  await page.getByRole('button', { name: /^Planifier « [\s\S]+ » à \d\d:\d\d$/ }).click();
   await page.waitForTimeout(1200);
   if (await page.getByRole('button', { name: /^Séance en double, / }).count()) report(where.current, 'séance ajoutée', '« Planifier » a ajouté une 2ᵉ séance');
-  if ((await page.getByRole('button', { name: /^Séance .*, sans horaire\. Ouvrir$/ }).count()) !== untimedBefore - 1) report(where.current, 'non planifiée', 'la séance sans heure n’a pas reçu l’heure choisie');
+  if ((await untimedRows()) !== untimedBefore - 1) report(where.current, 'non planifiée', 'la séance sans heure n’a pas reçu l’heure choisie');
   // « Ajouter quand même » : la 2ᵉ séance est bien ajoutée.
   await addSession('Séance en double');
   await page.getByRole('button', { name: 'Ajouter quand même' }).click();
