@@ -182,27 +182,30 @@ async function waitReady(page) {
   await page.waitForTimeout(600);
 }
 
-/** Bouton visible (l'écran caché derrière dans la pile peut avoir le même). */
-const btn = (page, name, exact = true) => page.getByRole('button', { name, exact }).filter({ visible: true }).first();
+/**
+ * Bouton visible de la feuille ouverte : le dernier trouvé, car la feuille est posée par-dessus l'écran, qui peut
+ * avoir un bouton du même nom (« Jour suivant » d'Aujourd'hui, caché sous la feuille mais compté visible).
+ */
+const btn = (page, name, exact = true) => page.getByRole('button', { name, exact }).filter({ visible: true }).last();
 
 /** Fiche d'un bloc (lot 15) : ouvre la ligne d'un réglage puis choisit une valeur (« Répétition » › « Chaque jour »). */
 async function pickSetting(page, row, value) {
-  await page.getByRole('button', { name: new RegExp(`^${row} : `) }).filter({ visible: true }).first().click();
+  await page.getByRole('button', { name: new RegExp(`^${row} : `) }).filter({ visible: true }).last().click();
   await btn(page, `${row} : ${value}`).click();
   await page.waitForTimeout(250);
 }
 
 /** Fiche d'un bloc : « Quand » › « Sans heure » (activé ou non), puis OK. */
 async function setUntimed(page, on) {
-  await page.getByRole('button', { name: /^Quand : / }).filter({ visible: true }).first().click();
-  const sw = page.getByRole('switch', { name: 'Sans heure' }).filter({ visible: true }).first();
+  await page.getByRole('button', { name: /^Quand : / }).filter({ visible: true }).last().click();
+  const sw = page.getByRole('switch', { name: 'Sans heure' }).filter({ visible: true }).last();
   if ((await sw.getAttribute('aria-checked')) !== String(on)) await sw.click();
   await btn(page, 'OK').click();
   await page.waitForTimeout(250);
 }
 
 /** Fiche d'un bloc ouverte : sa ligne « Quand » est là. */
-const fiche = (page) => page.getByRole('button', { name: /^Quand : / }).filter({ visible: true }).first();
+const fiche = (page) => page.getByRole('button', { name: /^Quand : / }).filter({ visible: true }).last();
 
 /** Ouvre Aujourd'hui et attend qu'il soit vraiment affiché (les données extrêmes sont longues à charger). */
 async function gotoToday(page) {
