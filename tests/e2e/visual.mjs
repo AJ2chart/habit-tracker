@@ -2104,8 +2104,65 @@ async function seancesPass(browser) {
   await page.getByRole('button', { name: /^Lancer Stretching/ }).click();
   await page.waitForURL(/\/intervalles/, { timeout: 30_000 }).catch(() => report(where.current, 'tuile', '« Stretching » n’ouvre pas le minuteur d’intervalles'));
   await page.waitForTimeout(600);
-  await expect(/Stretching 8 postures/, 'du minuteur lancé par la tuile');
+  await visible(/Stretching · 8 postures × 45 s/).first().waitFor({ timeout: 30_000 }).catch(() => {});
+  await expect(/Stretching · 8 postures × 45 s/, 'du minuteur lancé par la tuile (préréglage par défaut)');
   await check(page, where.current);
+
+  // f0) Appui long sur une tuile (S3) : panneau des préréglages, sans lancer la tuile au relâcher.
+  where.current = 'Séances · panneau de tuile';
+  await open();
+  const medTile = page.getByRole('button', { name: /^Lancer Méditation, / }).filter({ visible: true });
+  await longPress(page, medTile);
+  if (!page.url().includes('/seances')) report(where.current, 'toucher au relâcher', `relâcher l’appui long sur la tuile l’a lancée : ${page.url()}`);
+  for (const t of ['Respiration 4-7-8', 'par défaut', 'HABITUDE LIÉE', 'Lier à l’habitude « Méditation » ?', 'La durée faite est enregistrée même sans habitude liée.', 'Rétablir les préréglages d’origine'])
+    await expect(t, 'du panneau de la tuile Méditation');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/seances-tuile-panneau.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Lier à l’habitude Méditation' }).click();
+  await expect('« Méditation » est cochée quand tu finis une pratique de cette tuile.', 'après « Lier »');
+  // Appui long sur une ligne : par défaut, puis supprimer ; le relâcher ne lance rien.
+  await longPress(page, page.getByRole('button', { name: /^Lancer 5 min, / }));
+  if (!page.url().includes('/seances')) report(where.current, 'toucher au relâcher', 'relâcher l’appui long sur une ligne l’a lancée');
+  await page.getByRole('button', { name: 'Définir 5 min par défaut' }).click();
+  await page.waitForTimeout(300);
+  if (!(await page.getByRole('button', { name: 'Lancer 5 min, 5 min, par défaut' }).count())) report(where.current, 'défaut inchangé', '« 5 min » n’est pas devenu le préréglage par défaut');
+  await longPress(page, page.getByRole('button', { name: /^Lancer 20 min, / }));
+  await page.getByRole('button', { name: 'Supprimer le préréglage 20 min' }).click();
+  await page.waitForTimeout(300);
+  if (await page.getByRole('button', { name: /^Lancer 20 min, / }).count()) report(where.current, 'préréglage non supprimé', '« 20 min » est encore listé après « Supprimer »');
+  await check(page, `${where.current} · actions`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  if (!(await page.getByRole('button', { name: 'Lancer Méditation, 5 min' }).filter({ visible: true }).count())) report(where.current, 'tuile non mise à jour', 'la tuile ne montre pas le nouveau préréglage par défaut (5 min)');
+  // Rétablir : les préréglages d'origine reviennent, l'habitude liée reste.
+  await longPress(page, medTile);
+  await page.getByRole('button', { name: 'Rétablir les préréglages d’origine' }).click();
+  await expect('Les préréglages de cette tuile reviennent à ceux d’origine. L’habitude liée et ce qui est déjà fait restent.', 'avant de rétablir');
+  await page.getByRole('button', { name: 'Rétablir', exact: true }).click();
+  await page.waitForTimeout(300);
+  if (!(await page.getByRole('button', { name: 'Lancer 10 min, 10 min, par défaut' }).count()) || !(await page.getByRole('button', { name: /^Lancer 20 min, / }).count()))
+    report(where.current, 'non rétabli', 'les préréglages d’origine ne sont pas revenus');
+  await expect('« Méditation » est cochée quand tu finis une pratique de cette tuile.', 'après « Rétablir » (habitude gardée)');
+  // Toucher une ligne : lancée une fois (séquence Respiration), enregistrée, visible dans l'Analyse.
+  await page.getByRole('button', { name: /^Lancer Respiration 4-7-8, / }).click();
+  await page.waitForURL(/\/intervalles/, { timeout: 30_000 }).catch(() => report(where.current, 'non lancé', 'toucher « Respiration 4-7-8 » ne lance pas la séquence'));
+  await visible(/Méditation · Respiration 4-7-8/).first().waitFor({ timeout: 30_000 }).catch(() => {});
+  await expect(/Méditation · Respiration 4-7-8/, 'du minuteur lancé depuis le panneau');
+  await page.clock.setFixedTime(new Date(new Date(MORNING).getTime() + 5_000));
+  await page.getByRole('button', { name: 'Mettre en pause' }).waitFor({ timeout: 30_000 }).catch(() => {});
+  await page.clock.setFixedTime(new Date(new Date(MORNING).getTime() + 65_000));
+  await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Arrêter' }).click();
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await page.waitForURL(/\/seances/, { timeout: 30_000 }).catch(() => report(where.current, 'retour absent', '« Enregistrer » ne revient pas à l’onglet Séances'));
+  await page.clock.setFixedTime(new Date(MORNING));
+  await page.goto(`${BASE}/analyse`);
+  await visible('PRATIQUES CHRONOMÉTRÉES').first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'pratique absente', '« PRATIQUES CHRONOMÉTRÉES » absent de l’Analyse après une pratique lancée par une tuile'));
+  await expect('Méditation', 'des pratiques de l’Analyse (nom de l’habitude liée)');
+  await check(page, `${where.current} · Analyse`);
+  // Le défaut n'a pas changé : la tuile lance toujours « 10 min ».
+  await open();
+  if (!(await page.getByRole('button', { name: 'Lancer Méditation, 10 min' }).filter({ visible: true }).count())) report(where.current, 'défaut changé', 'lancer une ligne du panneau a changé le préréglage par défaut');
 
   // f1) Flèches ‹ › : semaine suivante (séances à venir), « Revenir à aujourd’hui », semaine précédente.
   where.current = 'Séances · semaines';

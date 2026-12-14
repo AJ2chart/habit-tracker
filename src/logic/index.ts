@@ -23,3 +23,4 @@ export * from "./days";
 export * from "./widgets";
 export * from "./changes";
 export * from "./seances";
+export * from "./tiles";

@@ -980,6 +980,12 @@ async function main() {
     assert.equal(data.measures["2026-12-06"], undefined);
     assert.ok(data.checks["2026-12-06"].includes(h));
     assert.equal(data.checks["2026-12-07"], undefined);
+    // S3 : tuile « Lancer » sans habitude liée : la pratique est enregistrée (type au nom de la tuile), rien n'est coché.
+    await saveTimedStep(db as never, { date: "2026-12-08", time: "18:00", habitId: null, name: "Stretching", seconds: 360 });
+    data = await loadData(db as never);
+    const st = data.measureTypes.find((m) => m.kind === "duree" && m.name === "Stretching")!;
+    assert.deepEqual(data.measures["2026-12-08"].map((m) => [m.typeId, m.value, m.slotId ?? null]), [[st.id, 360, null]]);
+    assert.equal(data.checks["2026-12-08"], undefined);
   });
 
   await t("sauvegarde v8 restaurée dans une base v9, et programmes sauvegardés puis restaurés", async () => {

@@ -19,7 +19,9 @@ import {
   isFinished,
   isPaused,
   nowHM,
+  linkedHabit,
   parseMorningSettings,
+  parseTiles,
   pauseCountdown,
   presetById,
   resumeCountdown,
@@ -27,7 +29,10 @@ import {
   startCountdown,
   type Countdown,
   type FlatInterval,
+  TILE_IDS,
+  TILE_NAMES,
   type IntervalPlan,
+  type TileSettings,
 } from '@/logic';
 import { cancelIntervalChanges, hasTimerPermission, requestTimerPermission, scheduleIntervalChanges } from '@/notifications/timer';
 
@@ -59,8 +64,16 @@ function scheduleChanges(flat: FlatInterval[], cd: Countdown, plan: IntervalPlan
  * Ouvert depuis l'écran Séance (`slot` + `ex`) ou une étape de la routine du matin (`habit`).
  */
 export default function IntervalsScreen() {
-  // `preset` : lancé depuis une tuile de l'onglet Séances (S1), sans habitude liée.
-  const { slot: slotId, ex: exParam, habit: habitId, preset: presetParam } = useLocalSearchParams<{ slot?: string; ex?: string; habit?: string; preset?: string }>();
+  // `tile` + `p` : lancé depuis une tuile « Lancer » de l'onglet Séances (S3), préréglage `p` ; `preset` : préréglage fourni.
+  const {
+    slot: slotId,
+    ex: exParam,
+    habit: habitId,
+    preset: presetParam,
+    tile: tileParam,
+    p: tilePresetId,
+  } = useLocalSearchParams<{ slot?: string; ex?: string; habit?: string; preset?: string; tile?: string; p?: string }>();
+  const tile = TILE_IDS.find((t) => t === tileParam);
   const { db, data, today } = useAppData();
   const c = useTheme();
 
@@ -72,10 +85,18 @@ export default function IntervalsScreen() {
     if (!habitId) return;
     void loadSettings(db).then((s) => setMorningPlan(presetById(parseMorningSettings(s).sequences[habitId])?.plan ?? null));
   }, [db, habitId]);
+  /** Tuile : réglages lus (préréglage et habitude liée) ; undefined pendant le chargement */
+  const [tileSettings, setTileSettings] = useState<TileSettings | null | undefined>(tile ? undefined : null);
+  useEffect(() => {
+    if (!tile) return;
+    void loadSettings(db).then((s) => setTileSettings(parseTiles(s)[tile]));
+  }, [db, tile]);
+  const tilePreset = tileSettings?.presets.find((x) => x.id === tilePresetId);
+  const tileHabit = tile && data && tileSettings ? linkedHabit(data.habits, tileSettings) : undefined;
 
   const preset = presetById(presetParam);
-  const plan = exercise?.intervals ?? morningPlan ?? preset?.plan ?? null;
-  const title = exercise?.name ?? habit?.name ?? preset?.name ?? 'Intervalles';
+  const plan = exercise?.intervals ?? morningPlan ?? tilePreset?.plan ?? preset?.plan ?? null;
+  const title = exercise?.name ?? habit?.name ?? (tile && tilePreset ? `${TILE_NAMES[tile]} · ${tilePreset.name}` : undefined) ?? preset?.name ?? 'Intervalles';
   const flat = plan ? flattenPlan(plan) : [];
   const total = flat.reduce((n, i) => n + i.sec, 0);
 
@@ -140,12 +161,16 @@ export default function IntervalsScreen() {
   );
   const back = () => (router.canGoBack() ? router.back() : router.navigate('/'));
 
-  if (data && morningPlan !== undefined && !plan)
+  if (data && morningPlan !== undefined && tileSettings !== undefined && !plan)
     return (
       <FocusScreen title={header}>
         <View style={styles.center}>
-          <Text style={[styles.empty, { color: c.text }]}>Pas de séquence d’intervalles ici.</Text>
-          <Text style={[styles.hint, { color: c.textSecondary }]}>Choisis un préréglage dans Réglages (routine du matin) ou dans le modèle de séance.</Text>
+          <Text style={[styles.empty, { color: c.text }]}>{tile ? 'Préréglage introuvable.' : 'Pas de séquence d’intervalles ici.'}</Text>
+          <Text style={[styles.hint, { color: c.textSecondary }]}>
+            {tile
+              ? 'Il a peut-être été supprimé : choisis-en un autre par un appui long sur la tuile.'
+              : 'Choisis un préréglage dans Réglages (routine du matin) ou dans le modèle de séance.'}
+          </Text>
         </View>
         <BigButton label="Retour" variant="ghost" onPress={back} />
       </FocusScreen>
@@ -179,6 +204,8 @@ export default function IntervalsScreen() {
           await startWorkout(db, slot, startedMs);
           await addMeasure(db, { date: slot.date, typeId: exercise.measureTypeId, value: doneSec, time: nowHM(), slotId: slot.id });
         } else if (habit) await saveTimedStep(db, { date: today, time: nowHM(), habitId: habit.id, name: habit.name, seconds: doneSec });
+        // Tuile « Lancer » (S3) : pratique toujours enregistrée ; habitude liée cochée s'il y en a une.
+        else if (tile) await saveTimedStep(db, { date: today, time: nowHM(), habitId: tileHabit?.id ?? null, name: tileHabit?.name ?? TILE_NAMES[tile], seconds: doneSec });
         back();
       } catch {
         setError('La durée n’a pas pu être enregistrée. Réessaie.');

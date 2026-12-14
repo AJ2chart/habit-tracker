@@ -18,13 +18,18 @@ import {
   formatLongClock,
   isFinished,
   isPaused,
+  linkedHabit,
   nowHM,
   parseMorningSettings,
+  parseTiles,
   pauseCountdown,
   remainingSec,
   resumeCountdown,
   startCountdown,
+  TILE_IDS,
+  TILE_NAMES,
   type Countdown,
+  type TileSettings,
 } from '@/logic';
 import { cancelTimerEnd, requestTimerPermission, scheduleTimerEnd } from '@/notifications/timer';
 
@@ -42,8 +47,11 @@ const notifyEnd = (cd: Countdown) => {
  * Inspire / Expire (4 s / 4 s), pause, « Terminer ». La durée faite est notée et l'étape cochée.
  */
 export default function MeditationScreen() {
-  // `min` : lancée depuis la tuile de l'onglet Séances (S1), sans habitude liée.
-  const { habit: habitId, min: minParam } = useLocalSearchParams<{ habit?: string; min?: string }>();
+  // `tile` + `p` : lancée depuis une tuile « Lancer » de l'onglet Séances (S3), préréglage `p` ; `min` : durée directe.
+  const { habit: habitId, min: minParam, tile: tileParam, p: presetId } = useLocalSearchParams<{ habit?: string; min?: string; tile?: string; p?: string }>();
+  const tile = TILE_IDS.find((t) => t === tileParam);
+  /** Réglages de la tuile (habitude liée), connus une fois les réglages lus */
+  const [tileSettings, setTileSettings] = useState<TileSettings | null>(null);
   const { db, data, today } = useAppData();
   const c = useTheme();
   /** Durée réglée (minutes) ; undefined pendant le chargement, 0 = étape sans minuteur */
@@ -61,7 +69,13 @@ export default function MeditationScreen() {
     let off = false;
     void loadSettings(db).then((s) => {
       if (off) return;
-      const min = habitId ? (parseMorningSettings(s).durations[habitId] ?? 0) : Math.max(0, Math.round(Number(minParam) || 0));
+      const t = tile ? parseTiles(s)[tile] : null;
+      setTileSettings(t);
+      const min = habitId
+        ? (parseMorningSettings(s).durations[habitId] ?? 0)
+        : t
+          ? (t.presets.find((x) => x.id === presetId)?.minutes ?? 0)
+          : Math.max(0, Math.round(Number(minParam) || 0));
       setMinutes(min);
       if (!min) return;
       const start = startCountdown(Date.now(), min * 60);
@@ -72,9 +86,11 @@ export default function MeditationScreen() {
       off = true;
       void cancelTimerEnd();
     };
-  }, [db, habitId, minParam]);
+  }, [db, habitId, minParam, tile, presetId]);
 
   const habit = data?.habits.find((h) => h.id === habitId);
+  /** Tuile : l'habitude liée (cochée à la fin), sinon le nom de la tuile pour la pratique enregistrée */
+  const tileHabit = tile && data && tileSettings ? linkedHabit(data.habits, tileSettings) : undefined;
   const title = (
     <Text style={[styles.title, { color: c.text }]} numberOfLines={1}>
       <Text style={{ color: c.accent }}>ϟ </Text>
@@ -86,8 +102,10 @@ export default function MeditationScreen() {
     return (
       <FocusScreen title={title}>
         <View style={styles.center}>
-          <Text style={[styles.empty, { color: c.text }]}>{habit ? 'Cette étape n’a pas de minuteur.' : 'Étape introuvable.'}</Text>
-          <Text style={[styles.hint, { color: c.textSecondary }]}>Choisis sa durée dans Réglages, rubrique Rappel du matin.</Text>
+          <Text style={[styles.empty, { color: c.text }]}>{tile ? 'Préréglage introuvable.' : habit ? 'Cette étape n’a pas de minuteur.' : 'Étape introuvable.'}</Text>
+          <Text style={[styles.hint, { color: c.textSecondary }]}>
+            {tile ? 'Il a peut-être été supprimé : choisis-en un autre par un appui long sur la tuile.' : 'Choisis sa durée dans Réglages, rubrique Rappel du matin.'}
+          </Text>
         </View>
         <BigButton label="Retour" variant="ghost" onPress={() => (router.canGoBack() ? router.back() : router.navigate('/'))} />
       </FocusScreen>
@@ -113,8 +131,10 @@ export default function MeditationScreen() {
     setError('');
     try {
       await cancelTimerEnd();
-      // Sans habitude (tuile de l'onglet Séances) : rien à enregistrer pour l'instant (lot S3).
-      if (habit) await saveTimedStep(db, { date: today, time: nowHM(), habitId: habit.id, name: habit.name, seconds: Math.round(elapsedMs(cd, Date.now()) / 1000) });
+      const seconds = Math.round(elapsedMs(cd, Date.now()) / 1000);
+      if (habit) await saveTimedStep(db, { date: today, time: nowHM(), habitId: habit.id, name: habit.name, seconds });
+      // Tuile « Lancer » (S3) : pratique toujours enregistrée ; habitude liée cochée s'il y en a une.
+      else if (tile) await saveTimedStep(db, { date: today, time: nowHM(), habitId: tileHabit?.id ?? null, name: tileHabit?.name ?? TILE_NAMES[tile], seconds });
       if (router.canGoBack()) router.back();
       else router.navigate('/');
     } catch {

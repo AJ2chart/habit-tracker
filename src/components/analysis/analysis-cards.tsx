@@ -336,6 +336,21 @@ export function SportCard({ stats }: { stats: SportStats }) {
         </>
       ) : null}
 
+      {stats.practices.length ? (
+        <>
+          <Text style={[styles.kicker, { color: c.textSecondary }]}>PRATIQUES CHRONOMÉTRÉES</Text>
+          {stats.practices.map((p) => (
+            <View key={p.typeId} style={styles.exo}>
+              <Text style={[styles.exoName, { color: c.text }]} numberOfLines={1}>
+                {p.name}
+              </Text>
+              <Text style={[styles.exoNums, { color: c.textSecondary }]}>{formatDuration(Math.max(1, p.minutes))}</Text>
+              <Text style={[styles.exoTimes, { color: c.textSecondary }]}>{`×${p.times}`}</Text>
+            </View>
+          ))}
+        </>
+      ) : null}
+
       {stats.nextDayEnergy ? (
         <Muted>
           {`Énergie du matin le lendemain d’une séance : ${fr1(stats.nextDayEnergy.after + 1)}/5, contre ${fr1(stats.nextDayEnergy.other + 1)}/5 les autres jours (${stats.nextDayEnergy.afterDays} et ${stats.nextDayEnergy.otherDays} matins).`}

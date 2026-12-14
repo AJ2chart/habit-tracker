@@ -930,12 +930,13 @@ export async function removePlan(db: SQLiteDatabase, planId: string, today: DayK
 }
 
 /**
- * Durée faite d'une étape de routine (méditation) : enregistrée comme mesure de durée, dans un type
- * du même nom que l'étape (repris ou créé), et l'habitude de l'étape est cochée. Tout ou rien.
+ * Durée faite d'une étape de routine (méditation) ou d'une tuile « Lancer » de l'onglet Séances : enregistrée
+ * comme mesure de durée, dans un type du même nom (repris ou créé), et l'habitude liée cochée s'il y en a une.
+ * Tout ou rien.
  */
 export async function saveTimedStep(
   db: SQLiteDatabase,
-  s: { date: DayKey; time: string; habitId: string; name: string; seconds: number },
+  s: { date: DayKey; time: string; habitId: string | null; name: string; seconds: number },
 ) {
   const seconds = finite(s.seconds);
   await inTransaction(db, async () => {
@@ -948,6 +949,8 @@ export async function saveTimedStep(
       if (!found) await db.runAsync("INSERT INTO measure_types (id, name, unit, kind) VALUES (?, ?, '', 'duree')", typeId, s.name);
       await db.runAsync('INSERT INTO measures (id, date, type_id, value, time, slot_id) VALUES (?, ?, ?, ?, ?, NULL)', newId(), s.date, typeId, Math.round(seconds), s.time);
     }
+    // Tuile « Lancer » sans habitude liée (S3) : la pratique est enregistrée, rien n'est coché.
+    if (!s.habitId) return;
     await db.runAsync('INSERT OR IGNORE INTO habit_checks (habit_id, date) VALUES (?, ?)', s.habitId, s.date);
     await db.runAsync("UPDATE slots SET done = 1, updated_at = datetime('now') WHERE date = ? AND habit_id = ?", s.date, s.habitId);
   });

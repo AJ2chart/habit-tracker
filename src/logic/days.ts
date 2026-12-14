@@ -334,6 +334,25 @@ export interface SportStats {
   weeks: { week: DayKey; sessions: number; minutes: number }[];
   /** Énergie du matin (0 à 4) le lendemain d'une séance, et les autres jours ; null sans 2 valeurs de chaque */
   nextDayEnergy: { after: number; other: number; afterDays: number; otherDays: number } | null;
+  /** Pratiques chronométrées hors séance (tuiles « Lancer », étapes de la routine du matin) : nom, fois, minutes */
+  practices: { typeId: string; name: string; times: number; minutes: number }[];
+}
+
+/** Durées notées hors séance (sans bloc) sur la période, regroupées par type de mesure, les plus fréquentes d'abord. */
+export function practicesBetween(data: Data, from: DayKey, to: DayKey): SportStats["practices"] {
+  const types = new Map(data.measureTypes.filter((t) => t.kind === "duree").map((t) => [t.id, t.name]));
+  const by = new Map<string, { times: number; sec: number }>();
+  for (const [day, list] of Object.entries(data.measures)) {
+    if (day < from || day > to) continue;
+    for (const m of list) {
+      if (m.slotId || !types.has(m.typeId)) continue;
+      const cur = by.get(m.typeId) ?? { times: 0, sec: 0 };
+      by.set(m.typeId, { times: cur.times + 1, sec: cur.sec + m.value });
+    }
+  }
+  return [...by.entries()]
+    .map(([typeId, v]) => ({ typeId, name: types.get(typeId)!, times: v.times, minutes: Math.round(v.sec / 60) }))
+    .sort((a, b) => b.times - a.times || a.name.localeCompare(b.name));
 }
 
 const UNITS: Record<string, string> = { reps: "rép.", duree: "s", distance: "m", intervalles: "s" };
@@ -369,6 +388,7 @@ export function sportStats(data: Data, from: DayKey, to: DayKey): SportStats {
     exercises: exercises.slice(0, 5),
     weeks,
     nextDayEnergy: after.length >= 2 && other.length >= 2 ? { after: mean(after), other: mean(other), afterDays: after.length, otherDays: other.length } : null,
+    practices: practicesBetween(data, from, to),
   };
 }
 

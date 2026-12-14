@@ -228,6 +228,8 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     await ensureOccurrences(db, await loadData(db), monday);
     for (const s of (await loadData(db)).slots[monday] ?? []) if (s.kind === 'seance' && !s.done) await setSlotDone(db, s, true);
   }
+  // Tuiles « Lancer » (S3) : une habitude au nom d'une tuile, proposée dans son panneau (« Lier à l'habitude »).
+  await addHabit(db, 'Méditation', 7);
 
   // Widgets (lot 6) : identifiants fixes visés par le contrôle visuel pour ouvrir un bloc comme le fait un widget
   // (?w=1&day=…&block=…) : un bloc enregistré aujourd'hui, et une répétition qui commence demain (pas encore créée).

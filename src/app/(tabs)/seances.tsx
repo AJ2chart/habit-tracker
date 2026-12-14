@@ -1,27 +1,39 @@
-import { router, type Href } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { EditSessionSheet } from '@/components/session/edit-session-sheet';
 import { dayTag, SessionCard } from '@/components/session/session-card';
+import { TilePanel } from '@/components/session/tile-panel';
 import { SessionSheet } from '@/components/session/session-sheet';
 import { Button, Card, IconButton, Muted, Screen, TextButton } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { ensureOccurrences, saveWorkoutEdit, updateSlotBlock } from '@/db/actions';
+import { saveSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
+import { useSettings } from '@/hooks/use-settings';
 import { useTheme } from '@/hooks/use-theme';
 import {
   addDays,
+  defaultPreset,
   fromKey,
+  parseTiles,
   planLabel,
+  presetHint,
+  serializeTiles,
   sessionHistory,
   sessionModels,
   sessionWeek,
   sessionWeekCount,
   weekRange,
   weekRelative,
+  TILE_IDS,
+  TILE_NAMES,
   type SessionDay,
+  type TileId,
+  type TilePreset,
+  type TileSettings,
   type Slot,
 } from '@/logic';
 
@@ -29,12 +41,9 @@ const LETTERS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const STATE_SPOKEN = { faite: 'séance faite', prevue: 'séance prévue', manquee: 'séance manquée', repos: 'repos' } as const;
 const longDay = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 
-/** Tuiles « Lancer » : réglage actuel (les préréglages au choix arrivent en S3). */
-const TILES: { label: string; hint: string; href: Href }[] = [
-  { label: 'Stretching', hint: '6 min', href: { pathname: '/intervalles', params: { preset: 'stretching' } } },
-  { label: 'Méditation', hint: '10 min', href: { pathname: '/meditation', params: { min: '10' } } },
-  { label: 'Fractionné', hint: '30/30', href: { pathname: '/intervalles', params: { preset: 'hiit-30-30' } } },
-];
+/** Lancer un préréglage de tuile : minuteur simple (écran Méditation) ou séquence (écran Intervalles). */
+const launch = (tile: TileId, p: TilePreset) =>
+  router.push({ pathname: p.minutes ? '/meditation' : '/intervalles', params: { tile, p: p.id } });
 
 /**
  * Onglet Séances (chantier Séances, S1) : compteur de la semaine, pastilles des 7 jours (toucher = la carte
@@ -49,9 +58,20 @@ export default function SessionsScreen() {
   const [sheetId, setSheetId] = useState<string | null>(null);
   /** Séance faite en cours de correction (« Modifier », S2b) */
   const [editId, setEditId] = useState<string | null>(null);
+  const settings = useSettings(db, data);
+  /** Tuiles modifiées dans le panneau (gardées ici : les réglages ne sont relus qu'avec les données) */
+  const [tilesEdit, setTilesEdit] = useState<Record<TileId, TileSettings> | null>(null);
+  /** Panneau d'une tuile ouvert (appui long) */
+  const [panel, setPanel] = useState<TileId | null>(null);
 
   if (!data) return <Screen title="Séances" subtitle="Chargement…" />;
 
+  const tiles = tilesEdit ?? parseTiles(settings);
+  const changeTile = (id: TileId, t: TileSettings) => {
+    const next = { ...tiles, [id]: t };
+    setTilesEdit(next);
+    void saveSettings(db, serializeTiles(next));
+  };
   const day = picked ?? today;
   const week = sessionWeek(data, day, today);
   const { done, planned } = sessionWeekCount(data, week);
@@ -130,19 +150,27 @@ export default function SessionsScreen() {
 
       <Text style={[styles.section, { color: c.textSecondary }]}>LANCER</Text>
       <View style={styles.tiles}>
-        {TILES.map((t) => (
-          <Pressable
-            key={t.label}
-            accessibilityRole="button"
-            accessibilityLabel={`Lancer ${t.label}, ${t.hint}`}
-            onPress={() => router.push(t.href)}
-            style={({ pressed }) => [styles.tile, { borderColor: c.cardBorder, backgroundColor: c.backgroundElement }, pressed && styles.pressed]}>
-            <Text style={[styles.tileLabel, { color: c.text }]} numberOfLines={1}>
-              {t.label}
-            </Text>
-            <Text style={[styles.tileHint, { color: c.textSecondary }]}>{t.hint}</Text>
-          </Pressable>
-        ))}
+        {TILE_IDS.map((id) => {
+          const p = defaultPreset(tiles[id]);
+          return (
+            <Pressable
+              key={id}
+              accessibilityRole="button"
+              accessibilityLabel={`Lancer ${TILE_NAMES[id]}, ${presetHint(p)}`}
+              accessibilityHint="Appui long : choisir un préréglage"
+              onPress={() => launch(id, p)}
+              onLongPress={() => setPanel(id)}
+              delayLongPress={450}
+              style={({ pressed }) => [styles.tile, { borderColor: c.cardBorder, backgroundColor: c.backgroundElement }, pressed && styles.pressed]}>
+              <Text style={[styles.tileLabel, { color: c.text }]} numberOfLines={1}>
+                {TILE_NAMES[id]}
+              </Text>
+              <Text style={[styles.tileHint, { color: c.textSecondary }]} numberOfLines={1}>
+                {presetHint(p)}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       <View style={[styles.links, { borderColor: c.cardBorder, backgroundColor: c.backgroundElement }]}>
@@ -167,6 +195,20 @@ export default function SessionsScreen() {
       </View>
 
       {blockSheet}
+      {panel ? (
+        <TilePanel
+          tile={panel}
+          settings={tiles[panel]}
+          habits={data.habits}
+          onClose={() => setPanel(null)}
+          onLaunch={(p) => {
+            const id = panel;
+            setPanel(null);
+            launch(id, p);
+          }}
+          onChange={(t) => changeTile(panel, t)}
+        />
+      ) : null}
       {editSlot ? (
         <EditSessionSheet
           slot={editSlot}

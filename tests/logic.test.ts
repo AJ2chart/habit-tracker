@@ -2207,4 +2207,57 @@ t("S2b : corriger une séance faite (brouillon, ajout de série, vérification)"
   assert.equal(err((x) => (x.duration = "")), ""); // vide = non notée
 });
 
+t("S3 : tuiles « Lancer » (préréglages, défaut, réglages abîmés, habitude proposée)", () => {
+  const def = L.parseTiles({});
+  assert.deepEqual(L.TILE_IDS.map((id) => L.presetHint(L.defaultPreset(def[id]))), ["6 min", "10 min", "30/30"]);
+  assert.deepEqual(def.meditation.presets.map((p) => `${p.name} · ${L.presetHint(p)}`), ["10 min · 10 min", "5 min · 5 min", "20 min · 20 min", "Respiration 4-7-8 · 6 min"]);
+  assert.deepEqual(L.parseTiles({ [L.TILES_KEY]: "{pas du json" }), def);
+  // Préréglage abîmé retiré ; défaut disparu → premier ; tuile vide → origine ; habitude gardée.
+  const raw = {
+    meditation: { presets: [{ id: "x", name: "", minutes: 5 }, { id: "y", name: "Courte", minutes: 3 }, { id: "z", name: "Trop", minutes: 999 }], defaultId: "x", habitId: "h1" },
+    stretching: { presets: [], defaultId: "a" },
+    fractionne: { presets: [{ id: "f", name: "Tabata", plan: { warmupSec: 0, groups: [{ repeat: 8, steps: [{ name: "Effort", sec: 20 }, { name: "Récup", sec: 10 }] }], cooldownSec: 0, sound: "bip" } }], defaultId: "f", habitId: 3 },
+  };
+  const t = L.parseTiles({ [L.TILES_KEY]: JSON.stringify(raw) });
+  assert.deepEqual(t.meditation, { presets: [{ id: "y", name: "Courte", minutes: 3 }], defaultId: "y", habitId: "h1" });
+  assert.deepEqual(t.stretching, def.stretching);
+  assert.equal(t.fractionne.habitId, null);
+  assert.equal(L.presetHint(t.fractionne.presets[0]), "4 min");
+  // Aller-retour par les réglages.
+  assert.deepEqual(L.parseTiles(L.serializeTiles(t)), t);
+  // Retirer : jamais le dernier ; le défaut passe au premier restant.
+  assert.deepEqual(L.removePreset(t.meditation, "y"), t.meditation);
+  const m = L.removePreset(def.meditation, "med-10");
+  assert.deepEqual([m.presets.length, m.defaultId], [3, "med-5"]);
+  assert.equal(L.removePreset(def.meditation, "med-20").defaultId, "med-10");
+  // Habitude proposée : même nom, accents et majuscules ignorés ; jamais une archivée.
+  const habits = [{ id: "a", name: "MEDITATION ", perWeek: 7, archived: true }, { id: "b", name: " méditation", perWeek: 7 }, { id: "c", name: "Fractionné-court", perWeek: 2 }];
+  assert.equal(L.suggestedHabit(habits, "meditation")?.id, "b");
+  assert.equal(L.suggestedHabit(habits, "fractionne"), undefined);
+  assert.equal(L.linkedHabit(habits, { ...def.meditation, habitId: "a" }), undefined); // archivée
+  assert.equal(L.linkedHabit(habits, { ...def.meditation, habitId: "b" })?.name, " méditation");
+});
+
+t("S3 : pratiques chronométrées hors séance dans l'Analyse", () => {
+  const d = empty();
+  d.measureTypes = [
+    { id: "med", name: "Méditation", unit: "", kind: "duree" },
+    { id: "str", name: "Stretching", unit: "", kind: "duree" },
+    { id: "poids", name: "Poids", unit: "kg", kind: "nombre" as never },
+  ];
+  d.measures["2026-12-01"] = [
+    { id: "1", date: "2026-12-01", typeId: "med", value: 600, time: "07:00" },
+    { id: "2", date: "2026-12-01", typeId: "str", value: 360, time: "18:00" },
+    { id: "3", date: "2026-12-01", typeId: "str", value: 45, time: "18:30", slotId: "seance" }, // série d'une séance : non
+    { id: "4", date: "2026-12-01", typeId: "poids", value: 78, time: "07:00" },
+  ];
+  d.measures["2026-12-02"] = [{ id: "5", date: "2026-12-02", typeId: "med", value: 300, time: "07:00" }];
+  d.measures["2026-11-01"] = [{ id: "6", date: "2026-11-01", typeId: "med", value: 300, time: "07:00" }]; // hors période
+  assert.deepEqual(L.practicesBetween(d, "2026-11-30", "2026-12-06"), [
+    { typeId: "med", name: "Méditation", times: 2, minutes: 15 },
+    { typeId: "str", name: "Stretching", times: 1, minutes: 6 },
+  ]);
+  assert.deepEqual(L.sportStats(d, "2026-11-30", "2026-12-06").practices.length, 2);
+});
+
 console.log(`${passed} groupes au total (avec lot F3)`);
