@@ -92,17 +92,17 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   await db.runAsync("INSERT INTO categories (id, name, color, position, archived) VALUES ('cat-long', ?, '#FF5C8A', 4, 1)", `Catégorie ${word}`);
 
   // Blocs « dans la journée » (sans heure), de chaque type, avec ou sans rappel.
-  const kinds: BlockKind[] = ['routine', 'seance', 'rdv', 'tssr', 'tache'];
+  const kinds: BlockKind[] = ['tache', 'seance', 'rdv', 'tache', 'tache'];
   for (let i = 0; i < kinds.length; i++) {
     const id = await addSlot(db, { date: today, start: '', end: '', habitId: null, untimed: true, kind: kinds[i], reminderMin: i % 2 ? 30 : null, title: i === 0 ? word : `Sans heure ${kinds[i]} ${i % 2 ? long : ''}` }, data);
     // Description cherchée par le contrôle visuel (libellé « Journée » dans la recherche).
     if (kinds[i] === 'rdv') await saveSlotNote(db, id, 'Clé à refaire chez le serrurier');
     // Tâche reportée deux fois : « reportée ×2 » dans « À faire aujourd'hui ».
-    if (kinds[i] === 'tache') await db.runAsync('UPDATE slots SET carried = 2 WHERE id = ?', id);
+    if (i === 4) await db.runAsync('UPDATE slots SET carried = 2 WHERE id = ?', id);
   }
   // Règles liées au travail (dont une sans heure) ; jours off passés, vacances à venir.
   await addRule(db, { title: 'Travail au bureau', start: '09:00', end: '17:00', habitId: null, type: 'weekdays', days: [], from: addDays(today, -60), work: true, kind: 'tache', reminderMin: 15 });
-  await addRule(db, { title: `Révision TSSR ${long}`, start: '', end: '', untimed: true, habitId: null, type: 'daily', days: [], from: addDays(today, -60), work: true, kind: 'tssr', reminderMin: 60 });
+  await addRule(db, { title: `Révision TSSR ${long}`, start: '', end: '', untimed: true, habitId: null, type: 'daily', days: [], from: addDays(today, -60), work: true, kind: 'tache', categoryId: 'cat-tssr', reminderMin: 60 });
   await setDaysOff(db, [addDays(today, -3), addDays(today, -10)], 'off');
   await setDaysOff(db, range(addDays(today, 5), addDays(today, 18)), 'vacances');
   for (let n = 0; n < 12; n++) await addNote(db, today, `${String(8 + n).padStart(2, '0')}:1${n % 10}`, n === 0 ? word : `${long.repeat(3)} #tag${n}`);

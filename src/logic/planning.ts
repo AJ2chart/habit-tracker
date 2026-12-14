@@ -25,21 +25,21 @@ export const categoryChoices = (data: Pick<Data, "categories">, current?: string
 export type RepeatChoice = "once" | "daily" | "weekdays" | "weekly" | "custom";
 
 export const REPEAT_CHOICES: { value: RepeatChoice; label: string }[] = [
-  { value: "once", label: "Aucune" },
+  { value: "once", label: "Jamais" },
   { value: "daily", label: "Chaque jour" },
   { value: "weekdays", label: "Jours de semaine" },
   { value: "weekly", label: "Chaque semaine" },
   { value: "custom", label: "Jours au choix" },
 ];
 
-/** Choix à afficher pour un bloc : celui de sa répétition (un seul jour = « Chaque semaine »), sinon « Aucune ». */
+/** Choix à afficher pour un bloc : celui de sa répétition (un seul jour = « Chaque semaine »), sinon « Jamais ». */
 export function repeatChoiceOf(rule: Pick<RecurringRule, "type" | "days"> | null | undefined): RepeatChoice {
   if (!rule) return "once";
   if (rule.type === "custom") return rule.days.length === 1 ? "weekly" : "custom";
   return rule.type;
 }
 
-/** Choix de l'éditeur → type et jours enregistrés de la répétition (null pour « Aucune »). */
+/** Choix de l'éditeur → type et jours enregistrés de la répétition (null pour « Jamais »). */
 export function ruleShape(choice: RepeatChoice, days: number[], day: DayKey): { type: RuleType; days: number[] } | null {
   if (choice === "once") return null;
   if (choice === "weekly") return { type: "custom", days: [weekday(day)] };

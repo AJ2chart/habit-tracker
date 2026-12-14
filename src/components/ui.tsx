@@ -353,7 +353,25 @@ export const SHEET_CLOSE_SPEED = 900;
  * depuis sa poignée ou son titre (le contenu, lui, garde son défilement). `full` : presque tout l'écran
  * (éditeur de bloc), une bande reste en haut pour la fermer d'un toucher.
  */
-export function Sheet({ visible, onClose, title, full, children }: { visible: boolean; onClose: () => void; title: string; full?: boolean; children: ReactNode }) {
+export function Sheet({
+  visible,
+  onClose,
+  title,
+  full,
+  children,
+  onBack,
+  right,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  title: string;
+  full?: boolean;
+  children: ReactNode;
+  /** « ‹ » avant le titre : revenir à la page précédente de la feuille (choix d'un réglage) */
+  onBack?: () => void;
+  /** Action discrète à droite du titre (« Annuler ») */
+  right?: ReactNode;
+}) {
   const c = useTheme();
   const kb = useKeyboardHeight();
   const insets = useSafeAreaInsets();
@@ -398,7 +416,15 @@ export function Sheet({ visible, onClose, title, full, children }: { visible: bo
           <GestureDetector gesture={pan}>
             <View style={styles.sheetHead} accessibilityHint="Glisser vers le bas pour fermer">
               <View style={[styles.grabber, { backgroundColor: c.faint }]} />
-              <Text style={[styles.sheetTitle, { color: c.text }]}>{title}</Text>
+              <View style={styles.sheetTitleRow}>
+                {onBack ? (
+                  <Pressable onPress={onBack} hitSlop={12} accessibilityRole="button" accessibilityLabel="Retour" style={styles.sheetBack}>
+                    <Text style={[styles.sheetBackGlyph, { color: c.text }]}>‹</Text>
+                  </Pressable>
+                ) : null}
+                <Text style={[styles.sheetTitle, styles.flexShrink, { color: c.text }]}>{title}</Text>
+                {right}
+              </View>
             </View>
           </GestureDetector>
           <ScrollView
@@ -444,6 +470,10 @@ const styles = StyleSheet.create({
   card: { borderWidth: 1, borderRadius: Radius.card, paddingHorizontal: 16, paddingVertical: 14, gap: 10, overflow: 'hidden' },
   cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   cardTitle: { fontSize: 17, fontFamily: Display.semibold },
+  sheetTitleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  sheetBack: { width: 32, height: 36, justifyContent: 'center' },
+  sheetBackGlyph: { fontSize: 30, lineHeight: 34 },
+  flexShrink: { flex: 1, minWidth: 0 },
   sheetTitle: { fontSize: 24, fontFamily: Display.bold, letterSpacing: -0.4 },
   grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: -Spacing.one },
   muted: { fontSize: 13, lineHeight: 18 },

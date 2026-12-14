@@ -907,9 +907,9 @@ t("jours off et vacances : les règles liées au travail ne créent pas de bloc"
 });
 
 t("blocs sans heure : tri, bloc en cours, libellé, rappel du matin et recherche", () => {
-  const rule = { id: "r", title: "Réviser TSSR", start: "", end: "", untimed: true, kind: "tssr" as const, habitId: null, type: "daily" as const, days: [] as number[], from: "2026-11-01" };
+  const rule = { id: "r", title: "Réviser TSSR", start: "", end: "", untimed: true, kind: "rdv" as const, habitId: null, type: "daily" as const, days: [] as number[], from: "2026-11-01" };
   const [o] = L.missingOccurrences("2026-12-01", [rule], [], () => false, () => "o");
-  assert.deepEqual([o.start, o.end, o.untimed, o.kind], ["", "", true, "tssr"]);
+  assert.deepEqual([o.start, o.end, o.untimed, o.kind], ["", "", true, "rdv"]);
   // Une règle sans heure dont les heures n'ont pas été vidées donne quand même un bloc sans heure.
   const [o2] = L.missingOccurrences("2026-12-01", [{ ...rule, start: "07:00", end: "08:00" }], [], () => false, () => "o");
   assert.deepEqual([o2.start, o2.end], ["", ""]);
@@ -1081,8 +1081,8 @@ t("rappels avant les blocs : délai, blocs faits, retirés, sans heure, passés,
   // Libellés et valeurs par défaut.
   assert.deepEqual(L.REMINDER_CHOICES.map(L.reminderLabel), ["Aucun", "À l’heure", "5 min", "15 min", "30 min"]);
   assert.equal(L.reminderLabel(90), "90 min");
-  assert.deepEqual(L.BLOCK_KINDS.map((k) => L.KIND_LABELS[k]), ["Routine", "Séance", "RDV", "TSSR", "Tâche"]);
-  assert.deepEqual(L.BLOCK_KINDS.map((k) => L.DEFAULT_REMINDER_BY_KIND[k]), [null, 15, 30, 15, null]);
+  assert.deepEqual(L.BLOCK_KINDS.map((k) => L.KIND_LABELS[k]), ["Tâche", "RDV", "Séance"]); // lot 15 : TSSR et Routine retirés
+  assert.deepEqual(L.BLOCK_KINDS.map((k) => L.DEFAULT_REMINDER_BY_KIND[k]), [null, 30, 15]);
   assert.equal(r[0].block, "r3");
   // Rappel déjà affiché : enlevé si le bloc est coché, retiré ou supprimé, gardé sinon.
   assert.equal(L.isBlockReminderObsolete(d, day, "Dentiste"), false);
@@ -1119,12 +1119,16 @@ t("ligne de détail d'un bloc dans le planning", () => {
   assert.equal(L.blockDetail({ ...base, start: "23:30", end: "00:15" }), "45 min"); // passe minuit
 });
 
-t("feuille Nouveau bloc : résumé des options et rappel par défaut", () => {
-  const data = { measureTypes: [{ id: "km", name: "Distance", unit: "km", kind: "nombre" as const }, { id: "rep", name: "Pompes", unit: "", kind: "nombre" as const }] };
-  const b = { repeat: "once" as const, untimed: false, reminderMin: 15, work: true, measureIds: [] as string[] };
-  assert.equal(L.optionsSummary(b, data), "Une fois · rappel 15 min avant"); // « lié au travail » seulement pour une répétition
-  assert.equal(L.optionsSummary({ ...b, repeat: "weekdays", reminderMin: null, measureIds: ["km", "rep", "absent"] }, data), "En semaine · sans rappel · lié au travail · à noter : km · Pompes");
-  assert.equal(L.optionsSummary({ ...b, untimed: true }, data), "Une fois"); // sans heure : pas de rappel
+t("lot 15 : fiche Nouveau bloc — trois types, lignes Quand et Rappel, résumé du modèle, rappel par défaut", () => {
+  assert.deepEqual(L.BLOCK_KINDS.map((k) => L.KIND_LABELS[k]), ["Tâche", "RDV", "Séance"]);
+  assert.equal(L.DEFAULT_REMINDER_BY_KIND.seance, 15);
+  assert.equal(L.whenLabel({ date: "2026-12-15", untimed: true, start: "09:00", end: "10:00" }), "Mar. 15 déc. · Sans heure");
+  assert.equal(L.whenLabel({ date: "2026-12-17", untimed: false, start: "14:00", end: "14:45" }), "Jeu. 17 déc. · 14:00 → 14:45");
+  assert.deepEqual([null, 0, 30, 60].map(L.reminderRowLabel), ["Aucun", "À l’heure", "30 min avant", "1 h avant"]);
+  const model = { programs: [{ id: "p", name: "Pull B", exercises: [{ id: "e", name: "Tractions", kind: "reps" as const, sets: 3, target: 10, restSec: 90, measureTypeId: null }] }], workouts: [], slots: {} };
+  assert.equal(L.modelSummary(model as never, "p"), "1 exercice · ~5 min");
+  assert.equal(L.modelMinutes(model as never, "p"), 5);
+  assert.equal(L.modelSummary(model as never, "absent"), "");
   assert.equal(L.DEFAULT_REMINDER_BY_KIND.rdv, 30);
   assert.equal(L.DEFAULT_REMINDER_BY_KIND.tache, null);
   assert.deepEqual(L.REMINDER_CHOICES.map(L.reminderLabel), ["Aucun", "À l’heure", "5 min", "15 min", "30 min"]);
@@ -1282,7 +1286,7 @@ t("lot 3 : rappels à l'heure, 5, 15, 30 min ; anciens rappels lisibles", () => 
 });
 
 t("lot 3 : répétition choisie dans l'éditeur (chaque semaine = jour du bloc)", () => {
-  assert.deepEqual(L.REPEAT_CHOICES.map((r) => r.label), ["Aucune", "Chaque jour", "Jours de semaine", "Chaque semaine", "Jours au choix"]);
+  assert.deepEqual(L.REPEAT_CHOICES.map((r) => r.label), ["Jamais", "Chaque jour", "Jours de semaine", "Chaque semaine", "Jours au choix"]);
   assert.equal(L.ruleShape("once", [], "2026-12-07"), null);
   assert.deepEqual(L.ruleShape("weekly", [3, 4], "2026-12-07"), { type: "custom", days: [1] }); // lundi
   assert.deepEqual(L.ruleShape("custom", [5, 1, 5], "2026-12-07"), { type: "custom", days: [1, 5] });

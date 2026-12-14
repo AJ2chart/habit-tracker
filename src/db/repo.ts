@@ -91,6 +91,9 @@ type MorningRow = { date: string; mood: number | null; energy: number | null; no
 type NoteRow = { id: string; date: string; time: string; text: string };
 type PlanRow = { date: string; validated_at: string };
 type ReviewRow = { week_start: string; good: string; hard: string; change: string };
+
+/** Type d'un bloc lu en base : un ancien type (TSSR, Routine) se lit comme une tâche (lot 15, base v14). */
+const asKind = (k: string): BlockKind => (k === 'rdv' || k === 'seance' ? k : 'tache');
 type DayOffRow = { date: string; kind: DayOffKind };
 type MeasureTypeRow = { id: string; name: string; unit: string; kind: MeasureKind; archived: number };
 type CategoryRow = { id: string; name: string; color: string; position: number; archived: number };
@@ -160,7 +163,7 @@ const PARTS: Part[] = [
           days: JSON.parse(r.days) as number[],
           from: r.from_date,
           until: r.until_date,
-          kind: r.kind,
+          kind: asKind(r.kind),
           untimed: r.untimed === 1,
           reminderMin: r.reminder_min,
           work: r.work === 1,
@@ -188,7 +191,7 @@ const PARTS: Part[] = [
           ruleId: s.rule_id,
           done: s.done === 1,
           note: s.note,
-          kind: s.kind,
+          kind: asKind(s.kind),
           untimed: s.untimed === 1,
           reminderMin: s.reminder_min,
           measureIds: parseIds(s.measure_ids),

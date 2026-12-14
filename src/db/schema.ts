@@ -6,7 +6,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 13;
+export const DB_VERSION = 14;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -382,5 +382,26 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
     });
   }
 
+  if (version < 14) {
+    // Lot 15 : trois types de bloc seulement (Tâche, RDV, Séance). Les blocs TSSR et Routine deviennent des
+    // tâches et gardent leur catégorie ; un bloc TSSR sans catégorie reçoit la catégorie TSSR.
+    await inTransaction(db, async () => {
+      await db.execAsync(`${KINDS_TO_TASKS}
+        PRAGMA user_version = 14;
+      `);
+    });
+  }
+
   await db.execAsync(`PRAGMA user_version = ${DB_VERSION}`);
 }
+
+/**
+ * Lot 15 : blocs et répétitions de type TSSR ou Routine passés en Tâche (catégorie TSSR pour un bloc TSSR qui
+ * n'en a pas). Sert à la migration v14 et après la restauration d'une sauvegarde plus ancienne.
+ */
+export const KINDS_TO_TASKS = `
+  UPDATE slots SET category_id = 'cat-tssr' WHERE kind = 'tssr' AND category_id IS NULL;
+  UPDATE recurring_rules SET category_id = 'cat-tssr' WHERE kind = 'tssr' AND category_id IS NULL;
+  UPDATE slots SET kind = 'tache' WHERE kind IN ('tssr', 'routine');
+  UPDATE recurring_rules SET kind = 'tache' WHERE kind IN ('tssr', 'routine');
+`;

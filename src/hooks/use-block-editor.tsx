@@ -6,7 +6,6 @@ import type { RemoveMode } from '@/components/today/timeline';
 import { Button, Muted, Sheet } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import {
-  addMeasureType,
   addRule,
   addSlot,
   deleteSessionRecords,
@@ -206,11 +205,6 @@ export function useBlockEditor() {
       onSave={saveBlock}
       onDuplicate={duplicateBlock}
       onDelete={deleteBlock}
-      onAddMeasureType={async (name, unit) => {
-        const id = await addMeasureType(db, { name, unit, kind: 'nombre' });
-        await reload();
-        return id;
-      }}
     />
   ) : null;
 

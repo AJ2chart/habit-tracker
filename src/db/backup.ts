@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { KINDS_TO_TASKS } from './schema';
 import { inTransaction } from './serial';
 
 /** Tables sauvegardées, dans l'ordre de restauration. */
@@ -80,5 +81,8 @@ export async function restoreDatabase(db: SQLiteDatabase, dump: Dump) {
         );
       }
     }
+    // Sauvegarde d'avant le lot 15 : blocs TSSR et Routine passés en Tâche, comme à la migration v14
+    // (une base plus ancienne les rangera elle-même en passant à la v14).
+    if ((current?.user_version ?? 0) >= 14) await db.execAsync(KINDS_TO_TASKS);
   });
 }

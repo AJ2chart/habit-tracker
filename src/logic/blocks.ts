@@ -3,15 +3,13 @@ import { fromKey } from "./dates";
 import { currentOrNext, plannedOccurrences, sortSlots } from "./recurring";
 import { formatDuration } from "./sleep";
 import type { MorningItem, MorningSettings } from "./reminders";
-import type { BlockKind, Data, DayKey, RuleType, Slot } from "./types";
+import type { BlockKind, Data, DayKey, Slot } from "./types";
 import { voltCharge } from "./widgets";
 
 export const KIND_LABELS: Record<BlockKind, string> = {
-  routine: "Routine",
-  seance: "Séance",
-  rdv: "RDV",
-  tssr: "TSSR",
   tache: "Tâche",
+  rdv: "RDV",
+  seance: "Séance",
 };
 
 /** Délais de rappel proposés, en minutes ; null = pas de rappel, 0 = à l'heure du bloc. */
@@ -19,11 +17,9 @@ export const REMINDER_CHOICES: (number | null)[] = [null, 0, 5, 15, 30];
 
 /** Rappel proposé par défaut selon le type de bloc (modifiable dans « Options »). */
 export const DEFAULT_REMINDER_BY_KIND: Record<BlockKind, number | null> = {
-  routine: null,
-  seance: 15,
-  rdv: 30,
-  tssr: 15,
   tache: null,
+  rdv: 30,
+  seance: 15,
 };
 
 /** « Aucun », « 10 min », « 1 h ». */
@@ -61,44 +57,20 @@ export function blockDetail(slot: Slot, habitName?: string): string {
     .join(" · ");
 }
 
-// ——— Feuille « Nouveau bloc » ———
+// ——— Fiche « Nouveau bloc » (lot 15) ———
 
-export const REPEAT_LABELS: Record<"once" | RuleType, string> = {
-  once: "Une fois",
-  daily: "Tous les jours",
-  weekdays: "En semaine",
-  custom: "Certains jours",
+/** Jour de la ligne « Quand » : « Mar. 15 déc. ». */
+export const whenDay = (day: DayKey) => {
+  const t = fromKey(day).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+  return t.charAt(0).toUpperCase() + t.slice(1);
 };
 
-/** Ce que la feuille « Nouveau bloc » renvoie. */
-export type NewBlock = {
-  title: string;
-  kind: BlockKind;
-  untimed: boolean;
-  start: string;
-  end: string;
-  repeat: "once" | RuleType;
-  days: number[];
-  work: boolean;
-  reminderMin: number | null;
-  measureIds: string[];
-  habitId: string | null;
-  /** Programme de séance (type Séance seulement) */
-  programId: string | null;
-};
+/** Valeur de la ligne « Quand » : « Mar. 15 déc. · Sans heure » ou « Jeu. 17 déc. · 14:00 → 14:45 ». */
+export const whenLabel = (b: { date: DayKey; untimed: boolean; start: string; end: string }) =>
+  `${whenDay(b.date)} · ${b.untimed ? "Sans heure" : `${b.start} → ${b.end}`}`;
 
-/** Résumé des options repliées : « Une fois · rappel 15 min avant · lié au travail · à noter : km ». */
-export function optionsSummary(b: Pick<NewBlock, "repeat" | "untimed" | "reminderMin" | "work" | "measureIds">, data: Pick<Data, "measureTypes">): string {
-  const measures = b.measureIds.map((id) => data.measureTypes.find((t) => t.id === id)).filter((t) => !!t);
-  return [
-    REPEAT_LABELS[b.repeat],
-    b.untimed ? "" : b.reminderMin == null ? "sans rappel" : reminderText(b.reminderMin),
-    b.work && b.repeat !== "once" ? "lié au travail" : "",
-    measures.length ? `à noter : ${measures.map((t) => t.unit || t.name).join(" · ")}` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
+/** Valeur de la ligne « Rappel » : « Aucun », « À l'heure », « 30 min avant ». */
+export const reminderRowLabel = (m: number | null | undefined) => (m == null || m === 0 ? reminderLabel(m) : `${reminderLabel(m)} avant`);
 
 const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
 const toHM = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;

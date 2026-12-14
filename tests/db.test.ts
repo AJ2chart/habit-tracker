@@ -525,7 +525,7 @@ async function main() {
     // Sans heure : les heures fournies sont ignorées.
     const b = await addSlot(db as never, { date: day, start: "08:00", end: "09:00", title: "Courses", habitId: null, untimed: true }, data);
     const r = await addRule(db as never, { title: "Bureau", start: "09:00", end: "17:00", habitId: null, type: "weekdays", days: [], from: "2026-11-01", work: true, kind: "tache", reminderMin: 15 });
-    await addRule(db as never, { title: "Révision", start: "", end: "", untimed: true, habitId: null, type: "daily", days: [], from: "2026-11-01", kind: "tssr" });
+    await addRule(db as never, { title: "Révision", start: "", end: "", untimed: true, habitId: null, type: "daily", days: [], from: "2026-11-01", kind: "rdv" });
     data = await loadData(db as never);
     assert.equal(await ensureOccurrences(db as never, data, day), 2);
     // Bug vu au lot 13 (« Lecture » en double) : un second appel avec les mêmes données pas encore relues
@@ -539,7 +539,7 @@ async function main() {
     // Lot 10 : la ligne « + » de « Sans horaire » ajoute une tâche sans catégorie.
     assert.equal(by(b).categoryId ?? null, null);
     assert.deepEqual([by("Bureau").ruleId, by("Bureau").kind, by("Bureau").reminderMin], [r, "tache", 15]);
-    assert.deepEqual([by("Révision").untimed, by("Révision").kind, by("Révision").start], [true, "tssr", ""]);
+    assert.deepEqual([by("Révision").untimed, by("Révision").kind, by("Révision").start], [true, "rdv", ""]);
     assert.deepEqual(data.slots[day].map((s) => s.title).slice(0, 2).sort(), ["Courses", "Révision"]); // sans heure en tête
     assert.equal(data.rules.find((x) => x.id === r)!.work, true);
 
@@ -548,9 +548,9 @@ async function main() {
     let rule = (await loadData(db as never)).rules.find((x) => x.id === r)!;
     assert.deepEqual([rule.title, rule.start, rule.kind, rule.reminderMin, rule.work, rule.untimed], ["Bureau B", "08:30", "tache", 15, true, false]);
     // Et les changer quand ils sont fournis, rappel retiré compris.
-    await updateRule(db as never, r, { title: "Bureau B", start: "", end: "", untimed: true, habitId: null, type: "weekdays", days: [], kind: "routine", reminderMin: null, work: false }, "2026-12-02");
+    await updateRule(db as never, r, { title: "Bureau B", start: "", end: "", untimed: true, habitId: null, type: "weekdays", days: [], kind: "seance", reminderMin: null, work: false }, "2026-12-02");
     rule = (await loadData(db as never)).rules.find((x) => x.id === r)!;
-    assert.deepEqual([rule.start, rule.untimed, rule.kind, rule.reminderMin, rule.work], ["", true, "routine", null, false]);
+    assert.deepEqual([rule.start, rule.untimed, rule.kind, rule.reminderMin, rule.work], ["", true, "seance", null, false]);
 
     // Modifier un bloc : seuls les champs fournis changent.
     await updateSlotBlock(db as never, a, { reminderMin: null });
@@ -1046,6 +1046,42 @@ async function main() {
     await migrate(dst as never);
     await restoreDatabase(dst as never, JSON.parse(JSON.stringify(dump)));
     assert.equal((await loadData(dst as never)).morning[day].prioritySlot, id);
+    await migrate(db as never); // relancée : rien ne bouge
+    assert.equal(version(db), DB_VERSION);
+  });
+
+  await t("lot 15 : migration v14, blocs TSSR et Routine passés en Tâche sans rien perdre", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    db.raw.exec(`
+      INSERT INTO categories (id, name, color, position) VALUES ('cat-x', 'Études', '#123456', 9);
+      INSERT INTO slots (id, date, start_time, end_time, title, kind, note, category_id, reminder_min) VALUES ('t', '2026-12-01', '08:00', '12:00', 'Cours', 'tssr', 'Salle 4', NULL, 15);
+      INSERT INTO slots (id, date, start_time, end_time, title, kind, category_id) VALUES ('u', '2026-12-01', '13:00', '14:00', 'Labo', 'tssr', 'cat-x');
+      INSERT INTO slots (id, date, start_time, end_time, title, kind, category_id, measure_ids) VALUES ('m', '2026-12-01', '07:00', '07:30', 'Réveil', 'routine', 'cat-perso', '["km"]');
+      INSERT INTO slots (id, date, start_time, end_time, title, kind) VALUES ('r', '2026-12-01', '18:00', '19:00', 'Dentiste', 'rdv');
+      INSERT INTO recurring_rules (id, title, start_time, end_time, type, days, from_date, kind, work) VALUES ('w', 'Révision', '', '', 'daily', '[]', '2026-12-01', 'tssr', 1);
+      INSERT INTO recurring_rules (id, title, start_time, end_time, type, days, from_date, kind) VALUES ('s', 'Muscu', '18:00', '19:00', 'daily', '[]', '2026-12-01', 'seance');
+      PRAGMA user_version = 13;
+    `);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    const data = await loadData(db as never);
+    const slot = (id: string) => data.slots["2026-12-01"].find((s) => s.id === id)!;
+    // TSSR sans catégorie : catégorie TSSR ; TSSR ou Routine avec une catégorie : la garde.
+    assert.deepEqual([slot("t").kind, slot("t").categoryId, slot("t").note, slot("t").reminderMin, slot("t").start], ["tache", "cat-tssr", "Salle 4", 15, "08:00"]);
+    assert.deepEqual([slot("u").kind, slot("u").categoryId], ["tache", "cat-x"]);
+    assert.deepEqual([slot("m").kind, slot("m").categoryId, slot("m").measureIds], ["tache", "cat-perso", ["km"]]); // mesures gardées
+    assert.equal(slot("r").kind, "rdv");
+    const rule = (id: string) => data.rules.find((x) => x.id === id)!;
+    assert.deepEqual([rule("w").kind, rule("w").categoryId, rule("w").work], ["tache", "cat-tssr", true]);
+    assert.equal(rule("s").kind, "seance");
+    // Une sauvegarde d'avant le lot 15 restaurée : ses types sont rangés de la même façon.
+    const dump = await dumpDatabase(db as never);
+    (dump.tables.slots as Record<string, unknown>[]).find((x) => x.id === "r")!.kind = "routine";
+    const dst = fakeDb();
+    await migrate(dst as never);
+    await restoreDatabase(dst as never, JSON.parse(JSON.stringify(dump)));
+    assert.equal((dst.raw.prepare("SELECT kind FROM slots WHERE id = 'r'").get() as { kind: string }).kind, "tache");
     await migrate(db as never); // relancée : rien ne bouge
     assert.equal(version(db), DB_VERSION);
   });

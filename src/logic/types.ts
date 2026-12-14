@@ -6,8 +6,9 @@ export type Level = "annuel" | "mensuel" | "hebdo";
 export type RuleType = "daily" | "weekdays" | "custom";
 
 /** Type de bloc de la journée ; "tache" par défaut. */
-export type BlockKind = "routine" | "seance" | "rdv" | "tssr" | "tache";
-export const BLOCK_KINDS: readonly BlockKind[] = ["routine", "seance", "rdv", "tssr", "tache"];
+/** Lot 15 : trois types (les anciens TSSR et Routine sont devenus des tâches, base v14). */
+export type BlockKind = "tache" | "rdv" | "seance";
+export const BLOCK_KINDS: readonly BlockKind[] = ["tache", "rdv", "seance"];
 
 /**
  * Champs communs aux blocs et aux règles (base v7). Facultatifs pour les blocs créés

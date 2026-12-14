@@ -1,5 +1,5 @@
 // Onglet Séances (chantier Séances, S1) : semaine des pastilles, compteur, carte d'un jour.
-import { addDays, fromKey, mondayOf } from "./dates";
+import { addDays, fromKey, mondayOf, plural } from "./dates";
 import { planTotalSec } from "./intervals";
 import { slotsForDay } from "./reminders";
 import { formatDuration } from "./sleep";
@@ -348,4 +348,18 @@ export function checkWorkoutEdit(d: WorkoutEditDraft): { ok: true; value: Workou
   if (durationSec === undefined) return { ok: false, error: "Durée invalide (en minutes, ex. 54 ou 54:12)." };
   if (d.rpe != null && (!Number.isInteger(d.rpe) || d.rpe < 1 || d.rpe > 10)) return { ok: false, error: "Ressenti invalide (1 à 10)." };
   return { ok: true, value: { sets, durationSec, rpe: d.rpe, note: d.note.trim() } };
+}
+
+/** Résumé d'un modèle de séance dans la fiche : « 6 exercices · ~55 min ». */
+export function modelSummary(data: Data, programId: string): string {
+  const p = data.programs.find((x) => x.id === programId);
+  if (!p) return "";
+  const probe = { id: "", date: "", start: "", end: "", title: "", habitId: null, ruleId: null, done: false, programId } satisfies Slot;
+  const est = estimateLabel(data, probe);
+  return [plural(p.exercises.length, "exercice"), est].filter(Boolean).join(" · ");
+}
+
+/** Durée estimée d'un modèle, en minutes (null sans estimation) : donne la fin d'une séance à son choix. */
+export function modelMinutes(data: Data, programId: string): number | null {
+  return estimateMinutes(data, { id: "", date: "", start: "", end: "", title: "", habitId: null, ruleId: null, done: false, programId });
 }
