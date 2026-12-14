@@ -334,7 +334,7 @@ export function BlockEditor({
   const back = () => setPage(page === 'habit' ? 'plus' : 'main');
   const title = page === 'main' ? (isNew ? 'Nouveau bloc' : 'Modifier le bloc') : PAGE_TITLES[page];
   const cancel = (
-    <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Annuler">
+    <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Annuler et fermer la fiche">
       <Text style={[styles.cancel, { color: c.textSecondary }]}>Annuler</Text>
     </Pressable>
   );
