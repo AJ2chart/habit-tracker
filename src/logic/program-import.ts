@@ -348,3 +348,57 @@ export function planPreview(p: ImportedProgram, start: DayKey) {
   const monday = mondayOf(start);
   return { sessions: p.sessions.length, models: p.models.length, from: monday, to: addDays(monday, p.weeks * 7 - 1) };
 }
+
+// ——— S4 : une heure par jour de la semaine, choisie à l'import ———
+
+export interface DayTime {
+  /** 0 = lundi … 6 = dimanche */
+  weekday: number;
+  /** Modèles prévus ce jour-là (noms, dans l'ordre du fichier, sans doublon) */
+  models: string[];
+  /** Heure de départ : la plus fréquente du fichier pour ce jour ; "" = sans heure */
+  time: string;
+  /** Plusieurs séances le même jour d'une même semaine : heures du fichier gardées, pas de champ */
+  several: boolean;
+}
+
+/** Jours de la semaine utilisés par le programme, avec l'heure proposée (lundi d'abord). */
+export function dayTimes(p: ImportedProgram): DayTime[] {
+  const out: DayTime[] = [];
+  for (let wd = 0; wd < 7; wd++) {
+    const list = p.sessions.filter((s) => s.weekday === wd);
+    if (!list.length) continue;
+    const models = [...new Set(list.map((s) => p.models.find((m) => m.key === s.model)?.name.trim() ?? s.model))];
+    const count = new Map<string, number>();
+    for (const s of list) count.set(s.time ?? "", (count.get(s.time ?? "") ?? 0) + 1);
+    // Heure la plus fréquente ; à égalité, la plus tôt (sans heure en dernier).
+    const time = [...count.entries()].sort((a, b) => b[1] - a[1] || (a[0] || "99").localeCompare(b[0] || "99"))[0][0];
+    const weeks = list.map((s) => s.week);
+    out.push({ weekday: wd, models, time, several: new Set(weeks).size < weeks.length });
+  }
+  return out;
+}
+
+/**
+ * Applique les heures saisies (par jour de la semaine ; vide = sans heure) à toutes les séances de ce jour.
+ * Les jours à plusieurs séances (ou absents de `times`) gardent les heures du fichier.
+ */
+export function applyDayTimes(p: ImportedProgram, times: Record<number, string>): { ok: true; program: ImportedProgram } | { ok: false; error: string } {
+  const parsed = new Map<number, string | null>();
+  for (const d of dayTimes(p)) {
+    if (d.several || times[d.weekday] === undefined) continue;
+    const raw = times[d.weekday].trim();
+    const day = WEEKDAYS_FR[d.weekday];
+    if (!raw) {
+      parsed.set(d.weekday, null);
+      continue;
+    }
+    const t = /^([01]?\d|2[0-3])\s*[:hH]\s*([0-5]\d)?$/.exec(raw);
+    if (!t) return { ok: false, error: `Heure du ${day} invalide : écris-la comme 18:30 (ou laisse vide).` };
+    const time = `${t[1].padStart(2, "0")}:${t[2] ?? "00"}`;
+    const longest = Math.max(...p.sessions.filter((s) => s.weekday === d.weekday).map((s) => s.durationMin));
+    if (toMin(time) + longest > 24 * 60) return { ok: false, error: `Le ${day}, la séance finirait après minuit : choisis une heure plus tôt.` };
+    parsed.set(d.weekday, time);
+  }
+  return { ok: true, program: { ...p, sessions: p.sessions.map((s) => (parsed.has(s.weekday) ? { ...s, time: parsed.get(s.weekday)! } : s)) } };
+}

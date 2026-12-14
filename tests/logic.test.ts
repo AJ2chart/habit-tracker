@@ -2307,4 +2307,43 @@ t("S3b : tuiles, créer et modifier un préréglage (minuteur, séquence, erreur
   assert.deepEqual(L.parseTiles(L.serializeTiles(all)), all);
 });
 
+t("S4 : import, une heure par jour de la semaine (proposée d'après le fichier, vide = sans heure, minuit, plusieurs séances)", () => {
+  const ses = (week: number, weekday: number, model: string, time: string | null, durationMin = 60) => ({ week, weekday, model, time, durationMin });
+  const p: L.ImportedProgram = {
+    name: "Force",
+    weeks: 2,
+    models: [{ key: "push", name: "Push", exercises: [] }, { key: "jambes", name: " Jambes ", exercises: [] }, { key: "pull", name: "Pull", exercises: [] }],
+    sessions: [
+      ses(1, 0, "push", "18:30"), ses(2, 0, "push", "18:30"),
+      ses(1, 2, "jambes", null), ses(2, 2, "jambes", "07:00"), // égalité : l'heure l'emporte sur « sans heure »
+      ses(1, 3, "pull", "19:00"), ses(2, 3, "pull", "18:00"), // égalité : la plus tôt
+      ses(1, 5, "push", "10:00"), ses(1, 5, "pull", "17:00"), // deux séances le samedi : heures du fichier
+      ses(2, 6, "push", null, 120),
+    ],
+  };
+  assert.deepEqual(L.dayTimes(p), [
+    { weekday: 0, models: ["Push"], time: "18:30", several: false },
+    { weekday: 2, models: ["Jambes"], time: "07:00", several: false },
+    { weekday: 3, models: ["Pull"], time: "18:00", several: false },
+    { weekday: 5, models: ["Push", "Pull"], time: "10:00", several: true },
+    { weekday: 6, models: ["Push"], time: "", several: false },
+  ]);
+  const r = L.applyDayTimes(p, { 0: " 18h ", 2: "", 3: "7:05", 5: "12:00", 6: "21H30" });
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(r.program.sessions.map((s) => s.time), ["18:00", "18:00", null, null, "07:05", "07:05", "10:00", "17:00", "21:30"]);
+  assert.equal(p.sessions[0].time, "18:30"); // l'original n'est pas modifié sur place
+  // Un jour absent des heures saisies garde celles du fichier.
+  assert.deepEqual(L.applyDayTimes(p, {}), { ok: true, program: p });
+  // Erreurs : heure illisible, séance qui finirait après minuit (durée la plus longue du jour).
+  assert.deepEqual(L.applyDayTimes(p, { 0: "25:00" }), { ok: false, error: "Heure du lundi invalide : écris-la comme 18:30 (ou laisse vide)." });
+  assert.deepEqual(L.applyDayTimes(p, { 3: "18-30" }), { ok: false, error: "Heure du jeudi invalide : écris-la comme 18:30 (ou laisse vide)." });
+  assert.deepEqual(L.applyDayTimes(p, { 6: "22:30" }), { ok: false, error: "Le dimanche, la séance finirait après minuit : choisis une heure plus tôt." });
+  assert.ok(L.applyDayTimes(p, { 6: "22:00" }).ok);
+  // Les séances datées suivent les nouvelles heures (fin = début + durée).
+  const dated = L.datedSessions(r.program, "2026-12-14");
+  assert.deepEqual(dated.find((s) => s.date === "2026-12-14"), { ...r.program.sessions[0], date: "2026-12-14", start: "18:00", end: "19:00" });
+  assert.equal(dated.find((s) => s.date === "2026-12-16")!.start, "");
+});
+
 console.log(`${passed} groupes au total (avec lot F3)`);

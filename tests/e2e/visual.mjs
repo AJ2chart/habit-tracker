@@ -1515,16 +1515,37 @@ async function sessionPass(browser) {
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/import-erreurs.png`, fullPage: true });
   where.current = 'Import · aperçu';
-  await paste.fill(JSON.stringify({ version: 1, nom: 'Prépa 10 km', semaines: 2, modeles: [{ id: 'eb', nom: 'Endurance', exercices: [{ nom: 'Footing', mode: 'distance', series: 1, distance: 6 }] }], seances: [{ semaine: 1, jour: 'mardi', modele: 'eb', heure: '18h30' }, { semaine: 2, jour: 'samedi', modele: 'eb' }] }, null, 2));
+  await paste.fill(JSON.stringify({ version: 1, nom: 'Prépa 10 km', semaines: 2, modeles: [{ id: 'eb', nom: 'Endurance', exercices: [{ nom: 'Footing', mode: 'distance', series: 1, distance: 6 }] }], seances: [{ semaine: 1, jour: 'mardi', modele: 'eb', heure: '18h30' }, { semaine: 2, jour: 'samedi', modele: 'eb' }, { semaine: 2, jour: 'samedi', modele: 'eb', heure: '17:00' }] }, null, 2));
   await page.getByRole('button', { name: 'Vérifier' }).click();
   await has('LA SEMAINE 1 COMMENCE LE', 'dans l’aperçu');
   await page.getByRole('button', { name: 'Semaine suivante' }).click();
+  // S4 : une heure par jour de la semaine, proposée d'après le fichier ; un jour à deux séances garde celles du fichier.
+  await has('HEURE DES SÉANCES', 'dans l’aperçu');
+  await has('Mardi · Endurance', 'dans les heures par jour');
+  await has('heures du fichier', 'pour le samedi (deux séances)');
+  await has('Laisse vide pour un jour sans heure fixe. Un jour à plusieurs séances garde les heures du fichier.', 'sous les heures par jour');
+  const tuesday = page.getByLabel('Heure des séances du mardi');
+  if ((await tuesday.inputValue().catch(() => '')) !== '18:30') report(where.current, 'heure non reprise', 'l’heure du mardi n’est pas reprise du fichier (18:30)');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/import-apercu.png`, fullPage: true });
-  await page.getByRole('button', { name: 'Importer 2 séances' }).click();
+  where.current = 'Import · heure fausse';
+  await tuesday.fill('25:00');
+  await page.getByRole('button', { name: 'Importer 3 séances' }).click();
+  await has('Heure du mardi invalide : écris-la comme 18:30 (ou laisse vide).', 'pour une heure fausse');
+  await check(page, where.current);
+  await tuesday.fill('7h15');
+  await page.getByRole('button', { name: 'Importer 3 séances' }).click();
   // La page d'import reste en mémoire derrière Programmes : on attend le 2e « Retirer ce programme » (seed + import).
   await page.getByRole('button', { name: 'Retirer ce programme' }).nth(1).waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'programme absent', '« Prépa 10 km » non listé dans Programmes après import'));
   await has('2 semaines · du 7 déc. au 20 déc.', 'dans Programmes après import (semaine 1 décalée d’une semaine)');
+  // L'heure choisie pour le mardi est appliquée : séance du mardi 8 déc. à 07:15 dans le planning.
+  where.current = 'Import · heure appliquée';
+  await page.goto(`${BASE}/?w=1&day=2026-12-08`);
+  await page.getByText('PLANNING DU JOUR').first().waitFor({ timeout: 120_000 });
+  await page.waitForTimeout(600);
+  if (!(await page.getByText(/07:15/).filter({ visible: true }).count())) report(where.current, 'heure non appliquée', 'la séance importée du mardi 8 déc. n’est pas à 07:15');
+  await page.goto(`${BASE}/programmes`);
+  await page.getByRole('button', { name: 'Retirer ce programme' }).nth(1).waitFor({ timeout: 60_000 }).catch(() => {});
   where.current = 'Import · retirer';
   await has(/^Programme importé /, 'dans Programmes (données de test)');
   await page.getByRole('button', { name: 'Retirer ce programme' }).first().click();

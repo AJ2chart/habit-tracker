@@ -5,7 +5,7 @@ Ce document décrit le texte JSON que l'appli Carnet d'aube sait importer (Régl
 ## Ce que fait l'import
 
 - Il crée les **modèles de séance** du programme (visibles dans Réglages → Sport).
-- Il ajoute un **bloc Séance** (catégorie Sport) dans le planning pour chaque séance, à la bonne date. Une séance avec une heure a un rappel 15 min avant ; une séance sans heure se range dans « dans la journée ».
+- Il ajoute un **bloc Séance** (catégorie Sport) dans le planning pour chaque séance, à la bonne date. Une séance avec une heure a un rappel 15 min avant ; une séance sans heure se range dans « dans la journée ». À l'import, une heure par jour de la semaine peut être choisie (celle du fichier est proposée) : elle s'applique à toutes les séances de ce jour ; un jour à plusieurs séances garde les heures du fichier.
 - Avant d'importer, l'appli montre un aperçu : nombre de séances, période, et le **lundi de la semaine 1** (ajustable, jamais avant la semaine en cours).
 - « Retirer ce programme » enlève ses séances à venir qui ne sont pas commencées. Les séances déjà faites restent dans l'historique.
 

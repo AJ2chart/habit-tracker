@@ -1,18 +1,19 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button, Card, Field, IconButton, Muted, Row, Screen } from '@/components/ui';
-import { Display, Spacing } from '@/constants/theme';
+import { Display, Radius, Spacing } from '@/constants/theme';
 import { importPlan } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { addDays, defaultPlanStart, formatDayShort, mondayOf, parseProgram, planPreview, type ImportCheck } from '@/logic';
+import { addDays, applyDayTimes, dayTimes, defaultPlanStart, formatDayShort, mondayOf, parseProgram, planPreview, WEEKDAYS_FR, type ImportCheck } from '@/logic';
 
 /**
  * Import d'un programme (JSON version 1, voir docs/format-programme.md) : texte collé, vérification avec
  * messages en français (ligne et champ), aperçu, choix du lundi de la semaine 1, puis création des
- * modèles et des blocs Séance dans le planning.
+ * modèles et des blocs Séance dans le planning. Une heure par jour de la semaine (S4), proposée d'après le
+ * fichier : appliquée à toutes les séances de ce jour ; vide = sans heure.
  */
 export default function ImportProgramScreen() {
   const { db, today, reload } = useAppData();
@@ -23,20 +24,28 @@ export default function ImportProgramScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  /** Heure saisie par jour de la semaine (0 = lundi) */
+  const [times, setTimes] = useState<Record<number, string>>({});
+
   const verify = () => {
-    setCheck(parseProgram(text));
+    const r = parseProgram(text);
+    setCheck(r);
+    setTimes(r.ok ? Object.fromEntries(dayTimes(r.program).map((d) => [d.weekday, d.time])) : {});
     setError('');
   };
   const program = check?.ok ? check.program : null;
+  const days = program ? dayTimes(program) : [];
   const preview = program ? planPreview(program, start) : null;
   const firstMonday = mondayOf(today);
 
   const run = async () => {
     if (!program || busy) return;
+    const timed = applyDayTimes(program, times);
+    if (!timed.ok) return setError(timed.error);
     setBusy(true);
     setError('');
     try {
-      await importPlan(db, program, start);
+      await importPlan(db, timed.program, start);
       await reload();
       if (router.canGoBack()) router.back();
       else router.navigate('/programmes');
@@ -95,6 +104,39 @@ export default function ImportProgramScreen() {
             </Text>
             <IconButton label="Semaine suivante" glyph="›" onPress={() => setStart(addDays(start, 7))} />
           </Row>
+          <Text style={[styles.label, { color: c.textSecondary }]}>HEURE DES SÉANCES</Text>
+          {days.map((d) => {
+            const day = WEEKDAYS_FR[d.weekday];
+            return (
+              <View key={d.weekday} style={[styles.day, { borderTopColor: c.line }]}>
+                <Text style={[styles.dayName, { color: c.text }]} numberOfLines={2}>
+                  {`${day.charAt(0).toUpperCase()}${day.slice(1)} · ${d.models.join(' / ')}`}
+                </Text>
+                {d.several ? (
+                  <Text style={[styles.several, { color: c.textSecondary }]}>heures du fichier</Text>
+                ) : (
+                  <TextInput
+                    accessibilityLabel={`Heure des séances du ${day}`}
+                    value={times[d.weekday] ?? ''}
+                    onChangeText={(t) => {
+                      setTimes({ ...times, [d.weekday]: t });
+                      setError('');
+                    }}
+                    placeholder="sans"
+                    placeholderTextColor={c.textSecondary}
+                    keyboardType="numbers-and-punctuation"
+                    maxLength={5}
+                    style={[styles.time, { color: c.text, borderColor: c.line }]}
+                  />
+                )}
+              </View>
+            );
+          })}
+          <Muted>
+            {days.some((d) => d.several)
+              ? 'Laisse vide pour un jour sans heure fixe. Un jour à plusieurs séances garde les heures du fichier.'
+              : 'Laisse vide pour un jour sans heure fixe.'}
+          </Muted>
           {error ? <Text style={[styles.error, { color: c.warn }]} accessibilityRole="alert">{error}</Text> : null}
           <View style={styles.go}>
             <Button label={`Importer ${preview.sessions} séance${preview.sessions > 1 ? 's' : ''}`} onPress={() => void run()} disabled={busy} />
@@ -113,4 +155,8 @@ const styles = StyleSheet.create({
   label: { fontSize: 13, marginTop: Spacing.one },
   start: { flex: 1, textAlign: 'center', fontFamily: Display.semibold, fontSize: 17 },
   go: { marginTop: Spacing.one },
+  day: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 52, borderTopWidth: StyleSheet.hairlineWidth },
+  dayName: { flex: 1, minWidth: 0, fontSize: 15 },
+  time: { width: 76, minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 8, fontSize: 16, textAlign: 'center', fontFamily: Display.medium },
+  several: { fontSize: 13 },
 });
