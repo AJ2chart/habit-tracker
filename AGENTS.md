@@ -80,4 +80,6 @@ Un élément rogné par un conteneur qui masque le débordement (carte aux coins
 
 Avant le Contrôle béton, fusionner `main` dans la branche du chantier (`git fetch` puis `git merge origin/main`) et contrôler la version fusionnée : d'autres sessions publient sur `main` pendant un chantier et peuvent avoir modifié les mêmes écrans (vu à la phase A : la carte « À faire » refaite en parallèle par une autre session).
 
+Une date des données de test (`src/db/test-seed.ts`) se calcule toujours à partir de `today` (`addDays(today, -2)`…), jamais écrite en dur : le contrôle visuel fixe son horloge (25 nov. 2026), et une date fixe peut tomber dans son futur (vu au lot 14 : sauvegarde du 12 déc. affichée « il y a -18 jour »).
+
 Un défilement de côté voulu (rangée de pastilles qui glisse) se marque dans le code avec `dataSet={{ defile: 'lateral' }}` (attribut `data-defile="lateral"` sur le web) : le détecteur « défilement latéral » ignore ce seul panneau et signale tous les autres, ainsi que la page entière (vu au Journal refait : la rangée de pastilles était signalée à juste titre comme panneau qui défile).
