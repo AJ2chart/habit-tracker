@@ -2260,4 +2260,51 @@ t("S3 : pratiques chronométrées hors séance dans l'Analyse", () => {
   assert.deepEqual(L.sportStats(d, "2026-11-30", "2026-12-06").practices.length, 2);
 });
 
+t("S3b : tuiles, créer et modifier un préréglage (minuteur, séquence, erreurs, nom en double)", () => {
+  const t = L.defaultTiles();
+  let n = 0;
+  const id = () => `custom-${++n}`;
+  // Méditation : minuteur simple par défaut ; les autres tuiles : séquence.
+  assert.equal(L.presetDraft("meditation").mode, "minutes");
+  assert.equal(L.presetDraft("meditation").intervals.sound, "gong");
+  assert.equal(L.presetDraft("fractionne").mode, "sequence");
+  assert.equal(L.presetDraft("fractionne").intervals.sound, "bip");
+  const d = { ...L.presetDraft("meditation"), name: "  15 min du soir ", minutes: "15" };
+  const r = L.savePresetDraft(t.meditation, "meditation", d, null, id);
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(r.value.presets.at(-1), { id: "custom-1", name: "15 min du soir", minutes: 15 });
+  assert.equal(r.value.defaultId, "med-10"); // le défaut ne change pas
+  assert.equal(t.meditation.presets.length, 4); // l'original n'est pas modifié sur place
+  // Erreurs : nom vide, nom en double (accents et majuscules ignorés), minutes hors bornes, séquence invalide.
+  const err = (dd: typeof d, i: string | null = null) => { const x = L.savePresetDraft(r.value, "meditation", dd, i, id); return x.ok ? "" : x.error; };
+  assert.equal(err({ ...d, name: " " }), "Donne un nom au préréglage.");
+  assert.equal(err({ ...d, name: "15 MIN DU SOIR" }), "Un préréglage s’appelle déjà « 15 MIN DU SOIR ».");
+  assert.equal(err({ ...d, name: "Réveil-Doux", minutes: "0" }), "Durée en minutes, entre 1 et 180.");
+  assert.equal(err({ ...d, name: "Réveil-Doux", minutes: "181" }), "Durée en minutes, entre 1 et 180.");
+  assert.match(err({ ...d, name: "Seq", mode: "sequence", intervals: { ...d.intervals, groups: [{ repeat: "3", steps: [{ name: "Inspire", dur: "abc" }] }] } }), /^Séquence : durée de « Inspire » invalide/);
+  assert.equal(err(d, "inconnu"), "Ce préréglage n’existe plus.");
+  // Garder son propre nom en modifiant : pas un doublon.
+  assert.ok(L.savePresetDraft(r.value, "meditation", { ...d, minutes: "16" }, "custom-1", id).ok);
+  // Modifier un minuteur en séquence (Méditation) : remplacé à sa place, même id.
+  const seq = { ...L.presetDraft("meditation", t.meditation.presets[0]), mode: "sequence" as const };
+  const r2 = L.savePresetDraft(r.value, "meditation", seq, "med-10", id);
+  assert.ok(r2.ok && r2.value.presets[0].id === "med-10" && !!r2.value.presets[0].plan && r2.value.presets[0].minutes === undefined);
+  // Fractionné : pas de minuteur simple, même si le brouillon le demande ; « 30/30 » gardé si la séquence ne change pas.
+  const f = L.presetDraft("fractionne", t.fractionne.presets[0]);
+  assert.equal(f.mode, "sequence");
+  const same = L.savePresetDraft(t.fractionne, "fractionne", { ...f, name: "30/30 renommé" }, "hiit-30-30", id);
+  assert.ok(same.ok && same.value.presets[0].short === "30/30" && same.value.presets[0].name === "30/30 renommé");
+  const changed = L.savePresetDraft(t.fractionne, "fractionne", { ...f, intervals: { ...f.intervals, groups: [{ ...f.intervals.groups[0], repeat: "8" }] } }, "hiit-30-30", id);
+  assert.ok(changed.ok && changed.value.presets[0].short === undefined && changed.value.presets[0].plan!.groups[0].repeat === 8);
+  const forced = L.savePresetDraft(t.fractionne, "fractionne", { ...f, name: "Court", mode: "minutes" }, null, id);
+  assert.ok(forced.ok && forced.value.presets.at(-1)!.plan && forced.value.presets.at(-1)!.minutes === undefined);
+  // Nombre maximal de préréglages.
+  const full = { ...t.meditation, presets: Array.from({ length: L.PRESETS_MAX }, (_, i) => ({ id: `p${i}`, name: `P${i}`, minutes: 5 })) };
+  assert.equal(L.savePresetDraft(full, "meditation", d, null, id).ok, false);
+  // Relu tel quel après sauvegarde.
+  const all = { ...t, meditation: r.value };
+  assert.deepEqual(L.parseTiles(L.serializeTiles(all)), all);
+});
+
 console.log(`${passed} groupes au total (avec lot F3)`);

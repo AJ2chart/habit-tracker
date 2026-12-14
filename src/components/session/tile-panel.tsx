@@ -1,13 +1,20 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Button, Chip, Muted, Row, Sheet, TextButton } from '@/components/ui';
+import { IntervalEditor } from '@/components/session/exercise-sheet';
+import { Button, Chip, Field, Muted, Row, Sheet, TextButton } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   defaultTiles,
+  PRESET_MINUTES_MAX,
+  PRESET_NAME_MAX,
+  presetDraft,
   presetHint,
   removePreset,
+  savePresetDraft,
+  tileAllowsMinutes,
+  type PresetDraft,
   suggestedHabit,
   TILE_NAMES,
   type Habit,
@@ -18,7 +25,8 @@ import {
 
 /**
  * Panneau d'une tuile « Lancer » (appui long sur la tuile, S3) : toucher une ligne la lance une fois sans changer
- * le défaut ; appui long sur une ligne : définir par défaut, supprimer ; habitude liée (proposée si une habitude
+ * le défaut ; appui long sur une ligne : définir par défaut, modifier, supprimer ; « + Nouveau préréglage » (S3b) ;
+ * habitude liée (proposée si une habitude
  * porte le nom de la tuile) ; « Rétablir les préréglages d'origine » en bas.
  */
 export function TilePanel({
@@ -40,9 +48,59 @@ export function TilePanel({
   /** Ligne dont les actions sont ouvertes (appui long) */
   const [actions, setActions] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  /** Préréglage en cours d'édition : id null = nouveau */
+  const [editing, setEditing] = useState<{ id: string | null; draft: PresetDraft } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const active = habits.filter((h) => !h.archived);
   const suggested = settings.habitId ? undefined : suggestedHabit(habits, tile);
   const linked = active.find((h) => h.id === settings.habitId);
+
+  if (editing) {
+    const d = editing.draft;
+    const set = (patch: Partial<PresetDraft>) => setEditing({ ...editing, draft: { ...d, ...patch } });
+    const save = () => {
+      const r = savePresetDraft(settings, tile, d, editing.id, () => `custom-${Date.now().toString(36)}`);
+      if (!r.ok) return setError(r.error);
+      onChange(r.value);
+      setEditing(null);
+      setError(null);
+    };
+    const cancel = () => {
+      setEditing(null);
+      setError(null);
+    };
+    return (
+      <Sheet visible onClose={cancel} title={editing.id ? 'Modifier le préréglage' : 'Nouveau préréglage'}>
+        <Muted>{`Tuile ${TILE_NAMES[tile]}`}</Muted>
+        <Field label="NOM" accessibilityLabel="Nom du préréglage" value={d.name} onChangeText={(name) => set({ name })} placeholder="Ex. 15 min du soir" maxLength={PRESET_NAME_MAX} />
+        {tileAllowsMinutes(tile) ? (
+          <Row>
+            <Chip label="Minuteur simple" selected={d.mode === 'minutes'} onPress={() => set({ mode: 'minutes' })} style={styles.flex} />
+            <Chip label="Séquence" selected={d.mode === 'sequence'} onPress={() => set({ mode: 'sequence' })} style={styles.flex} />
+          </Row>
+        ) : null}
+        {d.mode === 'minutes' && tileAllowsMinutes(tile) ? (
+          <Field
+            label="DURÉE (MINUTES)"
+            accessibilityLabel="Durée en minutes du préréglage"
+            value={d.minutes}
+            onChangeText={(minutes) => set({ minutes })}
+            keyboardType="number-pad"
+            maxLength={String(PRESET_MINUTES_MAX).length}
+            placeholder="10"
+          />
+        ) : (
+          <IntervalEditor of="du préréglage" value={d.intervals} onChange={(intervals) => set({ intervals })} onPreset={(name, intervals) => set({ intervals, name: d.name.trim() ? d.name : name })} />
+        )}
+        <Muted>Durées : 1:30, 90 ou 1 min 30.</Muted>
+        {error ? <Text style={[styles.error, { color: c.warn }]} accessibilityRole="alert">{error}</Text> : null}
+        <Row>
+          <Button label="Annuler" variant="ghost" onPress={cancel} style={styles.flex} />
+          <Button label="Enregistrer" accessibilityLabel="Enregistrer le préréglage" onPress={save} style={styles.flex} />
+        </Row>
+      </Sheet>
+    );
+  }
 
   return (
     <Sheet visible onClose={onClose} title={TILE_NAMES[tile]}>
@@ -54,7 +112,7 @@ export function TilePanel({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Lancer ${p.name}, ${presetHint(p)}${isDefault ? ', par défaut' : ''}`}
-                accessibilityHint="Appui long : définir par défaut ou supprimer"
+                accessibilityHint="Appui long : définir par défaut, modifier ou supprimer"
                 onPress={() => onLaunch(p)}
                 onLongPress={() => setActions(actions === p.id ? null : p.id)}
                 delayLongPress={450}
@@ -78,6 +136,15 @@ export function TilePanel({
                       }}
                     />
                   )}
+                  <Button
+                    label="Modifier"
+                    accessibilityLabel={`Modifier le préréglage ${p.name}`}
+                    variant="small"
+                    onPress={() => {
+                      setEditing({ id: p.id, draft: presetDraft(tile, p) });
+                      setActions(null);
+                    }}
+                  />
                   {settings.presets.length > 1 ? (
                     <Button
                       label="Supprimer"
@@ -96,7 +163,17 @@ export function TilePanel({
           );
         })}
       </View>
-      <Muted>Appui long sur une ligne : définir par défaut, supprimer. Ce qui est déjà fait reste dans l’Analyse.</Muted>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Nouveau préréglage ${TILE_NAMES[tile]}`}
+        onPress={() => {
+          setEditing({ id: null, draft: presetDraft(tile) });
+          setActions(null);
+        }}
+        style={({ pressed }) => [styles.add, { borderColor: c.line }, pressed && styles.pressed]}>
+        <Text style={[styles.addText, { color: c.text }]}>+ Nouveau préréglage</Text>
+      </Pressable>
+      <Muted>Appui long sur une ligne : définir par défaut, modifier, supprimer. Ce qui est déjà fait reste dans l’Analyse.</Muted>
 
       <Text style={[styles.kicker, { color: c.textSecondary }]}>HABITUDE LIÉE</Text>
       {suggested ? (
@@ -151,5 +228,8 @@ const styles = StyleSheet.create({
   suggestText: { flex: 1, minWidth: 0, fontSize: 15 },
   chips: { flexWrap: 'wrap' },
   confirm: { gap: Spacing.one },
+  add: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
+  addText: { fontSize: 15 },
+  error: { fontSize: 14, lineHeight: 20 },
   reset: { alignItems: 'center', paddingVertical: Spacing.two },
 });

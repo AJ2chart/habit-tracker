@@ -2143,6 +2143,34 @@ async function seancesPass(browser) {
   if (!(await page.getByRole('button', { name: 'Lancer 10 min, 10 min, par défaut' }).count()) || !(await page.getByRole('button', { name: /^Lancer 20 min, / }).count()))
     report(where.current, 'non rétabli', 'les préréglages d’origine ne sont pas revenus');
   await expect('« Méditation » est cochée quand tu finis une pratique de cette tuile.', 'après « Rétablir » (habitude gardée)');
+  // S3b : « + Nouveau préréglage » (minuteur simple), puis « Modifier » en séquence.
+  where.current = 'Séances · nouveau préréglage';
+  await page.getByRole('button', { name: 'Nouveau préréglage Méditation' }).click();
+  await expect('Nouveau préréglage', 'du titre de l’éditeur');
+  await expect('Minuteur simple', 'du choix minuteur / séquence');
+  await check(page, where.current);
+  await page.getByRole('button', { name: 'Enregistrer le préréglage' }).click();
+  await expect('Donne un nom au préréglage.', 'après « Enregistrer » sans nom');
+  await page.getByLabel('Nom du préréglage').fill('Soir-Été 15');
+  await page.getByLabel('Durée en minutes du préréglage').fill('15');
+  await page.getByRole('button', { name: 'Enregistrer le préréglage' }).click();
+  await page.waitForTimeout(300);
+  if (!(await page.getByRole('button', { name: 'Lancer Soir-Été 15, 15 min' }).count())) report(where.current, 'préréglage absent', '« Soir-Été 15 » (15 min) n’apparaît pas dans le panneau après « Enregistrer »');
+  where.current = 'Séances · modifier un préréglage';
+  await longPress(page, page.getByRole('button', { name: /^Lancer Soir-Été 15, / }));
+  if (!page.url().includes('/seances')) report(where.current, 'toucher au relâcher', 'relâcher l’appui long sur le nouveau préréglage l’a lancé');
+  await page.getByRole('button', { name: 'Modifier le préréglage Soir-Été 15' }).click();
+  await expect('Modifier le préréglage', 'du titre de l’éditeur');
+  await page.getByRole('button', { name: 'Séquence', exact: true }).click();
+  await expect('Groupe 1', 'de l’éditeur de séquence');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/seances-tuile-editeur.png`, fullPage: true });
+  await page.getByLabel('Répétitions du groupe 1').fill('3');
+  await page.getByRole('button', { name: 'Enregistrer le préréglage' }).click();
+  await page.waitForTimeout(300);
+  if (!(await page.getByRole('button', { name: 'Lancer Soir-Été 15, 3 min' }).count())) report(where.current, 'préréglage non modifié', '« Soir-Été 15 » ne dure pas 3 min après la modification en séquence');
+  await check(page, `${where.current} · panneau`);
+  where.current = 'Séances · panneau de tuile';
   // Toucher une ligne : lancée une fois (séquence Respiration), enregistrée, visible dans l'Analyse.
   await page.getByRole('button', { name: /^Lancer Respiration 4-7-8, / }).click();
   await page.waitForURL(/\/intervalles/, { timeout: 30_000 }).catch(() => report(where.current, 'non lancé', 'toucher « Respiration 4-7-8 » ne lance pas la séquence'));

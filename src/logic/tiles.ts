@@ -1,5 +1,6 @@
 // Tuiles « Lancer » de l'onglet Séances (chantier Séances, S3) : préréglages, préréglage par défaut, habitude liée.
 import { INTERVAL_PRESETS, parsePlan, planTotalSec } from "./intervals";
+import { checkIntervalDraft, NEW_INTERVALS, parseCount, planToDraft, type IntervalDraft } from "./workout";
 import { formatDuration } from "./sleep";
 import type { Habit, IntervalPlan } from "./types";
 
@@ -123,3 +124,66 @@ export function suggestedHabit(habits: Habit[], tile: TileId): Habit | undefined
 
 /** Habitude liée encore valable (pas archivée ni supprimée). */
 export const linkedHabit = (habits: Habit[], t: TileSettings) => habits.find((h) => h.id === t.habitId && !h.archived);
+
+// --- S3b : créer et modifier un préréglage ---
+
+export const PRESET_NAME_MAX = 40;
+export const PRESETS_MAX = 12;
+export const PRESET_MINUTES_MAX = 180;
+
+/** Préréglage en cours de saisie : minuteur simple (Méditation seulement) ou séquence d'intervalles. */
+export interface PresetDraft {
+  name: string;
+  mode: "minutes" | "sequence";
+  minutes: string;
+  intervals: IntervalDraft;
+}
+
+/** La tuile Méditation peut avoir un minuteur simple ; les autres tuiles ont toujours une séquence. */
+export const tileAllowsMinutes = (tile: TileId) => tile === "meditation";
+
+/** Brouillon d'un nouveau préréglage (sans préréglage) ou d'un préréglage à modifier. */
+export function presetDraft(tile: TileId, p?: TilePreset): PresetDraft {
+  if (p)
+    return {
+      name: p.name,
+      mode: p.minutes ? "minutes" : "sequence",
+      minutes: p.minutes ? String(p.minutes) : "10",
+      intervals: p.plan ? planToDraft(p.plan) : { ...NEW_INTERVALS, sound: tile === "meditation" ? "gong" : "bip" },
+    };
+  const minutes = tileAllowsMinutes(tile);
+  return { name: "", mode: minutes ? "minutes" : "sequence", minutes: "10", intervals: { ...NEW_INTERVALS, sound: minutes ? "gong" : "bip" } };
+}
+
+/**
+ * Vérifie un préréglage saisi et l'ajoute à la tuile (id absent) ou remplace celui qui porte cet id.
+ * Le libellé court d'origine (« 30/30 ») n'est gardé que si la séquence n'a pas changé.
+ */
+export function savePresetDraft(
+  t: TileSettings,
+  tile: TileId,
+  d: PresetDraft,
+  id: string | null,
+  newId: () => string,
+): { ok: true; value: TileSettings } | { ok: false; error: string } {
+  const old = id ? t.presets.find((p) => p.id === id) : undefined;
+  if (id && !old) return { ok: false, error: "Ce préréglage n’existe plus." };
+  const name = d.name.trim();
+  if (!name) return { ok: false, error: "Donne un nom au préréglage." };
+  if (name.length > PRESET_NAME_MAX) return { ok: false, error: `Nom trop long (${PRESET_NAME_MAX} caractères au plus).` };
+  if (t.presets.some((p) => p.id !== id && fold(p.name) === fold(name))) return { ok: false, error: `Un préréglage s’appelle déjà « ${name} ».` };
+  if (!id && t.presets.length >= PRESETS_MAX) return { ok: false, error: `${PRESETS_MAX} préréglages au plus par tuile : supprimes-en un d’abord.` };
+  let preset: TilePreset;
+  if (d.mode === "minutes" && tileAllowsMinutes(tile)) {
+    const minutes = parseCount(d.minutes, 1, PRESET_MINUTES_MAX);
+    if (minutes == null) return { ok: false, error: `Durée en minutes, entre 1 et ${PRESET_MINUTES_MAX}.` };
+    preset = { id: id ?? newId(), name, minutes };
+  } else {
+    const r = checkIntervalDraft(d.intervals, "Séquence");
+    if (!r.ok) return r;
+    const short = old?.short && old.plan && JSON.stringify(old.plan) === JSON.stringify(r.value) ? { short: old.short } : {};
+    preset = { id: id ?? newId(), name, plan: r.value, ...short };
+  }
+  const presets = id ? t.presets.map((p) => (p.id === id ? preset : p)) : [...t.presets, preset];
+  return { ok: true, value: { ...t, presets } };
+}

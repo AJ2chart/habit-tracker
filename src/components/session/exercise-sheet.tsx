@@ -71,7 +71,7 @@ export function ExerciseSheet({
 
           {e.kind === 'intervalles' ? (
             <IntervalEditor
-              n={n}
+              of={`de l’exercice ${n}`}
               value={e.intervals}
               onChange={(intervals) => set({ intervals })}
               onPreset={(name, intervals) => set({ intervals, name: e.name.trim() ? e.name : name })}
@@ -130,13 +130,14 @@ export function ExerciseSheet({
 }
 
 /** Séquence d'intervalles : préréglages, échauffement, groupes répétés, retour au calme, son. */
-function IntervalEditor({
-  n,
+export function IntervalEditor({
+  of,
   value,
   onChange,
   onPreset,
 }: {
-  n: number;
+  /** Complément des noms lus (« de l’exercice 2 », « du préréglage ») */
+  of: string;
   value: IntervalDraft;
   onChange: (v: IntervalDraft) => void;
   onPreset: (name: string, v: IntervalDraft) => void;
@@ -152,7 +153,7 @@ function IntervalEditor({
           <Chip key={p.id} label={p.name} onPress={() => onPreset(p.name, planToDraft(p.plan))} style={styles.mode} />
         ))}
       </View>
-      <Field label="ÉCHAUFFEMENT (FACULTATIF)" accessibilityLabel={`Échauffement de l’exercice ${n}`} value={value.warmup} onChangeText={(warmup) => onChange({ ...value, warmup })} placeholder="5:00" maxLength={8} style={styles.num} />
+      <Field label="ÉCHAUFFEMENT (FACULTATIF)" accessibilityLabel={`Échauffement ${of}`} value={value.warmup} onChangeText={(warmup) => onChange({ ...value, warmup })} placeholder="5:00" maxLength={8} style={styles.num} />
       {value.groups.map((g, gi) => (
         <View key={gi} style={[styles.group, { borderColor: c.line }]}>
           <Row>
@@ -197,7 +198,7 @@ function IntervalEditor({
         </View>
       ))}
       <Button label="+ Groupe" variant="small" onPress={() => onChange({ ...value, groups: [...value.groups, NEW_INTERVALS.groups[0]] })} />
-      <Field label="RETOUR AU CALME (FACULTATIF)" accessibilityLabel={`Retour au calme de l’exercice ${n}`} value={value.cooldown} onChangeText={(cooldown) => onChange({ ...value, cooldown })} placeholder="5:00" maxLength={8} style={styles.num} />
+      <Field label="RETOUR AU CALME (FACULTATIF)" accessibilityLabel={`Retour au calme ${of}`} value={value.cooldown} onChangeText={(cooldown) => onChange({ ...value, cooldown })} placeholder="5:00" maxLength={8} style={styles.num} />
       <Row>
         <Chip label="Son : bip" selected={value.sound === 'bip'} onPress={() => onChange({ ...value, sound: 'bip' })} style={styles.flex} />
         <Chip label="Son : gong" selected={value.sound === 'gong'} onPress={() => onChange({ ...value, sound: 'gong' })} style={styles.flex} />
