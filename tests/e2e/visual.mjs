@@ -1098,8 +1098,13 @@ async function sessionPass(browser) {
   const where = { current: 'Séance · chargement' };
   watchConsole(page, where);
   const t0 = new Date(MORNING).getTime();
+  // S5 : une série validée moins de 2 s après la précédente demande confirmation. L'horloge étant arrêtée, chaque
+  // « Valider la série » décale toute la suite de 3 s (les durées vérifiées, relatives, ne changent pas).
+  let shift = 0;
+  let cur = 0;
   const at = async (sec) => {
-    await page.clock.setFixedTime(new Date(t0 + sec * 1000));
+    cur = sec;
+    await page.clock.setFixedTime(new Date(t0 + (sec + shift) * 1000));
     await page.waitForTimeout(700);
   };
   await at(0);
@@ -1108,6 +1113,11 @@ async function sessionPass(browser) {
   await gotoToday(page);
   const has = (text, what) => expectText(page, where, text, what);
   const validate = page.getByRole('button', { name: 'Valider la série' });
+  const tap = async () => {
+    shift += 3;
+    await page.clock.setFixedTime(new Date(t0 + (cur + shift) * 1000));
+    await tap();
+  };
   const skip = page.getByRole('button', { name: 'Passer le repos' });
   const openBlock = async (title, button) => {
     await gotoToday(page);
@@ -1175,7 +1185,7 @@ async function sessionPass(browser) {
 
   // b) Repos : chrono qui décompte depuis l'heure de fin, reprise après arrière-plan, +15 s, Passer.
   where.current = 'Séance · repos';
-  await validate.click();
+  await tap();
   await page.getByText('ϟ RECHARGE').waitFor({ timeout: 30_000 });
   for (const t of ['1:30', 'Prochaine série : 2 sur 4', '+15 s', 'Passer']) await has(t, 'en repos');
   await check(page, where.current);
@@ -1190,7 +1200,7 @@ async function sessionPass(browser) {
   await has('Série 2 sur 4', 'après « Passer »');
   await has('15', 'après « Passer » (objectif pré-rempli)');
   // Repos laissé jusqu'au bout : l'écran revient tout seul à la série suivante.
-  await validate.click();
+  await tap();
   await page.getByText('ϟ RECHARGE').waitFor({ timeout: 30_000 });
   await at(43 + 300);
   await page.waitForTimeout(600);
@@ -1206,9 +1216,9 @@ async function sessionPass(browser) {
   await has('Série 3 sur 4', 'à la reprise');
 
   // d) Exercice en durée : valeur en minutes:secondes, pas de 5 s.
-  await validate.click();
+  await tap();
   await skip.click();
-  await validate.click();
+  await tap();
   await skip.click();
   where.current = 'Séance · durée';
   await page.getByText('Gainage', { exact: true }).waitFor({ timeout: 30_000 });
@@ -1224,7 +1234,7 @@ async function sessionPass(browser) {
   let lastSeen = false;
   for (let i = 0; i < 12 && (await validate.count()); i++) {
     if (await page.getByText('Ensuite : fin de la séance', { exact: true }).count()) lastSeen = true;
-    await validate.click();
+    await tap();
     await page.waitForTimeout(500);
     if (await skip.count()) await skip.click();
     await page.waitForTimeout(300);
@@ -1258,7 +1268,7 @@ async function sessionPass(browser) {
   await page.getByRole('button', { name: 'Commencer Séance du soir' }).click();
   await validate.waitFor({ timeout: 30_000 });
   for (let i = 0; i < 12 && (await validate.count()); i++) {
-    await validate.click();
+    await tap();
     await page.waitForTimeout(400);
     if (await skip.count()) await skip.click();
     await page.waitForTimeout(250);
@@ -1287,7 +1297,7 @@ async function sessionPass(browser) {
   await has('9999', 'sur le programme extrême');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-extreme.png` });
-  await validate.click();
+  await tap();
   await page.waitForTimeout(600);
   if (await skip.count()) report(where.current, 'repos en trop', 'un repos s’affiche alors que le programme n’en a pas');
   await has('Série 2 sur 20', 'après une série sans repos');
@@ -1309,7 +1319,7 @@ async function sessionPass(browser) {
   await label('Charge 62,5 kg', 'après « +2,5 kg »');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-charge.png` });
-  await validate.click();
+  await tap();
   await page.getByText('ϟ RECHARGE').waitFor({ timeout: 30_000 });
   await has('1:00', 'en repos (60 s)');
   await page.getByRole('button', { name: 'Retirer 15 secondes de repos' }).click();
@@ -1331,7 +1341,7 @@ async function sessionPass(browser) {
   await page.waitForTimeout(400);
   await label('7 répétitions', 'après la saisie au clavier');
   await label('Charge 65 kg', 'après la saisie au clavier');
-  await validate.click();
+  await tap();
   await page.waitForTimeout(600);
   if (await skip.count()) await skip.click();
 
@@ -1348,7 +1358,7 @@ async function sessionPass(browser) {
   await has(/allure 5:12 \/km/, 'après la saisie du temps');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-distance.png` });
-  await validate.click();
+  await tap();
 
   where.current = 'Intervalles · décompte';
   const launch = page.getByRole('button', { name: 'Lancer les intervalles' });
@@ -2297,6 +2307,131 @@ async function seancesPass(browser) {
   await context.close();
 }
 
+/**
+ * S5 : garde-fous séances. Retirer une séance déjà notée demande quoi faire des séries (supprimées : la séance
+ * ne compte plus ; gardées : elle reste dans l'Historique, « bloc retiré du planning », et se supprime de là) ;
+ * ajouter une séance à heure fixe un jour qui en a une sans heure propose de planifier celle-ci ; une série
+ * validée moins de 2 s après la précédente demande confirmation.
+ */
+async function gardesPass(browser) {
+  const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+  const page = await context.newPage();
+  const where = { current: 'Garde-fous · chargement' };
+  watchConsole(page, where);
+  const t0 = new Date(MORNING).getTime();
+  await page.clock.setFixedTime(new Date(t0));
+  const visible = (text) => (typeof text === 'string' ? page.getByText(text, { exact: true }) : page.getByText(text)).filter({ visible: true });
+  const expect = async (text, what) => {
+    await visible(text).first().waitFor({ timeout: 10_000 }).catch(() => {});
+    if (!(await visible(text).count())) report(where.current, 'texte absent', `« ${text} » absent ${what}`);
+  };
+  const historyCount = async () => {
+    await page.goto(`${BASE}/historique`);
+    const sub = visible(/^\d+ séances? faites?$/).first();
+    await sub.waitFor({ timeout: 60_000 });
+    await page.waitForTimeout(300);
+    return Number((await sub.textContent()).split(' ')[0]);
+  };
+  const day = async (k) => {
+    await page.goto(`${BASE}/?w=1&day=${k}`);
+    await page.getByText('PLANNING DU JOUR').first().waitFor({ timeout: 120_000 });
+    await page.waitForTimeout(600);
+  };
+  await page.goto(`${BASE}/?seed=extreme`);
+  await waitReady(page);
+  const n0 = await historyCount();
+
+  // a) Retirer une séance notée (lundi 23 nov.) : « Supprimer aussi les séries » → elle ne compte plus nulle part.
+  where.current = 'Garde-fous · retirer une séance notée';
+  await day('2026-11-23');
+  const row23 = page.getByRole('button', { name: /^Séance course et force, 18:00 à 18:45\. Ouvrir$/ });
+  await longPress(page, row23);
+  await page.getByRole('button', { name: 'Retirer : Séance course et force' }).click();
+  await expect('Séance déjà notée', 'du titre de la question');
+  await expect('« Séance course et force » a 1 série notée et la durée de la séance. Gardées, elles restent dans l’Analyse et l’Historique. Supprimées, la séance ne compte plus nulle part.', 'de la question');
+  if (!(await row23.count())) report(where.current, 'retiré trop tôt', 'le bloc a été retiré avant la réponse à la question');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/garde-retirer.png` });
+  await page.getByRole('button', { name: 'Supprimer aussi les séries' }).click();
+  await page.waitForTimeout(1000);
+  if (await row23.count()) report(where.current, 'bloc non retiré', 'la séance est encore au planning après « Supprimer aussi les séries »');
+  const n1 = await historyCount();
+  if (n1 !== n0 - 1) report(where.current, 'séance encore comptée', `Historique : ${n1} séances au lieu de ${n0 - 1} après « Supprimer aussi les séries »`);
+
+  // b) « Garder les séries » (vendredi 20 nov.) : listée « bloc retiré du planning », puis supprimée depuis l'Historique.
+  where.current = 'Garde-fous · garder les séries';
+  await day('2026-11-20');
+  const row20 = page.getByRole('button', { name: /^Séance course et force, 18:00 à 18:45\. Ouvrir$/ });
+  await longPress(page, row20);
+  await page.getByRole('button', { name: 'Retirer : Séance course et force' }).click();
+  await page.getByRole('button', { name: 'Garder les séries' }).click();
+  await page.waitForTimeout(1000);
+  if (await row20.count()) report(where.current, 'bloc non retiré', 'la séance est encore au planning après « Garder les séries »');
+  const n2 = await historyCount();
+  if (n2 !== n1) report(where.current, 'séance perdue', `Historique : ${n2} séances au lieu de ${n1} après « Garder les séries »`);
+  where.current = 'Garde-fous · historique, bloc retiré';
+  const removedRow = page.getByRole('button', { name: /^ven\. 20 nov\., Séance course et force, .*bloc retiré du planning$/ });
+  if (!(await removedRow.count())) report(where.current, 'séance absente', 'la séance gardée n’est pas listée « bloc retiré du planning »');
+  await check(page, where.current);
+  await removedRow.first().click();
+  await expect('Son bloc a été retiré du planning, mais elle compte encore dans l’Analyse.', 'de la carte');
+  await page.getByRole('button', { name: 'Supprimer la séance Séance course et force' }).click();
+  await expect('Ses séries, sa durée et son ressenti sont effacés : elle ne compte plus dans l’Analyse.', 'avant de supprimer');
+  await check(page, `${where.current} · confirmation`);
+  await page.screenshot({ path: `${OUT}/garde-historique.png` });
+  await page.getByRole('button', { name: 'Supprimer définitivement Séance course et force' }).click();
+  await page.waitForTimeout(1000);
+  const n3 = Number((await visible(/^\d+ séances? faites?$/).first().textContent()).split(' ')[0]);
+  if (n3 !== n1 - 1) report(where.current, 'séance non supprimée', `Historique : ${n3} séances au lieu de ${n1 - 1} après « Supprimer »`);
+
+  // c) Nouvelle séance à heure fixe aujourd'hui, qui a déjà des séances sans heure : proposer de planifier l'existante.
+  where.current = 'Garde-fous · séance déjà prévue';
+  await gotoToday(page);
+  const addSession = async (title) => {
+    await page.getByRole('button', { name: 'Ajouter un bloc', exact: true }).click();
+    await page.getByLabel('Titre du bloc').waitFor({ timeout: 30_000 });
+    await page.getByLabel('Titre du bloc').fill(title);
+    await page.getByRole('button', { name: /^Plus d’options : / }).click();
+    await page.getByRole('button', { name: 'Type : Séance', exact: true }).click();
+    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  };
+  const untimedBefore = await page.getByRole('button', { name: /^Séance .*, sans horaire\. Ouvrir$/ }).count();
+  await addSession('Séance en double');
+  await expect('Séance déjà prévue', 'du titre de la question');
+  await expect(/^« Séance .* » est déjà prévue ce jour-là, sans heure\. La planifier à \d\d:\d\d plutôt que d’ajouter une 2ᵉ séance \?$/, 'de la question');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/garde-deja-prevue.png` });
+  await page.getByRole('button', { name: /^Planifier « Séance .* » à \d\d:\d\d$/ }).click();
+  await page.waitForTimeout(1200);
+  if (await page.getByRole('button', { name: /^Séance en double, / }).count()) report(where.current, 'séance ajoutée', '« Planifier » a ajouté une 2ᵉ séance');
+  if ((await page.getByRole('button', { name: /^Séance .*, sans horaire\. Ouvrir$/ }).count()) !== untimedBefore - 1) report(where.current, 'non planifiée', 'la séance sans heure n’a pas reçu l’heure choisie');
+  // « Ajouter quand même » : la 2ᵉ séance est bien ajoutée.
+  await addSession('Séance en double');
+  await page.getByRole('button', { name: 'Ajouter quand même' }).click();
+  await page.waitForTimeout(1200);
+  if (!(await page.getByRole('button', { name: /^Séance en double, \d\d:\d\d à \d\d:\d\d\. Ouvrir$/ }).count())) report(where.current, 'séance non ajoutée', '« Ajouter quand même » n’ajoute pas la séance');
+
+  // d) Double toucher sur « Valider la série » (pas de repos entre les deux) : confirmation demandée.
+  where.current = 'Garde-fous · double toucher';
+  await page.getByRole('button', { name: /^Séance haut du corps, / }).first().click();
+  await page.getByRole('button', { name: 'Commencer la séance' }).click();
+  const validate = page.getByRole('button', { name: 'Valider la série' });
+  await validate.waitFor({ timeout: 30_000 });
+  await validate.click();
+  await page.getByRole('button', { name: 'Passer le repos' }).click();
+  await validate.click(); // horloge arrêtée : moins de 2 s après la précédente
+  await expect('Une série vient d’être validée. Valider aussi celle-ci ?', 'après un double toucher');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/garde-double.png` });
+  await page.getByRole('button', { name: 'Ne pas valider la série' }).click();
+  await expect('Série 2 sur 4', 'après « Annuler » (aucune série en plus)');
+  await page.clock.setFixedTime(new Date(t0 + 3_000));
+  await page.waitForTimeout(300);
+  await validate.click();
+  await page.getByRole('button', { name: 'Passer le repos' }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'question en trop', 'la série validée 3 s après la précédente demande encore confirmation'));
+  await context.close();
+}
+
 const browser = await chromium.launch();
 try {
   // ONLY=extreme,timed… : seulement ces parties (pour corriger vite) ; sans ONLY, tout le contrôle (Contrôle béton).
@@ -2311,6 +2446,7 @@ try {
   if (run('volt')) await voltPass(browser);
   if (run('session')) await sessionPass(browser);
   if (run('seances')) await seancesPass(browser);
+  if (run('gardes')) await gardesPass(browser);
   if (run('timed')) await timedPass(browser, false);
   if (run('slow')) await timedPass(browser, true);
 } catch (e) {

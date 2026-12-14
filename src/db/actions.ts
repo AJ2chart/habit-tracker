@@ -304,6 +304,18 @@ export async function archiveCategory(db: SQLiteDatabase, id: string) {
   await db.runAsync("UPDATE categories SET archived = 1, updated_at = datetime('now') WHERE id = ?", id);
 }
 
+/**
+ * Efface ce qui a été noté pour un bloc Séance (séries, durée, ressenti, note) et le décoche : la séance ne compte
+ * plus nulle part (Analyse, Historique). Le bloc lui-même reste ; le retirer ensuite si besoin (S5).
+ */
+export async function deleteSessionRecords(db: SQLiteDatabase, slotId: string) {
+  await inTransaction(db, async () => {
+    await db.runAsync('DELETE FROM measures WHERE slot_id = ?', slotId);
+    await db.runAsync('DELETE FROM workouts WHERE slot_id = ?', slotId);
+    await db.runAsync("UPDATE slots SET done = 0, updated_at = datetime('now') WHERE id = ?", slotId);
+  });
+}
+
 /** Supprime un bloc ; ses mesures restent (détachées du bloc). */
 export async function deleteSlot(db: SQLiteDatabase, slotId: string) {
   await inTransaction(db, async () => {

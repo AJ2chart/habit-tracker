@@ -110,12 +110,61 @@ export function planLabel(data: Data, today: DayKey): string {
 export const sessionModels = (data: Pick<Data, "programs">): Program[] => data.programs.filter((p) => !p.archived && !p.sourceId);
 
 /** Historique : les séances faites, la plus récente d'abord. */
-export function sessionHistory(data: Data): Slot[] {
-  return Object.values(data.slots)
-    .flat()
-    .filter((s) => isSession(s) && sessionDone(data, s))
-    .sort((a, b) => b.date.localeCompare(a.date) || (b.start || "99").localeCompare(a.start || "99"));
+export function sessionHistory(data: Data): HistoryItem[] {
+  const slots = Object.values(data.slots).flat();
+  const live = slots.filter((s) => isSession(s) && sessionDone(data, s));
+  const ids = new Set(live.map((s) => s.id));
+  // Séance finie dont le bloc a été supprimé ou retiré du planning : encore comptée dans l'Analyse, donc listée ici
+  // (« bloc retiré du planning ») pour pouvoir la supprimer (S5).
+  const removed: HistoryItem[] = data.workouts
+    .filter((w) => w.durationSec != null && !ids.has(w.slotId))
+    .map((w) => {
+      const slot = slots.find((s) => s.id === w.slotId);
+      const p = data.programs.find((x) => x.id === w.programId);
+      const model = p?.sourceId ? (data.programs.find((x) => x.id === p.sourceId) ?? p) : p;
+      return {
+        id: w.slotId,
+        date: w.date,
+        start: slot?.start ?? "",
+        end: slot?.end ?? "",
+        title: slot?.title ?? model?.name ?? "Séance",
+        habitId: null,
+        ruleId: null,
+        done: true,
+        kind: "seance",
+        untimed: !slot?.start,
+        programId: w.programId,
+        removed: true,
+      };
+    });
+  return [...live, ...removed].sort((a, b) => b.date.localeCompare(a.date) || (b.start || "99").localeCompare(a.start || "99"));
 }
+
+/** Ligne de l'Historique : une séance faite ; `removed` = son bloc a été supprimé ou retiré du planning. */
+export type HistoryItem = Slot & { removed?: boolean };
+
+// ——— S5 : garde-fous ———
+
+/** Ce qui est noté pour un bloc : nombre de séries et séance commencée (durée, ressenti). */
+export function slotRecords(data: Data, slotId: string): { sets: number; workout: boolean } {
+  let sets = 0;
+  for (const list of Object.values(data.measures)) for (const m of list) if (m.slotId === slotId) sets++;
+  return { sets, workout: data.workouts.some((w) => w.slotId === slotId) };
+}
+
+/** Phrase de la question avant de supprimer un bloc déjà noté : « 6 séries notées et la durée de la séance ». */
+export function recordsLabel(r: { sets: number; workout: boolean }): string {
+  const sets = r.sets ? `${r.sets} série${r.sets > 1 ? "s" : ""} notée${r.sets > 1 ? "s" : ""}` : "";
+  return [sets, r.workout ? "la durée de la séance" : ""].filter(Boolean).join(" et ");
+}
+
+/** Séance sans heure, pas encore faite, déjà prévue ce jour-là (à planifier plutôt que d'en ajouter une autre). */
+export function untimedSession(data: Data, date: DayKey): Slot | undefined {
+  return (data.slots[date] ?? []).find((s) => isSession(s) && s.untimed && !sessionDone(data, s));
+}
+
+/** Délai sous lequel une série validée juste après la précédente demande confirmation (double toucher). */
+export const DOUBLE_TAP_MS = 2000;
 
 /** « 30 min 14 · ressenti 7/10 » : durée réelle et ressenti d'une séance faite (vide si rien de noté). */
 export function doneLength(data: Data, s: Slot): string {

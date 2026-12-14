@@ -2346,4 +2346,38 @@ t("S4 : import, une heure par jour de la semaine (proposée d'après le fichier,
   assert.equal(dated.find((s) => s.date === "2026-12-16")!.start, "");
 });
 
+t("S5 : garde-fous séances (séance au bloc retiré dans l'Historique, ce qui est noté, séance sans heure à planifier)", () => {
+  const d = empty();
+  d.programs = [{ id: "p", name: "Pull A", exercises: [] }, { id: "pc", name: "Pull A", exercises: [], sourceId: "p" }];
+  const s = (id: string, date: string, start: string, extra = {}) => ({ id, date, start, end: start ? "19:00" : "", title: id, habitId: null, ruleId: null, done: false, kind: "seance" as const, untimed: !start, programId: "p", ...extra });
+  d.slots["2026-12-08"] = [s("live", "2026-12-08", "18:00", { done: true }), s("skip", "2026-12-08", "", { skipped: true, ruleId: "r", title: "Pull training" })];
+  d.workouts = [
+    { id: "w1", slotId: "live", date: "2026-12-08", programId: "p", planId: null, durationSec: 600, rpe: null },
+    { id: "w2", slotId: "skip", date: "2026-12-08", programId: "p", planId: null, durationSec: 300, rpe: null }, // bloc retiré « juste aujourd'hui »
+    { id: "w3", slotId: "gone", date: "2026-12-09", programId: "pc", planId: null, durationSec: 900, rpe: 6 }, // bloc supprimé
+    { id: "w4", slotId: "gone2", date: "2026-12-09", programId: null, planId: null, durationSec: null, rpe: null }, // pas finie : non
+  ];
+  const h = L.sessionHistory(d);
+  assert.deepEqual(h.map((x) => [x.id, x.title, !!x.removed]), [["gone", "Pull A", true], ["skip", "Pull training", true], ["live", "live", false]]);
+  // Tout ce qui est compté dans l'Analyse se retrouve dans l'Historique (rien de caché qu'on ne puisse supprimer).
+  assert.equal(L.sessionsBetween(d, "2026-12-01", "2026-12-31").length, h.length);
+  // Ce qui est noté pour un bloc.
+  d.measures["2026-12-08"] = [
+    { id: "m1", date: "2026-12-08", typeId: "t", value: 8, time: "18:10", slotId: "live" },
+    { id: "m2", date: "2026-12-08", typeId: "t", value: 8, time: "18:12", slotId: "live" },
+    { id: "m3", date: "2026-12-08", typeId: "t", value: 8, time: "18:12" },
+  ];
+  assert.deepEqual(L.slotRecords(d, "live"), { sets: 2, workout: true });
+  assert.deepEqual(L.slotRecords(d, "rien"), { sets: 0, workout: false });
+  assert.equal(L.recordsLabel({ sets: 2, workout: true }), "2 séries notées et la durée de la séance");
+  assert.equal(L.recordsLabel({ sets: 1, workout: false }), "1 série notée");
+  assert.equal(L.recordsLabel({ sets: 0, workout: true }), "la durée de la séance");
+  // Séance sans heure déjà prévue : ni faite, ni retirée, ni à heure fixe.
+  d.slots["2026-12-10"] = [s("timed", "2026-12-10", "07:00"), s("donecard", "2026-12-10", "", { done: true }), s("free", "2026-12-10", "")];
+  assert.equal(L.untimedSession(d, "2026-12-10")?.id, "free");
+  assert.equal(L.untimedSession(d, "2026-12-08"), undefined); // retirée
+  assert.equal(L.untimedSession(d, "2026-12-11"), undefined);
+  assert.equal(L.DOUBLE_TAP_MS, 2000);
+});
+
 console.log(`${passed} groupes au total (avec lot F3)`);

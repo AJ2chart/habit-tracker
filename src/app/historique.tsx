@@ -3,21 +3,23 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { EditSessionSheet } from '@/components/session/edit-session-sheet';
 import { SessionCard } from '@/components/session/session-card';
-import { saveWorkoutEdit } from '@/db/actions';
-import { Card, ListScreen, Muted, Sheet } from '@/components/ui';
+import { Button, Card, ListScreen, Muted, Row, Sheet } from '@/components/ui';
+import { deleteSessionRecords, saveWorkoutEdit, skipSlot } from '@/db/actions';
 import { Spacing } from '@/constants/theme';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { doneLength, formatDayShort, sessionHistory, type Slot } from '@/logic';
+import { doneLength, formatDayShort, sessionHistory, type HistoryItem, type Slot } from '@/logic';
 
 /**
  * Historique des séances (S1b) : liste simple des séances faites, la plus récente d'abord (date, nom, durée,
- * ressenti). Toucher une ligne ouvre la même carte que dans l'onglet Séances.
+ * ressenti). Toucher une ligne ouvre la même carte que dans l'onglet Séances. S5 : une séance dont le bloc a été
+ * supprimé est listée aussi (« bloc retiré du planning »), et toute séance peut être supprimée avec ses séries.
  */
 export default function HistoryScreen() {
   const c = useTheme();
   const { db, data, today, reload } = useAppData();
-  const [open, setOpen] = useState<Slot | null>(null);
+  const [open, setOpen] = useState<HistoryItem | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   /** « Modifier » depuis la carte : la carte se ferme, puis la correction s'ouvre (deux fenêtres à la suite). */
   const [edit, setEdit] = useState<Slot | null>(null);
   const items = data ? sessionHistory(data) : [];
@@ -32,7 +34,7 @@ export default function HistoryScreen() {
         keyOf={(s) => s.id}
         top={data && !items.length ? <Card><Muted>Aucune séance faite pour l’instant. Elles s’ajoutent ici à la fin de chaque séance.</Muted></Card> : null}
         renderItem={(s) => {
-          const meta = data ? doneLength(data, s) : '';
+          const meta = [data ? doneLength(data, s) : '', s.removed ? 'bloc retiré du planning' : ''].filter(Boolean).join(' · ');
           return (
             <Pressable
               accessibilityRole="button"
@@ -52,17 +54,53 @@ export default function HistoryScreen() {
         }}
       />
       {open && data ? (
-        <Sheet visible onClose={() => setOpen(null)} title="Séance">
+        <Sheet
+          visible
+          onClose={() => {
+            setOpen(null);
+            setConfirmDelete(false);
+          }}
+          title="Séance">
           <SessionCard
             data={data}
             slot={open}
             today={today}
-            onEdit={() => {
-              const s = open;
-              setOpen(null);
-              setTimeout(() => setEdit(s), 350);
-            }}
+            onEdit={
+              open.removed
+                ? undefined
+                : () => {
+                    const s = open;
+                    setOpen(null);
+                    setTimeout(() => setEdit(s), 350);
+                  }
+            }
           />
+          {open.removed ? <Muted>Son bloc a été retiré du planning, mais elle compte encore dans l’Analyse.</Muted> : null}
+          {confirmDelete ? (
+            <View style={styles.confirm}>
+              <Muted>Ses séries, sa durée et son ressenti sont effacés : elle ne compte plus dans l’Analyse.</Muted>
+              <Row>
+                <Button label="Annuler" variant="ghost" onPress={() => setConfirmDelete(false)} style={styles.flex} />
+                <Button
+                  label="Supprimer"
+                  accessibilityLabel={`Supprimer définitivement ${open.title}`}
+                  onPress={() => {
+                    const s = open;
+                    setOpen(null);
+                    setConfirmDelete(false);
+                    void (async () => {
+                      await deleteSessionRecords(db, s.id);
+                      if (!s.removed) await skipSlot(db, s);
+                      await reload();
+                    })();
+                  }}
+                  style={styles.flex}
+                />
+              </Row>
+            </View>
+          ) : (
+            <Button label="Supprimer la séance" accessibilityLabel={`Supprimer la séance ${open.title}`} variant="ghost" onPress={() => setConfirmDelete(true)} />
+          )}
         </Sheet>
       ) : null}
       {edit && data ? (
@@ -87,4 +125,6 @@ const styles = StyleSheet.create({
   name: { fontSize: 16, fontWeight: '600' },
   meta: { fontSize: 14 },
   chevron: { fontSize: 22 },
+  confirm: { gap: Spacing.two },
+  flex: { flex: 1 },
 });

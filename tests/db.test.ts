@@ -45,11 +45,12 @@ import {
   removePlan,
   saveProgramForSlot,
   saveWorkoutEdit,
+  deleteSessionRecords,
   setWorkoutNote,
   setWorkoutRpe,
   startWorkout,
 } from "../src/db/actions";
-import { INTERVAL_PRESETS, dayFlow, parseProgram, sessionsBetween, todoItems, weeklyVolume, exerciseProgress } from "../src/logic";
+import { INTERVAL_PRESETS, dayFlow, parseProgram, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -1380,6 +1381,24 @@ async function main() {
     assert.deepEqual(data.workouts.filter((w) => w.slotId === sid3).map((w) => [w.programId, w.durationSec]), [[pid, 1800]]);
     assert.equal(data.slots["2026-12-09"].find((x) => x.id === sid3)!.done, true);
     assert.equal(data.measures["2026-12-09"].find((m) => m.slotId === sid3)!.time, "12:00");
+    // S5 : supprimer aussi ce qui est noté — séries, durée, ressenti effacés, bloc décoché, rien d'autre touché.
+    const before = sessionsBetween(data, "2026-12-01", "2026-12-31").length;
+    const others = Object.values(data.measures).flat().filter((m) => m.slotId !== sid3).length;
+    await deleteSessionRecords(db as never, sid3);
+    data = await loadData(db as never);
+    assert.equal(sessionsBetween(data, "2026-12-01", "2026-12-31").length, before - 1);
+    assert.equal(Object.values(data.measures).flat().filter((m) => m.slotId === sid3).length, 0);
+    assert.equal(Object.values(data.measures).flat().length, others);
+    assert.equal(data.workouts.some((w) => w.slotId === sid3), false);
+    assert.equal(data.slots["2026-12-09"].find((x) => x.id === sid3)!.done, false);
+    // Puis retirer le bloc : plus aucune trace (ni Analyse, ni Historique).
+    await deleteSlot(db as never, sid3);
+    data = await loadData(db as never);
+    assert.equal(sessionHistory(data).some((x) => x.id === sid3), false);
+    // Garder les séries (bloc supprimé sans effacer) : la séance reste comptée et apparaît dans l'Historique.
+    await deleteSlot(db as never, sid);
+    data = await loadData(db as never);
+    assert.equal(sessionHistory(data).find((x) => x.id === sid)?.removed, true);
   });
 
   await t("lot 4 : import d'un programme (modèles, blocs Séance Sport datés), retrait sans toucher aux séances faites", async () => {

@@ -1,12 +1,17 @@
 import { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { BlockEditor, type BlockDraft, type EditorTarget, type EditScope } from '@/components/today/block-sheet';
 import type { RemoveMode } from '@/components/today/timeline';
+import { Button, Muted, Sheet } from '@/components/ui';
+import { Spacing } from '@/constants/theme';
 import {
   addMeasureType,
   addRule,
   addSlot,
+  deleteSessionRecords,
   duplicateSlot,
+  ensureOccurrences,
   endRuleAfter,
   makeSlotRepeat,
   skipSlot,
@@ -14,9 +19,11 @@ import {
   updateRule,
   updateSlotBlock,
 } from '@/db/actions';
+import { loadData } from '@/db/repo';
 import { useAppData } from '@/hooks/use-app-data';
 import { requestReminderPermission } from '@/notifications/reminders';
-import { addDays, ruleShape, type Data, type Slot } from '@/logic';
+import { useTheme } from '@/hooks/use-theme';
+import { addDays, recordsLabel, ruleShape, slotRecords, untimedSession, type Data, type Slot } from '@/logic';
 
 /**
  * Éditeur de bloc partagé (Aujourd'hui, onglet Séances) : état de la feuille, enregistrement (ponctuel ou
@@ -37,19 +44,37 @@ export function useBlockEditor() {
     await reload();
   };
 
-  const remove = (s: Slot, mode: RemoveMode) =>
+  const c = useTheme();
+  /** S5 : bloc Séance déjà noté à retirer — on demande s'il faut effacer aussi ses séries */
+  const [askRemove, setAskRemove] = useState<{ slot: Slot; mode: RemoveMode; label: string } | null>(null);
+  /** S5 : nouvelle séance à heure fixe un jour qui a déjà une séance sans heure — on propose de planifier celle-ci */
+  const [askPlan, setAskPlan] = useState<{ draft: BlockDraft; existing: Slot } | null>(null);
+
+  const doRemove = (s: Slot, mode: RemoveMode, records: boolean) =>
     run(async () => {
+      // Séries effacées d'abord (transaction à part : jamais une transaction dans une autre).
+      if (records) await deleteSessionRecords(db, s.id);
       if (mode === 'stop') await stopRepeating(db, s);
       else await skipSlot(db, s);
       setEditor(null);
     });
+
+  /** Retirer un bloc. Une séance déjà notée (séries, durée) demande d'abord quoi faire de ce qui est noté. */
+  const remove = (s: Slot, mode: RemoveMode) => {
+    const r = s.kind === 'seance' ? slotRecords(data, s.id) : { sets: 0, workout: false };
+    if (!r.sets && !r.workout) return doRemove(s, mode, false);
+    const open = !!editor;
+    setEditor(null);
+    // La feuille du bloc se ferme avant que la question s'ouvre (deux fenêtres à la suite).
+    setTimeout(() => setAskRemove({ slot: s, mode, label: recordsLabel(r) }), open ? 350 : 0);
+  };
 
   /**
    * Enregistre l'éditeur. Nouveau bloc : ponctuel ou répété à partir de sa date. Bloc existant : « cette
    * occurrence » ne change que lui (une date changée le détache de sa répétition) ; « toutes » change la
    * répétition à partir de ce jour (ou l'arrête après ce jour si « Aucune » est choisie).
    */
-  const saveBlock = (b: BlockDraft, scope: EditScope) =>
+  const saveBlock = (b: BlockDraft, scope: EditScope, force = false) =>
     run(async () => {
       // Un rappel demandé : l'autorisation d'envoyer des notifications est demandée si besoin (une seule fois).
       if (b.reminderMin != null && !b.untimed) await requestReminderPermission();
@@ -68,6 +93,12 @@ export function useBlockEditor() {
       const shape = ruleShape(b.repeat, b.days, b.date);
       const s = editingSlot;
       setEditor(null);
+      if (!s && !shape && !force && b.kind === 'seance' && !b.untimed) {
+        // Une séance sans heure est déjà prévue ce jour-là : proposer de la planifier plutôt qu'en ajouter une 2ᵉ.
+        await ensureOccurrences(db, data, b.date);
+        const existing = untimedSession(await loadData(db), b.date);
+        if (existing) return void setTimeout(() => setAskPlan({ draft: b, existing }), 350);
+      }
       if (!s) {
         if (!shape) await addSlot(db, { date: b.date, ...fields, note: b.note }, data);
         else await addRule(db, { ...fields, ...shape, from: b.date, work: b.work, note: b.note });
@@ -106,7 +137,68 @@ export function useBlockEditor() {
     });
   };
 
-  const sheet = app.data ? (
+  /** Planifier la séance sans heure déjà prévue à l'heure choisie, au lieu d'en ajouter une autre. */
+  const planExisting = (b: BlockDraft, existing: Slot) =>
+    run(async () => {
+      setAskPlan(null);
+      if (b.reminderMin != null) await requestReminderPermission();
+      await updateSlotBlock(db, existing.id, { untimed: false, start: b.start, end: b.end, reminderMin: b.reminderMin });
+    });
+
+  const guards = (
+    <>
+      {askRemove ? (
+        <Sheet visible onClose={() => setAskRemove(null)} title="Séance déjà notée">
+          <Muted>{`« ${askRemove.slot.title} » a ${askRemove.label}. Gardées, elles restent dans l’Analyse et l’Historique. Supprimées, la séance ne compte plus nulle part.`}</Muted>
+          <View style={styles.col}>
+            <Button
+              label="Supprimer aussi les séries"
+              onPress={() => {
+                const a = askRemove;
+                setAskRemove(null);
+                void doRemove(a.slot, a.mode, true);
+              }}
+            />
+            <Button
+              label="Garder les séries"
+              variant="ghost"
+              onPress={() => {
+                const a = askRemove;
+                setAskRemove(null);
+                void doRemove(a.slot, a.mode, false);
+              }}
+            />
+            <Button label="Annuler" variant="ghost" onPress={() => setAskRemove(null)} />
+          </View>
+        </Sheet>
+      ) : null}
+      {askPlan ? (
+        <Sheet visible onClose={() => setAskPlan(null)} title="Séance déjà prévue">
+          <Text style={[styles.text, { color: c.text }]}>
+            {`« ${askPlan.existing.title} » est déjà prévue ce jour-là, sans heure. La planifier à ${askPlan.draft.start} plutôt que d’ajouter une 2ᵉ séance ?`}
+          </Text>
+          <View style={styles.col}>
+            <Button
+              label={`Planifier « ${askPlan.existing.title} » à ${askPlan.draft.start}`}
+              onPress={() => void planExisting(askPlan.draft, askPlan.existing)}
+            />
+            <Button
+              label="Ajouter quand même"
+              variant="ghost"
+              onPress={() => {
+                const b = askPlan.draft;
+                setAskPlan(null);
+                void saveBlock(b, 'one', true);
+              }}
+            />
+            <Button label="Annuler" variant="ghost" onPress={() => setAskPlan(null)} />
+          </View>
+        </Sheet>
+      ) : null}
+    </>
+  );
+
+  const editorSheet = app.data ? (
     <BlockEditor
       target={editor}
       data={app.data}
@@ -122,5 +214,17 @@ export function useBlockEditor() {
     />
   ) : null;
 
+  const sheet = (
+    <>
+      {editorSheet}
+      {guards}
+    </>
+  );
+
   return { editor, setEditor, editingSlot, remove, sheet };
 }
+
+const styles = StyleSheet.create({
+  col: { gap: Spacing.two },
+  text: { fontSize: 16, lineHeight: 22 },
+});

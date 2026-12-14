@@ -22,6 +22,7 @@ import {
   formatLoad,
   formatPace,
   formatSeconds,
+  DOUBLE_TAP_MS,
   isFinished,
   LOAD_STEP,
   MAX_DISTANCE_KM,
@@ -109,6 +110,10 @@ export default function SessionScreen() {
     return () => void cancelTimerEnd();
   }, []);
 
+  /** S5 : heure de la dernière série validée, et question « valider encore ? » après un double toucher */
+  const lastValid = useRef(0);
+  const [askDouble, setAskDouble] = useState(false);
+
   const resting = !!rest && !isFinished(rest, now);
   const wasResting = useRef(false);
   useEffect(() => {
@@ -182,8 +187,12 @@ export default function SessionScreen() {
     if (at && nextEx) void scheduleTimerEnd(at, 'Repos terminé', `${nextEx.name} : série ${next!.set + 1} sur ${nextEx.sets}`);
   };
 
-  const validate = async () => {
+  const validate = async (confirmed = false) => {
     if (busy || done === null) return;
+    // Série validée juste après la précédente : sans doute un double toucher, on demande confirmation.
+    if (!confirmed && Date.now() - lastValid.current < DOUBLE_TAP_MS) return setAskDouble(true);
+    setAskDouble(false);
+    lastValid.current = Date.now();
     setBusy(true);
     setError('');
     try {
@@ -333,6 +342,16 @@ export default function SessionScreen() {
           </View>
         ) : ex.kind === 'intervalles' ? (
           <BigButton label="Lancer les intervalles" onPress={() => router.push({ pathname: '/intervalles', params: { slot: slot.id, ex: String(pos.ex) } })} />
+        ) : askDouble ? (
+          <View style={styles.ask}>
+            <Text style={[styles.hint, { color: c.text, textAlign: 'center' }]} accessibilityRole="alert">
+              Une série vient d’être validée. Valider aussi celle-ci ?
+            </Text>
+            <View style={styles.pair}>
+              <BigButton label="Annuler" accessibilityLabel="Ne pas valider la série" variant="ghost" onPress={() => setAskDouble(false)} style={styles.flex} />
+              <BigButton label="Valider" accessibilityLabel="Valider quand même la série" onPress={() => void validate(true)} disabled={busy} style={styles.flex} />
+            </View>
+          </View>
         ) : (
           <BigButton label="Valider la série" onPress={() => void validate()} disabled={busy} />
         )}
@@ -523,6 +542,7 @@ const styles = StyleSheet.create({
   type: { fontSize: 14, fontWeight: '600', marginTop: Spacing.one },
   bottom: { gap: Spacing.three },
   pair: { flexDirection: 'row', gap: 10 },
+  ask: { gap: 10 },
   next: { fontSize: 13, textAlign: 'center' },
   recap: { gap: 6, marginTop: Spacing.two },
   empty: { fontSize: 18, fontWeight: '600', textAlign: 'center' },
