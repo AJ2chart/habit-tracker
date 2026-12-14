@@ -439,20 +439,20 @@ async function visualPass(browser, data) {
     await page.keyboard.press('Escape');
     await gotoToday(page);
 
-    // Ancien rappel (1 h, avant le lot 3) : gardé et affiché dans l'éditeur.
+    // Ancien rappel (10 min, avant le lot 3) : gardé et affiché dans l'éditeur (RDV : il a une ligne Catégorie).
     where.current = `${data} · petit · dark · éditeur ancien rappel`;
-    await page.getByRole('button', { name: /^Créneau 3 ?, 08:00 à 08:45/ }).click();
+    await page.getByRole('button', { name: /^Créneau 5 ?, 10:00 à 10:45/ }).click();
     await fiche(page).waitFor({ timeout: 30_000 });
     await page.waitForTimeout(400);
-    if (!(await page.getByRole('button', { name: 'Rappel : 1 h avant', exact: true }).count())) report(where.current, 'ancien rappel perdu', 'ligne « Rappel : 1 h avant » absente');
+    if (!(await page.getByRole('button', { name: 'Rappel : 10 min avant', exact: true }).count())) report(where.current, 'ancien rappel perdu', 'ligne « Rappel : 10 min avant » absente');
     // Page de choix du rappel : l'ancien délai y est proposé et coché.
-    await page.getByRole('button', { name: 'Rappel : 1 h avant', exact: true }).click();
-    if ((await btn(page, 'Rappel : 1 h avant').getAttribute('aria-selected').catch(() => null)) !== 'true') report(where.current, 'ancien rappel perdu', '« 1 h avant » non coché dans le choix du rappel');
+    await page.getByRole('button', { name: 'Rappel : 10 min avant', exact: true }).click();
+    if ((await btn(page, 'Rappel : 10 min avant').getAttribute('aria-selected').catch(() => null)) !== 'true') report(where.current, 'ancien rappel perdu', '« 10 min avant » non coché dans le choix du rappel');
     await check(page, `${where.current} · choix du rappel`);
     await btn(page, 'Retour').click();
     await page.waitForTimeout(300);
     // Catégorie : la catégorie archivée n'est plus proposée.
-    await page.getByRole('button', { name: /^Catégorie : / }).filter({ visible: true }).first().click();
+    await page.getByRole('button', { name: /^Catégorie : / }).filter({ visible: true }).last().click();
     await btn(page, 'Catégorie : Aucune').waitFor({ timeout: 10_000 });
     if (await page.getByRole('button', { name: /^Catégorie : Catégorie / }).count()) report(where.current, 'catégorie archivée proposée', 'une catégorie archivée est proposée');
     await check(page, `${where.current} · choix de la catégorie`);
