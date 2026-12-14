@@ -2381,3 +2381,29 @@ t("S5 : garde-fous séances (séance au bloc retiré dans l'Historique, ce qui e
 });
 
 console.log(`${passed} groupes au total (avec lot F3)`);
+
+t("lot 14 : état des lignes de l'accueil de Réglages", () => {
+  assert.equal(L.reminderStatus(true, "06:30"), "06:30");
+  assert.equal(L.reminderStatus(false, "06:30"), "Désactivé");
+  assert.equal(L.firstNameStatus("Camille"), "Camille");
+  assert.equal(L.firstNameStatus("   "), "Aucun");
+  const now = new Date("2026-12-14T10:00:00");
+  assert.equal(L.backupStatus(null, now), "Jamais");
+  assert.equal(L.backupStatus("pas une date", now), "Jamais");
+  assert.equal(L.backupStatus("2026-12-12T18:00:00", now), "12 déc.");
+  assert.match(L.backupStatus("2025-03-02T18:00:00", now), /^2 mars 2025$/);
+  // Bug vu au lot 14 : une sauvegarde « dans le futur » (horloge qui a reculé) affichait « il y a -18 jour ».
+  assert.equal(L.daysSinceBackup("2026-12-30T10:00:00", now.getTime()), 0);
+  assert.equal(L.daysSinceBackup("2026-12-12T09:00:00", now.getTime()), 2);
+  assert.equal(L.daysSinceBackup(null, now.getTime()), null);
+  assert.equal(L.daysSinceBackup("pas une date", now.getTime()), null);
+  const base = { title: "x", end: "09:00", habitId: null, days: [] as number[], from: "2026-11-01", type: "daily" as const };
+  const rules = [
+    { ...base, id: "b", start: "08:00" },
+    { ...base, id: "a", start: "07:00", until: "2026-12-14" },
+    { ...base, id: "fini", start: "06:00", until: "2026-12-13" },
+  ];
+  assert.deepEqual(L.activeRules(rules, "2026-12-14").map((r) => r.id), ["a", "b"]);
+  assert.deepEqual(rules.map((r) => r.id), ["b", "a", "fini"]); // jamais trié sur place
+});
+console.log(`${passed} groupes au total (avec lot 14)`);

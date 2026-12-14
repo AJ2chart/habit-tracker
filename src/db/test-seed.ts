@@ -240,6 +240,8 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   await saveSettings(db, {
     // Prénom fictif et long : le bonjour d'Aujourd'hui doit tenir à l'écran.
     first_name: 'Maximilien-Alexandre',
+    // Dernière sauvegarde : sa date s'affiche sur la ligne « Sauvegarde » de Réglages (base vide : « Jamais »).
+    last_backup: `${addDays(today, -2)}T18:00:00`,
     morning_enabled: '1',
     morning_time: '08:00',
     morning_sticky: '1',

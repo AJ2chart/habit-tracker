@@ -10,7 +10,7 @@ mkdirSync(OUT, { recursive: true });
 
 const VIEWPORTS = { petit: { width: 360, height: 740 }, telephone: { width: 393, height: 851 }, tablette: { width: 820, height: 1180 } };
 const SCHEMES = ['light', 'dark'];
-const ROUTES = { aujourdhui: '/', semaine: '/semaine', objectifs: '/objectifs', seances: '/seances', modeles: '/modeles', programmes: '/programmes', historique: '/historique', analyse: '/analyse', journal: '/journal', reglages: '/reglages', seance: '/seance', meditation: '/meditation', modele: '/modele', importer: '/import-programme', intervalles: '/intervalles' };
+const ROUTES = { aujourdhui: '/', semaine: '/semaine', objectifs: '/objectifs', seances: '/seances', modeles: '/modeles', programmes: '/programmes', historique: '/historique', analyse: '/analyse', journal: '/journal', reglages: '/reglages', reglagesPrenom: '/reglages/prenom', reglagesMatin: '/reglages/matin', reglagesSoir: '/reglages/soir', reglagesCategories: '/reglages/categories', reglagesRepetitions: '/reglages/repetitions', reglagesSauvegarde: '/reglages/sauvegarde', seance: '/seance', meditation: '/meditation', modele: '/modele', importer: '/import-programme', intervalles: '/intervalles' };
 const MORNING = '2026-11-25T08:00:00';
 const EVENING = '2026-11-25T19:30:00';
 const NIGHT = '2026-11-25T21:30:00';
@@ -448,7 +448,7 @@ async function visualPass(browser, data) {
 
     // Réglages : catégories (renommer, couleur), la catégorie archivée n'y est plus.
     where.current = `${data} · petit · dark · Réglages catégories`;
-    await page.goto(`${BASE}/reglages`);
+    await page.goto(`${BASE}/reglages/categories`);
     await page.getByRole('button', { name: 'Modifier la catégorie Travail' }).waitFor({ timeout: 60_000 });
     if (await page.getByRole('button', { name: /^Modifier la catégorie Catégorie / }).count()) report(where.current, 'catégorie archivée', 'la catégorie archivée est listée dans Réglages');
     await page.getByRole('button', { name: 'Modifier la catégorie Travail' }).click();
@@ -601,15 +601,24 @@ async function timedPass(browser, slow) {
   where.current = `interactions ${tag} · Réglages du matin`;
   // Réglages : derrière l'icône en haut d'Aujourd'hui, avec un bouton retour.
   await page.getByRole('button', { name: 'Réglages' }).first().click();
-  await page.getByLabel('Prénom', { exact: true }).waitFor({ timeout: 30_000 });
+  // Lot 14 : l'accueil est une liste ; le prénom et le matin ont chacun leur sous-écran.
+  await page.getByRole('button', { name: /^Matin : / }).filter({ visible: true }).waitFor({ timeout: 30_000 });
+  await page.getByRole('button', { name: /^Matin : / }).filter({ visible: true }).click();
+  await page.getByText('Rappel du matin', { exact: true }).filter({ visible: true }).waitFor({ timeout: 30_000 });
   await page.waitForTimeout(500);
   if (await page.getByLabel('Nouvelle question du matin').count()) report(where.current, 'questions restées', 'les questions du matin sont encore réglables (retirées au lot 8)');
+  await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
+  await page.getByRole('button', { name: /^Prénom : / }).filter({ visible: true }).click();
+  await page.getByLabel('Prénom', { exact: true }).filter({ visible: true }).waitFor({ timeout: 30_000 });
   // Le rappel ne s'active pas sur le web (pas de notifications) : l'étape « Nuit et énergie » est vérifiée sur la pastille
   // du check-in (données de test, ancienne étape « Énergie du matin » comprise) et par tests/logic.test.ts.
   await check(page, where.current);
   // Prénom : sans prénom, « Bonjour. » ; tapé dans Réglages puis retour aussitôt, il apparaît dans le bonjour.
-  await page.getByLabel('Prénom', { exact: true }).fill('  Camille  ');
-  await page.getByRole('button', { name: 'Retour' }).first().click();
+  await page.getByLabel('Prénom', { exact: true }).filter({ visible: true }).fill('  Camille  ');
+  await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
+  // De retour sur l'accueil de Réglages : le prénom s'affiche à droite de sa ligne.
+  await page.getByRole('button', { name: 'Prénom : Camille', exact: true }).filter({ visible: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'prénom absent', '« Camille » absent de la ligne Prénom de Réglages après l’avoir tapé'));
+  await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
   await page.waitForTimeout(1000);
   if (!(await page.getByText('Bonjour Camille.', { exact: true }).count())) report(where.current, 'prénom absent', '« Bonjour Camille. » absent après avoir tapé le prénom dans Réglages');
 
@@ -1665,7 +1674,7 @@ async function voltPass(browser) {
 
   // Minuteur retiré dans Réglages : l'étape n'a plus de minuteur, l'écran le dit.
   where.current = 'Volt · étape sans minuteur';
-  await page.goto(`${BASE}/reglages`);
+  await page.goto(`${BASE}/reglages/matin`);
   const none = page.getByRole('button', { name: /^Minuteur de Méditation du matin.*: aucun$/ });
   await none.waitFor({ timeout: 60_000 });
   const ten = page.getByRole('button', { name: /^Minuteur de Méditation du matin.*: 10 min$/ });
@@ -2433,6 +2442,99 @@ async function gardesPass(browser) {
   await context.close();
 }
 
+// ——— Lot 14 : Réglages rangés (accueil en liste, un sous-écran par réglage) ———
+/** Vrai si la page ou un de ses panneaux défile en hauteur (contenu plus haut que l'écran). */
+const scrollsVertically = (page) =>
+  page.evaluate(() =>
+    [document.scrollingElement, ...document.querySelectorAll('*')].some((e) => {
+      if (!e || e.scrollHeight <= e.clientHeight + 1) return false;
+      if (e === document.scrollingElement) return true;
+      const st = getComputedStyle(e);
+      return (st.overflowY === 'auto' || st.overflowY === 'scroll') && e.getBoundingClientRect().height > 0 && e.checkVisibility();
+    }),
+  );
+
+async function reglagesPass(browser) {
+  for (const data of ['extreme', 'empty']) {
+    const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+    const page = await context.newPage();
+    const where = { current: `Réglages · ${data} · chargement` };
+    watchConsole(page, where);
+    await page.clock.setFixedTime(new Date(MORNING));
+    await page.goto(`${BASE}/?seed=${data}`);
+    await waitReady(page);
+    const row = (re) => page.getByRole('button', { name: re }).filter({ visible: true });
+    const home = async () => {
+      await row(/^Matin : /).waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(400);
+    };
+    await page.goto(`${BASE}/reglages`);
+    await home();
+
+    // L'accueil tient sur un écran sans défiler, au petit écran comme au téléphone ; plus de carte « Compte ».
+    for (const [vp, size] of [['petit', VIEWPORTS.petit], ['telephone', VIEWPORTS.telephone]]) {
+      where.current = `Réglages · ${data} · ${vp} · accueil`;
+      await page.setViewportSize(size);
+      await page.waitForTimeout(300);
+      if (await scrollsVertically(page)) report(where.current, 'accueil qui défile', 'l’accueil de Réglages ne tient pas sur un écran');
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/reglages-${data}-${vp}.png` });
+    }
+    await page.setViewportSize(VIEWPORTS.petit);
+    for (const t of ['MA JOURNÉE', 'MES DONNÉES', 'À PROPOS', 'Confidentialité', 'Version', 'Dernière mise à jour'])
+      if (!(await page.getByText(t, { exact: true }).filter({ visible: true }).count())) report(`Réglages · ${data}`, 'texte absent', `« ${t} » absent de l’accueil de Réglages`);
+    if (await page.getByText(/Compte|synchronisation chiffrée/).filter({ visible: true }).count()) report(`Réglages · ${data}`, 'carte en trop', 'la carte « Compte (bientôt) » est encore là');
+    // Confidentialité : une ligne d'information, sans sous-écran.
+    if (await row(/^Confidentialité/).count()) report(`Réglages · ${data}`, 'ligne en trop', 'Confidentialité ouvre un sous-écran (simple ligne d’information attendue)');
+
+    // État à droite des lignes : données de test (prénom long, sauvegarde datée) ou base vide (Aucun, Jamais, 0).
+    const states = data === 'extreme'
+      ? ['Prénom : Maximilien-Alexandre', 'Matin : 08:00', 'Sauvegarde : 23 nov.']
+      : ['Prénom : Aucun', 'Matin : Désactivé', 'Soir : Désactivé', 'Sauvegarde : Jamais', 'Tâches répétées : 0'];
+    for (const st of states) if (!(await row(new RegExp(`^${st.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)).count())) report(`Réglages · ${data}`, 'état absent', `ligne « ${st} » absente de l’accueil de Réglages`);
+
+    // Chaque ligne ouvre son sous-écran (repère propre à ce sous-écran), puis « Retour » revient à l'accueil.
+    const subs = [
+      [/^Prénom : /, 'Prénom', () => page.getByLabel('Prénom', { exact: true })],
+      [/^Matin : /, 'Matin', () => page.getByText('Rappel du matin', { exact: true })],
+      [/^Soir : /, 'Soir', () => page.getByText('Rappel du soir', { exact: true })],
+      [/^Catégories$/, 'Catégories', () => (data === 'extreme' ? page.getByRole('button', { name: 'Modifier la catégorie Travail' }) : page.getByRole('button', { name: 'Nouvelle catégorie' }))],
+      [/^Tâches répétées : /, 'Tâches répétées', () => (data === 'extreme' ? page.getByRole('button', { name: /^Arrêter la répétition de / }) : page.getByText(/^Aucune tâche répétée en cours/))],
+      [/^Sauvegarde : /, 'Sauvegarde', () => page.getByRole('button', { name: 'Exporter', exact: true })],
+    ];
+    for (const [re, name, mark] of subs) {
+      where.current = `Réglages · ${data} · ${name}`;
+      await row(re).click();
+      const found = await mark().filter({ visible: true }).first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
+      if (!found) report(where.current, 'sous-écran', `la ligne « ${name} » n’ouvre pas son sous-écran`);
+      await page.waitForTimeout(300);
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/reglages-${data}-${name}.png`, fullPage: true });
+      // Tâches répétées : le nombre de la ligne est celui des répétitions listées.
+      if (name === 'Tâches répétées' && data === 'extreme') {
+        const n = await page.getByRole('button', { name: /^Arrêter la répétition de / }).filter({ visible: true }).count();
+        await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
+        await home();
+        if (!(await row(new RegExp(`^Tâches répétées : ${n}$`)).count())) report(where.current, 'nombre faux', `la ligne « Tâches répétées » n’indique pas ${n}`);
+        continue;
+      }
+      await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
+      await home();
+    }
+
+    // Prénom : le champ, en bas du petit écran ou non, reste au-dessus du clavier (Screen) ; vidé, la ligne dit « Aucun ».
+    if (data === 'extreme') {
+      where.current = 'Réglages · prénom vidé';
+      await row(/^Prénom : /).click();
+      await page.getByLabel('Prénom', { exact: true }).filter({ visible: true }).fill('');
+      await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
+      await home();
+      if (!(await row(/^Prénom : Aucun$/).count())) report(where.current, 'état absent', 'prénom vidé : la ligne ne dit pas « Aucun »');
+    }
+    await context.close();
+  }
+}
+
 const browser = await chromium.launch();
 try {
   // ONLY=extreme,timed… : seulement ces parties (pour corriger vite) ; sans ONLY, tout le contrôle (Contrôle béton).
@@ -2448,6 +2550,7 @@ try {
   if (run('session')) await sessionPass(browser);
   if (run('seances')) await seancesPass(browser);
   if (run('gardes')) await gardesPass(browser);
+  if (run('reglages')) await reglagesPass(browser);
   if (run('timed')) await timedPass(browser, false);
   if (run('slow')) await timedPass(browser, true);
 } catch (e) {

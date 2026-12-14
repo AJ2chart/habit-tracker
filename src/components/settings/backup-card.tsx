@@ -9,7 +9,7 @@ import { Spacing } from '@/constants/theme';
 import { dumpDatabase, restoreDatabase, summarize, type Dump } from '@/db/backup';
 import { useTheme } from '@/hooks/use-theme';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { plural } from '@/logic';
+import { daysSinceBackup, plural } from '@/logic';
 
 type Mode = 'idle' | 'export' | 'import' | 'confirm';
 const fileName = () => `habit-tracker-${new Date().toISOString().slice(0, 10)}.json`;
@@ -58,7 +58,7 @@ export function BackupCard({ db, lastBackup, onDone }: { db: SQLiteDatabase; las
 
   // Heure lue une fois à l'ouverture de l'écran (pas pendant chaque rendu).
   const [now] = useState(() => Date.now());
-  const daysSince = lastBackup ? Math.floor((now - Date.parse(lastBackup)) / 864e5) : null;
+  const daysSince = daysSinceBackup(lastBackup, now);
 
   const doExport = async () => {
     setError(null);

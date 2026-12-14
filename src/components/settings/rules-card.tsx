@@ -10,7 +10,12 @@ import { ruleLabel, type RecurringRule } from '@/logic';
 export function RulesCard({ rules, onStop }: { rules: RecurringRule[]; onStop: (id: string) => void }) {
   const c = useTheme();
   const [confirm, setConfirm] = useState<string | null>(null);
-  if (!rules.length) return null;
+  if (!rules.length)
+    return (
+      <Card title="Tâches répétées">
+        <Muted>Aucune tâche répétée en cours. Une répétition se crée dans la fiche d’un bloc.</Muted>
+      </Card>
+    );
   return (
     <Card title={`Tâches répétées · ${rules.length}`}>
       {rules.map((r, i) => (
