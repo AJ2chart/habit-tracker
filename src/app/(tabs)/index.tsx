@@ -238,15 +238,8 @@ export default function TodayScreen() {
 
   const checkInBody = () => {
     if (checkInEditing) return morningEntryCard(true, () => setCheckInEditing(false));
-    if (!checkInDone && (stepLeft?.key === 'sleep' || !checkInSteps.length)) return morningEntryCard(false);
-    if (!checkInDone && stepLeft?.key === 'plan')
-      return (
-        // Lot 16b : dernière étape du check-in, à la place du ✓ du planning.
-        <View style={styles.stepRow}>
-          <Text style={[styles.stepTitle, styles.flex, { color: c.text }]}>Ta journée te va ?</Text>
-          <Button label="Valider" accessibilityLabel="Valider le planning" style={styles.smallGo} onPress={() => run(() => setPlanValidated(db, day, true))} />
-        </View>
-      );
+    const sleepLeft = checkInSteps.length ? checkInSteps.some((i) => i.key === 'sleep' && !i.done) : !checkInDone;
+    if (sleepLeft) return morningEntryCard(false);
     return (
       <View style={styles.facts}>
         <Fact label="Nuit" value={sleep ? `${sleep.bed} → ${sleep.wake} · ${sleepText}` : 'À noter'} />
@@ -261,6 +254,13 @@ export default function TodayScreen() {
             </>
           ) : null}
         </View>
+        {stepLeft?.key === 'plan' ? (
+          // Lot 16b : dernière étape du check-in, à la place du ✓ du planning.
+          <View style={styles.stepRow}>
+            <Text style={[styles.stepTitle, styles.flex, { color: c.text }]}>Ta journée te va ?</Text>
+            <Button label="Valider" accessibilityLabel="Valider le planning" style={styles.smallGo} onPress={() => run(() => setPlanValidated(db, day, true))} />
+          </View>
+        ) : null}
       </View>
     );
   };

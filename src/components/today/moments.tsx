@@ -183,7 +183,7 @@ function MomentSection({
     body = rows.map((row, r) => [
       <View key={`r${r}`} style={styles.row}>
         {row.map((x) => (
-          <Tile key={x.key} x={x} on={x.key === current?.key || x.key === opened?.key} missed={isMissed(x, day, today, now)} onPress={() => a.onTap(x)} onLongPress={x.kind === 'slot' ? () => setMenu(x.key) : undefined} />
+          <Tile key={x.key} x={x} opened={x.key === opened?.key} on={x.key === current?.key || x.key === opened?.key} missed={isMissed(x, day, today, now)} onPress={() => a.onTap(x)} onLongPress={x.kind === 'slot' ? () => setMenu(x.key) : undefined} />
         ))}
       </View>,
       Math.floor(idx / 4) === r ? strip : null,
@@ -223,7 +223,7 @@ function GoButton({ label, title, onPress }: { label: string; title: string; onP
 }
 
 /** Rond d'une activité : icône, nom, heure ; jaune à sa place quand elle est en cours. */
-function Tile({ x, on, missed, onPress, onLongPress }: { x: Activity; on: boolean; missed: boolean; onPress: () => void; onLongPress?: () => void }) {
+function Tile({ x, on, opened, missed, onPress, onLongPress }: { x: Activity; on: boolean; opened: boolean; missed: boolean; onPress: () => void; onLongPress?: () => void }) {
   const c = useTheme();
   const state = x.done ? ', fait' : missed ? ', non fait' : on ? ', en cours' : '';
   return (
@@ -231,7 +231,11 @@ function Tile({ x, on, missed, onPress, onLongPress }: { x: Activity; on: boolea
       onPress={onPress}
       onLongPress={onLongPress}
       accessibilityRole="button"
-      accessibilityLabel={`${x.title}${x.time ? `, ${x.time}` : ''}${state}`}
+      // Même libellé qu'une ligne de l'ancienne frise pour un bloc : « Titre, 18:00 à 18:45. Ouvrir ».
+      accessibilityLabel={x.kind === 'slot' ? `${x.title}, ${x.time} à ${x.end}${state}. Ouvrir` : `${x.title}${x.time ? `, ${x.time}` : ''}${state}`}
+      // Check-in et journal se déplient sous leur rond.
+      aria-expanded={x.kind === 'checkin' || x.kind === 'journal' ? opened : undefined}
+      accessibilityState={x.kind === 'checkin' || x.kind === 'journal' ? { expanded: opened } : undefined}
       accessibilityHint={onLongPress ? 'Appui long : fait, planifier, retirer' : undefined}
       style={({ pressed }) => [styles.tile, pressed && { opacity: 0.6 }]}>
       <Ring icon={x.icon} on={on} done={x.done} missed={missed} />
@@ -295,9 +299,19 @@ export function Glyph({ icon, color }: { icon: ActivityIcon; color: string }) {
           <View style={[g.legs, b]} />
         </View>
       );
-    case 'timer':
+    case 'stretching': // silhouette penchée
       return (
         <View style={g.box}>
+          <View style={[g.head, b, { position: 'absolute', top: 1, right: 4 }]} />
+          <View style={[g.limb, f, { width: 12, top: 9, left: 3, transform: [{ rotate: '-35deg' }] }]} />
+          <View style={[g.limb, f, { width: 9, top: 14, left: 9, transform: [{ rotate: '55deg' }] }]} />
+          <View style={[g.limb, f, { width: 7, top: 15, left: 1, transform: [{ rotate: '-60deg' }] }]} />
+        </View>
+      );
+    case 'fractionne': // chronomètre
+      return (
+        <View style={g.box}>
+          <View style={[g.nub, f]} />
           <View style={[g.clock, b]} />
           <View style={[g.hand, f]} />
         </View>
@@ -325,14 +339,14 @@ export function Glyph({ icon, color }: { icon: ActivityIcon; color: string }) {
           </View>
         </View>
       );
-    case 'lecture':
+    case 'livre':
       return (
         <View style={[g.box, g.book]}>
           <View style={[g.page, b]} />
           <View style={[g.page, b]} />
         </View>
       );
-    case 'ecran':
+    case 'ordinateur':
       return (
         <View style={g.box}>
           <View style={[g.screen, b]} />
@@ -432,8 +446,10 @@ const g = StyleSheet.create({
   moon: { width: 15, height: 15, borderRadius: 8, borderLeftWidth: 2, borderBottomWidth: 2, borderTopColor: 'transparent', borderRightColor: 'transparent', borderTopWidth: 0, borderRightWidth: 0, transform: [{ rotate: '20deg' }] },
   head: { width: 5, height: 5, borderRadius: 3, marginBottom: 2 },
   legs: { width: 14, height: 6, borderTopLeftRadius: 7, borderTopRightRadius: 7, borderBottomWidth: 0 },
-  clock: { width: 15, height: 15, borderRadius: 8 },
-  hand: { position: 'absolute', width: 1.5, height: 5, top: 5, left: 9.25 },
+  clock: { width: 14, height: 14, borderRadius: 7, marginTop: 3 },
+  hand: { position: 'absolute', width: 1.5, height: 5, top: 7, left: 9.25 },
+  nub: { position: 'absolute', top: 0, width: 5, height: 2, borderRadius: 1 },
+  limb: { position: 'absolute', height: 1.5, borderRadius: 1 },
   dumbbell: { flexDirection: 'row' },
   plate: { width: 3, height: 10, borderRadius: 1 },
   bar: { width: 10, height: 1.5 },

@@ -2524,16 +2524,24 @@ t("lot 16a : Aujourd'hui en trois temps (bornes, jour sans travail, bloc à chev
   assert.ok(!next.flat().some((m) => m.items.some((a) => a.kind === "checkin" || a.kind === "journal")));
   // Une seule activité faite : son nom dans le repli.
   assert.equal(L.foldSummary({ key: "journee", label: "Journée", state: "past", range: "", items: [{ ...journee.items[0], done: true }] }), "Travail");
-  // Icônes déduites du type et de la catégorie.
-  const cats = { rules: [rule], categories: [{ id: "c", name: "TSSR", color: "#fff", position: 0 }] };
-  assert.equal(L.slotIcon(cats, slot("x", "07:00", "08:00", { kind: "seance" })), "seance");
-  assert.equal(L.slotIcon(cats, slot("x", "08:00", "18:00", { ruleId: "w" })), "travail");
-  assert.equal(L.slotIcon(cats, slot("Lire 20 pages", "18:00", "18:30")), "lecture");
-  assert.equal(L.slotIcon(cats, slot("Cours", "18:30", "19:30", { categoryId: "c" })), "ecran");
-  assert.equal(L.slotIcon(cats, slot("Méditation", "06:15", "06:30")), "meditation");
+  // Icônes : table dans l'ordre (séance, pratique, travail, catégorie puis titre, type).
+  const cats = { rules: [rule], habits: [{ id: "hm", name: "Méditation", perWeek: 7 }], categories: [{ id: "c", name: "TSSR", color: "#fff", position: 0 }, { id: "t", name: "Travail", color: "#fff", position: 1 }, { id: "l", name: "Lecture", color: "#fff", position: 2 }] };
+  assert.equal(L.slotIcon(cats, slot("Pull A", "07:00", "08:00", { kind: "seance", categoryId: "t" })), "seance");
+  assert.equal(L.slotIcon(cats, slot("Calme", "06:15", "06:30", { habitId: "hm" })), "meditation"); // habitude liée
+  assert.equal(L.slotIcon(cats, slot("Étirements du soir", "21:00", "21:15")), "stretching");
+  assert.equal(L.slotIcon(cats, slot("HIIT", "18:00", "18:20", { ruleId: "w" })), "fractionne"); // pratique avant travail
+  assert.equal(L.slotIcon(cats, slot("Réunion", "08:00", "18:00", { ruleId: "w", categoryId: "c" })), "travail"); // travail avant catégorie
+  assert.equal(L.slotIcon(cats, slot("Cours", "18:30", "19:30", { categoryId: "c" })), "ordinateur");
+  assert.equal(L.slotIcon(cats, slot("Roman", "18:00", "18:30", { categoryId: "l" })), "livre");
+  assert.equal(L.slotIcon(cats, slot("Lire 20 pages", "18:00", "18:30")), "livre"); // titre sans catégorie
+  assert.equal(L.slotIcon(cats, slot("Dossier", "10:00", "11:00", { categoryId: "t" })), "travail");
   assert.equal(L.slotIcon(cats, slot("Dentiste", "14:00", "14:30", { kind: "rdv" })), "rdv");
-  assert.equal(L.routineIcon({ key: "h", label: "Stretching", done: false, preset: "p" }), "timer");
-  assert.equal(L.routineIcon({ key: "h", label: "Méditation", done: false, durationMin: 10 }), "meditation");
+  assert.equal(L.slotIcon(cats, slot("Courses", "14:00", "14:30")), "tache");
+  assert.equal(L.routineIcon({ key: "h", label: "Stretching", done: false, preset: "stretching" }), "stretching");
+  assert.equal(L.routineIcon({ key: "h", label: "Bouger", done: false, preset: "hiit-30-30" }), "fractionne");
+  assert.equal(L.routineIcon({ key: "h", label: "Respirer", done: false, durationMin: 10 }), "meditation");
+  assert.equal(L.routineIcon({ key: "h", label: "Eau", done: false }), "tache");
+  assert.deepEqual([matin.items[0].icon, late[2].items.find((a) => a.kind === "journal")?.icon], ["checkin", "journal"]);
   // Temps restant et avancement d'un bloc en cours.
   assert.equal(L.remainingLabel("08:15", "18:00", "10:42"), "reste 7 h 18");
   assert.equal(L.remainingLabel("08:15", "18:00", "17:35"), "reste 25 min");

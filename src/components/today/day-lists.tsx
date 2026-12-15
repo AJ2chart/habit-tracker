@@ -288,7 +288,7 @@ const styles = StyleSheet.create({
   link: { fontSize: 13 },
   hint: { fontSize: 12, paddingVertical: 4 },
   habits: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, rowGap: 2 },
-  habit: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36, maxWidth: '100%' },
+  habit: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, maxWidth: '100%' },
   hring: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   hmark: { fontSize: 10, fontWeight: '700', lineHeight: 12 },
   habitName: { fontSize: 14, flexShrink: 1 },

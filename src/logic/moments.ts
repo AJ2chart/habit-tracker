@@ -8,8 +8,19 @@ import { EVENING_TIME } from "./blocks";
 export type MomentKey = "matin" | "journee" | "soir";
 export const MOMENT_LABELS: Record<MomentKey, string> = { matin: "Matin", journee: "Journée", soir: "Soir" };
 
-/** Icône d'une activité, déduite de son type et de sa catégorie (dessin dans `moments.tsx`). */
-export type ActivityIcon = "checkin" | "journal" | "meditation" | "timer" | "seance" | "travail" | "rdv" | "lecture" | "ecran" | "tache";
+/** Icône d'une activité, déduite de son type et de sa catégorie (dessin dans `components/today/moments.tsx`). */
+export type ActivityIcon =
+  | "checkin"
+  | "journal"
+  | "seance"
+  | "meditation"
+  | "stretching"
+  | "fractionne"
+  | "travail"
+  | "ordinateur"
+  | "livre"
+  | "tache"
+  | "rdv";
 
 /** Une activité d'un temps : check-in, étape de la routine du matin, bloc à heure fixe ou journal du soir. */
 export type Activity =
@@ -61,22 +72,58 @@ export function workBounds(data: Pick<Data, "rules" | "slots">, day: DayKey): { 
 export const momentOf = (time: string, bounds: { start: string; end: string }): MomentKey =>
   time < bounds.start ? "matin" : time >= bounds.end ? "soir" : "journee";
 
-/** Icône déduite d'un bloc : séance, travail, lecture, écran (TSSR), RDV, sinon tâche. */
-export function slotIcon(data: Pick<Data, "rules" | "categories">, s: Slot): ActivityIcon {
-  const cat = norm(data.categories.find((c) => c.id === s.categoryId)?.name ?? "");
-  const title = norm(s.title);
-  if (s.kind === "seance" || cat.includes("sport")) return "seance";
-  if (isWorkSlot(data, s) || cat.includes("travail")) return "travail";
-  if (/\b(lire|lecture|livre)\b/.test(title) || cat.includes("lecture")) return "lecture";
-  if (cat.includes("tssr") || /\btssr\b/.test(title)) return "ecran";
-  if (/\bmeditation\b/.test(title)) return "meditation";
-  if (/\b(stretching|etirements?)\b/.test(title)) return "timer";
-  if (s.kind === "rdv") return "rdv";
-  return "tache";
+// ——— Table des icônes (lot 16c) : un seul endroit, l'ordre compte ———
+// 1. check-in → soleil ; journal → lune (fixés dans `dayMoments`)
+// 2. bloc Séance → haltère
+// 3. méditation, stretching, fractionné (habitude liée, tuile Séances ou nom) → leur icône
+// 4. bloc « lié au travail » → mallette
+// 5. catégorie, puis mots du titre (TSSR → ordinateur, lecture → livre…)
+// 6. type : Tâche → coche, RDV → calendrier
+
+/** Pratiques des tuiles Séances, reconnues dans un nom (accents et majuscules ignorés). */
+const PRACTICES: [RegExp, ActivityIcon][] = [
+  [/\bmeditation\b/, "meditation"],
+  [/\b(stretching|etirements?|souplesse)\b/, "stretching"],
+  [/\b(fractionne|hiit|intervalles?)\b/, "fractionne"],
+];
+
+/** Mots d'une catégorie ou d'un titre → icône. */
+export const CATEGORY_ICONS: [RegExp, ActivityIcon][] = [
+  [/\b(travail|boulot|bureau)\b/, "travail"],
+  [/\b(tssr|informatique|ordinateur|code|coding|dev)\b/, "ordinateur"],
+  [/\b(lecture|lire|livres?)\b/, "livre"],
+  [/\b(sport|muscu|musculation|course|velo)\b/, "seance"],
+];
+
+const match = (table: [RegExp, ActivityIcon][], ...texts: string[]) => {
+  for (const t of texts) {
+    const n = norm(t);
+    const hit = table.find(([re]) => re.test(n));
+    if (hit) return hit[1];
+  }
+  return null;
+};
+
+/** Icône déduite d'un bloc, selon la table ci-dessus. */
+export function slotIcon(data: Pick<Data, "rules" | "categories"> & Partial<Pick<Data, "habits">>, s: Slot): ActivityIcon {
+  if (s.kind === "seance") return "seance";
+  const habit = s.habitId ? data.habits?.find((h) => h.id === s.habitId)?.name : undefined;
+  const practice = match(PRACTICES, habit ?? "", s.title);
+  if (practice) return practice;
+  if (isWorkSlot(data, s)) return "travail";
+  const cat = data.categories.find((c) => c.id === s.categoryId)?.name ?? "";
+  const word = match(CATEGORY_ICONS, cat, s.title);
+  if (word) return word;
+  return s.kind === "rdv" ? "rdv" : "tache";
 }
 
-/** Icône d'une étape de la routine : séquence (stretching, fractionné) → minuteur, durée → méditation. */
-export const routineIcon = (item: MorningItem): ActivityIcon => (item.preset ? "timer" : item.durationMin ? "meditation" : "tache");
+/** Icône d'une étape de la routine du matin : sa pratique (nom, séquence), sinon méditation pour un minuteur simple. */
+export function routineIcon(item: MorningItem): ActivityIcon {
+  const practice = match(PRACTICES, item.label, item.preset ?? "");
+  if (practice) return practice;
+  if (item.preset) return "fractionne";
+  return item.durationMin ? "meditation" : "tache";
+}
 
 /** Bloc manqué : pas fait alors que son heure de fin est passée (jour passé, ou aujourd'hui après la fin). */
 export function isMissed(a: Activity, day: DayKey, today: DayKey, now: string): boolean {
