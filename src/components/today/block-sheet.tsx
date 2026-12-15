@@ -615,7 +615,7 @@ export function BlockEditor({
               value={d.title}
               onChangeText={(t) => set({ title: t })}
               placeholder={seance ? 'Titre de la séance' : 'Ajouter un titre'}
-              placeholderTextColor={c.faint}
+              placeholderTextColor={c.textSecondary}
               accessibilityLabel="Titre du bloc"
               autoFocus={isNew && !d.title && !seance}
               maxLength={80}
@@ -673,8 +673,9 @@ export function BlockEditor({
             disabled={!ok}
             accessibilityRole="button"
             accessibilityState={{ disabled: !ok }}
-            style={({ pressed }) => [styles.submit, { backgroundColor: c.accent }, (pressed || !ok) && { opacity: ok ? 0.7 : 0.4 }]}>
-            <Text style={[styles.submitText, { color: c.onAccent }]}>{isNew ? 'Enregistrer' : 'Enregistrer les modifications'}</Text>
+            // Désactivé : fond gris et texte clair, pas de transparence (sur Android, « texte à contraste élevé » détoure un texte sombre sur fond sombre).
+            style={({ pressed }) => [styles.submit, { backgroundColor: ok ? c.accent : c.backgroundSelected }, pressed && { opacity: 0.7 }]}>
+            <Text style={[styles.submitText, { color: ok ? c.onAccent : c.textSecondary }]}>{isNew ? 'Enregistrer' : 'Enregistrer les modifications'}</Text>
           </Pressable>
         )}
 

@@ -76,11 +76,11 @@ export function BigButton({
       accessibilityLabel={accessibilityLabel ?? label}
       style={({ pressed }) => [
         styles.big,
-        { backgroundColor: bg, borderColor: variant === 'ghost' ? c.line : bg },
-        (pressed || disabled) && { opacity: disabled ? 0.4 : 0.7 },
+        { backgroundColor: disabled && variant !== 'ghost' ? c.backgroundSelected : bg, borderColor: variant === 'ghost' ? c.line : disabled ? c.backgroundSelected : bg },
+        (pressed || (disabled && variant === 'ghost')) && { opacity: disabled ? 0.4 : 0.7 },
         style,
       ]}>
-      <Text style={[styles.bigText, { color: fg }]}>{label}</Text>
+      <Text style={[styles.bigText, { color: disabled && variant !== 'ghost' ? c.textSecondary : fg }]}>{label}</Text>
     </Pressable>
   );
 }

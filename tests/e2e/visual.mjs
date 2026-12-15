@@ -2549,6 +2549,20 @@ async function fichePass(browser) {
   if (!tBox || tBox.y < yType) report(where.current, 'ordre de la fiche', 'le titre n’est pas sous le choix du type');
   // Le clavier d'un téléphone prend environ la moitié basse de l'écran : le titre doit rester au-dessus.
   if (tBox && tBox.y + tBox.height > VIEWPORTS.petit.height * 0.5) report(where.current, 'titre sous le clavier', `le titre est trop bas (${Math.round(tBox.y)} px) : le clavier le cacherait`);
+  // Titre vide : « Enregistrer » désactivé sans transparence et en texte clair, et indication du titre lisible.
+  // Sur Android, « texte à contraste élevé » détoure un texte sombre posé sur un fond sombre (vu au lot 15d : fiche
+  // avec « Ajouter un titre » et « Enregistrer » détourés, le bouton jaune étant estompé par transparence).
+  const lum = (rgb) => { const [r, g, b] = (rgb.match(/[\d.]+/g) ?? ['0', '0', '0']).map(Number); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const saveLook = await page.getByRole('button', { name: /^Enregistrer/ }).filter({ visible: true }).last().evaluate((e) => {
+    let op = 1;
+    for (let n = e; n && n !== document.body; n = n.parentElement) op *= Number(getComputedStyle(n).opacity);
+    const t = e.querySelector('div[dir], span, div') ?? e;
+    return { op, color: getComputedStyle(t).color };
+  });
+  if (saveLook.op < 0.99) report(where.current, 'bouton estompé', `« Enregistrer » désactivé rendu par transparence (${saveLook.op.toFixed(2)}) : texte détouré sur Android`);
+  if (lum(saveLook.color) < 128) report(where.current, 'texte sombre sur fond sombre', `« Enregistrer » désactivé en texte sombre (${saveLook.color})`);
+  const ph = await title.evaluate((e) => getComputedStyle(e, '::placeholder').color);
+  if (lum(ph) < 128) report(where.current, 'indication illisible', `« Ajouter un titre » trop sombre (${ph}) : détouré sur Android`);
   if (!(await title.evaluate((e) => e === document.activeElement))) report(where.current, 'titre sans focus', 'le titre d’un nouveau bloc n’a pas le curseur');
   for (const name of [/^Quand : /, 'Répétition : Jamais', 'Rappel : Aucun', 'Catégorie : Aucune', /^Plus : /, '+ Description'])
     if (!(await page.getByRole('button', typeof name === 'string' ? { name, exact: true } : { name }).count())) report(where.current, 'ligne absente', `« ${name} » absent de la fiche`);

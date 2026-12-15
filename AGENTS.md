@@ -83,3 +83,5 @@ Avant le Contrôle béton, fusionner `main` dans la branche du chantier (`git fe
 Une date des données de test (`src/db/test-seed.ts`) se calcule toujours à partir de `today` (`addDays(today, -2)`…), jamais écrite en dur : le contrôle visuel fixe son horloge (25 nov. 2026), et une date fixe peut tomber dans son futur (vu au lot 14 : sauvegarde du 12 déc. affichée « il y a -18 jour »).
 
 Un défilement de côté voulu (rangée de pastilles qui glisse) se marque dans le code avec `dataSet={{ defile: 'lateral' }}` (attribut `data-defile="lateral"` sur le web) : le détecteur « défilement latéral » ignore ce seul panneau et signale tous les autres, ainsi que la page entière (vu au Journal refait : la rangée de pastilles était signalée à juste titre comme panneau qui défile).
+
+Pas de texte sombre sur fond sombre, même estompé : un bouton jaune désactivé passe en fond gris et texte clair (jamais par transparence), et une indication de champ (placeholder) n'est pas plus sombre que `textSecondary`. Sur Android, le réglage « texte à contraste élevé » détoure ces textes (vu au lot 15d : « Ajouter un titre » et « Enregistrer » détourés dans la fiche ; vérifié par `ONLY=fiche`).

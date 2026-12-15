@@ -205,11 +205,12 @@ export function Button({
       disabled={disabled}
       style={({ pressed }) => [
         variant === 'small' ? styles.btnSmall : styles.btn,
-        primary ? { backgroundColor: c.accent } : { borderColor: c.cardBorder, borderWidth: 1 },
-        (pressed || disabled) && { opacity: disabled ? 0.4 : 0.7 },
+        primary ? { backgroundColor: disabled ? c.backgroundSelected : c.accent } : { borderColor: c.cardBorder, borderWidth: 1 },
+        // Bouton jaune désactivé : gris, sans transparence (sur Android, « texte à contraste élevé » détoure un texte sombre sur fond sombre).
+        (pressed || (disabled && !primary)) && { opacity: disabled ? 0.4 : 0.7 },
         style,
       ]}>
-      <Text style={[styles.btnText, variant === 'small' && styles.btnTextSmall, { color: primary ? c.onAccent : c.text }]}>{label}</Text>
+      <Text style={[styles.btnText, variant === 'small' && styles.btnTextSmall, { color: primary ? (disabled ? c.textSecondary : c.onAccent) : c.text }]}>{label}</Text>
     </Pressable>
   );
 }

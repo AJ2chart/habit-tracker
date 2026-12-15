@@ -407,7 +407,7 @@ function QuickAdd({ onAdd }: { onAdd: (title: string) => void }) {
         {...({ blurOnSubmit: false } as object)}
         returnKeyType="done"
         placeholder="Tâche"
-        placeholderTextColor={c.faint}
+        placeholderTextColor={c.textSecondary}
         accessibilityLabel="Nouvelle tâche sans horaire"
         style={[styles.quickInput, { color: c.text, borderBottomColor: c.line }]}
       />
