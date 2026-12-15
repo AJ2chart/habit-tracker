@@ -217,7 +217,7 @@ const styles = StyleSheet.create({
   intervals: { gap: Spacing.three },
   label: { fontSize: 13 },
   group: { borderWidth: 1, borderRadius: 14, padding: Spacing.three, gap: Spacing.two },
-  groupTitle: { fontFamily: Display.semibold, fontSize: 15 },
+  groupTitle: { fontWeight: '500', fontSize: 15 },
   step: { alignItems: 'flex-end' },
   remove: { paddingBottom: 12 },
 });

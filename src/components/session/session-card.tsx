@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Button, Card, Muted } from '@/components/ui';
-import { Display, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   blockMinutes,
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
   nextNote: { fontSize: 14, lineHeight: 20, marginTop: Spacing.two },
   kickerRow: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.two },
   kicker: { fontSize: 12, fontWeight: '500', letterSpacing: 1 },
-  title: { fontSize: 24, fontFamily: Display.medium, marginTop: 4 },
+  title: { fontSize: 24, fontWeight: '500', marginTop: 4 },
   length: { fontSize: 16, fontWeight: '600', marginTop: 2 },
   lines: { marginTop: Spacing.two },
   line: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.three, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth },

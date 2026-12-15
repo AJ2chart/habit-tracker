@@ -14,7 +14,7 @@ import { Timeline, type FixedRow } from '@/components/today/timeline';
 import { HabitsLine } from '@/components/today/habits-line';
 import { VoltCard } from '@/components/today/volt-card';
 import { Button, Card, IconButton, Muted, Screen, TextButton, type ScreenScroll } from '@/components/ui';
-import { Display, EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
+import { EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
 import {
   addHabit,
   addNote,
@@ -600,7 +600,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: { paddingTop: Spacing.one, gap: 2 },
   headerTop: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two, minHeight: 44 },
-  hello: { flex: 1, fontFamily: Display.semibold, fontSize: 32, lineHeight: 40, letterSpacing: -0.8, paddingTop: 2 },
+  hello: { flex: 1, fontWeight: '500', fontSize: 32, lineHeight: 40, letterSpacing: -0.8, paddingTop: 2 },
   metaRow: { flexDirection: 'row', alignItems: 'center', height: 28, marginLeft: -12 },
   chevronHit: { width: 36, height: 28, alignItems: 'center', justifyContent: 'center' },
   chevron: { fontSize: 22, lineHeight: 24 },
@@ -612,7 +612,7 @@ const styles = StyleSheet.create({
   validIcon: { width: 22, height: 22, borderRadius: 11, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   validMark: { fontSize: 12, lineHeight: 14, fontWeight: '800' },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 },
-  stepTitle: { fontFamily: Display.semibold, fontSize: 17 },
+  stepTitle: { fontWeight: '500', fontSize: 17 },
   facts: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 8 },
   fact: { flexDirection: 'row', gap: Spacing.two },
   factLabel: { width: 64, fontSize: 13, paddingTop: 1 },

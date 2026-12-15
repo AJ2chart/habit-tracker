@@ -147,7 +147,7 @@ const styles = StyleSheet.create({
   whenRow: { alignItems: 'center', flexWrap: 'wrap' },
   flex: { flex: 1 },
   head: { gap: 2 },
-  title: { fontSize: 22, fontFamily: Display.semibold },
+  title: { fontSize: 22, fontWeight: '500' },
   when: { fontSize: 14, fontFamily: Display.regular },
   blockNote: { fontSize: 14, lineHeight: 20, marginTop: Spacing.one },
   statusRow: { gap: Spacing.one },

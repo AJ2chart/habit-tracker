@@ -730,7 +730,7 @@ const styles = StyleSheet.create({
   plateBig: { width: 2.4, height: 10, borderRadius: 1 },
   bar: { width: 8, height: 1.6 },
   tileLabel: { fontSize: 12 },
-  title: { fontFamily: Display.regular, fontSize: 21, minHeight: 46, borderBottomWidth: 1.5, paddingVertical: 6 },
+  title: { fontWeight: '400', fontSize: 21, minHeight: 46, borderBottomWidth: 1.5, paddingVertical: 6 },
   box: { borderRadius: 14, paddingHorizontal: 14, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 6 },
   rowLeft: { flex: 1, minWidth: 0, gap: 1 },

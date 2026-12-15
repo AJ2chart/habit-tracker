@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button, Field, Muted, Sheet } from '@/components/ui';
-import { Display, Radius, Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { WORKOUT_NOTE_MAX } from '@/db/actions';
 import { useTheme } from '@/hooks/use-theme';
 import { checkWorkoutEdit, newSetDraft, sessionProgram, workoutEditDraft, type Data, type SetDraft, type Slot, type WorkoutEdit } from '@/logic';
@@ -165,7 +165,7 @@ export function EditSessionSheet({
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 20, fontFamily: Display.medium },
+  title: { fontSize: 20, fontWeight: '500' },
   group: { gap: Spacing.one, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.two },
   exercise: { fontSize: 16, fontWeight: '600' },
   setRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },

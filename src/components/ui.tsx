@@ -20,7 +20,7 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BottomTabInset, Display, Gradients, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { BottomTabInset, Gradients, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useKeepFocusedInputVisible, useKeyboardHeight } from '@/hooks/use-keyboard';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -468,17 +468,17 @@ const styles = StyleSheet.create({
   listTop: { gap: Spacing.three },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   backSpacer: { width: 44 },
-  title: { fontSize: 28, fontFamily: Display.semibold, letterSpacing: -0.5 },
+  title: { fontSize: 28, fontWeight: '500', letterSpacing: -0.5 },
   subtitle: { fontSize: 13 },
   card: { borderWidth: 1, borderRadius: Radius.card, paddingHorizontal: 16, paddingVertical: 14, gap: 10, overflow: 'hidden' },
   cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
-  cardTitle: { fontSize: 17, fontFamily: Display.medium },
+  cardTitle: { fontSize: 17, fontWeight: '500' },
   sheetTitleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   sheetBack: { width: 32, height: 36, justifyContent: 'center' },
   sheetBackGlyph: { fontSize: 30, lineHeight: 34 },
   flexShrink: { flex: 1, minWidth: 0 },
-  sheetTitle: { fontSize: 24, fontFamily: Display.semibold, letterSpacing: -0.4 },
-  sheetTitleLight: { fontSize: 22, fontFamily: Display.medium, letterSpacing: -0.2 },
+  sheetTitle: { fontSize: 24, fontWeight: '500', letterSpacing: -0.4 },
+  sheetTitleLight: { fontSize: 22, fontWeight: '500', letterSpacing: -0.2 },
   grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: -Spacing.one },
   muted: { fontSize: 13, lineHeight: 18 },
   body: { fontSize: 15, lineHeight: 21 },

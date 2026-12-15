@@ -206,7 +206,7 @@ export default function MeditationScreen() {
 }
 
 const styles = StyleSheet.create({
-  title: { fontFamily: Display.semibold, fontSize: 20 },
+  title: { fontWeight: '500', fontSize: 20 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.two },
   ring: { width: RING, height: RING, alignItems: 'center', justifyContent: 'center' },
   dot: { position: 'absolute' },

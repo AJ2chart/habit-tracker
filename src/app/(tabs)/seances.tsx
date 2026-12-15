@@ -7,7 +7,7 @@ import { dayTag, SessionCard } from '@/components/session/session-card';
 import { TilePanel } from '@/components/session/tile-panel';
 import { SessionSheet } from '@/components/session/session-sheet';
 import { Button, Card, IconButton, Muted, Screen, TextButton } from '@/components/ui';
-import { Display, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { ensureOccurrences, saveWorkoutEdit, updateSlotBlock } from '@/db/actions';
 import { saveSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
@@ -292,7 +292,7 @@ const styles = StyleSheet.create({
   pillText: { fontSize: 14, fontWeight: '600' },
   pillMark: { width: 5, height: 5, borderRadius: 3 },
   kicker: { fontSize: 12, fontWeight: '500', letterSpacing: 1 },
-  title: { fontSize: 24, fontFamily: Display.medium, marginTop: 4 },
+  title: { fontSize: 24, fontWeight: '500', marginTop: 4 },
   action: { marginTop: Spacing.three },
   section: { fontSize: 12, fontWeight: '500', letterSpacing: 1, marginTop: Spacing.four, marginBottom: Spacing.two },
   tiles: { flexDirection: 'row', gap: Spacing.two },
