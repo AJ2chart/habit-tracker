@@ -23,6 +23,7 @@ import {
   presetHint,
   serializeTiles,
   sessionHistory,
+  exercisesLabel,
   sessionModels,
   sessionWeek,
   sessionWeekCount,
@@ -178,6 +179,7 @@ export default function SessionsScreen() {
           { label: 'Programme', value: planLabel(data, today), href: '/programmes' as const },
           { label: 'Modèles', value: String(sessionModels(data).length), href: '/modeles' as const },
           { label: 'Historique', value: String(sessionHistory(data).length), href: '/historique' as const },
+          { label: 'Exercices', value: exercisesLabel(data), href: '/exercices' as const },
         ].map((l, i) => (
           <Pressable
             key={l.href}

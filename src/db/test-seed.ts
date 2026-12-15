@@ -178,6 +178,14 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
       },
     ],
   });
+  // Lot 15c : doublons d'exercices comme les imports d'avant en ont laissé (écran Exercices, « Doublons possibles ») :
+  // noms proches (Face pull / Face pull poulie), même nom écrit autrement (Pull ups / Pull-ups, créé à l'ancienne,
+  // sans la reprise par clé), traduction à fusionner à la main (Tirage vertical / Vertical Pull).
+  const reps = (name: string) => ({ name, kind: 'reps' as const, sets: 3, target: 10, restSec: 60 });
+  await saveProgram(db, { name: 'Pull importé', exercises: ['Pull ups', 'Face pull', 'Tirage vertical'].map(reps) });
+  const pullBis = await saveProgram(db, { name: 'Pull importé bis', exercises: ['Pull ups', 'Face pull poulie', 'Vertical Pull'].map(reps) });
+  await db.runAsync("INSERT INTO measure_types (id, name, unit, kind) VALUES ('mt-pull-ups', 'Pull-ups', 'répétitions', 'nombre')");
+  await db.runAsync("UPDATE program_exercises SET measure_type_id = 'mt-pull-ups', name = 'Pull-ups' WHERE program_id = ? AND position = 0", pullBis);
   // Lot 5 : séances passées (une tous les 3 jours sur 60 jours), squat de plus en plus lourd : ligne Sport de la
   // Semaine, carte Sport de l'Analyse (progression, semaines, énergie du lendemain), pastille « Avec sport » du Journal.
   data = await loadData(db);

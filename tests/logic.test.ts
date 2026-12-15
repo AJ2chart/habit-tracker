@@ -1285,6 +1285,39 @@ t("lot 3 : rappels à l'heure, 5, 15, 30 min ; anciens rappels lisibles", () => 
   assert.equal(r.at.getHours(), 18);
 });
 
+t("lot 15c : doublons d'exercices — clé (tirets, accents, majuscules), noms proches, paires proposées", () => {
+  assert.equal(L.exerciseKey("Pull-ups"), L.exerciseKey("pull ups"));
+  assert.equal(L.exerciseKey("Fâce PULL"), L.exerciseKey("face pull"));
+  assert.equal(L.exerciseKey("Développé couché"), "developpecouche");
+  assert.ok(L.likelySame("Face pull", "Face pull poulie"));
+  assert.ok(L.likelySame("Extension triceps poulie", "Extension triceps à la poulie"));
+  assert.ok(!L.likelySame("Extension triceps poulie", "Extension triceps corde"));
+  assert.ok(!L.likelySame("Pompes", "Pompes diamant")); // un seul mot : trop vague pour proposer
+  assert.ok(!L.likelySame("Tirage vertical", "Vertical Pull")); // traduction : fusion à la main
+  const t = (id: string, name: string, kind: "nombre" | "duree" = "nombre", unit = "répétitions") => ({ id, name, kind, unit });
+  const ex = (id: string) => ({ id: `e${id}`, name: id, kind: "reps" as const, sets: 3, target: 10, restSec: 60, measureTypeId: id });
+  const data = {
+    measureTypes: [t("a", "Pull ups"), t("b", "Pull-ups"), t("c", "Face pull"), t("d", "Face pull poulie"), t("e", "Gainage", "duree", ""), t("f", "Gainage latéral", "duree", ""), t("g", "Course", "nombre", "m"), t("h", "Orphelin"), { ...t("z", "Archivé"), archived: true }],
+    programs: [
+      { id: "p1", name: "Pull A", exercises: ["a", "c", "e", "g", "z"].map(ex) },
+      { id: "p2", name: "Pull B", exercises: ["b", "d", "f"].map(ex) },
+      { id: "p3", name: "Vieux", archived: true, exercises: ["a"].map(ex) },
+    ],
+    measures: { "2026-12-01": [{ id: "m1", date: "2026-12-01", typeId: "b", value: 8, time: "18:00" }, { id: "m2", date: "2026-12-01", typeId: "b", value: 7, time: "18:02" }] },
+  };
+  const list = L.exerciseList(data as never);
+  // Seulement les exercices d'un modèle (ni « Orphelin », ni l'archivé), par ordre alphabétique ; modèles archivés non comptés.
+  assert.deepEqual(list.map((x) => x.type.name), ["Course", "Face pull", "Face pull poulie", "Gainage", "Gainage latéral", "Pull ups", "Pull-ups"]);
+  assert.deepEqual(list.find((x) => x.type.id === "a")!.models, ["Pull A"]);
+  assert.equal(list.find((x) => x.type.id === "b")!.sets, 2);
+  // Paires : on garde par défaut celui qui a le plus de séries ; durée et répétitions jamais mêlées.
+  assert.deepEqual(L.duplicateSuggestions(list).map(([k, d]) => [k.type.id, d.type.id]), [["c", "d"], ["b", "a"]]);
+  assert.ok(!L.canMerge(t("x", "Gainage", "duree", ""), t("y", "Gainage", "nombre")));
+  assert.ok(!L.canMerge(t("x", "Course", "nombre", "m"), t("y", "Course")));
+  assert.equal(L.exercisesLabel(data as never), "7 · 2 doublons");
+  assert.equal(L.exercisesLabel({ ...data, programs: [] } as never), "0");
+});
+
 t("lot 15b : choix du modèle — programme en cours, versions deload (tirets, accents, majuscules), autres modèles", () => {
   for (const n of ["Pull A deload", "PULL B – DÉLOAD", "Legs-Deload", "Déload push"]) assert.equal(L.isDeload(n), true, n);
   for (const n of ["Pull A", "Dead lift", "Load up"]) assert.equal(L.isDeload(n), false, n);

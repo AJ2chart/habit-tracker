@@ -2642,6 +2642,71 @@ async function fichePass(browser) {
   await context.close();
 }
 
+/**
+ * Lot 15c : écran Exercices. Doublons proposés (noms proches, même nom écrit autrement), fusion en gardant l'un
+ * des noms, fusion à la main d'une traduction ; ligne de l'onglet Séances ; base vide.
+ */
+async function exercicesPass(browser) {
+  const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+  const page = await context.newPage();
+  const where = { current: 'Exercices · chargement' };
+  watchConsole(page, where);
+  await page.clock.setFixedTime(new Date(MORNING));
+  await page.goto(`${BASE}/?seed=extreme`);
+  await waitReady(page);
+  const visibleText = (t) => page.getByText(t, { exact: typeof t === 'string' }).filter({ visible: true });
+  // Ligne « Exercices » de l'onglet Séances : nombre et doublons.
+  where.current = 'Exercices · onglet Séances';
+  await page.goto(`${BASE}/seances`);
+  const link = page.getByRole('button', { name: /^Exercices : \d+ · 2 doublons$/ }).filter({ visible: true }).first();
+  await link.waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'ligne absente', '« Exercices : N · 2 doublons » absent de l’onglet Séances'));
+  await link.click();
+  where.current = 'Exercices · liste';
+  await visibleText('Doublons possibles').first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'carte absente', '« Doublons possibles » absent'));
+  for (const pair of ['Doublon : Face pull et Face pull poulie', 'Doublon : Pull ups et Pull-ups'])
+    if (!(await btn(page, pair).count())) report(where.current, 'doublon absent', `« ${pair} » non proposé`);
+  if (await page.getByRole('button', { name: /^Doublon : .*Vertical/ }).count()) report(where.current, 'doublon deviné', 'une traduction est proposée comme doublon (fusion à la main seulement)');
+  const rows = () => page.getByRole('button', { name: /^Pull ups, |^Pull-ups, / }).filter({ visible: true }).count();
+  if ((await rows()) !== 2) report(where.current, 'liste', '« Pull ups » et « Pull-ups » attendus dans la liste');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/exercices.png` });
+
+  // Fusion proposée : garder « Pull-ups » (le second nom), l'autre disparaît, la carte n'a plus qu'un doublon.
+  where.current = 'Exercices · fusion proposée';
+  await btn(page, 'Doublon : Pull ups et Pull-ups').click();
+  await visibleText(/^Un seul exercice reste, avec toutes les séries des deux/).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', 'explication de la fusion absente'));
+  await check(page, where.current);
+  await btn(page, 'Garder « Pull-ups »').click();
+  await page.getByRole('button', { name: 'Doublon : Pull ups et Pull-ups' }).waitFor({ state: 'detached', timeout: 15_000 }).catch(() => report(where.current, 'fusion', 'le doublon reste proposé après la fusion'));
+  if (await page.getByRole('button', { name: /^Pull ups, / }).count()) report(where.current, 'fusion', '« Pull ups » encore listé après la fusion');
+  if (!(await page.getByRole('button', { name: /^Pull-ups, .*Pull importé, Pull importé bis|^Pull-ups, .*Pull importé bis, Pull importé/ }).count())) report(where.current, 'fusion', '« Pull-ups » ne réunit pas les deux modèles');
+
+  // Fusion à la main : « Vertical Pull » dans « Tirage vertical ».
+  where.current = 'Exercices · fusion à la main';
+  await page.getByRole('button', { name: /^Vertical Pull, / }).filter({ visible: true }).first().click();
+  await btn(page, 'Fusionner avec Tirage vertical').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'choix absent', '« Tirage vertical » non proposé'));
+  // Un exercice en durée (Gainage) ne se fusionne pas avec des répétitions.
+  if (await page.getByRole('button', { name: 'Fusionner avec Gainage' }).count()) report(where.current, 'genre mêlé', 'un exercice en durée est proposé pour un exercice en répétitions');
+  await check(page, where.current);
+  await btn(page, 'Fusionner avec Tirage vertical').click();
+  await btn(page, 'Garder « Tirage vertical »').click();
+  await page.getByRole('button', { name: /^Vertical Pull, / }).waitFor({ state: 'detached', timeout: 15_000 }).catch(() => report(where.current, 'fusion', '« Vertical Pull » encore listé après la fusion'));
+  await check(page, `${where.current} · après`);
+  await context.close();
+
+  // Base vide : texte d'aide.
+  const empty = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+  const p2 = await empty.newPage();
+  where.current = 'Exercices · base vide';
+  watchConsole(p2, where);
+  await p2.goto(`${BASE}/?seed=empty`);
+  await waitReady(p2);
+  await p2.goto(`${BASE}/exercices`);
+  await p2.getByText(/^Aucun exercice pour l’instant/).first().waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'texte absent', '« Aucun exercice pour l’instant… » absent'));
+  await check(p2, where.current);
+  await empty.close();
+}
+
 async function reglagesPass(browser) {
   for (const data of ['extreme', 'empty']) {
     const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris' });
@@ -2740,6 +2805,7 @@ try {
   if (run('gardes')) await gardesPass(browser);
   if (run('reglages')) await reglagesPass(browser);
   if (run('fiche')) await fichePass(browser);
+  if (run('exercices')) await exercicesPass(browser);
   if (run('timed')) await timedPass(browser, false);
   if (run('slow')) await timedPass(browser, true);
 } catch (e) {

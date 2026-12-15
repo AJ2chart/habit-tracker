@@ -42,6 +42,7 @@ import {
   updateCategory,
   finishWorkout,
   importPlan,
+  mergeExercises,
   removePlan,
   saveProgramForSlot,
   saveWorkoutEdit,
@@ -1048,6 +1049,73 @@ async function main() {
     assert.equal((await loadData(dst as never)).morning[day].prioritySlot, id);
     await migrate(db as never); // relancée : rien ne bouge
     assert.equal(version(db), DB_VERSION);
+  });
+
+  await t("lot 15c : doublons d'exercices — import qui reprend l'exercice existant, fusion sans perte, nom fusionné reconnu", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const ex = (name: string) => ({ name, kind: "reps" as const, sets: 3, target: 10, restSec: 60 });
+    const pull = await saveProgram(db as never, { name: "Pull", exercises: [ex("Pull ups"), ex("Tirage vertical"), ex("Face pull")] });
+    let data = await loadData(db as never);
+    const typeOf = (name: string) => data.measureTypes.find((t) => t.name === name && !t.archived)!.id;
+    // Import avec tirets, majuscules et accents : « PULL-UPS » reprend « Pull ups » (rien de créé en double).
+    const plan = parseProgram(JSON.stringify({ version: 1, nom: "Dos", semaines: 1, modeles: [{ id: "a", nom: "Dos A", exercices: [{ nom: "PULL-UPS", mode: "reps", series: 3, reps: 8 }, { nom: "Vertical Pull", mode: "reps", series: 3, reps: 10 }, { nom: "Fâce pull", mode: "reps", series: 3, reps: 12 }] }], seances: [{ semaine: 1, jour: "lundi", modele: "a" }] }));
+    assert.ok(plan.ok);
+    if (!plan.ok) return;
+    await importPlan(db as never, plan.program, "2026-12-14");
+    data = await loadData(db as never);
+    const dosA = data.programs.find((p) => p.name === "Dos A")!;
+    assert.equal(dosA.exercises[0].measureTypeId, typeOf("Pull ups"));
+    assert.equal(dosA.exercises[2].measureTypeId, typeOf("Face pull"));
+    const vertical = dosA.exercises[1].measureTypeId!;
+    assert.notEqual(vertical, typeOf("Tirage vertical")); // noms différents : rien à deviner, fusion à la main
+    // Des séries notées sous les deux noms, et un bloc qui garde « Vertical Pull » à noter.
+    await addMeasures(db as never, [
+      { date: "2026-12-14", typeId: vertical, value: 10, time: "18:00", load: 40 },
+      { date: "2026-12-14", typeId: vertical, value: 9, time: "18:03", load: 40 },
+      { date: "2026-12-10", typeId: typeOf("Tirage vertical"), value: 12, time: "18:00", load: 35 },
+    ]);
+    await addSlot(db as never, { date: "2026-12-15", start: "18:00", end: "19:00", title: "Dos", habitId: null, measureIds: [vertical, typeOf("Tirage vertical")] }, data);
+    const into = typeOf("Tirage vertical");
+    // Genres différents (répétitions / durée) : refusé, rien ne bouge.
+    const plank = await saveProgram(db as never, { name: "Gainage", exercises: [{ name: "Planche", kind: "duree", sets: 3, target: 30, restSec: 30 }] });
+    data = await loadData(db as never);
+    await assert.rejects(mergeExercises(db as never, typeOf("Planche"), into));
+    assert.ok(plank);
+    await mergeExercises(db as never, vertical, into);
+    data = await loadData(db as never);
+    // Toutes les séries sous « Tirage vertical », dans l'ordre ; « Vertical Pull » archivé, fusionné.
+    assert.deepEqual(Object.values(data.measures).flat().filter((m) => m.typeId === into).map((m) => m.value).sort(), [10, 12, 9]);
+    assert.equal(Object.values(data.measures).flat().filter((m) => m.typeId === vertical).length, 0);
+    const old = data.measureTypes.find((t) => t.id === vertical)!;
+    assert.deepEqual([old.archived, old.mergedInto], [true, into]);
+    // Le modèle importé pointe sur l'exercice gardé, sous son nom ; le bloc n'a plus qu'une fois « Tirage vertical ».
+    const ex2 = data.programs.find((p) => p.name === "Dos A")!.exercises[1];
+    assert.deepEqual([ex2.measureTypeId, ex2.name], [into, "Tirage vertical"]);
+    assert.deepEqual(data.slots["2026-12-15"][0].measureIds, [into]);
+    // Fusionner dans un exercice déjà fusionné, ou deux fois : refusé.
+    await assert.rejects(mergeExercises(db as never, vertical, into));
+    await assert.rejects(mergeExercises(db as never, typeOf("Pull ups"), vertical));
+    // Un nouvel import qui dit encore « Vertical pull » note ses séries dans « Tirage vertical ».
+    await importPlan(db as never, plan.program, "2026-12-21");
+    data = await loadData(db as never);
+    const last = data.programs.filter((p) => p.name === "Dos A").pop()!;
+    assert.deepEqual([last.exercises[1].measureTypeId, last.exercises[1].name], [into, "Tirage vertical"]);
+    assert.equal(data.measureTypes.filter((t) => !t.archived && t.kind === "nombre").length, 3); // Pull ups, Tirage vertical, Face pull
+    assert.ok(pull);
+    // Une fusion de plus loin suit la chaîne : « Tirage vertical » fusionné dans un autre, « Vertical Pull » mène à lui.
+    const lat = await saveProgram(db as never, { name: "Lat", exercises: [ex("Lat pulldown")] });
+    assert.ok(lat);
+    data = await loadData(db as never);
+    await mergeExercises(db as never, into, typeOf("Lat pulldown"));
+    data = await loadData(db as never);
+    assert.equal(data.measureTypes.find((t) => t.id === vertical)!.mergedInto, typeOf("Lat pulldown"));
+    // Sauvegarde puis restauration : la fusion est gardée.
+    const dump = await dumpDatabase(db as never);
+    const dst = fakeDb();
+    await migrate(dst as never);
+    await restoreDatabase(dst as never, JSON.parse(JSON.stringify(dump)));
+    assert.equal((await loadData(dst as never)).measureTypes.find((t) => t.id === vertical)!.mergedInto, typeOf("Lat pulldown"));
   });
 
   await t("lot 15 : migration v14, blocs TSSR et Routine passés en Tâche sans rien perdre", async () => {

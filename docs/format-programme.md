@@ -40,7 +40,7 @@ Ce document décrit le texte JSON que l'appli Carnet d'aube sait importer (Régl
 
 | Champ | Obligatoire | Valeur |
 |---|---|---|
-| `nom` | oui | nom de l'exercice (ex. `"Squat"`) |
+| `nom` | oui | nom de l'exercice (ex. `"Squat"`). Un exercice déjà connu est repris, même écrit autrement (majuscules, accents, espaces, tirets : `"Pull-ups"` = `"pull ups"`), ou sous un nom fusionné dans Séances › Exercices : son historique continue. |
 | `mode` | oui | `"reps"` (répétitions, avec charge facultative), `"duree"` (temps par série), `"distance"` (km) ou `"intervalles"` |
 | `series` | non | nombre de séries, de 1 à 20 (1 par défaut) ; ignoré en mode `"intervalles"` |
 | `reps` | en mode `"reps"` | répétitions par série |

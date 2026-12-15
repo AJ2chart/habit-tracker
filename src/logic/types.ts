@@ -166,6 +166,8 @@ export interface MeasureType {
   unit: string;
   kind: MeasureKind;
   archived?: boolean;
+  /** Lot 15c : exercice fusionné dans un autre (archivé, son nom reste reconnu à l'import) */
+  mergedInto?: string | null;
 }
 
 /** Saisie chiffrée datée (table commune à tous les modules). */

@@ -95,7 +95,7 @@ type ReviewRow = { week_start: string; good: string; hard: string; change: strin
 /** Type d'un bloc lu en base : un ancien type (TSSR, Routine) se lit comme une tâche (lot 15, base v14). */
 const asKind = (k: string): BlockKind => (k === 'rdv' || k === 'seance' ? k : 'tache');
 type DayOffRow = { date: string; kind: DayOffKind };
-type MeasureTypeRow = { id: string; name: string; unit: string; kind: MeasureKind; archived: number };
+type MeasureTypeRow = { id: string; name: string; unit: string; kind: MeasureKind; archived: number; merged_into: string | null };
 type CategoryRow = { id: string; name: string; color: string; position: number; archived: number };
 type ProgramRow = { id: string; name: string; archived: number; source_id: string | null; plan_id: string | null };
 type ExerciseRow = {
@@ -295,12 +295,13 @@ const PARTS: Part[] = [
   {
     tables: ['measure_types'],
     load: async (db) => ({
-      measureTypes: (await db.getAllAsync<MeasureTypeRow>('SELECT id, name, unit, kind, archived FROM measure_types ORDER BY created_at, rowid')).map((m) => ({
+      measureTypes: (await db.getAllAsync<MeasureTypeRow>('SELECT id, name, unit, kind, archived, merged_into FROM measure_types ORDER BY created_at, rowid')).map((m) => ({
         id: m.id,
         name: m.name,
         unit: m.unit,
         kind: m.kind,
         archived: m.archived === 1,
+        mergedInto: m.merged_into,
       })),
     }),
   },

@@ -6,7 +6,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 14;
+export const DB_VERSION = 15;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -389,6 +389,16 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       await db.execAsync(`${KINDS_TO_TASKS}
         PRAGMA user_version = 14;
       `);
+    });
+  }
+
+  if (version < 15) {
+    // Lot 15c : un exercice fusionné dans un autre garde son nom, archivé, avec l'exercice qui l'a repris :
+    // un import qui le nomme encore note ses séries dans l'exercice gardé.
+    await inTransaction(db, async () => {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(measure_types)');
+      if (!cols.some((c) => c.name === 'merged_into')) await db.execAsync('ALTER TABLE measure_types ADD COLUMN merged_into TEXT;');
+      await db.execAsync('PRAGMA user_version = 15;');
     });
   }
 

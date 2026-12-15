@@ -30,7 +30,7 @@ Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, coc
 - Lot 15 — Fiche « Nouveau bloc » refaite (maquette : docs/maquettes/lot-15-nouveau-bloc.html), coupé en trois :
   - [x] 15a — Trois types (Tâche, RDV, Séance ; TSSR et Routine passés en Tâche, base v14) ; fiche : type en tuiles, titre, une ligne par réglage (Quand, Répétition, Rappel, Catégorie) qui ouvre son choix, « + Description » replié, « Plus » (habitude liée, lié au travail) ; « À noter après » retiré ; même fiche pour « Modifier le bloc ». Séance : carte « Modèle » (titre, durée estimée, catégorie Sport). Fin : la fiche tient sur un écran sans défiler (contrôle `ONLY=fiche`). Fait le 14 déc. 2026 (à vérifier sur le téléphone).
   - [x] 15b — Séance : choix du modèle par programme en cours d'abord (à défaut le prochain, « à venir »), bouton Normal / Deload, puis les autres modèles. Fait le 15 déc. 2026 (à vérifier sur le téléphone).
-  - [ ] 15c — Doublons d'exercices nés des imports : fusion sans perte d'historique, import qui réutilise un exercice existant.
+  - [x] 15c — Doublons d'exercices nés des imports : écran Séances › Exercices (doublons possibles proposés, « Fusionner avec… »), fusion sans perte d'historique (base v15), import qui réutilise un exercice existant (tirets, espaces, accents ignorés ; noms fusionnés reconnus). Fait le 15 déc. 2026 (à vérifier sur le téléphone).
 - Chantier « fluidité » (rester rapide avec plusieurs années de données ; chiffres dans `docs/mesures-fluidite.md`) :
   - [x] Lot F1 — Mesure : 3 ans de données de test (`?seed=annees`), temps de chargement et d'ouverture des onglets (ralenti ×6), rappels
   - [x] Lot F2 — Données partagées : un seul chargement, rechargé après une écriture, à minuit ou après une longue pause
