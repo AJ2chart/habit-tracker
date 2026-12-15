@@ -223,7 +223,7 @@ const styles = StyleSheet.create({
   badge: { fontSize: 12, fontWeight: '600', borderWidth: 1, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, paddingBottom: Spacing.two },
   pressed: { opacity: 0.6 },
-  kicker: { fontSize: 12, fontWeight: '700', letterSpacing: 1, marginTop: Spacing.two },
+  kicker: { fontSize: 12, fontWeight: '500', letterSpacing: 1, marginTop: Spacing.two },
   suggest: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   suggestText: { flex: 1, minWidth: 0, fontSize: 15 },
   chips: { flexWrap: 'wrap' },

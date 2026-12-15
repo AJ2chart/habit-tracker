@@ -315,7 +315,7 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : String(n).replace(
 const styles = StyleSheet.create({
   question: { fontSize: 15, fontWeight: '600', marginTop: 4 },
   option: { flexDirection: 'row', gap: 10, borderWidth: 1, borderRadius: 12, padding: 12, alignItems: 'flex-start' },
-  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
   radioDot: { width: 10, height: 10, borderRadius: 5 },
   optionTitle: { fontSize: 15, fontWeight: '600' },
   optionText: { fontSize: 13, lineHeight: 18 },

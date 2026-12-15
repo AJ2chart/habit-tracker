@@ -170,7 +170,7 @@ export function MorningEntryCard({
 const styles = StyleSheet.create({
   summary: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two + 2 },
   label: { fontSize: 13 },
-  big: { fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  big: { fontSize: 20, fontWeight: '600', fontVariant: ['tabular-nums'] },
   times: { fontSize: 14, fontVariant: ['tabular-nums'] },
   // 5 cartes sur une ligne : écart et marges réduits pour que « Moyenne » tienne sur un écran de 320 px.
   energy: { flexDirection: 'row', gap: 4 },
@@ -178,6 +178,6 @@ const styles = StyleSheet.create({
   energyText: { fontSize: 11, letterSpacing: -0.4 },
   energyOn: { fontWeight: '600' },
   battery: { flexDirection: 'row', alignItems: 'center' },
-  batteryBody: { width: 26, height: 14, borderWidth: 1.5, borderRadius: 4, padding: 1.5 },
+  batteryBody: { width: 26, height: 14, borderWidth: 1, borderRadius: 4, padding: 1.5 },
   batteryTip: { width: 2.5, height: 6, borderTopRightRadius: 1.5, borderBottomRightRadius: 1.5 },
 });

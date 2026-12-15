@@ -305,7 +305,7 @@ const styles = StyleSheet.create({
   rowHead: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
   moodBar: { width: 4, borderRadius: 2 },
   dateCol: { width: 34, alignItems: 'center' },
-  dayNum: { fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'], lineHeight: 24 },
+  dayNum: { fontSize: 20, fontWeight: '600', fontVariant: ['tabular-nums'], lineHeight: 24 },
   weekday: { fontSize: 11 },
   content: { flex: 1, gap: 3, justifyContent: 'center' },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },

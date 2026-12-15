@@ -526,7 +526,7 @@ const styles = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4 },
   hint: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
-  kicker: { fontSize: 13, letterSpacing: 1.3, fontWeight: '600' },
+  kicker: { fontSize: 13, letterSpacing: 1.3, fontWeight: '500' },
   doneHead: { alignItems: 'center', gap: 6, marginTop: Spacing.two },
   doneLine: { fontFamily: Display.medium, fontSize: 20, fontVariant: ['tabular-nums'] },
   noteField: { minHeight: 88, textAlignVertical: 'top' },

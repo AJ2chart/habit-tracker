@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button, Field, Muted, Sheet } from '@/components/ui';
-import { Radius, Spacing } from '@/constants/theme';
+import { Display, Radius, Spacing } from '@/constants/theme';
 import { WORKOUT_NOTE_MAX } from '@/db/actions';
 import { useTheme } from '@/hooks/use-theme';
 import { checkWorkoutEdit, newSetDraft, sessionProgram, workoutEditDraft, type Data, type SetDraft, type Slot, type WorkoutEdit } from '@/logic';
@@ -165,7 +165,7 @@ export function EditSessionSheet({
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 20, fontWeight: '700' },
+  title: { fontSize: 20, fontFamily: Display.medium },
   group: { gap: Spacing.one, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.two },
   exercise: { fontSize: 16, fontWeight: '600' },
   setRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -177,7 +177,7 @@ const styles = StyleSheet.create({
   removeGlyph: { fontSize: 18 },
   add: { minHeight: 40, justifyContent: 'center' },
   addText: { fontSize: 14, fontWeight: '600' },
-  kicker: { fontSize: 12, fontWeight: '700', letterSpacing: 1 },
+  kicker: { fontSize: 12, fontWeight: '500', letterSpacing: 1 },
   rpe: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   rpeDot: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   note: { minHeight: 72, textAlignVertical: 'top' },

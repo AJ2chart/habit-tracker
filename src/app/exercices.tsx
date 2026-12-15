@@ -156,5 +156,5 @@ const styles = StyleSheet.create({
   meta: { fontSize: 13 },
   action: { fontSize: 14, fontWeight: '600' },
   chevron: { fontSize: 22 },
-  kicker: { fontSize: 11, fontWeight: '600', letterSpacing: 1.2 },
+  kicker: { fontSize: 11, fontWeight: '500', letterSpacing: 1.2 },
 });

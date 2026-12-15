@@ -165,7 +165,7 @@ export function DayDetailSheet({ data, day, questions, onClose }: { data: Data; 
 const styles = StyleSheet.create({
   wrap: { gap: Spacing.three },
   section: { gap: 6 },
-  kicker: { fontSize: 11, fontWeight: '600', letterSpacing: 1.4 },
+  kicker: { fontSize: 11, fontWeight: '500', letterSpacing: 1.4 },
   line: { flexDirection: 'row', gap: Spacing.two },
   lineLabel: { width: 78, fontSize: 13, paddingTop: 1 },
   lineValue: { flex: 1 },

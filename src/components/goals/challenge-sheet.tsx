@@ -158,7 +158,7 @@ export function ChallengeSheet({
 }
 
 const styles = StyleSheet.create({
-  big: { fontSize: 24, fontWeight: '700' },
+  big: { fontSize: 24, fontWeight: '600' },
   section: { fontSize: 15, fontWeight: '600', marginTop: Spacing.one },
   periods: { flexDirection: 'row', alignItems: 'flex-end', gap: 4, height: 64 },
   periodCol: { flex: 1, alignItems: 'center', gap: 4, justifyContent: 'flex-end', height: '100%' },

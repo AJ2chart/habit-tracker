@@ -156,7 +156,7 @@ const styles = StyleSheet.create({
   barFill: { height: 4, borderRadius: 2 },
   list: { gap: Spacing.one },
   item: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two, borderWidth: 1, borderRadius: Radius.control, padding: Spacing.two },
-  badge: { width: 28, height: 28, borderRadius: 14, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  badge: { width: 28, height: 28, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   badgeText: { fontSize: 13, fontFamily: Display.semibold },
   name: { fontSize: 16, fontWeight: '600' },
   meta: { fontSize: 13, fontFamily: Display.regular, marginTop: 1 },

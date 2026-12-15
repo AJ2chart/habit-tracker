@@ -88,10 +88,10 @@ export function HabitsLine({
 
 const styles = StyleSheet.create({
   headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 28 },
-  kicker: { fontSize: 11, fontWeight: '600', letterSpacing: 1.4 },
+  kicker: { fontSize: 11, fontWeight: '500', letterSpacing: 1.4 },
   line: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   flex: { flex: 1 },
-  count: { fontFamily: Display.bold, fontSize: 15, fontVariant: ['tabular-nums'] },
+  count: { fontFamily: Display.semibold, fontSize: 15, fontVariant: ['tabular-nums'] },
   items: { alignItems: 'center', gap: Spacing.three },
   item: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44 },
   mark: { fontSize: 13, fontWeight: '700' },

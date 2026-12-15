@@ -15,7 +15,7 @@ const Electric = {
   background: '#0B0B0C',
   backgroundElement: '#1C1D20',
   backgroundSelected: '#2A2B2F',
-  line: '#2E3034',
+  line: 'rgba(255,255,255,0.09)',
   accent: '#FFD23F',
   onAccent: '#0B0B0C',
   /** Anciennement le bleu des objectifs et du temps : l'accent jaune le remplace. */
@@ -24,9 +24,9 @@ const Electric = {
   warn: '#E07A63',
   /** Pointillés et traits discrets (arc de la journée) */
   faint: '#3D4045',
-  cardBorder: '#36383D',
+  cardBorder: 'rgba(255,255,255,0.06)',
   /** Fine ligne claire en haut des cartes (reflet) */
-  cardHighlight: '#4A4C52',
+  cardHighlight: 'rgba(255,255,255,0.08)',
 } as const;
 
 /** Même palette sous les deux noms : l'appli ne suit plus le thème clair ou sombre du téléphone. */
@@ -37,7 +37,7 @@ export const Gradients = {
   /** Reflet métallique en haut de l'écran */
   screen: 'linear-gradient(180deg, #2C2D31 0%, #141518 28%, #0B0B0C 55%)',
   /** Carte façon métal brossé */
-  card: 'linear-gradient(180deg, #2A2B2F 0%, #151619 100%)',
+  card: 'linear-gradient(180deg, #1F2023 0%, #18191C 100%)',
   /** Feuille qui monte du bas */
   sheet: 'linear-gradient(180deg, #25262A 0%, #141518 100%)',
 } as const;

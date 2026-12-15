@@ -214,7 +214,7 @@ const styles = StyleSheet.create({
   headLetter: { fontSize: 11, fontWeight: '600' },
   headNum: { fontSize: 13, fontVariant: ['tabular-nums'] },
   cellHit: { flex: 1, paddingVertical: 2 },
-  cell: { height: 30, borderRadius: 7, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  cell: { height: 30, borderRadius: 7, borderWidth: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   empty: { borderStyle: 'dashed' },
   cellText: { fontSize: 10, fontWeight: '700', fontVariant: ['tabular-nums'], letterSpacing: -0.3 },
   legend: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: Spacing.one },

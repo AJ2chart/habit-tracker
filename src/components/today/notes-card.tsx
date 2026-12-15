@@ -172,7 +172,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   section: { gap: Spacing.two },
   head: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.two },
-  kicker: { fontSize: 11, fontWeight: '600', letterSpacing: 1.4 },
+  kicker: { fontSize: 11, fontWeight: '500', letterSpacing: 1.4 },
   count: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
   previewRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, borderBottomWidth: StyleSheet.hairlineWidth },
   moreLine: { minHeight: 32, justifyContent: 'center', alignSelf: 'flex-start' },

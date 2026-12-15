@@ -7,7 +7,7 @@ import { dayTag, SessionCard } from '@/components/session/session-card';
 import { TilePanel } from '@/components/session/tile-panel';
 import { SessionSheet } from '@/components/session/session-sheet';
 import { Button, Card, IconButton, Muted, Screen, TextButton } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Display, Spacing } from '@/constants/theme';
 import { ensureOccurrences, saveWorkoutEdit, updateSlotBlock } from '@/db/actions';
 import { saveSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
@@ -274,7 +274,7 @@ function Pills({ week, day, today, onPick }: { week: SessionDay[]; day: string; 
             onPress={() => onPick(d.day)}
             hitSlop={4}
             style={styles.pillCol}>
-            <View style={[styles.pill, look, isToday && d.state !== 'faite' && { borderColor: c.accent, borderWidth: 2 }]}>
+            <View style={[styles.pill, look, isToday && d.state !== 'faite' && { borderColor: c.accent, borderWidth: 1.5 }]}>
               <Text style={[styles.pillText, { color: d.state === 'faite' ? c.onAccent : d.state === 'repos' ? c.textSecondary : c.text }]}>{LETTERS[i]}</Text>
             </View>
             <View style={[styles.pillMark, isSel && { backgroundColor: c.text }]} />
@@ -288,13 +288,13 @@ function Pills({ week, day, today, onPick }: { week: SessionDay[]; day: string; 
 const styles = StyleSheet.create({
   pills: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: Spacing.three },
   pillCol: { alignItems: 'center', gap: 6, minWidth: 40 },
-  pill: { width: 38, height: 38, borderRadius: 19, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  pill: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   pillText: { fontSize: 14, fontWeight: '600' },
   pillMark: { width: 5, height: 5, borderRadius: 3 },
-  kicker: { fontSize: 12, fontWeight: '700', letterSpacing: 1 },
-  title: { fontSize: 24, fontWeight: '700', marginTop: 4 },
+  kicker: { fontSize: 12, fontWeight: '500', letterSpacing: 1 },
+  title: { fontSize: 24, fontFamily: Display.medium, marginTop: 4 },
   action: { marginTop: Spacing.three },
-  section: { fontSize: 12, fontWeight: '700', letterSpacing: 1, marginTop: Spacing.four, marginBottom: Spacing.two },
+  section: { fontSize: 12, fontWeight: '500', letterSpacing: 1, marginTop: Spacing.four, marginBottom: Spacing.two },
   tiles: { flexDirection: 'row', gap: Spacing.two },
   tile: { flex: 1, minWidth: 0, borderWidth: 1, borderRadius: 16, paddingVertical: 14, paddingHorizontal: 10, gap: 4 },
   tileLabel: { fontSize: 15, fontWeight: '600' },

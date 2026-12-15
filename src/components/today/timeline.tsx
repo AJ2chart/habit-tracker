@@ -52,7 +52,7 @@ export function LongPressRow({
       accessibilityLabel={`${label} : ${slot.title}`}
       style={({ pressed }) => [
         styles.action,
-        filled ? { backgroundColor: c.accent } : { backgroundColor: c.backgroundElement, borderWidth: 1.5, borderColor: c.accent },
+        filled ? { backgroundColor: c.accent } : { backgroundColor: c.backgroundElement, borderWidth: 1, borderColor: c.accent },
         pressed && { opacity: 0.7 },
       ]}
     >
@@ -463,7 +463,7 @@ const styles = StyleSheet.create({
     width: 12,
     height: 12,
     borderRadius: 6,
-    borderWidth: 2,
+    borderWidth: 1.5,
   },
   main: { flex: 1, paddingVertical: 9, gap: 2, justifyContent: "center" },
   title: { fontSize: 16, fontWeight: "500" },
@@ -472,7 +472,7 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 5,
-    borderWidth: 1.5,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -499,7 +499,7 @@ const styles = StyleSheet.create({
   badgeText: { fontSize: 10, fontWeight: "600", letterSpacing: 0.4 },
   catDot: { width: 8, height: 8, borderRadius: 4 },
   nowRow: { flexDirection: "row", alignItems: "center", height: 22 },
-  nowTime: { width: 46, fontFamily: Display.bold, fontSize: 12, fontVariant: ["tabular-nums"] },
+  nowTime: { width: 46, fontFamily: Display.semibold, fontSize: 12, fontVariant: ["tabular-nums"] },
   nowDot: { width: 10, height: 10, borderRadius: 5, marginLeft: 17, marginRight: -2 },
   nowLine: { flex: 1, height: 2, borderRadius: 1 },
 });

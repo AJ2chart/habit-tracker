@@ -310,7 +310,7 @@ const styles = StyleSheet.create({
   head: { alignItems: 'center', gap: 10, marginTop: Spacing.four },
   name: { fontFamily: Display.bold, fontSize: 40, letterSpacing: -0.8, textAlign: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  kicker: { fontSize: 13, letterSpacing: 1.3, fontWeight: '600' },
+  kicker: { fontSize: 13, letterSpacing: 1.3, fontWeight: '500' },
   huge: { fontFamily: Display.regular, fontSize: 112, lineHeight: 120, letterSpacing: -3, fontVariant: ['tabular-nums'] },
   done: { fontFamily: Display.bold, fontSize: 32, textAlign: 'center' },
   hint: { fontSize: 14, lineHeight: 20, textAlign: 'center' },

@@ -104,11 +104,11 @@ const styles = StyleSheet.create({
   kicker: {
     flexShrink: 1,
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: "500",
     letterSpacing: 1.2,
   },
   percent: {
-    fontFamily: Display.bold,
+    fontFamily: Display.semibold,
     fontSize: 17,
     fontVariant: ["tabular-nums"],
   },
