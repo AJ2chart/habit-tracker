@@ -3,15 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { SessionSheet } from '@/components/session/session-sheet';
-import { Fold } from '@/components/today/fold';
 import { EveningCard } from '@/components/today/journal-card';
 import { MomentsView } from '@/components/today/moments';
 import { MorningEntryCard } from '@/components/today/morning-entry-card';
-import { NotesPreview, NotesSheet } from '@/components/today/notes-card';
+import { NotesSheet } from '@/components/today/notes-card';
+import { HabitsSection, NotesFold, TasksSection } from '@/components/today/day-lists';
 import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
-import { UntimedSection } from '@/components/today/timeline';
-import { HabitsLine } from '@/components/today/habits-line';
-import { Button, Card, Muted, Screen, TextButton } from '@/components/ui';
+import { Button, Muted, Screen, TextButton } from '@/components/ui';
 import { EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
 import {
   addHabit,
@@ -61,7 +59,6 @@ import {
   slotNote,
   sortSlots,
   todoItems,
-  todoSummary,
   type Activity,
   type Habit,
   type MorningItem,
@@ -84,9 +81,6 @@ export default function TodayScreen() {
   const [openKey, setOpenKey] = useState<string | null>(null);
   /** Check-in déplié en modification (lien « Modifier ») */
   const [checkInEditing, setCheckInEditing] = useState(false);
-  /** Tâche sans heure dont le menu d'appui long est ouvert */
-  const [taskMenu, setTaskMenu] = useState<string | null>(null);
-  const [lastYearOpen, setLastYearOpen] = useState(false);
   /** Feuille des notes : ouverte par « + Note » (clavier sur la nouvelle note) ou par la ligne du bas */
   const [notesOpen, setNotesOpen] = useState<'new' | 'list' | null>(null);
   /** Note ouverte en modification depuis l'aperçu */
@@ -130,8 +124,6 @@ export default function TodayScreen() {
   useOnChange(day, () => {
     setOpenKey(null);
     setCheckInEditing(false);
-    setTaskMenu(null);
-    setLastYearOpen(false);
   });
 
   // Tâches sans heure non cochées des jours passés : reportées à aujourd'hui (une fois par jour).
@@ -181,7 +173,6 @@ export default function TodayScreen() {
   const untimed = todo.flatMap((i) => (i.kind === 'slot' ? [i.slot] : []));
   /** Donner une heure à un bloc (ou la changer) : l'éditeur s'ouvre avec une heure. */
   const planSlot = (s: Slot) => setEditor({ mode: 'edit', slot: s, timed: true });
-  const todoHead = todoSummary(data, day, todo);
   const sessionSlot = sessionId ? (slots.find((s) => s.id === sessionId) ?? null) : null;
   /** Toucher un bloc : un bloc Séance lié à un modèle ouvre sa fiche (exercices, Commencer) ; les autres, l'éditeur. */
   const openSlot = (s: Slot) => (opensSession(s) ? setSessionId(s.id) : setEditor({ mode: 'edit', slot: s }));
@@ -212,6 +203,8 @@ export default function TodayScreen() {
   const showReview = isToday && fromKey(today).getDay() === 0 && !data.reviews[mondayOf(today)]?.change;
   const validated = !!data.plans[day];
 
+  /** Habitudes sans heure à cocher (celles de la routine du matin sont des ronds du Matin) */
+  const habitsLeft = todo.flatMap((i) => (i.kind === 'habit' && !morning.habits.includes(i.habit.id) ? [i] : []));
   const planHabit = (h: Habit) => setEditor({ mode: 'new', day, prefill: { title: h.name, habitId: h.id, repeat: 'daily' } });
 
   // ——— Contenu du check-in et du journal, déplié dans son temps (gardé tel quel jusqu'au lot 16b) ———
@@ -248,11 +241,11 @@ export default function TodayScreen() {
     if (!checkInDone && (stepLeft?.key === 'sleep' || !checkInSteps.length)) return morningEntryCard(false);
     if (!checkInDone && stepLeft?.key === 'plan')
       return (
-        <Card>
-          <Text style={[styles.stepTitle, { color: c.text }]}>Ton planning du jour</Text>
-          <Muted>Jette un œil à la journée, ajuste si besoin, puis valide.</Muted>
-          <Button label="Valider le planning" onPress={() => run(() => setPlanValidated(db, day, true))} />
-        </Card>
+        // Lot 16b : dernière étape du check-in, à la place du ✓ du planning.
+        <View style={styles.stepRow}>
+          <Text style={[styles.stepTitle, styles.flex, { color: c.text }]}>Ta journée te va ?</Text>
+          <Button label="Valider" accessibilityLabel="Valider le planning" style={styles.smallGo} onPress={() => run(() => setPlanValidated(db, day, true))} />
+        </View>
       );
     return (
       <View style={styles.facts}>
@@ -385,7 +378,7 @@ export default function TodayScreen() {
 
         {/* Lot 16a : trois temps (Matin, Journée, Soir) à la place de l'arc, de Volt et de la frise. */}
         <MomentsView
-          key={day}
+          key={`temps-${day}`}
           moments={moments}
           day={day}
           today={today}
@@ -402,45 +395,40 @@ export default function TodayScreen() {
           onAdd={() => setEditor({ mode: 'new', day })}
         />
 
-        {/* Gardés tels quels jusqu'au lot 16b : habitudes, tâches sans heure, notes, « Il y a un an ». */}
-        <HabitsLine items={todo} onToggleHabit={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlanHabit={planHabit} summary={todoHead} onManageHabits={() => setManaging(true)} />
+        {/* Lot 16b : habitudes sans heure, tâches toujours visibles, notes repliées en bas (« Il y a un an » dedans). */}
+        <HabitsSection habits={habitsLeft} onToggle={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlan={planHabit} onManage={() => setManaging(true)} />
 
-        <View style={styles.tasks}>
-          <Text style={[styles.tasksKicker, { color: c.textSecondary }]}>TÂCHES</Text>
-          <UntimedSection
-            slots={untimed}
-            onPlan={planSlot}
-            onAdd={(title) => run(() => addSlot(db, { date: day, start: '', end: '', title, habitId: null, untimed: true }, data))}
-            menu={taskMenu}
-            setMenu={setTaskMenu}
-            data={data}
-            onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
-            onOpen={openSlot}
-            onRemove={remove}
-          />
-        </View>
+        <TasksSection
+          slots={untimed}
+          onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
+          onOpen={openSlot}
+          onPlan={planSlot}
+          onRemove={remove}
+          onAdd={(title) => run(() => addSlot(db, { date: day, start: '', end: '', title, habitId: null, untimed: true }, data))}
+        />
 
-        <NotesPreview
+        <NotesFold
+          key={`notes-${day}`}
           notes={notes}
           onNew={() => setNotesOpen('new')}
           onOpen={(id) => {
-            setNotesEdit(id ?? null);
+            setNotesEdit(id);
             setNotesOpen('list');
           }}
+          lastYear={
+            lastYear && (lastYear.text || lastYear.mood !== null) ? (
+              <Pressable style={styles.lastYear} onPress={() => setPicked(lyKey)} accessibilityRole="button" accessibilityLabel="Il y a un an : ouvrir cette journée">
+                <Text style={[styles.lyKicker, { color: c.textSecondary }]}>
+                  {`IL Y A UN AN · ${fromKey(lyKey).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }).toUpperCase()}`}
+                </Text>
+                <View style={styles.lyRow}>
+                  <View style={[styles.dot, { backgroundColor: lastYear.mood !== null ? MoodColors[lastYear.mood] : c.line }]} />
+                  <Text style={{ color: lastYear.text ? c.text : c.textSecondary, flex: 1, fontSize: 15, lineHeight: 21 }}>{lastYear.text || 'Pas de note'}</Text>
+                </View>
+              </Pressable>
+            ) : undefined
+          }
         />
-
-        {lastYear && (lastYear.text || lastYear.mood !== null) ? (
-          <Fold
-            title="Il y a un an"
-            summary={fromKey(lyKey).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })}
-            open={lastYearOpen}
-            onToggle={() => setLastYearOpen(!lastYearOpen)}>
-            <Pressable style={styles.lastYear} onPress={() => setPicked(lyKey)} accessibilityRole="button" accessibilityLabel="Ouvrir cette journée">
-              <View style={[styles.dot, { backgroundColor: lastYear.mood !== null ? MoodColors[lastYear.mood] : c.line }]} />
-              <Text style={{ color: lastYear.text ? c.text : c.textSecondary, flex: 1, fontSize: 15, lineHeight: 21 }}>{lastYear.text || 'Pas de note'}</Text>
-            </Pressable>
-          </Fold>
-        ) : null}
       </Screen>
 
       <NotesSheet
@@ -533,16 +521,17 @@ const styles = StyleSheet.create({
   gear: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
   gearText: { fontSize: 18 },
   openBody: { gap: Spacing.two },
-  tasks: { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)', paddingTop: 10 },
-  tasksKicker: { fontSize: 11, letterSpacing: 0.66, marginBottom: 4 },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 },
-  stepTitle: { fontWeight: '500', fontSize: 17 },
+  stepTitle: { fontSize: 15 },
   facts: { gap: 8 },
   fact: { flexDirection: 'row', gap: Spacing.two },
   factLabel: { width: 64, fontSize: 13, paddingTop: 1 },
   factValue: { flex: 1, fontSize: 15, lineHeight: 20 },
   alert: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two, borderWidth: 1, borderLeftWidth: 3, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
   alertText: { flex: 1, fontSize: 14, fontWeight: '500' },
-  lastYear: { flexDirection: 'row', gap: Spacing.two, alignItems: 'flex-start', minHeight: 44 },
+  lastYear: { gap: 6, paddingTop: 8, minHeight: 44 },
+  lyKicker: { fontSize: 11, letterSpacing: 0.66 },
+  lyRow: { flexDirection: 'row', gap: Spacing.two, alignItems: 'flex-start' },
+  smallGo: { minHeight: 36, paddingVertical: 0, paddingHorizontal: 14, borderRadius: 10 },
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 6 },
 });

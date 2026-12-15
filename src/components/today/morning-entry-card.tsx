@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { TimeRange } from '@/components/time-field';
-import { Button, Card, Chip, Row, TextButton } from '@/components/ui';
+import { Button, Chip, Row, TextButton } from '@/components/ui';
 import { EnergyLabels, Spacing } from '@/constants/theme';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
@@ -106,7 +106,7 @@ export function MorningEntryCard({
     const e = entry?.energy;
     return (
       <Pressable onPress={() => setEditing(true)} accessibilityRole="button" accessibilityLabel="Modifier ce matin">
-        <Card>
+        <View style={styles.summaryBox}>
           <View style={styles.summary}>
             <Text style={[styles.label, { color: c.textSecondary }]}>Ce matin</Text>
             <Text style={[styles.big, { color: c.text }]}>{formatDuration(sleepMinutes(sleep.bed, sleep.wake))}</Text>
@@ -114,13 +114,14 @@ export function MorningEntryCard({
             <View style={{ flex: 1 }} />
             {e != null ? <BatteryIcon level={e} color={c.accent} line={c.textSecondary} /> : null}
           </View>
-        </Card>
+        </View>
       </Pressable>
     );
   }
 
   return (
-    <Card title="Ce matin">
+    // Lot 16b : saisie dépliée sous le rond du check-in, sans cadre.
+    <View style={styles.form}>
       <Text style={[styles.label, { color: c.textSecondary }]}>Nuit</Text>
       <TimeRange startLabel="Coucher" endLabel="Lever" start={bed} end={wake} onStart={setBed} onEnd={setWake} />
       {plausible ? (
@@ -163,11 +164,13 @@ export function MorningEntryCard({
           />
         </Row>
       ) : null}
-    </Card>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  form: { gap: Spacing.two + 2 },
+  summaryBox: { minHeight: 44, justifyContent: 'center' },
   summary: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two + 2 },
   label: { fontSize: 13 },
   big: { fontSize: 20, fontWeight: '600', fontVariant: ['tabular-nums'] },

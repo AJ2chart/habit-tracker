@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { BlockEditor, type BlockDraft, type EditorTarget, type EditScope } from '@/components/today/block-sheet';
-import type { RemoveMode } from '@/components/today/timeline';
+import type { RemoveMode } from '@/components/today/moments';
 import { Button, Muted, Sheet } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Card, Muted, Sheet, TextButton } from '@/components/ui';
+import { Card, Sheet } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { DayNote } from '@/logic';
@@ -107,53 +107,6 @@ export function NotesCard({
   );
 }
 
-/** Nombre de notes montrées dans l'aperçu d'Aujourd'hui. */
-const PREVIEW = 3;
-
-/**
- * Aperçu des notes du jour sous le planning : les 3 dernières (la plus récente en haut), heure et début du texte
- * sur une ligne. Toucher une note l'ouvre en modification ; « Tout voir » ouvre la liste complète.
- */
-export function NotesPreview({ notes, onOpen, onNew }: { notes: DayNote[]; onOpen: (id?: string) => void; onNew: () => void }) {
-  const c = useTheme();
-  const shown = notes.slice(-PREVIEW).reverse();
-  const more = notes.length - shown.length;
-  return (
-    <View style={styles.section}>
-      <View style={styles.head}>
-        <Text style={[styles.kicker, { color: c.textSecondary }]}>NOTES DU JOUR</Text>
-        {notes.length ? (
-          <Text style={[styles.count, { color: c.text }]} accessibilityLabel={`${notes.length} note${notes.length > 1 ? 's' : ''}`}>
-            {notes.length}
-          </Text>
-        ) : null}
-        <View style={styles.flex} />
-        {/* Lot 13 : « Tout voir » seulement s'il y a des notes cachées (plus que l'aperçu). */}
-        {more > 0 ? <TextButton label="Tout voir" onPress={() => onOpen()} accessibilityLabel="Voir toutes les notes" /> : null}
-        <TextButton label="+ Note" onPress={onNew} accessibilityLabel="Ajouter une note du jour" />
-      </View>
-      {shown.map((n) => (
-        <Pressable
-          key={n.id}
-          onPress={() => onOpen(n.id)}
-          accessibilityRole="button"
-          accessibilityLabel={`Note de ${n.time} : ${n.text}. Modifier`}
-          style={({ pressed }) => [styles.previewRow, { borderColor: c.line }, pressed && { opacity: 0.6 }]}>
-          <Text style={[styles.time, { color: c.textSecondary, paddingTop: 0 }]}>{n.time}</Text>
-          <Text numberOfLines={1} style={[styles.text, styles.flex, { color: c.text }]}>
-            {n.text}
-          </Text>
-        </Pressable>
-      ))}
-      {more > 0 ? (
-        <Pressable onPress={() => onOpen()} accessibilityRole="button" hitSlop={6} style={styles.moreLine}>
-          <Muted>{`+ ${more} autre${more > 1 ? 's' : ''} note${more > 1 ? 's' : ''}`}</Muted>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
 /** Feuille des notes du jour : bouton « + Note » de l'en-tête ou de la zone des notes (clavier ouvert), « Tout voir » ou une note de l'aperçu. */
 export function NotesSheet({
   visible,
@@ -170,12 +123,6 @@ export function NotesSheet({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  section: { gap: Spacing.two },
-  head: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.two },
-  kicker: { fontSize: 11, fontWeight: '500', letterSpacing: 1.4 },
-  count: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  previewRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, borderBottomWidth: StyleSheet.hairlineWidth },
-  moreLine: { minHeight: 32, justifyContent: 'center', alignSelf: 'flex-start' },
   note: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   time: { fontSize: 13, fontVariant: ['tabular-nums'], paddingTop: 2, width: 40 },
   text: { fontSize: 15, lineHeight: 21 },

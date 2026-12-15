@@ -109,6 +109,8 @@ export const planBalanceLabel = ({ done, total }: { done: number; total: number 
   total ? `${done} ${done > 1 ? "faites" : "faite"} sur ${total}` : "Aucun bloc au planning";
 
 /** Indicateur discret d'une tâche reportée : « reportée ×2 », ou "" si jamais reportée. */
+/** Lot 16b : âge d'une tâche reportée, à droite de son titre : « d'hier », puis « depuis 3 j ». */
+export const taskAgeLabel = (n: number | undefined) => (!n || n <= 0 ? "" : n === 1 ? "d’hier" : `depuis ${n} j`);
 export const carriedLabel = (n: number | undefined) => (n && n > 0 ? `reportée ×${n}` : "");
 
 // ——— Frise : ligne « maintenant » ———

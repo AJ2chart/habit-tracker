@@ -5,7 +5,9 @@ import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { currentActivity, foldSummary, isMissed, remainingLabel, slotProgress, type Activity, type ActivityIcon, type Moment, type Slot } from '@/logic';
 
-import type { RemoveMode } from './timeline';
+
+/** Ce qu'on fait d'un bloc retiré : seulement ce jour-là, ou toute la répétition à partir de ce jour. */
+export type RemoveMode = 'today' | 'stop';
 
 /** Filet fin entre deux temps (sobriété de la fiche « Nouveau bloc » : pas de boîtes). */
 const RULE = 'rgba(255,255,255,0.08)';
@@ -41,6 +43,8 @@ export function MomentsView({ moments, day, today, now, ...a }: MomentsActions &
   const [unfolded, setUnfolded] = useState<string[]>([]);
   /** Bloc dont le menu d'appui long est ouvert */
   const [menu, setMenu] = useState<string | null>(null);
+  /** Une activité dépliée (check-in, journal) porte son propre bouton : les autres temps n'affichent pas le leur. */
+  const openIn = moments.find((m) => m.items.some((x) => x.key === a.openKey))?.key;
   return (
     <View>
       {moments.map((m, i) => {
@@ -49,7 +53,7 @@ export function MomentsView({ moments, day, today, now, ...a }: MomentsActions &
         return folded ? (
           <FoldRow key={m.key} m={m} first={i === 0} onPress={toggle} />
         ) : (
-          <MomentSection key={m.key} m={m} first={i === 0} day={day} today={today} now={now} menu={menu} setMenu={setMenu} onFold={m.state === 'past' ? toggle : undefined} {...a} />
+          <MomentSection key={m.key} m={m} first={i === 0} day={day} today={today} now={now} menu={menu} setMenu={setMenu} quiet={!!openIn && openIn !== m.key} onFold={m.state === 'past' ? toggle : undefined} {...a} />
         );
       })}
     </View>
@@ -88,8 +92,9 @@ function MomentSection({
   menu,
   setMenu,
   onFold,
+  quiet,
   ...a
-}: MomentsActions & { m: Moment; first: boolean; day: string; today: string; now: string; menu: string | null; setMenu: (k: string | null) => void; onFold?: () => void }) {
+}: MomentsActions & { m: Moment; first: boolean; day: string; today: string; now: string; menu: string | null; setMenu: (k: string | null) => void; onFold?: () => void; quiet: boolean }) {
   const c = useTheme();
   const current = currentActivity(m, day, today, now);
   const opened = m.items.find((x) => x.key === a.openKey);
@@ -111,7 +116,7 @@ function MomentSection({
       {onFold ? <Text style={[styles.state, styles.chevron, { color: c.textSecondary }]}>⌃</Text> : null}
     </Pressable>
   );
-  const go = (x: Activity) => <GoButton label={a.goLabel(x)} title={x.title} onPress={() => a.onGo(x)} />;
+  const go = (x: Activity) => quiet ? null : <GoButton label={a.goLabel(x)} title={x.title} onPress={() => a.onGo(x)} />;
 
   let body: ReactNode;
   if (!m.items.length)
@@ -343,8 +348,8 @@ export function Glyph({ icon, color }: { icon: ActivityIcon; color: string }) {
   }
 }
 
-/** Actions de l'appui long sur un bloc, sous la rangée : Fait, Planifier, Retirer (gris : un seul jaune à l'écran). */
-function SlotMenu({ slot, onClose, onToggle, onPlan, onRemove }: { slot: Slot; onClose: () => void; onToggle: () => void; onPlan: () => void; onRemove: (mode: RemoveMode) => void }) {
+/** Actions d'un appui long, sous la ligne touchée : boutons gris au trait (un seul jaune à l'écran), puis « Annuler ». */
+export function GhostMenu({ title, actions, onClose }: { title: string; actions: [string, () => void][]; onClose: () => void }) {
   const c = useTheme();
   const act = (label: string, fn: () => void) => (
     <Pressable
@@ -354,7 +359,7 @@ function SlotMenu({ slot, onClose, onToggle, onPlan, onRemove }: { slot: Slot; o
         fn();
       }}
       accessibilityRole="button"
-      accessibilityLabel={`${label} : ${slot.title}`}
+      accessibilityLabel={`${label} : ${title}`}
       style={({ pressed }) => [styles.ghost, { borderColor: RING }, pressed && { opacity: 0.6 }]}>
       <Text style={[styles.ghostText, { color: label === 'Annuler' ? c.textSecondary : c.text }]}>{label}</Text>
     </Pressable>
@@ -362,16 +367,25 @@ function SlotMenu({ slot, onClose, onToggle, onPlan, onRemove }: { slot: Slot; o
   return (
     <View style={styles.menu}>
       <Text style={[styles.menuTitle, { color: c.textSecondary }]} numberOfLines={1}>
-        {slot.title}
+        {title}
       </Text>
       <View style={styles.menuRow}>
-        {act(slot.done ? 'Pas fait' : 'Fait', onToggle)}
-        {act('Planifier', onPlan)}
-        {slot.ruleId ? [act('Juste aujourd’hui', () => onRemove('today')), act('Ne plus répéter', () => onRemove('stop'))] : act('Retirer', () => onRemove('today'))}
+        {actions.map(([l, fn]) => act(l, fn))}
         {act('Annuler', () => {})}
       </View>
     </View>
   );
+}
+
+/** Appui long sur un bloc : Fait, Planifier, Retirer (ou, pour un bloc répété, juste aujourd'hui / ne plus répéter). */
+function SlotMenu({ slot, onClose, onToggle, onPlan, onRemove }: { slot: Slot; onClose: () => void; onToggle: () => void; onPlan: () => void; onRemove: (mode: RemoveMode) => void }) {
+  const remove: [string, () => void][] = slot.ruleId
+    ? [
+        ['Juste aujourd’hui', () => onRemove('today')],
+        ['Ne plus répéter', () => onRemove('stop')],
+      ]
+    : [['Retirer', () => onRemove('today')]];
+  return <GhostMenu title={slot.title} onClose={onClose} actions={[[slot.done ? 'Pas fait' : 'Fait', onToggle], ['Planifier', onPlan], ...remove]} />;
 }
 
 const styles = StyleSheet.create({

@@ -2538,6 +2538,9 @@ t("lot 16a : Aujourd'hui en trois temps (bornes, jour sans travail, bloc à chev
   assert.equal(L.remainingLabel("08:15", "18:00", "10:42"), "reste 7 h 18");
   assert.equal(L.remainingLabel("08:15", "18:00", "17:35"), "reste 25 min");
   assert.equal(L.remainingLabel("08:15", "18:00", "07:00"), "");
+  assert.equal(L.taskAgeLabel(1), "d’hier");
+  assert.equal(L.taskAgeLabel(3), "depuis 3 j");
+  assert.equal(L.taskAgeLabel(0), "");
   assert.ok(Math.abs(L.slotProgress("08:15", "18:00", "10:42") - 147 / 585) < 1e-9);
 });
 console.log(`${passed} groupes au total (avec lot 16a)`);
