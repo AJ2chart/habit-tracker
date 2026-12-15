@@ -250,8 +250,6 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   await db.runAsync("UPDATE recurring_rules SET id = 'regle-widget' WHERE id = ?", widgetRule);
 
   await saveSettings(db, {
-    // Prénom fictif et long : le bonjour d'Aujourd'hui doit tenir à l'écran.
-    first_name: 'Maximilien-Alexandre',
     // Dernière sauvegarde : sa date s'affiche sur la ligne « Sauvegarde » de Réglages (base vide : « Jamais »).
     last_backup: `${addDays(today, -2)}T18:00:00`,
     morning_enabled: '1',
@@ -370,5 +368,5 @@ async function seedYears(db: SQLiteDatabase) {
   await addSlot(db, { date: today, start: '09:00', end: '12:00', habitId: null, title: 'Travail', categoryId: 'cat-travail' }, data);
   await addSlot(db, { date: today, start: '18:00', end: '18:45', habitId: null, kind: 'seance', title: 'Séance force', programId: program, categoryId: 'cat-sport' }, data);
   await addRule(db, { title: 'Lecture', start: '21:30', end: '22:00', habitId: habits[0].id, type: 'daily', days: [], from: addDays(today, -days) });
-  await saveSettings(db, { first_name: 'Camille', reminder_enabled: '1', morning_enabled: '1', morning_time: '07:30' });
+  await saveSettings(db, { reminder_enabled: '1', morning_enabled: '1', morning_time: '07:30' });
 }

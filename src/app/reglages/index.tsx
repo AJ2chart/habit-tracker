@@ -6,7 +6,7 @@ import { ColorDots, InfoLine, SettingsGroup, SettingsRow } from '@/components/se
 import { Screen } from '@/components/ui';
 import { useAppData } from '@/hooks/use-app-data';
 import { useSettingsScreen } from '@/hooks/use-settings-screen';
-import { activeRules, backupStatus, firstNameStatus, reminderStatus } from '@/logic';
+import { activeRules, backupStatus, reminderStatus } from '@/logic';
 
 /**
  * Accueil de Réglages (lot 14) : une liste courte en trois groupes, qui tient sur un écran sans défiler.
@@ -25,10 +25,6 @@ export default function SettingsScreen() {
 
   return (
     <Screen title="Réglages" back="/">
-      <SettingsGroup>
-        <SettingsRow icon="☺" title="Prénom" help="Pour le « Bonjour » d’Aujourd’hui" value={s.loaded ? firstNameStatus(s.firstName) : ''} onPress={() => router.push('/reglages/prenom')} />
-      </SettingsGroup>
-
       <SettingsGroup title="MA JOURNÉE">
         <SettingsRow icon="☀︎" title="Matin" help="Rappel et routine à cocher" value={s.loaded ? reminderStatus(s.morning.enabled, s.morning.time) : ''} onPress={() => router.push('/reglages/matin')} />
         <SettingsRow icon="☾" title="Soir" help="Rappel tant que la journée n’est pas remplie" value={s.loaded ? reminderStatus(s.reminder.enabled, s.reminder.time) : ''} onPress={() => router.push('/reglages/soir')} />

@@ -1134,13 +1134,6 @@ t("lot 15 : fiche Nouveau bloc — trois types, lignes Quand et Rappel, résumé
   assert.deepEqual(L.REMINDER_CHOICES.map(L.reminderLabel), ["Aucun", "À l’heure", "5 min", "15 min", "30 min"]);
 });
 
-t("bonjour : avec ou sans prénom", () => {
-  assert.equal(L.greeting(undefined), "Bonjour");
-  assert.equal(L.greeting("   "), "Bonjour");
-  assert.equal(L.greeting("  Camille  "), "Bonjour Camille");
-  assert.equal(L.greeting("Jean   Pierre"), "Bonjour Jean Pierre"); // espaces en trop retirés
-  assert.equal(L.cleanFirstName("x".repeat(50)).length, L.FIRST_NAME_MAX); // 30 caractères au plus
-});
 
 
 
@@ -2450,8 +2443,6 @@ console.log(`${passed} groupes au total (avec lot F3)`);
 t("lot 14 : état des lignes de l'accueil de Réglages", () => {
   assert.equal(L.reminderStatus(true, "06:30"), "06:30");
   assert.equal(L.reminderStatus(false, "06:30"), "Désactivé");
-  assert.equal(L.firstNameStatus("Camille"), "Camille");
-  assert.equal(L.firstNameStatus("   "), "Aucun");
   const now = new Date("2026-12-14T10:00:00");
   assert.equal(L.backupStatus(null, now), "Jamais");
   assert.equal(L.backupStatus("pas une date", now), "Jamais");

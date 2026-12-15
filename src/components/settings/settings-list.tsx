@@ -6,7 +6,7 @@ import { useTheme } from '@/hooks/use-theme';
 
 /** Accueil de Réglages (lot 14) : groupes de lignes courtes, chacune ouvre son sous-écran. */
 
-/** Groupe titré (« MA JOURNÉE ») ; sans titre : carte seule (Prénom). */
+/** Groupe titré (« MA JOURNÉE ») ; sans titre : carte seule. */
 export function SettingsGroup({ title, children }: { title?: string; children: ReactNode }) {
   const c = useTheme();
   const rows = (Array.isArray(children) ? children : [children]).filter(Boolean);

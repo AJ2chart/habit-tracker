@@ -89,7 +89,7 @@ export default function TodayScreen() {
   useEffect(() => {
     void loadSettings(db).then(setSettings);
   }, [db, data]);
-  // Retour depuis Réglages (prénom, routine du matin changés) : relit les réglages.
+  // Retour depuis Réglages (routine du matin changée) : relit les réglages.
   useFocusEffect(
     useCallback(() => {
       void loadSettings(db).then(setSettings);

@@ -5,9 +5,6 @@ import type { RecurringRule } from "./types";
 /** Heure d'un rappel (« 06:30 »), ou « Désactivé ». */
 export const reminderStatus = (enabled: boolean, time: string) => (enabled ? time : "Désactivé");
 
-/** Prénom enregistré, ou « Aucun ». */
-export const firstNameStatus = (name: string) => name.trim() || "Aucun";
-
 /** Date de la dernière sauvegarde (« 12 déc. », année ajoutée si ce n'est pas l'année en cours), ou « Jamais ». */
 export const backupStatus = (iso: string | null | undefined, now: Date = new Date()) => {
   const d = iso ? new Date(iso) : null;

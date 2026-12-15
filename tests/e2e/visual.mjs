@@ -651,23 +651,16 @@ async function timedPass(browser, slow) {
   where.current = `interactions ${tag} · Réglages du matin`;
   // Réglages : derrière l'icône en haut d'Aujourd'hui, avec un bouton retour.
   await page.getByRole('button', { name: 'Réglages' }).first().click();
-  // Lot 14 : l'accueil est une liste ; le prénom et le matin ont chacun leur sous-écran.
+  // Lot 14 : l'accueil est une liste ; le matin a son sous-écran.
   await page.getByRole('button', { name: /^Matin : / }).filter({ visible: true }).waitFor({ timeout: 30_000 });
   await page.getByRole('button', { name: /^Matin : / }).filter({ visible: true }).click();
   await page.getByText('Rappel du matin', { exact: true }).filter({ visible: true }).waitFor({ timeout: 30_000 });
   await page.waitForTimeout(500);
   if (await page.getByLabel('Nouvelle question du matin').count()) report(where.current, 'questions restées', 'les questions du matin sont encore réglables (retirées au lot 8)');
   await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
-  await page.getByRole('button', { name: /^Prénom : / }).filter({ visible: true }).click();
-  await page.getByLabel('Prénom', { exact: true }).filter({ visible: true }).waitFor({ timeout: 30_000 });
   // Le rappel ne s'active pas sur le web (pas de notifications) : l'étape « Nuit et énergie » est vérifiée sur la pastille
   // du check-in (données de test, ancienne étape « Énergie du matin » comprise) et par tests/logic.test.ts.
   await check(page, where.current);
-  // Prénom : sans prénom, « Bonjour. » ; tapé dans Réglages puis retour aussitôt, il apparaît dans le bonjour.
-  await page.getByLabel('Prénom', { exact: true }).filter({ visible: true }).fill('  Camille  ');
-  await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
-  // De retour sur l'accueil de Réglages : le prénom s'affiche à droite de sa ligne.
-  await page.getByRole('button', { name: 'Prénom : Camille', exact: true }).filter({ visible: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'prénom absent', '« Camille » absent de la ligne Prénom de Réglages après l’avoir tapé'));
   await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
   await page.waitForTimeout(1000);
 
@@ -2836,15 +2829,14 @@ async function reglagesPass(browser) {
     // Confidentialité : une ligne d'information, sans sous-écran.
     if (await row(/^Confidentialité/).count()) report(`Réglages · ${data}`, 'ligne en trop', 'Confidentialité ouvre un sous-écran (simple ligne d’information attendue)');
 
-    // État à droite des lignes : données de test (prénom long, sauvegarde datée) ou base vide (Aucun, Jamais, 0).
+    // État à droite des lignes : données de test (sauvegarde datée) ou base vide (Aucun, Jamais, 0).
     const states = data === 'extreme'
-      ? ['Prénom : Maximilien-Alexandre', 'Matin : 08:00', 'Sauvegarde : 23 nov.']
-      : ['Prénom : Aucun', 'Matin : Désactivé', 'Soir : Désactivé', 'Sauvegarde : Jamais', 'Tâches répétées : 0'];
+      ? ['Matin : 08:00', 'Sauvegarde : 23 nov.']
+      : ['Matin : Désactivé', 'Soir : Désactivé', 'Sauvegarde : Jamais', 'Tâches répétées : 0'];
     for (const st of states) if (!(await row(new RegExp(`^${st.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)).count())) report(`Réglages · ${data}`, 'état absent', `ligne « ${st} » absente de l’accueil de Réglages`);
 
     // Chaque ligne ouvre son sous-écran (repère propre à ce sous-écran), puis « Retour » revient à l'accueil.
     const subs = [
-      [/^Prénom : /, 'Prénom', () => page.getByLabel('Prénom', { exact: true })],
       [/^Matin : /, 'Matin', () => page.getByText('Rappel du matin', { exact: true })],
       [/^Soir : /, 'Soir', () => page.getByText('Rappel du soir', { exact: true })],
       [/^Catégories$/, 'Catégories', () => (data === 'extreme' ? page.getByRole('button', { name: 'Modifier la catégorie Travail' }) : page.getByRole('button', { name: 'Nouvelle catégorie' }))],
@@ -2871,15 +2863,8 @@ async function reglagesPass(browser) {
       await home();
     }
 
-    // Prénom : le champ, en bas du petit écran ou non, reste au-dessus du clavier (Screen) ; vidé, la ligne dit « Aucun ».
-    if (data === 'extreme') {
-      where.current = 'Réglages · prénom vidé';
-      await row(/^Prénom : /).click();
-      await page.getByLabel('Prénom', { exact: true }).filter({ visible: true }).fill('');
-      await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
-      await home();
-      if (!(await row(/^Prénom : Aucun$/).count())) report(where.current, 'état absent', 'prénom vidé : la ligne ne dit pas « Aucun »');
-    }
+    // Lot 16 : le prénom n'est plus affiché nulle part, son réglage est retiré.
+    if (await row(/^Prénom/).count()) report(`Réglages · ${data}`, 'ligne en trop', 'la ligne « Prénom » est encore dans Réglages (retirée au lot 16)');
     await context.close();
   }
 }

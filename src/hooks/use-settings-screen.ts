@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { loadSettings, saveSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
 import {
-  cleanFirstName,
   DEFAULT_MORNING,
   DEFAULT_REMINDER,
   parseMorningSettings,
@@ -14,7 +13,7 @@ import {
 } from '@/logic';
 
 /**
- * Réglages lus dans la table `settings` (prénom, rappels, dernière sauvegarde), communs à l'accueil de
+ * Réglages lus dans la table `settings` (rappels, dernière sauvegarde), communs à l'accueil de
  * Réglages et à ses sous-écrans (lot 14). Relus après chaque écriture (`data` change) ; chaque
  * modification est enregistrée tout de suite.
  */
@@ -24,14 +23,12 @@ export function useSettingsScreen() {
   const [lastBackup, setLastBackup] = useState<string | null>(null);
   const [reminder, setReminder] = useState<ReminderSettings>(DEFAULT_REMINDER);
   const [morning, setMorning] = useState<MorningSettings>(DEFAULT_MORNING);
-  const [firstName, setFirstName] = useState('');
 
   useEffect(() => {
     void loadSettings(db).then((s) => {
       setLastBackup(s.last_backup ?? null);
       setReminder(parseReminderSettings(s));
       setMorning(parseMorningSettings(s));
-      setFirstName(s.first_name ?? '');
       setLoaded(true);
     });
   }, [db, data]);
@@ -54,11 +51,5 @@ export function useSettingsScreen() {
     await reload(); // reprogramme les rappels
   };
 
-  // Enregistré à chaque lettre (file commune) : rien n'est perdu si on revient aussitôt en arrière.
-  const changeFirstName = (v: string) => {
-    setFirstName(v);
-    void saveSettings(db, { first_name: cleanFirstName(v) });
-  };
-
-  return { loaded, lastBackup, reminder, morning, firstName, changeReminder, changeMorning, changeFirstName };
+  return { loaded, lastBackup, reminder, morning, changeReminder, changeMorning };
 }
