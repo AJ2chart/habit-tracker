@@ -361,6 +361,7 @@ export function Sheet({
   children,
   onBack,
   right,
+  light,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -371,6 +372,8 @@ export function Sheet({
   onBack?: () => void;
   /** Action discrète à droite du titre (« Annuler ») */
   right?: ReactNode;
+  /** Titre plus léger (fiche d'un bloc, maquette du lot 15) */
+  light?: boolean;
 }) {
   const c = useTheme();
   const kb = useKeyboardHeight();
@@ -422,7 +425,7 @@ export function Sheet({
                     <Text style={[styles.sheetBackGlyph, { color: c.text }]}>‹</Text>
                   </Pressable>
                 ) : null}
-                <Text style={[styles.sheetTitle, styles.flexShrink, { color: c.text }]}>{title}</Text>
+                <Text style={[styles.sheetTitle, light && styles.sheetTitleLight, styles.flexShrink, { color: c.text }]}>{title}</Text>
                 {right}
               </View>
             </View>
@@ -475,6 +478,7 @@ const styles = StyleSheet.create({
   sheetBackGlyph: { fontSize: 30, lineHeight: 34 },
   flexShrink: { flex: 1, minWidth: 0 },
   sheetTitle: { fontSize: 24, fontFamily: Display.bold, letterSpacing: -0.4 },
+  sheetTitleLight: { fontSize: 22, fontFamily: Display.medium, letterSpacing: -0.2 },
   grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: -Spacing.one },
   muted: { fontSize: 13, lineHeight: 18 },
   body: { fontSize: 15, lineHeight: 21 },

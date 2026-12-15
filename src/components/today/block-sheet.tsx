@@ -42,8 +42,42 @@ const DAY_CHIPS: [number, string, string][] = [
   [0, 'D', 'dimanche'],
 ];
 
-/** Icône de chaque type sur sa tuile. */
-const KIND_ICONS: Record<BlockKind, string> = { tache: '✓', rdv: '◷', seance: '↯' };
+/** Aplat des groupes et des tuiles : un peu plus clair que la feuille, sans bordure (maquette du lot 15). */
+const PANEL = 'rgba(255,255,255,0.055)';
+/** Filet entre deux lignes d'un groupe. */
+const RULE = 'rgba(255,255,255,0.07)';
+
+/**
+ * Icône au trait fin de chaque type (coche, calendrier, haltère), dessinée avec des vues : pas de bibliothèque
+ * d'icônes à code natif (elle demanderait une nouvelle version Android).
+ */
+function KindIcon({ kind, color }: { kind: BlockKind; color: string }) {
+  if (kind === 'tache')
+    return (
+      <View style={styles.icon}>
+        <View style={[styles.check2, { borderColor: color }]} />
+      </View>
+    );
+  if (kind === 'rdv')
+    return (
+      <View style={styles.icon}>
+        <View style={[styles.cal, { borderColor: color }]}>
+          <View style={[styles.calBar, { backgroundColor: color }]} />
+        </View>
+        <View style={[styles.calRing, { left: 6, backgroundColor: color }]} />
+        <View style={[styles.calRing, { right: 6, backgroundColor: color }]} />
+      </View>
+    );
+  return (
+    <View style={[styles.icon, styles.dumbbell]}>
+      <View style={[styles.plate, { backgroundColor: color }]} />
+      <View style={[styles.plateBig, { backgroundColor: color }]} />
+      <View style={[styles.bar, { backgroundColor: color }]} />
+      <View style={[styles.plateBig, { backgroundColor: color }]} />
+      <View style={[styles.plate, { backgroundColor: color }]} />
+    </View>
+  );
+}
 
 /** Ce que l'éditeur renvoie. */
 export type BlockDraft = {
@@ -161,12 +195,11 @@ function Toggle({ label, value, onChange }: { label: string; value: boolean; onC
 
 /** Lignes groupées dans un cadre arrondi, séparées d'un filet. */
 function Group({ children }: { children: ReactNode }) {
-  const c = useTheme();
   const rows = (Array.isArray(children) ? children : [children]).filter(Boolean);
   return (
-    <View style={[styles.box, { backgroundColor: c.background, borderColor: c.line }]}>
+    <View style={[styles.box, { backgroundColor: PANEL }]}>
       {rows.map((row, i) => (
-        <View key={i} style={i > 0 && { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }}>
+        <View key={i} style={i > 0 && { borderTopColor: RULE, borderTopWidth: StyleSheet.hairlineWidth }}>
           {row}
         </View>
       ))}
@@ -194,7 +227,7 @@ function SettingRow({ label, value, sub, dot, onPress }: { label: string; value?
       {value != null ? (
         <View style={styles.rowValue}>
           {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
-          <Text style={[styles.rowValueText, { color: c.textSecondary }]} numberOfLines={1}>
+          <Text style={[styles.rowValueText, { color: c.text }]} numberOfLines={1}>
             {value}
           </Text>
         </View>
@@ -543,8 +576,8 @@ export function BlockEditor({
                 accessibilityState={{ selected: on }}
                 aria-selected={on}
                 accessibilityLabel={`Type : ${KIND_LABELS[k]}`}
-                style={({ pressed }) => [styles.tile, { borderColor: on ? c.accent : c.line, backgroundColor: on ? c.goalSoft : c.background }, pressed && { opacity: 0.7 }]}>
-                <Text style={[styles.tileIcon, { color: on ? c.accent : c.textSecondary }]}>{KIND_ICONS[k]}</Text>
+                style={({ pressed }) => [styles.tile, { borderColor: on ? c.accent : 'transparent', backgroundColor: on ? c.goalSoft : PANEL }, pressed && { opacity: 0.7 }]}>
+                <KindIcon kind={k} color={on ? c.accent : c.text} />
                 <Text style={[styles.tileLabel, { color: on ? c.accent : c.text }]}>{KIND_LABELS[k]}</Text>
               </Pressable>
             );
@@ -560,7 +593,7 @@ export function BlockEditor({
             }}
             accessibilityRole="button"
             accessibilityLabel={`Modèle : ${program ? program.name : 'aucun'}`}
-            style={({ pressed }) => [styles.modelCard, { borderColor: c.line, backgroundColor: c.background }, pressed && { opacity: 0.7 }]}>
+            style={({ pressed }) => [styles.modelCard, { borderColor: RULE, backgroundColor: PANEL }, pressed && { opacity: 0.7 }]}>
             <View style={styles.rowLeft}>
               <Text style={[styles.kicker, { color: c.textSecondary }]}>MODÈLE</Text>
               <Text style={[styles.modelName, { color: program ? c.text : c.textSecondary }]} numberOfLines={1}>
@@ -635,7 +668,14 @@ export function BlockEditor({
             <Muted>« Toutes » s’applique à partir de ce jour ; les jours passés restent tels quels.</Muted>
           </View>
         ) : (
-          <Button label={isNew ? 'Enregistrer' : 'Enregistrer les modifications'} disabled={!ok} style={styles.submit} onPress={save} />
+          <Pressable
+            onPress={save}
+            disabled={!ok}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !ok }}
+            style={({ pressed }) => [styles.submit, { backgroundColor: c.accent }, (pressed || !ok) && { opacity: ok ? 0.7 : 0.4 }]}>
+            <Text style={[styles.submitText, { color: c.onAccent }]}>{isNew ? 'Enregistrer' : 'Enregistrer les modifications'}</Text>
+          </Pressable>
         )}
 
         {editing ? (
@@ -667,7 +707,7 @@ export function BlockEditor({
   }
 
   return (
-    <Sheet visible onClose={onClose} title={title} full onBack={page === 'main' ? undefined : back} right={page === 'main' ? cancel : undefined}>
+    <Sheet visible onClose={onClose} title={title} light full onBack={page === 'main' ? undefined : back} right={page === 'main' ? cancel : undefined}>
       {body}
     </Sheet>
   );
@@ -676,30 +716,38 @@ export function BlockEditor({
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   main: { gap: Spacing.three },
-  kicker: { fontSize: 11, fontWeight: '600', letterSpacing: 1.2 },
+  kicker: { fontSize: 11, letterSpacing: 0.7 },
   cancel: { fontSize: 15 },
   tiles: { flexDirection: 'row', gap: Spacing.two },
-  tile: { flex: 1, minHeight: 58, borderWidth: 1, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center', gap: 2, paddingVertical: 8 },
-  tileIcon: { fontSize: 18, lineHeight: 22 },
-  tileLabel: { fontSize: 13 },
-  title: { fontFamily: Display.medium, fontSize: 22, minHeight: 48, borderBottomWidth: 2, paddingVertical: 6 },
-  box: { borderWidth: 1, borderRadius: Radius.card, paddingHorizontal: 14, overflow: 'hidden' },
+  tile: { flex: 1, minHeight: 58, borderWidth: 1.5, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 8 },
+  icon: { width: 22, height: 20, alignItems: 'center', justifyContent: 'center' },
+  check2: { width: 7, height: 13, borderRightWidth: 1.6, borderBottomWidth: 1.6, transform: [{ rotate: '45deg' }], marginTop: -3 },
+  cal: { width: 17, height: 15, borderWidth: 1.5, borderRadius: 3, marginTop: 3 },
+  calBar: { height: 1.5, marginTop: 3 },
+  calRing: { position: 'absolute', top: 0, width: 1.6, height: 5, borderRadius: 1 },
+  dumbbell: { flexDirection: 'row', gap: 1 },
+  plate: { width: 1.6, height: 6, borderRadius: 1 },
+  plateBig: { width: 2.4, height: 10, borderRadius: 1 },
+  bar: { width: 8, height: 1.6 },
+  tileLabel: { fontSize: 12 },
+  title: { fontFamily: Display.regular, fontSize: 21, minHeight: 46, borderBottomWidth: 1.5, paddingVertical: 6 },
+  box: { borderRadius: 14, paddingHorizontal: 14, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 6 },
   rowLeft: { flex: 1, minWidth: 0, gap: 1 },
   rowLabel: { fontSize: 15 },
   rowSub: { fontSize: 12, lineHeight: 16 },
   rowValue: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, maxWidth: '68%' },
-  rowValueText: { fontSize: 14, flexShrink: 1, textAlign: 'right' },
+  rowValueText: { fontSize: 14, flexShrink: 1, textAlign: 'right', opacity: 0.8 },
   dot: { width: 9, height: 9, borderRadius: 5 },
   chevron: { fontSize: 20, lineHeight: 22 },
   check: { fontSize: 16, fontWeight: '700' },
-  modelCard: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: Radius.card, paddingHorizontal: 14, paddingVertical: 12 },
+  modelCard: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12 },
   modelGroup: { gap: Spacing.two },
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 },
   segment: { flexDirection: 'row', borderWidth: 1, borderRadius: 10, padding: 2 },
   segmentBtn: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
   segmentText: { fontSize: 13 },
-  modelName: { fontFamily: Display.medium, fontSize: 20 },
+  modelName: { fontFamily: Display.regular, fontSize: 19 },
   dateRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
   dateBtn: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
   dateChevron: { fontSize: 24, lineHeight: 28 },
@@ -714,5 +762,6 @@ const styles = StyleSheet.create({
   checkMark: { fontSize: 14, fontWeight: '700' },
   ask: { borderWidth: 1, borderRadius: Radius.control, padding: 12, gap: Spacing.two },
   askTitle: { fontSize: 15, fontWeight: '600' },
-  submit: { minHeight: 56, borderRadius: 28 },
+  submit: { minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  submitText: { fontSize: 16, fontFamily: Display.medium },
 });
