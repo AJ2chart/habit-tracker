@@ -1285,6 +1285,34 @@ t("lot 3 : rappels à l'heure, 5, 15, 30 min ; anciens rappels lisibles", () => 
   assert.equal(r.at.getHours(), 18);
 });
 
+t("lot 15b : choix du modèle — programme en cours, versions deload (tirets, accents, majuscules), autres modèles", () => {
+  for (const n of ["Pull A deload", "PULL B – DÉLOAD", "Legs-Deload", "Déload push"]) assert.equal(L.isDeload(n), true, n);
+  for (const n of ["Pull A", "Dead lift", "Load up"]) assert.equal(L.isDeload(n), false, n);
+  const ex = [{ id: "e", name: "Tractions", kind: "reps" as const, sets: 3, target: 10, restSec: 90, measureTypeId: null }];
+  const programs = [
+    { id: "pa", name: "Pull A", exercises: ex, planId: "ppl" },
+    { id: "pad", name: "Pull A – Déload", exercises: ex, planId: "ppl" },
+    { id: "fb", name: "Full body", exercises: ex },
+    { id: "old", name: "Ancien", exercises: ex, archived: true },
+    { id: "copy", name: "Pull A", exercises: ex, sourceId: "pa" },
+    { id: "nx", name: "Force A", exercises: ex, planId: "next" },
+  ];
+  const imports = [
+    { id: "ppl", name: "PPL", weeks: 2, start: "2026-12-07" },
+    { id: "next", name: "Force", weeks: 4, start: "2027-01-04" },
+    { id: "gone", name: "Retiré", weeks: 4, start: "2026-12-01", removed: true },
+  ];
+  const ids = (ps: { id: string }[]) => ps.map((p) => p.id);
+  const now = L.modelChoices({ programs, imports }, "2026-12-15");
+  assert.deepEqual([now.plan?.id, now.upcoming, ids(now.normal), ids(now.deload), ids(now.others)], ["ppl", false, ["pa"], ["pad"], ["fb", "nx"]]);
+  // Après la fin du programme : le suivant, à venir ; archivé proposé seulement s'il est déjà lié au bloc.
+  const later = L.modelChoices({ programs, imports }, "2026-12-21", "old");
+  assert.deepEqual([later.plan?.id, later.upcoming, ids(later.normal), ids(later.others)], ["next", true, ["nx"], ["pa", "pad", "fb", "old"]]);
+  // Sans programme importé : tout dans « autres ».
+  const none = L.modelChoices({ programs, imports: [] }, "2026-12-15");
+  assert.deepEqual([none.plan, ids(none.others)], [null, ["pa", "pad", "fb", "nx"]]);
+});
+
 t("lot 3 : répétition choisie dans l'éditeur (chaque semaine = jour du bloc)", () => {
   assert.deepEqual(L.REPEAT_CHOICES.map((r) => r.label), ["Jamais", "Chaque jour", "Jours de semaine", "Chaque semaine", "Jours au choix"]);
   assert.equal(L.ruleShape("once", [], "2026-12-07"), null);

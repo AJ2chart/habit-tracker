@@ -5,7 +5,7 @@ import { slotsForDay } from "./reminders";
 import { formatDuration } from "./sleep";
 import { formatClock, formatSeconds } from "./timer";
 import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, parseCount, parseDecimal, parseDuration, totalSets } from "./workout";
-import type { Data, DayKey, Exercise, Measure, Program, Slot, Workout } from "./types";
+import type { Data, DayKey, Exercise, Measure, Plan, Program, Slot, Workout } from "./types";
 
 /** État d'un jour dans la rangée des pastilles. */
 export type SessionDayState = "faite" | "prevue" | "manquee" | "repos";
@@ -362,4 +362,41 @@ export function modelSummary(data: Data, programId: string): string {
 /** Durée estimée d'un modèle, en minutes (null sans estimation) : donne la fin d'une séance à son choix. */
 export function modelMinutes(data: Data, programId: string): number | null {
   return estimateMinutes(data, { id: "", date: "", start: "", end: "", title: "", habitId: null, ruleId: null, done: false, programId });
+}
+
+/** Modèle « deload » (semaine allégée) : son nom contient « deload », majuscules et accents ignorés (« Pull A – Déload »). */
+export const isDeload = (name: string) =>
+  name
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .includes("deload");
+
+/** Choix du modèle d'une séance (lot 15b) : programme du moment d'abord, versions normales et deload à part, puis le reste. */
+export interface ModelChoices {
+  /** Programme en cours le jour du bloc, à défaut le prochain à venir ; null sans programme importé */
+  plan: Plan | null;
+  /** Le programme n'a pas encore commencé ce jour-là */
+  upcoming: boolean;
+  normal: Program[];
+  deload: Program[];
+  others: Program[];
+}
+
+export function modelChoices(data: Pick<Data, "programs" | "imports">, day: DayKey, current?: string | null): ModelChoices {
+  // Ni archivés ni copies « juste aujourd'hui », sauf le modèle déjà lié au bloc.
+  const models = data.programs.filter((p) => (!p.archived && !p.sourceId) || p.id === current);
+  const plans = data.imports.filter((p) => !p.removed).sort((a, b) => a.start.localeCompare(b.start));
+  const end = (p: Plan) => addDays(p.start, p.weeks * 7);
+  const running = plans.find((p) => p.start <= day && day < end(p) && models.some((m) => m.planId === p.id));
+  const next = running ? undefined : plans.find((p) => p.start > day && models.some((m) => m.planId === p.id));
+  const plan = running ?? next ?? null;
+  const inPlan = plan ? models.filter((m) => m.planId === plan.id) : [];
+  return {
+    plan,
+    upcoming: !running && !!plan,
+    normal: inPlan.filter((m) => !isDeload(m.name)),
+    deload: inPlan.filter((m) => isDeload(m.name)),
+    others: models.filter((m) => !inPlan.includes(m)),
+  };
 }

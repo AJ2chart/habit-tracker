@@ -204,7 +204,11 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
       version: 1,
       nom: `Programme importé ${word}`,
       semaines: 2,
-      modeles: [{ id: 'a', nom: 'Séance A importée', exercices: [{ nom: 'Fentes', mode: 'reps', series: 3, reps: 10, repos: 60 }] }],
+      modeles: [
+        { id: 'a', nom: 'Séance A importée', exercices: [{ nom: 'Fentes', mode: 'reps', series: 3, reps: 10, repos: 60 }] },
+        // Version deload (lot 15b) : bouton Normal / Deload dans le choix du modèle d'une séance.
+        { id: 'ad', nom: 'Séance A importée – Déload', exercices: [{ nom: 'Fentes', mode: 'reps', series: 2, reps: 8, repos: 60 }] },
+      ],
       seances: [
         { semaine: 1, jour: 'lundi', modele: 'a', heure: '18:30' },
         { semaine: 2, jour: 'jeudi', modele: 'a' },

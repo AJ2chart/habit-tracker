@@ -33,7 +33,7 @@ Ce document décrit le texte JSON que l'appli Carnet d'aube sait importer (Régl
 | Champ | Obligatoire | Valeur |
 |---|---|---|
 | `id` | oui | mot court et unique, repris par les séances (ex. `"force-a"`) |
-| `nom` | oui | nom affiché (ex. `"Force A"`) |
+| `nom` | oui | nom affiché (ex. `"Force A"`). Une version allégée (semaine de récupération) contient le mot « deload » (ex. `"Force A deload"`) : dans la fiche d'une séance, un bouton Normal / Deload la range à part. |
 | `exercices` | oui | liste des exercices, dans l'ordre (au moins un) |
 
 ## Un exercice (`exercices`)

@@ -14,6 +14,8 @@ import {
   DEFAULT_REMINDER_BY_KIND,
   fromKey,
   KIND_LABELS,
+  isDeload,
+  modelChoices,
   modelMinutes,
   modelSummary,
   REMINDER_CHOICES,
@@ -249,6 +251,8 @@ export function BlockEditor({
   const [d, setD] = useState<BlockDraft>(() => (target ? initialDraft(target, data) : initialDraft({ mode: 'new', day: toKey(new Date()) }, data)));
   const [reminderSet, setReminderSet] = useState(false);
   const [page, setPage] = useState<Page>('main');
+  /** Choix du modèle : versions deload du programme affichées plutôt que les normales */
+  const [deloadView, setDeloadView] = useState(false);
   const [descOpen, setDescOpen] = useState(false);
   const [ask, setAsk] = useState<'save' | 'delete' | null>(null);
   const noteRef = useAutoGrow(d.note, 72, 200);
@@ -260,6 +264,7 @@ export function BlockEditor({
     setReminderSet(target.mode === 'edit');
     setPage('main');
     setDescOpen(false);
+    setDeloadView(false);
     setAsk(null);
   });
 
@@ -441,12 +446,51 @@ export function BlockEditor({
       </Group>
     );
   } else if (page === 'model') {
+    // Lot 15b : modèles du programme en cours d'abord (versions normales ou deload), puis les autres.
+    const ch = modelChoices(data, d.date, d.programId);
+    const both = ch.normal.length > 0 && ch.deload.length > 0;
+    const planModels = both ? (deloadView ? ch.deload : ch.normal) : [...ch.normal, ...ch.deload];
+    const option = (p: (typeof planModels)[number]) => (
+      <Option key={p.id} label={p.name} a11y={`Modèle : ${p.name}`} sub={modelSummary(data, p.id)} selected={d.programId === p.id} onPress={() => pickModel(p.id)} />
+    );
     body = programs.length ? (
-      <Group>
-        {programs.map((p) => (
-          <Option key={p.id} label={p.name} a11y={`Modèle : ${p.name}`} sub={modelSummary(data, p.id)} selected={d.programId === p.id} onPress={() => pickModel(p.id)} />
-        ))}
-      </Group>
+      <>
+        {ch.plan ? (
+          <View style={styles.modelGroup}>
+            <View style={styles.sectionHead}>
+              <Text style={[styles.kicker, styles.flex, { color: c.textSecondary }]} numberOfLines={1}>
+                {`${ch.upcoming ? 'PROGRAMME À VENIR' : 'PROGRAMME EN COURS'} · ${ch.plan.name.toUpperCase()}`}
+              </Text>
+              {both ? (
+                <View style={[styles.segment, { borderColor: c.line }]}>
+                  {([false, true] as const).map((dl) => {
+                    const on = deloadView === dl;
+                    return (
+                      <Pressable
+                        key={String(dl)}
+                        onPress={() => setDeloadView(dl)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: on }}
+                        aria-selected={on}
+                        accessibilityLabel={`Versions : ${dl ? 'Deload' : 'Normal'}`}
+                        style={[styles.segmentBtn, on && { backgroundColor: c.text }]}>
+                        <Text style={[styles.segmentText, { color: on ? c.background : c.textSecondary }]}>{dl ? 'Deload' : 'Normal'}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </View>
+            <Group>{planModels.map(option)}</Group>
+          </View>
+        ) : null}
+        {ch.others.length ? (
+          <View style={styles.modelGroup}>
+            <Text style={[styles.kicker, { color: c.textSecondary }]}>{ch.plan ? 'AUTRES MODÈLES' : 'MODÈLES'}</Text>
+            <Group>{ch.others.map(option)}</Group>
+          </View>
+        ) : null}
+      </>
     ) : (
       <Muted>Aucun modèle de séance pour l’instant : crée-le dans Séances › Modèles, puis choisis-le ici.</Muted>
     );
@@ -510,7 +554,10 @@ export function BlockEditor({
         {/* Séance : carte du modèle ; sinon (ou séance sans modèle) le titre */}
         {seance ? (
           <Pressable
-            onPress={() => setPage('model')}
+            onPress={() => {
+              setDeloadView(!!program && isDeload(program.name));
+              setPage('model');
+            }}
             accessibilityRole="button"
             accessibilityLabel={`Modèle : ${program ? program.name : 'aucun'}`}
             style={({ pressed }) => [styles.modelCard, { borderColor: c.line, backgroundColor: c.background }, pressed && { opacity: 0.7 }]}>
@@ -647,6 +694,11 @@ const styles = StyleSheet.create({
   chevron: { fontSize: 20, lineHeight: 22 },
   check: { fontSize: 16, fontWeight: '700' },
   modelCard: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: Radius.card, paddingHorizontal: 14, paddingVertical: 12 },
+  modelGroup: { gap: Spacing.two },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 },
+  segment: { flexDirection: 'row', borderWidth: 1, borderRadius: 10, padding: 2 },
+  segmentBtn: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
+  segmentText: { fontSize: 13 },
   modelName: { fontFamily: Display.medium, fontSize: 20 },
   dateRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
   dateBtn: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
