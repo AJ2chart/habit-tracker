@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { Display, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
-import { blockDetail, carriedLabel, categoryOf, nowIndex, slotNote, type Data, type FlowItem, type Slot } from "@/logic";
+import { blockDetail, carriedLabel, categoryOf, slotNote, type Data, type Slot } from "@/logic";
 
 /** Ce qu'on fait d'un bloc retiré : seulement ce jour-là, ou toute la répétition à partir de ce jour. */
 export type RemoveMode = "today" | "stop";
@@ -111,186 +111,6 @@ export function CategoryDot({ data, slot }: { data: Data; slot: Slot }) {
   return cat ? <View style={[styles.catDot, { backgroundColor: cat.color }]} accessibilityLabel={`Catégorie ${cat.name}`} /> : null;
 }
 
-/** Ligne fixe de la frise (check-in du matin, journal du soir) : un toucher la déplie. */
-export interface FixedRow {
-  title: string;
-  /** Résumé sous le titre (« nuit 7 h 30 · bien », « À écrire ») */
-  detail: string;
-  done: boolean;
-  /** Mise en avant (journal du soir à écrire après 21:00) */
-  current?: boolean;
-  open: boolean;
-  onToggle: () => void;
-  /** Contenu déplié */
-  body: ReactNode;
-  /** Formulaire (saisie du matin, journal du soir) : toute la largeur, sinon ses choix seraient coupés au petit écran */
-  wide?: boolean;
-}
-
-/** Point de la frise : creux à venir, jaune lumineux en cours, gris avec ✓ une fois fait. */
-function Dot({ done, current }: { done: boolean; current: boolean }) {
-  const c = useTheme();
-  if (done)
-    return (
-      <View style={[styles.doneDot, { backgroundColor: c.backgroundSelected, borderColor: c.textSecondary }]}>
-        <Text style={[styles.doneMark, { color: c.textSecondary }]}>✓</Text>
-      </View>
-    );
-  return (
-    <View
-      style={[
-        styles.dot,
-        current ? { backgroundColor: c.accent, borderColor: c.accent, boxShadow: `0 0 10px ${c.accent}` } : { backgroundColor: c.background, borderColor: c.faint },
-      ]}
-    />
-  );
-}
-
-/**
- * Frise de toute la journée : check-in au réveil, blocs à heure fixe, journal du soir à 21:00.
- * Les blocs faits sont grisés avec un ✓ ; un bloc se coche sur son point et s'ouvre sur son titre.
- */
-export function Timeline({
-  items,
-  untimed = [],
-  onPlan,
-  onAddUntimed,
-  currentId,
-  checkIn,
-  evening,
-  onJournalLayout,
-  now,
-  onNowLayout,
-  ...a
-}: RowActions & {
-  items: FlowItem[];
-  /** Blocs sans heure du jour (tâches, séances importées) : section « Sans horaire » en tête de la frise */
-  untimed?: Slot[];
-  /** Appui long sur un bloc sans heure → « Planifier » : lui donner une heure (le même bloc descend dans la frise) */
-  onPlan?: (s: Slot) => void;
-  /** Ligne « + » d'ajout rapide en bas de « Sans horaire » (lot 10) : titre seul, sans heure ni catégorie */
-  onAddUntimed?: (title: string) => void;
-  currentId: string | null;
-  checkIn?: FixedRow;
-  evening?: FixedRow;
-  /** Position de la ligne du journal dans la frise, pour y défiler (« Écrire maintenant ») */
-  onJournalLayout?: (y: number) => void;
-  /** Heure actuelle "HH:MM" (aujourd'hui seulement) : ligne « maintenant » jaune à sa place */
-  now?: string;
-  /** Position de la ligne « maintenant », pour y défiler à l'ouverture */
-  onNowLayout?: (y: number) => void;
-}) {
-  const c = useTheme();
-  /** Ligne dont le menu d'appui long est ouvert (une seule à la fois, sans horaire comprise) */
-  const [menu, setMenu] = useState<string | null>(null);
-  const nowAt = now ? nowIndex(items, now) : -1;
-  const nowLine = (
-    <View key="now" style={styles.nowRow} onLayout={onNowLayout ? (e) => onNowLayout(e.nativeEvent.layout.y) : undefined} accessibilityLabel={`Maintenant, ${now}`}>
-      <Text style={[styles.nowTime, { color: c.accent }]}>{now}</Text>
-      <View style={[styles.nowDot, { backgroundColor: c.accent, boxShadow: `0 0 8px ${c.accent}` }]} />
-      <View style={[styles.nowLine, { backgroundColor: c.accent }]} />
-    </View>
-  );
-  const rail = (i: number, done: boolean, current: boolean, onPress: (() => void) | undefined, label: string, checked: boolean | undefined) => {
-    const line = <View style={[styles.line, { backgroundColor: c.line }, i === 0 && styles.lineFirst, i === items.length - 1 && styles.lineLast]} />;
-    if (!onPress)
-      return (
-        <View style={styles.rail} accessibilityLabel={label || undefined}>
-          {line}
-          <Dot done={done} current={current} />
-        </View>
-      );
-    return (
-      <Pressable onPress={onPress} accessibilityRole="checkbox" accessibilityState={{ checked }} aria-checked={checked} accessibilityLabel={label} style={styles.rail}>
-        {line}
-        <Dot done={done} current={current} />
-      </Pressable>
-    );
-  };
-  const timeText = (t: string, done: boolean, current: boolean) => (
-    <Text style={[styles.time, { color: current ? c.accent : done ? c.textSecondary : c.text }]}>{t}</Text>
-  );
-
-  return (
-    <View>
-      {untimed.length || onAddUntimed ? <UntimedSection slots={untimed} onPlan={onPlan} onAdd={onAddUntimed} menu={menu} setMenu={setMenu} {...a} /> : null}
-      {items.map((item, i) => {
-        const row = renderItem(item, i);
-        return i === nowAt ? [nowLine, row] : row;
-      })}
-      {nowAt === items.length ? nowLine : null}
-    </View>
-  );
-
-  function renderItem(item: FlowItem, i: number) {
-        if (item.kind !== 'slot') {
-          const f = item.kind === 'checkin' ? checkIn : evening;
-          if (!f) return null;
-          const current = !!f.current && !f.done;
-          return (
-            <View key={item.kind} onLayout={item.kind === 'journal' && onJournalLayout ? (e) => onJournalLayout(e.nativeEvent.layout.y) : undefined}>
-              <View style={styles.row}>
-                {timeText(item.time, f.done, current)}
-                {rail(i, f.done, current, undefined, f.done ? `${f.title} fait` : '', undefined)}
-                <Pressable
-                  style={styles.main}
-                  onPress={f.onToggle}
-                  accessibilityRole="button"
-                  aria-expanded={f.open}
-                  accessibilityState={{ expanded: f.open }}
-                  accessibilityLabel={`${f.title} : ${f.detail}`}>
-                  <View style={styles.titleRow}>
-                    <Text numberOfLines={1} style={[styles.title, styles.flex, { color: f.done ? c.textSecondary : c.text }]}>
-                      {/* Lot 12 : pas de ✓ après le titre, le rond coché de la frise suffit. */}
-                      {f.title}
-                    </Text>
-                    <Text style={[styles.chevron, { color: c.textSecondary }]}>{f.open ? '⌃' : '⌄'}</Text>
-                  </View>
-                  <Text numberOfLines={1} style={[styles.detail, { color: current ? c.accent : c.textSecondary }]}>
-                    {f.detail}
-                  </Text>
-                </Pressable>
-              </View>
-              {/* Lot 11 : un résumé déplié reste dans la colonne des titres (la ligne des heures continue) ; un formulaire prend toute la largeur. */}
-              {f.open && f.wide ? <View style={styles.body}>{f.body}</View> : null}
-              {f.open && !f.wide ? (
-                <View style={styles.bodyRow}>
-                  <View style={styles.time} />
-                  <View style={styles.rail}>{i < items.length - 1 ? <View style={[styles.line, { backgroundColor: c.line }]} /> : null}</View>
-                  <View style={[styles.body, styles.flex]}>{f.body}</View>
-                </View>
-              ) : null}
-            </View>
-          );
-        }
-        const s = item.slot;
-        const current = s.id === currentId;
-        const detail = detailOf(a.data, s);
-        return (
-          <LongPressRow key={s.id} slot={s} open={menu === s.id} onClose={() => setMenu(null)} onRemove={a.onRemove}>
-            <View style={styles.row}>
-              {timeText(s.start, s.done, current)}
-              {rail(i, s.done, current, () => a.onToggle(s), `Marquer ${s.title} comme fait`, s.done)}
-              <Pressable style={styles.main} onPress={() => a.onOpen(s)} onLongPress={() => setMenu(s.id)} accessibilityHint="Appui long : retirer" accessibilityRole="button" accessibilityLabel={`${s.title}, ${s.start} à ${s.end}. Ouvrir`}>
-                <View style={styles.titleRow}>
-                  <CategoryDot data={a.data} slot={s} />
-                  <Text numberOfLines={2} style={[styles.title, styles.flex, { color: s.done ? c.textSecondary : c.text }]}>
-                    {s.title}
-                  </Text>
-                  {s.habitId ? <HabitBadge /> : null}
-                </View>
-                {detail ? (
-                  <Text numberOfLines={1} style={[styles.detail, { color: current ? c.accent : c.textSecondary }]}>
-                    {detail}
-                  </Text>
-                ) : null}
-              </Pressable>
-            </View>
-          </LongPressRow>
-        );
-  }
-}
-
 /** Case fine d'une tâche sans heure ; une fois cochée, elle s'efface (gris, sans jaune) comme la tâche. */
 function Check({ on }: { on: boolean }) {
   const c = useTheme();
@@ -309,7 +129,7 @@ function Check({ on }: { on: boolean }) {
  * (jugé inutile par l'utilisateur) : les tâches sans heure sont simplement en tête de la frise, sans heure.
  * Sans tâche sans heure, il ne reste que la ligne « + », sans trait de séparation.
  */
-function UntimedSection({
+export function UntimedSection({
   slots,
   onPlan,
   onAdd,

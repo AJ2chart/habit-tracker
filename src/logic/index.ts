@@ -26,3 +26,4 @@ export * from "./seances";
 export * from "./tiles";
 export * from "./settings-home";
 export * from "./exercises";
+export * from "./moments";

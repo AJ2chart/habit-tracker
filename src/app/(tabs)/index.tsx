@@ -3,17 +3,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { SessionSheet } from '@/components/session/session-sheet';
-import { CheckInCard } from '@/components/today/check-in-card';
-import { DayArcView } from '@/components/today/day-arc';
 import { Fold } from '@/components/today/fold';
 import { EveningCard } from '@/components/today/journal-card';
+import { MomentsView } from '@/components/today/moments';
 import { MorningEntryCard } from '@/components/today/morning-entry-card';
 import { NotesPreview, NotesSheet } from '@/components/today/notes-card';
 import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
-import { Timeline, type FixedRow } from '@/components/today/timeline';
+import { UntimedSection } from '@/components/today/timeline';
 import { HabitsLine } from '@/components/today/habits-line';
-import { VoltCard } from '@/components/today/volt-card';
-import { Button, Card, IconButton, Muted, Screen, TextButton, type ScreenScroll } from '@/components/ui';
+import { Button, Card, Muted, Screen, TextButton } from '@/components/ui';
 import { EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
 import {
   addHabit,
@@ -42,46 +40,39 @@ import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
 import {
   addDays,
+  blockDetail,
   checkInSummary,
-  currentOrNext,
   dayArc,
-  dayFlow,
+  dayMoments,
   formatDuration,
   findWidgetBlock,
   fromKey,
-  greeting,
   isChallengeEnded,
-  isEveningDue,
   mondayOf,
   morningChecklist,
   opensSession,
   nowHM,
   parseMorningSettings,
+  planBalance,
+  presetById,
+  remainingLabel,
   sameDayLastYear,
   sleepMinutes,
+  slotNote,
   sortSlots,
-  planBalance,
   todoItems,
   todoSummary,
-  voltState,
+  type Activity,
   type Habit,
   type MorningItem,
   type Slot,
-  type VoltNext,
-  presetById,
 } from '@/logic';
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const shortDate = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' });
-const longDate = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-
-/** Lignes dépliables d'Aujourd'hui : check-in et journal dans la frise, « Il y a un an » en bas. */
-type OpenRow = 'checkin' | 'journal' | 'lastYear';
 
 export default function TodayScreen() {
   const c = useTheme();
   const { db, data, today, reload } = useAppData();
-  const scrollRef = useRef<ScreenScroll>(null);
   const [picked, setPicked] = useState<string | null>(null);
   /** Éditeur de bloc ouvert (nouveau bloc ou bloc existant), partagé avec l'onglet Séances */
   const { setEditor, remove, sheet: blockSheet } = useBlockEditor();
@@ -89,22 +80,17 @@ export default function TodayScreen() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [addingHabit, setAddingHabit] = useState(false);
   const [managing, setManaging] = useState(false);
-  const [open, setOpen] = useState<Partial<Record<OpenRow, boolean>>>({});
+  /** Activité dépliée dans son temps : « checkin » ou « journal » */
+  const [openKey, setOpenKey] = useState<string | null>(null);
   /** Check-in déplié en modification (lien « Modifier ») */
   const [checkInEditing, setCheckInEditing] = useState(false);
-  /** Étape du check-in gardée à l'écran (humeur en cours de saisie, pastille touchée) */
-  const [pin, setPin] = useState<string | null>(null);
-  /** « Annuler la validation » proposé après un toucher sur l'icône ✓ du planning */
-  const [planMenu, setPlanMenu] = useState(false);
+  /** Tâche sans heure dont le menu d'appui long est ouvert */
+  const [taskMenu, setTaskMenu] = useState<string | null>(null);
+  const [lastYearOpen, setLastYearOpen] = useState(false);
   /** Feuille des notes : ouverte par « + Note » (clavier sur la nouvelle note) ou par la ligne du bas */
   const [notesOpen, setNotesOpen] = useState<'new' | 'list' | null>(null);
   /** Note ouverte en modification depuis l'aperçu */
   const [notesEdit, setNotesEdit] = useState<string | null>(null);
-  const sectionY = useRef(0);
-  const flowY = useRef(0);
-  const journalY = useRef(0);
-  /** Jour pour lequel la frise a déjà défilé jusqu'à « maintenant » (une fois par ouverture) */
-  const scrolledFor = useRef<string | null>(null);
   const [settings, setSettings] = useState<Record<string, string>>({});
   useEffect(() => {
     void loadSettings(db).then(setSettings);
@@ -142,10 +128,10 @@ export default function TodayScreen() {
   const day = picked ?? today;
   const isToday = day === today;
   useOnChange(day, () => {
-    setOpen({});
+    setOpenKey(null);
     setCheckInEditing(false);
-    setPin(null);
-    setPlanMenu(false);
+    setTaskMenu(null);
+    setLastYearOpen(false);
   });
 
   // Tâches sans heure non cochées des jours passés : reportées à aujourd'hui (une fois par jour).
@@ -190,11 +176,10 @@ export default function TodayScreen() {
 
   const now = nowHM();
   const slots = sortSlots(data.slots[day] ?? []);
-  const timed = slots.filter((s) => !s.untimed);
   const todo = todoItems(data, day);
-  /** Blocs sans heure : section « Sans horaire » en tête de la frise */
+  /** Blocs sans heure : liste des tâches (refaite au lot 16b) */
   const untimed = todo.flatMap((i) => (i.kind === 'slot' ? [i.slot] : []));
-  /** Donner une heure à un bloc sans heure : le même bloc descend dans la frise (pas de second bloc). */
+  /** Donner une heure à un bloc (ou la changer) : l'éditeur s'ouvre avec une heure. */
   const planSlot = (s: Slot) => setEditor({ mode: 'edit', slot: s, timed: true });
   const todoHead = todoSummary(data, day, todo);
   const sessionSlot = sessionId ? (slots.find((s) => s.id === sessionId) ?? null) : null;
@@ -213,17 +198,12 @@ export default function TodayScreen() {
 
   const morning = parseMorningSettings(settings);
   const steps = morning.enabled ? morningChecklist(data, day, morning) : [];
-  const routine = isToday ? steps : [];
-  const volt = voltState(routine, slots, now, { habitsDone: todoHead.habitsDone, habitsTotal: todoHead.habitsTotal, eveningDue: isEveningDue(day, today, now, eveningWritten) });
-  const arc = dayArc(data, day, now, morning);
-  const current = isToday ? currentOrNext(slots, now) : null;
-  const flow = dayFlow(timed, arc.wake, day, today);
-
-  // Check-in du matin pas fait : il prend la place de Volt (l'étape en cours de saisie reste affichée jusqu'à « Terminé »).
-  const pinned = pin ? routine.find((i) => i.key === pin) : undefined;
-  const activeStep = pinned ?? routine.find((i) => !i.done);
-  const showCheckIn = isToday && !!activeStep && (volt.phase === 'routine' || !!pinned);
-  const checkInDone = steps.length ? steps.every((i) => i.done) : !!sleep && morningDone;
+  /** Étapes du check-in lui-même (nuit et énergie, validation du planning) ; les habitudes du matin sont des ronds. */
+  const checkInSteps = steps.filter((i) => i.key === 'sleep' || i.key === 'plan');
+  const routine = steps.filter((i) => !!i.habitId);
+  const checkInDone = checkInSteps.length ? checkInSteps.every((i) => i.done) : !!sleep && morningDone;
+  const wake = dayArc(data, day, now, morning).wake;
+  const moments = dayMoments(data, { day, today, now, wake, checkInDone, routine, journalDone: eveningWritten });
 
   // Challenge terminé depuis moins de 14 jours, dont le bilan n'a pas encore été ouvert.
   const endedChallenges = isToday
@@ -231,32 +211,10 @@ export default function TodayScreen() {
     : [];
   const showReview = isToday && fromKey(today).getDay() === 0 && !data.reviews[mondayOf(today)]?.change;
   const validated = !!data.plans[day];
-  const canValidate = (morning.steps.includes('plan') && day >= today) || validated;
-
-  // À l'ouverture d'aujourd'hui, la frise défile jusqu'à la ligne « maintenant » (pas pendant le check-in du matin, en haut).
-  const scrollToNow = (y: number) => {
-    if (!isToday || showCheckIn || scrolledFor.current === day) return;
-    scrolledFor.current = day;
-    setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, sectionY.current + flowY.current + y - 160), animated: true }), 120);
-  };
-  const toggle = (k: OpenRow) => setOpen({ ...open, [k]: !open[k] });
-  const openJournal = () => {
-    setOpen({ ...open, journal: true });
-    // Laisse la ligne se déplier, puis défile jusqu'à elle.
-    setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, sectionY.current + flowY.current + journalY.current - Spacing.three), animated: true }), 80);
-  };
-
-  const onGo = (next: VoltNext) => {
-    if (next.kind === 'add') return setEditor({ mode: 'new', day });
-    if (next.kind === 'journal') return openJournal();
-    if (next.kind === 'step') return setPin(next.item.key);
-    if (opensSession(next.slot)) return openSession(next.slot.id);
-    return void run(() => setSlotDone(db, next.slot, true));
-  };
 
   const planHabit = (h: Habit) => setEditor({ mode: 'new', day, prefill: { title: h.name, habitId: h.id, repeat: 'daily' } });
 
-  // ——— Cartes de saisie (check-in en haut, check-in et journal dépliés dans la frise) ———
+  // ——— Contenu du check-in et du journal, déplié dans son temps (gardé tel quel jusqu'au lot 16b) ———
   const previousSleep = Object.keys(data.sleep).filter((k) => k < day).sort().map((k) => data.sleep[k]).pop();
   const morningEntryCard = (startEditing: boolean, after?: () => void) => (
     <MorningEntryCard
@@ -279,126 +237,121 @@ export default function TodayScreen() {
     />
   );
 
-  const stepBody = (item: MorningItem) => {
-    if (item.key === 'sleep') return morningEntryCard(false, () => setPin(null));
-    if (item.key === 'plan')
-      return item.done ? (
-        <Card>
-          <View style={styles.stepRow}>
-            <Muted style={styles.flex}>Planning validé ✓</Muted>
-            <TextButton label="Annuler" onPress={() => run(() => setPlanValidated(db, day, false))} accessibilityLabel="Annuler la validation du planning" />
-          </View>
-        </Card>
-      ) : (
-        <Card>
-          <Text style={[styles.stepTitle, { color: c.text }]}>Ton planning du jour</Text>
-          <Muted>Jette un œil à la frise ci-dessous, ajuste si besoin, puis valide.</Muted>
-          <Button
-            label="Valider le planning"
-            onPress={() => {
-              setPin(null);
-              void run(() => setPlanValidated(db, day, true));
-            }}
-          />
-        </Card>
-      );
-    const habitId = item.habitId!;
-    return (
-      <Card>
-        <Text style={[styles.stepTitle, { color: c.text }]} numberOfLines={2}>
-          {item.label}
-        </Text>
-        {item.done ? (
-          <View style={styles.stepRow}>
-            <Muted style={styles.flex}>Fait ✓</Muted>
-            <TextButton label="Décocher" onPress={() => run(() => setHabitChecked(db, day, habitId, false))} accessibilityLabel={`Décocher ${item.label}`} />
-          </View>
-        ) : item.preset ? (
-          <Button label={`Go · ${presetById(item.preset)?.name ?? 'Intervalles'}`} onPress={() => router.navigate({ pathname: '/intervalles', params: { habit: habitId } })} />
-        ) : item.durationMin ? (
-          <Button label={`Go · ${item.durationMin} min`} onPress={() => router.navigate({ pathname: '/meditation', params: { habit: habitId } })} />
-        ) : (
-          <Button
-            label="Fait"
-            onPress={() => {
-              setPin(null);
-              void run(() => setHabitChecked(db, day, habitId, true));
-            }}
-          />
-        )}
-      </Card>
-    );
-  };
-
   const moodLabel = morningEntry?.mood != null ? MoodLabels[morningEntry.mood] : null;
   // Énergie du matin ; avant déc. 2026, l'humeur du matin en tient lieu.
   const energyText = morningEntry?.energy != null ? `Énergie ${morningEntry.energy + 1}/5` : moodLabel;
   const sleepText = sleep ? formatDuration(sleepMinutes(sleep.bed, sleep.wake)) : null;
-  const checkInRow: FixedRow = {
-    title: 'Check-in',
-    detail: checkInSummary(sleepText, energyText),
-    done: checkInDone,
-    open: !!open.checkin,
-    onToggle: () => {
-      toggle('checkin');
-      setCheckInEditing(false);
-    },
-    wide: checkInEditing,
-    body: checkInEditing ? (
-      <>
-        {morningEntryCard(true, () => setCheckInEditing(false))}
-      </>
-    ) : (
-      <View style={[styles.facts, { borderColor: c.line }]}>
+  const stepLeft = checkInSteps.find((i) => !i.done);
+
+  const checkInBody = () => {
+    if (checkInEditing) return morningEntryCard(true, () => setCheckInEditing(false));
+    if (!checkInDone && (stepLeft?.key === 'sleep' || !checkInSteps.length)) return morningEntryCard(false);
+    if (!checkInDone && stepLeft?.key === 'plan')
+      return (
+        <Card>
+          <Text style={[styles.stepTitle, { color: c.text }]}>Ton planning du jour</Text>
+          <Muted>Jette un œil à la journée, ajuste si besoin, puis valide.</Muted>
+          <Button label="Valider le planning" onPress={() => run(() => setPlanValidated(db, day, true))} />
+        </Card>
+      );
+    return (
+      <View style={styles.facts}>
         <Fact label="Nuit" value={sleep ? `${sleep.bed} → ${sleep.wake} · ${sleepText}` : 'À noter'} />
         <Fact label="Énergie" value={morningEntry?.energy != null ? `${morningEntry.energy + 1}/5 · ${EnergyLabels[morningEntry.energy].toLowerCase()}` : 'À noter'} />
         {moodLabel ? <Fact label="Humeur" value={moodLabel} /> : null}
-        <View style={{ alignItems: 'flex-start' }}>
+        <View style={styles.stepRow}>
           <TextButton label="Modifier" onPress={() => setCheckInEditing(true)} accessibilityLabel="Modifier le check-in" />
+          {validated ? (
+            <>
+              <Muted style={styles.flex}>Planning validé ✓</Muted>
+              <TextButton label="Annuler" onPress={() => run(() => setPlanValidated(db, day, false))} accessibilityLabel="Annuler la validation du planning" />
+            </>
+          ) : null}
         </View>
       </View>
-    ),
+    );
   };
-  const eveningDue = isEveningDue(day, today, now, eveningWritten);
-  const journalRow: FixedRow = {
-    title: 'Journal du soir',
-    detail: eveningWritten ? (evening!.mood != null ? `Fait · ${MoodLabels[evening!.mood].toLowerCase()}` : 'Fait') : 'À écrire',
-    done: eveningWritten,
-    current: eveningDue,
-    open: !!open.journal,
-    onToggle: () => toggle('journal'),
-    wide: true,
-    body: (
-      <EveningCard key={day} day={day} entry={evening} balance={planBalance(data, day)} onSave={(e) => run(() => saveJournal(db, day, e))} />
 
-    ),
+  // ——— Actions des activités : toucher un rond, le bouton jaune, le détail ———
+  const launchRoutine = (item: MorningItem) => {
+    const habitId = item.habitId!;
+    if (item.preset) return router.navigate({ pathname: '/intervalles', params: { habit: habitId } });
+    if (item.durationMin) return router.navigate({ pathname: '/meditation', params: { habit: habitId } });
+    return void run(() => setHabitChecked(db, day, habitId, true));
   };
+  const toggleOpen = (key: string) => {
+    setOpenKey(openKey === key ? null : key);
+    setCheckInEditing(false);
+  };
+  const onTap = (a: Activity) => {
+    if (a.kind === 'checkin' || a.kind === 'journal') return toggleOpen(a.key);
+    if (a.kind === 'routine') return a.done ? void run(() => setHabitChecked(db, day, a.item.habitId!, false)) : launchRoutine(a.item);
+    return openSlot(a.slot);
+  };
+  const onGo = (a: Activity) => {
+    if (a.kind === 'checkin' || a.kind === 'journal') return setOpenKey(a.key);
+    if (a.kind === 'routine') return launchRoutine(a.item);
+    if (opensSession(a.slot)) return openSession(a.slot.id);
+    return void run(() => setSlotDone(db, a.slot, true));
+  };
+  const goLabel = (a: Activity) => {
+    if (a.kind === 'checkin') return 'Commencer';
+    if (a.kind === 'journal') return 'Écrire';
+    if (a.kind === 'routine') return a.item.preset || a.item.durationMin ? 'Lancer' : 'Fait';
+    if (opensSession(a.slot)) return 'Commencer';
+    return a.slot.start <= now ? 'Terminé' : 'Fait';
+  };
+  const detail = (a: Activity) => {
+    if (a.kind === 'checkin') return checkInDone ? checkInSummary(sleepText, energyText) : 'Nuit et énergie · 30 s';
+    if (a.kind === 'journal') return eveningWritten ? (evening!.mood != null ? `Fait · ${MoodLabels[evening!.mood].toLowerCase()}` : 'Fait') : 'Comment s’est passée ta journée ?';
+    if (a.kind === 'routine')
+      return a.item.preset ? (presetById(a.item.preset)?.name ?? 'Intervalles') : a.item.durationMin ? `${a.item.durationMin} min` : 'Habitude du matin';
+    return [`${a.slot.start} – ${a.slot.end}`, remainingLabel(a.slot.start, a.slot.end, isToday ? now : ''), blockDetail({ ...a.slot, note: slotNote(data, a.slot) })]
+      .filter(Boolean)
+      .join(' · ');
+  };
+  const renderOpen = (a: Activity) =>
+    a.kind === 'checkin' ? (
+      <View style={styles.openBody}>{checkInBody()}</View>
+    ) : a.kind === 'journal' ? (
+      <View style={styles.openBody}>
+        <EveningCard key={day} day={day} entry={evening} balance={planBalance(data, day)} onSave={(e) => run(() => saveJournal(db, day, e))} />
+      </View>
+    ) : null;
 
   const dayType = data.daysOff[day] === 'vacances' ? 'Vacances' : data.daysOff[day] ? 'Jour off' : [0, 6].includes(fromKey(day).getDay()) ? 'Week-end' : 'Travail';
-  const meta = [isToday ? capitalize(shortDate(day)) : day < today ? 'Journée passée' : 'À venir', dayType].join(' · ');
+  const weekday = capitalize(fromKey(day).toLocaleDateString('fr-FR', { weekday: 'long' }));
+  const dayTitle = fromKey(day).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}) });
 
-  // En-tête compact (≈ 150 px) : bonjour et réglages, date, puis l'arc aplati de la journée.
+  // En-tête (maquette du lot 16) : « Mardi · Travail », ‹ date ›, « + » nouveau bloc, réglages.
   const header = (
     <View style={styles.header}>
-      <View style={styles.headerTop}>
-        <Text style={[styles.hello, { color: c.text }]} numberOfLines={2}>
-          {isToday ? greeting(settings.first_name) : capitalize(longDate(day))}
-          <Text style={{ color: c.accent }}>.</Text>
+      <View style={styles.flex}>
+        <Text style={[styles.kicker, { color: c.textSecondary }]} numberOfLines={1}>
+          {`${weekday} · ${dayType}`.toUpperCase()}
         </Text>
-        <IconButton label="Réglages" glyph={'⚙︎'} onPress={() => router.navigate('/reglages')} />
+        <View style={styles.dateRow}>
+          <Pressable onPress={() => setPicked(addDays(day, -1))} hitSlop={6} accessibilityRole="button" accessibilityLabel="Jour précédent" style={styles.chevronHit}>
+            <Text style={[styles.chevron, { color: c.textSecondary }]}>‹</Text>
+          </Pressable>
+          <Text style={[styles.date, { color: c.text }]} numberOfLines={1}>
+            {dayTitle}
+          </Text>
+          <Pressable onPress={() => setPicked(addDays(day, 1))} hitSlop={6} accessibilityRole="button" accessibilityLabel="Jour suivant" style={styles.chevronHit}>
+            <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
+          </Pressable>
+        </View>
       </View>
-      <View style={styles.metaRow}>
-        <Pressable onPress={() => setPicked(addDays(day, -1))} hitSlop={8} accessibilityRole="button" accessibilityLabel="Jour précédent" style={styles.chevronHit}>
-          <Text style={[styles.chevron, { color: c.textSecondary }]}>‹</Text>
-        </Pressable>
-        <Text style={[styles.meta, { color: c.textSecondary }]} numberOfLines={1}>
-          {meta}
-        </Text>
-        <Pressable onPress={() => setPicked(addDays(day, 1))} hitSlop={8} accessibilityRole="button" accessibilityLabel="Jour suivant" style={styles.chevronHit}>
-          <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
-        </Pressable>
-      </View>
-      {isToday ? <DayArcView arc={arc} now={now} /> : null}
+      <Pressable
+        onPress={() => setEditor({ mode: 'new', day })}
+        accessibilityRole="button"
+        accessibilityLabel="Ajouter un bloc"
+        style={({ pressed }) => [styles.cap, { backgroundColor: c.backgroundElement }, pressed && { opacity: 0.6 }]}>
+        <Text style={[styles.capText, { color: c.text }]}>+</Text>
+      </Pressable>
+      <Pressable onPress={() => router.navigate('/reglages')} accessibilityRole="button" accessibilityLabel="Réglages" hitSlop={4} style={({ pressed }) => [styles.gear, pressed && { opacity: 0.6 }]}>
+        <Text style={[styles.gearText, { color: c.textSecondary }]}>{'⚙︎'}</Text>
+      </Pressable>
     </View>
   );
 
@@ -406,7 +359,7 @@ export default function TodayScreen() {
     <View style={styles.flex}>
       <ExactAlarmSheet db={db} morningEnabled={morning.enabled} />
       <WakeScreenSheet db={db} morningEnabled={morning.enabled} />
-      <Screen header={header} scrollRef={scrollRef}>
+      <Screen header={header}>
         {!isToday ? (
           <View style={{ alignItems: 'flex-start' }}>
             <TextButton label="Revenir à aujourd'hui" onPress={() => setPicked(null)} />
@@ -430,70 +383,41 @@ export default function TodayScreen() {
           </View>
         ) : null}
 
-        {/* Lot 13 : une seule étape (souvent « Nuit et énergie ») : sa carte suffit, sans le cadre du check-in
-            ni sa pastille unique (le check-in apparaissait sinon trois fois). */}
-        {showCheckIn && routine.length === 1 ? (
-          stepBody(activeStep!)
-        ) : showCheckIn ? (
-          <CheckInCard items={routine} percent={volt.phase === 'routine' ? volt.percent : 100} active={activeStep} onPick={setPin}>
-            {stepBody(activeStep!)}
-          </CheckInCard>
-        ) : isToday ? (
-          <VoltCard volt={volt} now={now} onGo={onGo} />
-        ) : null}
+        {/* Lot 16a : trois temps (Matin, Journée, Soir) à la place de l'arc, de Volt et de la frise. */}
+        <MomentsView
+          key={day}
+          moments={moments}
+          day={day}
+          today={today}
+          now={now}
+          onTap={onTap}
+          onGo={onGo}
+          goLabel={goLabel}
+          detail={detail}
+          openKey={openKey}
+          renderOpen={renderOpen}
+          onToggleSlot={(s) => run(() => setSlotDone(db, s, !s.done))}
+          onPlanSlot={planSlot}
+          onRemoveSlot={remove}
+          onAdd={() => setEditor({ mode: 'new', day })}
+        />
 
-        {/* Lot 11 : les habitudes ne sont pas des blocs du planning : leur ligne passe au-dessus. */}
+        {/* Gardés tels quels jusqu'au lot 16b : habitudes, tâches sans heure, notes, « Il y a un an ». */}
         <HabitsLine items={todo} onToggleHabit={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlanHabit={planHabit} summary={todoHead} onManageHabits={() => setManaging(true)} />
 
-        <View style={styles.section} onLayout={(e) => (sectionY.current = e.nativeEvent.layout.y)}>
-          <View style={styles.sectionHead}>
-            <View style={styles.titleRow}>
-              <Text style={[styles.kicker, { color: c.textSecondary }]}>PLANNING DU JOUR</Text>
-              {canValidate ? (
-                <Pressable
-                  onPress={() => (validated ? setPlanMenu(!planMenu) : run(() => setPlanValidated(db, day, true)))}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel={validated ? 'Planning validé' : 'Planning à valider'}
-                  // Lot 12 : petit ✓ gris au trait (plus de pastille jaune pleine).
-                  style={({ pressed }) => [styles.validIcon, { borderColor: validated ? c.textSecondary : c.faint }, pressed && { opacity: 0.6 }]}>
-                  <Text style={[styles.validMark, { color: validated ? c.textSecondary : c.faint }]}>✓</Text>
-                </Pressable>
-              ) : null}
-            </View>
-            <TextButton label="+ Ajouter" onPress={() => setEditor({ mode: 'new', day })} accessibilityLabel="Ajouter un bloc" />
-          </View>
-          {planMenu && validated ? (
-            <View style={styles.stepRow}>
-              <Muted style={styles.flex}>Planning validé.</Muted>
-              <TextButton
-                label="Annuler la validation"
-                onPress={() => {
-                  setPlanMenu(false);
-                  void run(() => setPlanValidated(db, day, false));
-                }}
-                accessibilityLabel="Annuler la validation du planning"
-              />
-            </View>
-          ) : null}
-          <View onLayout={(e) => (flowY.current = e.nativeEvent.layout.y)}>
-            <Timeline
-              items={flow}
-              untimed={untimed}
-              onPlan={planSlot}
-              onAddUntimed={(title) => run(() => addSlot(db, { date: day, start: '', end: '', title, habitId: null, untimed: true }, data))}
-              currentId={current?.slot.id ?? null}
-              data={data}
-              checkIn={checkInRow}
-              evening={journalRow}
-              onJournalLayout={(y) => (journalY.current = y)}
-              onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
-              onOpen={openSlot}
-              onRemove={remove}
-              now={isToday ? now : undefined}
-              onNowLayout={(y) => scrollToNow(y)}
-            />
-          </View>
+        <View style={styles.tasks}>
+          <Text style={[styles.tasksKicker, { color: c.textSecondary }]}>TÂCHES</Text>
+          <UntimedSection
+            slots={untimed}
+            onPlan={planSlot}
+            onAdd={(title) => run(() => addSlot(db, { date: day, start: '', end: '', title, habitId: null, untimed: true }, data))}
+            menu={taskMenu}
+            setMenu={setTaskMenu}
+            data={data}
+            onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
+            onOpen={openSlot}
+            onRemove={remove}
+          />
         </View>
 
         <NotesPreview
@@ -505,13 +429,12 @@ export default function TodayScreen() {
           }}
         />
 
-        {/* Lot 13 : « Il y a un an » tout en bas, pour ne pas couper le rythme des sections. */}
         {lastYear && (lastYear.text || lastYear.mood !== null) ? (
           <Fold
             title="Il y a un an"
             summary={fromKey(lyKey).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })}
-            open={!!open.lastYear}
-            onToggle={() => toggle('lastYear')}>
+            open={lastYearOpen}
+            onToggle={() => setLastYearOpen(!lastYearOpen)}>
             <Pressable style={styles.lastYear} onPress={() => setPicked(lyKey)} accessibilityRole="button" accessibilityLabel="Ouvrir cette journée">
               <View style={[styles.dot, { backgroundColor: lastYear.mood !== null ? MoodColors[lastYear.mood] : c.line }]} />
               <Text style={{ color: lastYear.text ? c.text : c.textSecondary, flex: 1, fontSize: 15, lineHeight: 21 }}>{lastYear.text || 'Pas de note'}</Text>
@@ -598,22 +521,23 @@ function Fact({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  header: { paddingTop: Spacing.one, gap: 2 },
-  headerTop: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two, minHeight: 44 },
-  hello: { flex: 1, fontWeight: '500', fontSize: 32, lineHeight: 40, letterSpacing: -0.8, paddingTop: 2 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', height: 28, marginLeft: -12 },
-  chevronHit: { width: 36, height: 28, alignItems: 'center', justifyContent: 'center' },
+  // En-tête du lot 16 : intitulé 11 px, date 22 px entre ‹ ›, « + » rond et réglages.
+  header: { flexDirection: 'row', alignItems: 'flex-end', gap: 2, paddingTop: Spacing.one },
+  kicker: { fontSize: 11, letterSpacing: 0.9, marginLeft: 22 },
+  dateRow: { flexDirection: 'row', alignItems: 'center', marginLeft: -8, marginTop: 2 },
+  chevronHit: { width: 30, height: 36, alignItems: 'center', justifyContent: 'center' },
   chevron: { fontSize: 22, lineHeight: 24 },
-  meta: { flexShrink: 1, fontSize: 13 },
-  section: { gap: Spacing.two },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  kicker: { fontSize: 11, fontWeight: '500', letterSpacing: 1.4 },
-  validIcon: { width: 22, height: 22, borderRadius: 11, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  validMark: { fontSize: 12, lineHeight: 14, fontWeight: '800' },
+  date: { flexShrink: 1, fontSize: 22, fontWeight: '500', letterSpacing: -0.2 },
+  cap: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  capText: { fontSize: 20, lineHeight: 22 },
+  gear: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
+  gearText: { fontSize: 18 },
+  openBody: { gap: Spacing.two },
+  tasks: { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)', paddingTop: 10 },
+  tasksKicker: { fontSize: 11, letterSpacing: 0.66, marginBottom: 4 },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 },
   stepTitle: { fontWeight: '500', fontSize: 17 },
-  facts: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 8 },
+  facts: { gap: 8 },
   fact: { flexDirection: 'row', gap: Spacing.two },
   factLabel: { width: 64, fontSize: 13, paddingTop: 1 },
   factValue: { flex: 1, fontSize: 15, lineHeight: 20 },

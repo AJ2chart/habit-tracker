@@ -2472,3 +2472,72 @@ t("lot 14 : état des lignes de l'accueil de Réglages", () => {
   assert.deepEqual(rules.map((r) => r.id), ["b", "a", "fini"]); // jamais trié sur place
 });
 console.log(`${passed} groupes au total (avec lot 14)`);
+
+t("lot 16a : Aujourd'hui en trois temps (bornes, jour sans travail, bloc à cheval)", () => {
+  const rule = { id: "w", title: "Travail", start: "08:15", end: "18:00", habitId: null, type: "weekdays" as const, days: [], from: "2026-11-01", work: true };
+  const slot = (id: string, start: string, end: string, extra: Partial<L.Slot> = {}): L.Slot => ({ id, date: "2026-12-15", start, end, title: id, habitId: null, ruleId: null, done: false, ...extra });
+  const d = empty();
+  d.rules = [rule];
+  d.slots["2026-12-15"] = [
+    slot("Travail", "08:15", "18:00", { ruleId: "w" }),
+    slot("Pull A", "07:00", "08:00", { kind: "seance" }),
+    slot("A cheval", "07:30", "09:00"),
+    slot("RDV", "14:00", "14:30", { kind: "rdv" }),
+    slot("TSSR", "18:30", "19:30"),
+    slot("Tard", "21:30", "22:00"),
+    slot("Sans heure", "", "", { untimed: true }),
+  ];
+  // Bornes : du premier au dernier bloc « lié au travail ».
+  assert.deepEqual(L.workBounds(d, "2026-12-15"), { start: "08:15", end: "18:00", worked: true });
+  const input = { day: "2026-12-15", today: "2026-12-15", now: "10:42", wake: "06:00", checkInDone: true, routine: [], journalDone: false };
+  const [matin, journee, soir] = L.dayMoments(d, input);
+  assert.deepEqual(matin.items.map((a) => a.title), ["Check-in", "Pull A", "A cheval"]); // à cheval : rangé par son début
+  assert.deepEqual(journee.items.map((a) => a.title), ["Travail", "RDV"]);
+  assert.deepEqual(soir.items.map((a) => a.title), ["TSSR", "Journal", "Tard"]); // journal à 21:00, à sa place
+  assert.deepEqual([matin.state, journee.state, soir.state], ["past", "current", "future"]);
+  assert.equal(matin.range, "06:00 – 09:00");
+  assert.equal(L.momentRange([{ ...matin.items[1], time: "07:00", end: "08:00" }, { ...matin.items[1], time: "05:00", end: "05:30" }]), "05:00 – 08:00");
+  assert.equal(journee.range, "08:15 – 18:00");
+  assert.equal(L.momentOf("18:00", { start: "08:15", end: "18:00" }), "soir"); // la fin du travail ouvre le Soir
+  assert.equal(L.momentOf("08:15", { start: "08:15", end: "18:00" }), "journee");
+  // Activité en cours : la première pas faite et pas manquée ; un bloc fini pas fait est manqué.
+  assert.equal(L.currentActivity(journee, "2026-12-15", "2026-12-15", "10:42")?.title, "Travail");
+  const late = L.dayMoments(d, { ...input, now: "21:10" });
+  assert.deepEqual(late.map((m) => m.state), ["past", "past", "current"]);
+  assert.equal(L.isMissed(late[2].items[0], "2026-12-15", "2026-12-15", "21:10"), true);
+  assert.equal(L.currentActivity(late[2], "2026-12-15", "2026-12-15", "21:10")?.title, "Journal");
+  assert.equal(L.foldSummary(late[0]), "1 fait · 2 non faits");
+  assert.equal(L.foldSummary({ ...late[1], items: [{ ...late[1].items[0], done: false }] }), "1 non fait");
+  // Jour sans travail (samedi) : heures habituelles des répétitions « lié au travail ».
+  d.slots["2026-12-19"] = [slot("Courses", "10:00", "11:00", { date: "2026-12-19" }), slot("Ciné", "19:00", "21:00", { date: "2026-12-19" })];
+  assert.deepEqual(L.workBounds(d, "2026-12-19"), { start: "08:15", end: "18:00", worked: false });
+  const sam = L.dayMoments(d, { ...input, day: "2026-12-19", today: "2026-12-19" });
+  assert.deepEqual(sam.map((m) => m.items.map((a) => a.title)), [["Check-in"], ["Courses"], ["Ciné", "Journal"]]);
+  // Sans aucune répétition « lié au travail » : 08:00 – 18:00 ; une répétition finie ou pas commencée ne compte pas.
+  assert.deepEqual(L.workBounds(empty(), "2026-12-19"), { start: "08:00", end: "18:00", worked: false });
+  d.rules = [{ ...rule, until: "2026-12-01" }, { ...rule, id: "x", from: "2027-01-01", start: "05:00" }];
+  assert.deepEqual(L.workBounds({ ...d, slots: {} }, "2026-12-19"), { start: "08:00", end: "18:00", worked: false });
+  // Jour passé : tout replié ; jour à venir : ni check-in ni journal, tout à venir.
+  assert.deepEqual(L.dayMoments(d, { ...input, today: "2026-12-16" }).map((m) => m.state), ["past", "past", "past"]);
+  const next = L.dayMoments(d, { ...input, today: "2026-12-14" });
+  assert.deepEqual(next.map((m) => m.state), ["future", "future", "future"]);
+  assert.ok(!next.flat().some((m) => m.items.some((a) => a.kind === "checkin" || a.kind === "journal")));
+  // Une seule activité faite : son nom dans le repli.
+  assert.equal(L.foldSummary({ key: "journee", label: "Journée", state: "past", range: "", items: [{ ...journee.items[0], done: true }] }), "Travail");
+  // Icônes déduites du type et de la catégorie.
+  const cats = { rules: [rule], categories: [{ id: "c", name: "TSSR", color: "#fff", position: 0 }] };
+  assert.equal(L.slotIcon(cats, slot("x", "07:00", "08:00", { kind: "seance" })), "seance");
+  assert.equal(L.slotIcon(cats, slot("x", "08:00", "18:00", { ruleId: "w" })), "travail");
+  assert.equal(L.slotIcon(cats, slot("Lire 20 pages", "18:00", "18:30")), "lecture");
+  assert.equal(L.slotIcon(cats, slot("Cours", "18:30", "19:30", { categoryId: "c" })), "ecran");
+  assert.equal(L.slotIcon(cats, slot("Méditation", "06:15", "06:30")), "meditation");
+  assert.equal(L.slotIcon(cats, slot("Dentiste", "14:00", "14:30", { kind: "rdv" })), "rdv");
+  assert.equal(L.routineIcon({ key: "h", label: "Stretching", done: false, preset: "p" }), "timer");
+  assert.equal(L.routineIcon({ key: "h", label: "Méditation", done: false, durationMin: 10 }), "meditation");
+  // Temps restant et avancement d'un bloc en cours.
+  assert.equal(L.remainingLabel("08:15", "18:00", "10:42"), "reste 7 h 18");
+  assert.equal(L.remainingLabel("08:15", "18:00", "17:35"), "reste 25 min");
+  assert.equal(L.remainingLabel("08:15", "18:00", "07:00"), "");
+  assert.ok(Math.abs(L.slotProgress("08:15", "18:00", "10:42") - 147 / 585) < 1e-9);
+});
+console.log(`${passed} groupes au total (avec lot 16a)`);
