@@ -239,7 +239,7 @@ function Tile({ x, on, opened, missed, onPress, onLongPress }: { x: Activity; on
       accessibilityHint={onLongPress ? 'Appui long : fait, planifier, retirer' : undefined}
       style={({ pressed }) => [styles.tile, pressed && { opacity: 0.6 }]}>
       <Ring icon={x.icon} on={on} done={x.done} missed={missed} />
-      <Text style={[styles.tileLabel, { color: on ? c.accent : x.done ? c.textSecondary : c.text }]} numberOfLines={2}>
+      <Text style={[styles.tileLabel, { color: on ? c.accent : x.done ? c.textSecondary : c.text }]} numberOfLines={3}>
         {x.title}
       </Text>
       <Text style={[styles.tileTime, NUM, { color: missed ? MISS : c.textSecondary }]} numberOfLines={1}>

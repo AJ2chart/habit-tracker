@@ -258,7 +258,11 @@ export default function TodayScreen() {
           // Lot 16b : dernière étape du check-in, à la place du ✓ du planning.
           <View style={styles.stepRow}>
             <Text style={[styles.stepTitle, styles.flex, { color: c.text }]}>Ta journée te va ?</Text>
-            <Button label="Valider" accessibilityLabel="Valider le planning" style={styles.smallGo} onPress={() => run(() => setPlanValidated(db, day, true))} />
+            <Button label="Valider" accessibilityLabel="Valider le planning" style={styles.smallGo} onPress={() => {
+              // Dernière étape du check-in : il se referme, le bouton jaune passe à l'activité suivante.
+              setOpenKey(null);
+              void run(() => setPlanValidated(db, day, true));
+            }} />
           </View>
         ) : null}
       </View>
