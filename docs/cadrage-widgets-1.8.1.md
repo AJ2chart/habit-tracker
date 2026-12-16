@@ -1,6 +1,6 @@
 # Cadrage — widgets de la version Android 1.8.1
 
-Fiche préparée le 16 déc. 2026 par Claude Code pour le Claude du chat, qui cadre les lots avec l'utilisateur. Objectif : décider ce qui part dans la **1.8.1**, une seule version Android pour tous les changements de widgets, avec un seul Contrôle béton.
+Fiche préparée le 16 déc. 2026 par Claude Code pour le Claude du chat, qui cadre les lots avec l'utilisateur. Objectif : cadrer le **widget Journée en 2×3**, seul nouveau changement de la **1.8.1** avec l'ajout rapide déjà fait (une seule version Android, un seul Contrôle béton).
 
 ## Pourquoi regrouper
 - Un widget est du code natif Android (Kotlin) : il n'arrive **jamais** par la mise à jour à distance, il faut une nouvelle version Android (APK) à installer.
@@ -33,16 +33,17 @@ Version 1.8.0 installée le 16 déc. : widget « Ajout rapide » en 3×1 jugé r
 - **Tailles** : Android propose les tailles que le widget déclare ; un même widget peut s'adapter à sa largeur (c'est déjà le cas de Journée).
 - Ce qu'on ne peut pas vérifier hors du téléphone : le rendu réel du widget. Seuls les calculs (test Kotlin) et les liens ouverts dans l'appli (contrôle visuel) sont testés automatiquement. Des maquettes peuvent être faites avant de coder (comme pour l'ajout rapide).
 
+## Périmètre (décidé par l'utilisateur le 16 déc.)
+**Seul le widget Journée en format 2×3 est à cadrer.** Le format large 4×2, le widget Semaine, le « + Note » 1×1 et les aperçus de la liste des widgets ne changent pas dans la 1.8.1.
+
+Format 2×3 actuel (version 1.7.1) : en-tête avec la date seule, la batterie de Volt sans % et un « + » pour la note ; puis les blocs restants du jour, heure au-dessus du titre (bloc en cours avec son heure de fin), autant que la hauteur permet, le reste en « +N autres ».
+
 ## Questions à trancher avec l'utilisateur
-1. **Widget Journée** : l'utilisateur dit en avoir déjà parlé, mais rien n'est noté dans le dépôt. Qu'attend-il ?
-   - le refaire au style du nouvel Aujourd'hui (trois temps, activité en cours en jaune, icônes au trait) ?
-   - garder Volt dedans, ou pas ?
-   - quelles tailles (4×2, étroit, autre) ?
-   - montrer aussi les tâches sans heure ? les habitudes ?
-   - un « Fait » depuis le widget (revient sur la décision du 8 déc.) ?
-2. **Aperçus dans la liste des widgets** : les faire dans la 1.8.1 (image d'exemple pour Journée et Semaine), ou plus tard ?
-3. **Semaine** : quelque chose à changer pendant qu'on y est ?
-4. **Découpage** : un lot par widget (une heure au plus chacun), tous dans la 1.8.1, puis un seul Contrôle béton et la version.
+1. Qu'est-ce qui ne va pas dans le 2×3 actuel, et qu'attend-il (l'utilisateur dit en avoir déjà parlé, mais rien n'est noté dans le dépôt) ?
+2. Style : au style du nouvel Aujourd'hui (activité en cours allumée en jaune, icônes au trait, trois temps Matin / Journée / Soir) ?
+3. Contenu : garder Volt ? montrer les tâches sans heure, les habitudes ? que faire quand tout ne tient pas ?
+4. Touchers : que fait chaque zone (bloc, en-tête, « + ») ? un « Fait » depuis le widget (revient sur la décision du 8 déc.) ?
+5. Le 2×3 seul, ou aussi les formats étroits plus hauts (2×4…) qui partagent la même mise en page ?
 
 ## Ce que Claude Code attend en retour
 Pour chaque lot retenu : l'objectif, ce qui est montré à chaque taille, ce que fait chaque toucher, et le critère de fin. Si possible, une validation sur maquette avant de coder (Claude Code peut fabriquer les maquettes).
