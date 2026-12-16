@@ -76,7 +76,7 @@ export async function addSlot(
   const done = s.habitId ? isChecked(data, s.date, s.habitId) : false;
   const id = newId();
   await db.runAsync(
-    'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids, program_id, category_id, note) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids, program_id, category_id, practice, note) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     s.date,
     ...times(s),
@@ -89,6 +89,7 @@ export async function addSlot(
     ids(s.measureIds),
     s.programId ?? null,
     s.categoryId ?? null,
+    s.practice ?? null,
     s.note ?? '',
   );
   return id;
@@ -97,7 +98,7 @@ export async function addSlot(
 export async function addRule(db: SQLiteDatabase, r: Omit<RecurringRule, 'id'>) {
   const id = newId();
   await db.runAsync(
-    'INSERT INTO recurring_rules (id, title, start_time, end_time, habit_id, type, days, from_date, until_date, kind, untimed, reminder_min, work, measure_ids, program_id, category_id, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO recurring_rules (id, title, start_time, end_time, habit_id, type, days, from_date, until_date, kind, untimed, reminder_min, work, measure_ids, program_id, category_id, practice, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     r.title,
     ...times(r),
@@ -113,6 +114,7 @@ export async function addRule(db: SQLiteDatabase, r: Omit<RecurringRule, 'id'>) 
     ids(r.measureIds),
     r.programId ?? null,
     r.categoryId ?? null,
+    r.practice ?? null,
     r.note ?? '',
   );
   return id;
@@ -130,7 +132,7 @@ export async function ensureOccurrences(db: SQLiteDatabase, data: Data, day: Day
       if (await db.getFirstAsync('SELECT 1 FROM slots WHERE rule_id = ? AND date = ?', s.ruleId, s.date)) continue;
       added++;
       await db.runAsync(
-        'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids, program_id, category_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids, program_id, category_id, practice) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         s.id,
         s.date,
         s.start,
@@ -145,6 +147,7 @@ export async function ensureOccurrences(db: SQLiteDatabase, data: Data, day: Day
         ids(s.measureIds),
         s.programId ?? null,
         s.categoryId ?? null,
+        s.practice ?? null,
       );
     }
   });
@@ -190,6 +193,7 @@ export async function updateSlotBlock(
          reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, measure_ids = COALESCE(?, measure_ids),
          program_id = CASE WHEN ? THEN ? ELSE program_id END,
          category_id = CASE WHEN ? THEN ? ELSE category_id END,
+         practice = CASE WHEN ? THEN ? ELSE practice END,
          habit_id = CASE WHEN ? THEN ? ELSE habit_id END,
          title = COALESCE(?, title), date = COALESCE(?, date), note = COALESCE(?, note),
          updated_at = datetime('now') WHERE id = ?`,
@@ -206,6 +210,8 @@ export async function updateSlotBlock(
       patch.programId ?? null,
       has('categoryId') ? 1 : 0,
       patch.categoryId ?? null,
+      has('practice') ? 1 : 0,
+      patch.practice ?? null,
       has('habitId') ? 1 : 0,
       patch.habitId ?? null,
       patch.title?.trim() ?? null,
@@ -232,6 +238,7 @@ export async function duplicateSlot(db: SQLiteDatabase, slot: Slot, data: Data, 
       measureIds: slot.measureIds,
       programId: slot.programId,
       categoryId: slot.categoryId,
+      practice: slot.practice,
       note: slot.note || ruleNote,
     },
     data,
@@ -377,7 +384,8 @@ export async function updateRule(db: SQLiteDatabase, id: string, r: Omit<Recurri
          kind = COALESCE(?, kind), untimed = COALESCE(?, untimed), work = COALESCE(?, work),
          reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, measure_ids = COALESCE(?, measure_ids),
          program_id = CASE WHEN ? THEN ? ELSE program_id END,
-         category_id = CASE WHEN ? THEN ? ELSE category_id END, note = COALESCE(?, note),
+         category_id = CASE WHEN ? THEN ? ELSE category_id END,
+         practice = CASE WHEN ? THEN ? ELSE practice END, note = COALESCE(?, note),
          updated_at = datetime('now') WHERE id = ?`,
       r.title,
       ...times(r),
@@ -394,6 +402,8 @@ export async function updateRule(db: SQLiteDatabase, id: string, r: Omit<Recurri
       r.programId ?? null,
       has('categoryId') ? 1 : 0,
       r.categoryId ?? null,
+      has('practice') ? 1 : 0,
+      r.practice ?? null,
       r.note ?? null,
       id,
     );

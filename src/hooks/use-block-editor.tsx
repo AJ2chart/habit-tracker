@@ -20,9 +20,10 @@ import {
 } from '@/db/actions';
 import { loadData } from '@/db/repo';
 import { useAppData } from '@/hooks/use-app-data';
+import { useSettings } from '@/hooks/use-settings';
 import { requestReminderPermission } from '@/notifications/reminders';
 import { useTheme } from '@/hooks/use-theme';
-import { addDays, recordsLabel, ruleShape, slotRecords, untimedSession, type Data, type Slot } from '@/logic';
+import { addDays, parseTiles, recordsLabel, ruleShape, slotRecords, untimedSession, type Data, type Slot } from '@/logic';
 
 /**
  * Éditeur de bloc partagé (Aujourd'hui, onglet Séances) : état de la feuille, enregistrement (ponctuel ou
@@ -37,6 +38,8 @@ export function useBlockEditor() {
   /** Éditeur de bloc ouvert : nouveau bloc, ou bloc existant */
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const editingSlot = editor?.mode === 'edit' ? editor.slot : null;
+  /** Lot 18 : préréglages des tuiles Séances, pour la ligne « Pratique » de la fiche */
+  const settings = useSettings(db, app.data);
 
   const run = async (fn: () => Promise<unknown>) => {
     await fn();
@@ -88,6 +91,7 @@ export function useBlockEditor() {
         measureIds: b.measureIds,
         programId: b.programId,
         categoryId: b.categoryId,
+        practice: b.practice,
       };
       const shape = ruleShape(b.repeat, b.days, b.date);
       const s = editingSlot;
@@ -201,6 +205,7 @@ export function useBlockEditor() {
     <BlockEditor
       target={editor}
       data={app.data}
+      tiles={parseTiles(settings)}
       onClose={() => setEditor(null)}
       onSave={saveBlock}
       onDuplicate={duplicateBlock}

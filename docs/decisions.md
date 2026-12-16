@@ -162,3 +162,4 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 16 déc. 2026 — Lot 17 : la méditation sonne sans bandeau (importance « par défaut » d'Android : son et vibration, écran verrouillé et montre compris ; l'importance affichée « moyenne » serait silencieuse) ; la fin d'une méditation minutée passe au gong.
 - 16 déc. 2026 — Lot 17 : la fin de repos partage le bip des intervalles, sans nouveau son (bip.wav et gong.wav seulement).
 - 16 déc. 2026 — Lot 17 : une séquence sonne dans la catégorie choisie par son « Son » dans l'éditeur : gong → Méditation, bip → Intervalles (choix de l'utilisateur, plus simple que de reconnaître une méditation).
+- 16 déc. 2026 — Lot 18 coupé en deux lots d'une heure environ : 18a (base et fiche du bloc : ligne « Pratique ») puis 18b (Aujourd'hui : rond, « Lancer », fin de pratique) ; une mise à jour à distance suffit (pas de nouvelle version Android).

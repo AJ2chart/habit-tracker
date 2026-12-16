@@ -27,6 +27,8 @@ export interface BlockFields {
   programId?: string | null;
   /** Catégorie colorée (base v11) ; null ou absent = sans catégorie */
   categoryId?: string | null;
+  /** Pratique d'une tuile Séances lancée depuis le bloc (Tâche, base v16) : « tuile:préréglage » ; null = aucune */
+  practice?: string | null;
 }
 
 /** Catégorie d'un bloc (Travail, Sport…), avec sa couleur ("#RRGGBB"). */

@@ -187,3 +187,33 @@ export function savePresetDraft(
   const presets = id ? t.presets.map((p) => (p.id === id ? preset : p)) : [...t.presets, preset];
   return { ok: true, value: { ...t, presets } };
 }
+
+// --- Lot 18 : bloc avec pratique (une tâche qui lance une pratique d'une tuile) ---
+
+/** Pratique d'un bloc, gardée en base sous la forme « tuile:préréglage » (ex. « meditation:med-10 »). */
+export const practiceKey = (tile: TileId, presetId: string) => `${tile}:${presetId}`;
+
+/** Lit la pratique d'un bloc ; null si absente ou tuile inconnue. */
+export function parsePractice(v: string | null | undefined): { tile: TileId; presetId: string } | null {
+  if (!v) return null;
+  const i = v.indexOf(":");
+  const tile = TILE_IDS.find((t) => t === (i < 0 ? v : v.slice(0, i)));
+  return tile ? { tile, presetId: i < 0 ? "" : v.slice(i + 1) } : null;
+}
+
+/**
+ * Tuile et préréglage qu'un bloc lance. Un préréglage supprimé depuis : le bloc garde la tuile et prend son
+ * préréglage par défaut. null si le bloc n'a pas de pratique.
+ */
+export function practicePreset(tiles: Record<TileId, TileSettings>, v: string | null | undefined): { tile: TileId; preset: TilePreset } | null {
+  const p = parsePractice(v);
+  if (!p) return null;
+  const t = tiles[p.tile];
+  return { tile: p.tile, preset: t.presets.find((x) => x.id === p.presetId) ?? defaultPreset(t) };
+}
+
+/** Ce qu'affiche la fiche : « Méditation · 10 min » ; « Aucune » sans pratique. */
+export function practiceLabel(tiles: Record<TileId, TileSettings>, v: string | null | undefined): string {
+  const p = practicePreset(tiles, v);
+  return p ? `${TILE_NAMES[p.tile]} · ${p.preset.name}` : "Aucune";
+}

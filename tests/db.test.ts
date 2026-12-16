@@ -478,11 +478,11 @@ async function main() {
     const data = await loadData(db as never);
     // Blocs et règles : mêmes données, avec les valeurs par défaut des nouveaux champs.
     assert.deepEqual(data.slots["2026-11-30"], [
-      { id: "s1", date: "2026-11-30", start: "09:00", end: "17:00", title: "Bureau", habitId: null, ruleId: "r1", done: true, note: "Dossier fini", kind: "tache", untimed: false, reminderMin: null, measureIds: [], programId: null, categoryId: null, carried: 0 },
-      { id: "s2", date: "2026-11-30", start: "12:00", end: "13:00", title: "Déjeuner", habitId: null, ruleId: null, done: false, note: "", kind: "tache", untimed: false, reminderMin: null, measureIds: [], programId: null, categoryId: null, carried: 0 },
+      { id: "s1", date: "2026-11-30", start: "09:00", end: "17:00", title: "Bureau", habitId: null, ruleId: "r1", done: true, note: "Dossier fini", kind: "tache", untimed: false, reminderMin: null, measureIds: [], programId: null, categoryId: null, practice: null, carried: 0 },
+      { id: "s2", date: "2026-11-30", start: "12:00", end: "13:00", title: "Déjeuner", habitId: null, ruleId: null, done: false, note: "", kind: "tache", untimed: false, reminderMin: null, measureIds: [], programId: null, categoryId: null, practice: null, carried: 0 },
     ]);
     assert.deepEqual(data.rules.find((r) => r.id === "r2"), {
-      id: "r2", title: "Lire", start: "21:00", end: "21:30", habitId: "h1", type: "custom", days: [1, 3], from: "2026-11-01", until: "2026-11-29", kind: "tache", untimed: false, reminderMin: null, work: false, measureIds: [], programId: null, categoryId: null, note: "",
+      id: "r2", title: "Lire", start: "21:00", end: "21:30", habitId: "h1", type: "custom", days: [1, 3], from: "2026-11-01", until: "2026-11-29", kind: "tache", untimed: false, reminderMin: null, work: false, measureIds: [], programId: null, categoryId: null, practice: null, note: "",
     });
     // Tout le reste est identique, ligne par ligne, à avant la migration ; blocs, règles et matins gardent toutes leurs colonnes.
     const after = JSON.parse(JSON.stringify((await dumpDatabase(db as never)).tables)) as Record<string, Record<string, unknown>[]>;
@@ -515,6 +515,54 @@ async function main() {
     await migrate(db as never);
     assert.equal(version(db), DB_VERSION);
     assert.equal((await loadData(db as never)).slots["2026-11-30"].length, 2);
+  });
+
+  await t("lot 18 : pratique d'un bloc (base v16) gardée par les blocs, les répétitions, la copie et la sauvegarde", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    assert.ok(columns(db, "slots").includes("practice") && columns(db, "recurring_rules").includes("practice"));
+    // Une base v15 passe en v16 sans rien perdre ; la migration relancée ne casse rien.
+    db.raw.exec("ALTER TABLE slots DROP COLUMN practice; ALTER TABLE recurring_rules DROP COLUMN practice; PRAGMA user_version = 15;");
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    assert.ok(columns(db, "slots").includes("practice"));
+    const day = "2026-12-01";
+    let data = await loadData(db as never);
+    const r = await addRule(db as never, { title: "Méditation", start: "07:00", end: "07:10", habitId: null, type: "daily", days: [], from: day, kind: "tache", practice: "meditation:med-10" });
+    const a = await addSlot(db as never, { date: day, start: "18:00", end: "18:30", title: "Étirements", habitId: null, practice: "stretching:stretching-8" }, data);
+    const b = await addSlot(db as never, { date: day, start: "19:00", end: "19:30", title: "Lecture", habitId: null }, data);
+    data = await loadData(db as never);
+    await ensureOccurrences(db as never, data, day);
+    data = await loadData(db as never);
+    const by = (title: string) => data.slots[day].find((s) => s.title === title)!;
+    assert.deepEqual([by("Méditation").ruleId, by("Méditation").practice], [r, "meditation:med-10"]);
+    assert.equal(by("Étirements").practice, "stretching:stretching-8");
+    assert.equal(by("Lecture").practice, null);
+    // Modifier : seul ce qui est fourni change ; null retire la pratique.
+    await updateSlotBlock(db as never, b, { practice: "fractionne:hiit-30-30" });
+    await updateSlotBlock(db as never, a, { title: "Souplesse" });
+    await updateSlotBlock(db as never, by("Méditation").id, { practice: null });
+    data = await loadData(db as never);
+    assert.deepEqual([by("Lecture").practice, by("Souplesse").practice, by("Méditation").practice], ["fractionne:hiit-30-30", "stretching:stretching-8", null]);
+    await duplicateSlot(db as never, by("Souplesse"), data);
+    data = await loadData(db as never);
+    assert.deepEqual(data.slots[day].filter((s) => s.title === "Souplesse").map((s) => s.practice), ["stretching:stretching-8", "stretching:stretching-8"]);
+    // Répétition modifiée « toutes » : la pratique suit ; omise, elle reste.
+    await updateRule(db as never, r, { title: "Méditation", start: "07:00", end: "07:10", habitId: null, type: "daily", days: [], practice: "meditation:breath-478" }, "2026-12-02");
+    await updateRule(db as never, r, { title: "Méditation", start: "07:00", end: "07:15", habitId: null, type: "daily", days: [] }, "2026-12-02");
+    data = await loadData(db as never);
+    assert.equal(data.rules.find((x) => x.id === r)!.practice, "meditation:breath-478");
+    await ensureOccurrences(db as never, data, "2026-12-03");
+    assert.equal((await loadData(db as never)).slots["2026-12-03"][0].practice, "meditation:breath-478");
+    // Sauvegarde : aller-retour ; une sauvegarde v15 (sans la colonne) se restaure sans pratique.
+    const dump = await dumpDatabase(db as never);
+    const copy = fakeDb();
+    await migrate(copy as never);
+    await restoreDatabase(copy as never, dump);
+    assert.equal((await loadData(copy as never)).rules.find((x) => x.id === r)!.practice, "meditation:breath-478");
+    const old = { ...dump, schemaVersion: 15, tables: { ...dump.tables, slots: dump.tables.slots.map(({ practice: _, ...x }) => x) } };
+    await restoreDatabase(copy as never, old);
+    assert.ok(Object.values((await loadData(copy as never)).slots).flat().every((s) => s.practice === null));
   });
 
   await t("blocs : type, sans heure, rappel ; règle liée au travail ; valeurs refusées", async () => {

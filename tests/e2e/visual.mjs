@@ -2672,7 +2672,7 @@ async function fichePass(browser) {
   await waitReady(page);
   await gotoToday(page);
   /** La fiche ne défile pas : aucun panneau de la feuille plus haut que sa place, « Enregistrer » à l'écran. */
-  const fits = async (what) => {
+  const fits = async (what, { withSave = true } = {}) => {
     await page.waitForTimeout(500);
     const over = await page.evaluate(() => {
       const dialog = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"]')].pop() ?? document.body;
@@ -2681,6 +2681,7 @@ async function fichePass(browser) {
         .map((e) => e.scrollHeight - e.clientHeight);
     });
     if (over.length) report(where.current, 'fiche qui défile', `${what} : la fiche défile de ${over.join(', ')} px (elle doit tenir sur un écran)`);
+    if (!withSave) return;
     const save = page.getByRole('button', { name: /^Enregistrer/ }).filter({ visible: true }).first();
     const box = await save.boundingBox();
     if (!box || box.y + box.height > VIEWPORTS.petit.height) report(where.current, 'enregistrer caché', `${what} : « Enregistrer » sous le bord de l’écran`);
@@ -2740,6 +2741,51 @@ async function fichePass(browser) {
     await btn(page, 'Retour').click();
     await fiche(page).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'retour', '« Retour » ne ramène pas à la fiche'));
   }
+  // Lot 18 : « Plus » d'une tâche propose une pratique (tuile, puis préréglage) ; l'habitude liée est alors masquée.
+  where.current = 'Fiche · Plus d’une tâche';
+  await page.getByRole('button', { name: /^Plus : / }).filter({ visible: true }).first().click();
+  await btn(page, 'Pratique : Aucune').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'pratique absente', '« Pratique : Aucune » absent de « Plus » d’une tâche'));
+  if (!(await btn(page, 'Habitude liée : Aucune').count())) report(where.current, 'habitude absente', '« Habitude liée » absente sans pratique');
+  await check(page, where.current);
+  await fits('« Plus » ouvert', { withSave: false });
+  where.current = 'Fiche · choix de la pratique';
+  await btn(page, 'Pratique : Aucune').click();
+  await btn(page, 'Méditation').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'tuiles absentes', 'le choix de la pratique ne montre pas les tuiles'));
+  for (const k of ['Stretching', 'Fractionné', 'Pratique : Aucune']) if (!(await btn(page, k).count())) report(where.current, 'choix absent', `« ${k} » absent du choix de la pratique`);
+  await check(page, where.current);
+  await fits('choix de la pratique', { withSave: false });
+  where.current = 'Fiche · préréglages de la tuile';
+  await btn(page, 'Méditation').click();
+  const med10 = btn(page, 'Pratique : Méditation · 10 min');
+  await med10.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'préréglages absents', 'les préréglages de la tuile Méditation ne s’affichent pas'));
+  if (!(await btn(page, 'Pratique : Méditation · Respiration 4-7-8').count())) report(where.current, 'préréglage absent', '« Respiration 4-7-8 » absent des préréglages de Méditation');
+  if (!(await page.getByText('10 min · par défaut', { exact: true }).filter({ visible: true }).count())) report(where.current, 'défaut absent', '« 10 min · par défaut » absent sous le préréglage par défaut');
+  await check(page, where.current);
+  await fits('préréglages de la tuile', { withSave: false });
+  await page.screenshot({ path: `${OUT}/fiche-pratique.png` });
+  where.current = 'Fiche · Plus avec pratique';
+  await med10.click();
+  await btn(page, 'Pratique : Méditation · 10 min').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'pratique non gardée', 'la pratique choisie n’apparaît pas dans « Plus »'));
+  if (await page.getByRole('button', { name: /^Habitude liée/ }).filter({ visible: true }).count()) report(where.current, 'habitude en trop', '« Habitude liée » encore proposée alors que la tâche a une pratique');
+  await check(page, where.current);
+  await fits('« Plus » avec pratique', { withSave: false });
+  await btn(page, 'Retour').click();
+  where.current = 'Fiche · tâche avec pratique';
+  await fiche(page).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'retour', '« Retour » ne ramène pas à la fiche'));
+  if (!(await page.getByRole('button', { name: /^Plus : Méditation · 10 min/ }).count())) report(where.current, 'résumé', '« Plus » ne résume pas la pratique choisie');
+  if ((await title.inputValue()) !== 'Méditation') report(where.current, 'titre', `sans titre, la tâche devrait prendre le nom de la tuile (« ${await title.inputValue()} »)`);
+  await check(page, where.current);
+  await fits('tâche avec pratique');
+  // Un RDV n'a pas de pratique.
+  where.current = 'Fiche · Plus d’un RDV';
+  await btn(page, 'Type : RDV').click();
+  await page.getByRole('button', { name: /^Plus : / }).filter({ visible: true }).first().click();
+  await btn(page, 'Retour').waitFor({ timeout: 10_000 });
+  if (await page.getByRole('button', { name: /^Pratique/ }).filter({ visible: true }).count()) report(where.current, 'pratique en trop', '« Pratique » proposée pour un RDV (Tâche seulement)');
+  if (!(await page.getByRole('button', { name: /^Habitude liée/ }).filter({ visible: true }).count())) report(where.current, 'habitude absente', '« Habitude liée » absente d’un RDV');
+  await btn(page, 'Retour').click();
+  await btn(page, 'Type : Tâche').click();
+
   // Répétition « Jours au choix » gardée : « lié au travail » apparaît dans « Plus ».
   where.current = 'Fiche · tâche répétée';
   if (!(await page.getByRole('button', { name: /^Plus : .*travail/ }).count())) report(where.current, 'lié au travail', '« Plus » ne parle pas de « lié au travail » pour un bloc répété');

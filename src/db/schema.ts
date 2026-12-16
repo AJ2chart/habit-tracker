@@ -6,7 +6,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 15;
+export const DB_VERSION = 16;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -399,6 +399,17 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(measure_types)');
       if (!cols.some((c) => c.name === 'merged_into')) await db.execAsync('ALTER TABLE measure_types ADD COLUMN merged_into TEXT;');
       await db.execAsync('PRAGMA user_version = 15;');
+    });
+  }
+
+  if (version < 16) {
+    // Lot 18 : une tâche peut lancer une pratique d'une tuile Séances (« meditation:med-10 », tuile:préréglage).
+    await inTransaction(db, async () => {
+      for (const t of ['slots', 'recurring_rules']) {
+        const cols = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${t})`);
+        if (!cols.some((c) => c.name === 'practice')) await db.execAsync(`ALTER TABLE ${t} ADD COLUMN practice TEXT;`);
+      }
+      await db.execAsync('PRAGMA user_version = 16;');
     });
   }
 

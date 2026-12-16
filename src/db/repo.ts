@@ -50,6 +50,7 @@ type RuleRow = {
   measure_ids: string;
   program_id: string | null;
   category_id: string | null;
+  practice: string | null;
   note: string;
 };
 type SlotRow = {
@@ -69,6 +70,7 @@ type SlotRow = {
   measure_ids: string;
   program_id: string | null;
   category_id: string | null;
+  practice: string | null;
   carried: number;
 };
 type JournalRow = { date: string; mood: number | null; energy: number | null; text: string };
@@ -170,6 +172,7 @@ const PARTS: Part[] = [
           measureIds: parseIds(r.measure_ids),
           programId: r.program_id,
           categoryId: r.category_id,
+          practice: r.practice ?? null,
           note: r.note,
         }),
       ),
@@ -197,6 +200,7 @@ const PARTS: Part[] = [
           measureIds: parseIds(s.measure_ids),
           programId: s.program_id,
           categoryId: s.category_id,
+          practice: s.practice ?? null,
           carried: s.carried,
           ...(s.skipped === 1 ? { skipped: true } : {}),
         } satisfies Slot);

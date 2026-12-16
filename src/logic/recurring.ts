@@ -56,6 +56,7 @@ export function missingOccurrences(
       measureIds: r.measureIds ?? [],
       programId: r.programId ?? null,
       categoryId: r.categoryId ?? null,
+      practice: r.practice ?? null,
     }));
 }
 

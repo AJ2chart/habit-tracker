@@ -2265,6 +2265,25 @@ t("S2b : corriger une séance faite (brouillon, ajout de série, vérification)"
   assert.equal(err((x) => (x.duration = "")), ""); // vide = non notée
 });
 
+t("Lot 18 : pratique d'un bloc (tuile:préréglage, préréglage supprimé → défaut, libellé)", () => {
+  const def = L.parseTiles({});
+  assert.equal(L.practiceKey("meditation", "med-10"), "meditation:med-10");
+  assert.deepEqual(L.parsePractice("fractionne:hiit-45-15"), { tile: "fractionne", presetId: "hiit-45-15" });
+  // Identifiant de préréglage avec tirets, deux-points, accents et majuscules : gardé tel quel.
+  assert.deepEqual(L.parsePractice("stretching:Étirements-Soir:2"), { tile: "stretching", presetId: "Étirements-Soir:2" });
+  for (const v of [null, undefined, "", "yoga:x", "Meditation:med-10"]) assert.equal(L.parsePractice(v), null);
+  assert.equal(L.practicePreset(def, null), null);
+  assert.equal(L.practicePreset(def, "meditation:med-20")?.preset.minutes, 20);
+  assert.equal(L.practiceLabel(def, "meditation:med-10"), "Méditation · 10 min");
+  assert.equal(L.practiceLabel(def, "fractionne:hiit-45-15"), "Fractionné · 45/15 × 12");
+  assert.equal(L.practiceLabel(def, null), "Aucune");
+  // Préréglage supprimé plus tard : le bloc garde la tuile et prend le préréglage par défaut.
+  const tiles = { ...def, meditation: L.removePreset({ ...def.meditation, defaultId: "med-5" }, "med-10") };
+  assert.deepEqual([L.practicePreset(tiles, "meditation:med-10")?.tile, L.practicePreset(tiles, "meditation:med-10")?.preset.id], ["meditation", "med-5"]);
+  assert.equal(L.practiceLabel(tiles, "meditation:med-10"), "Méditation · 5 min");
+  assert.equal(L.practicePreset(def, "stretching")?.preset.id, "stretching-8");
+});
+
 t("S3 : tuiles « Lancer » (préréglages, défaut, réglages abîmés, habitude proposée)", () => {
   const def = L.parseTiles({});
   assert.deepEqual(L.TILE_IDS.map((id) => L.presetHint(L.defaultPreset(def[id]))), ["6 min", "10 min", "30/30"]);

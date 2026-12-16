@@ -18,6 +18,9 @@ import {
   modelChoices,
   modelMinutes,
   modelSummary,
+  practiceKey,
+  practiceLabel,
+  presetHint,
   REMINDER_CHOICES,
   reminderRowLabel,
   repeatChoiceOf,
@@ -26,10 +29,14 @@ import {
   toKey,
   whenDay,
   whenLabel,
+  TILE_IDS,
+  TILE_NAMES,
   type BlockKind,
   type Data,
   type RepeatChoice,
   type Slot,
+  type TileId,
+  type TileSettings,
 } from '@/logic';
 
 const DAY_CHIPS: [number, string, string][] = [
@@ -98,6 +105,8 @@ export type BlockDraft = {
   measureIds: string[];
   habitId: string | null;
   programId: string | null;
+  /** Lot 18 : pratique d'une tuile Séances (Tâche seulement), « tuile:préréglage » ; null = aucune */
+  practice: string | null;
 };
 
 /** Pour un bloc répété : modifier ou supprimer cette occurrence seulement, ou toutes à partir de ce jour. */
@@ -110,7 +119,7 @@ export type EditorTarget =
   | { mode: 'edit'; slot: Slot; timed?: boolean };
 
 /** Page de la fiche : la fiche elle-même, ou le choix d'un de ses réglages. */
-type Page = 'main' | 'quand' | 'repeat' | 'reminder' | 'category' | 'model' | 'plus' | 'habit';
+type Page = 'main' | 'quand' | 'repeat' | 'reminder' | 'category' | 'model' | 'plus' | 'habit' | 'practice' | 'practiceTile';
 
 const PAGE_TITLES: Record<Exclude<Page, 'main'>, string> = {
   quand: 'Quand',
@@ -120,6 +129,8 @@ const PAGE_TITLES: Record<Exclude<Page, 'main'>, string> = {
   model: 'Modèle',
   plus: 'Plus',
   habit: 'Habitude liée',
+  practice: 'Pratique',
+  practiceTile: 'Pratique',
 };
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -154,6 +165,7 @@ function initialDraft(t: EditorTarget, data: Data): BlockDraft {
       measureIds: [],
       habitId: null,
       programId: null,
+      practice: null,
       ...t.prefill,
     };
   }
@@ -177,6 +189,7 @@ function initialDraft(t: EditorTarget, data: Data): BlockDraft {
     measureIds: s.measureIds ?? [],
     habitId: s.habitId,
     programId: s.programId ?? null,
+    practice: s.practice ?? null,
   };
 }
 
@@ -268,6 +281,7 @@ function Option({ label, a11y, selected, sub, dot, onPress }: { label: string; a
 export function BlockEditor({
   target,
   data,
+  tiles,
   onClose,
   onSave,
   onDuplicate,
@@ -275,6 +289,8 @@ export function BlockEditor({
 }: {
   target: EditorTarget | null;
   data: Data;
+  /** Tuiles « Lancer » de l'onglet Séances (préréglages), pour la ligne « Pratique » */
+  tiles: Record<TileId, TileSettings>;
   onClose: () => void;
   onSave: (d: BlockDraft, scope: EditScope) => void;
   onDuplicate: () => void;
@@ -287,6 +303,8 @@ export function BlockEditor({
   /** Choix du modèle : versions deload du programme affichées plutôt que les normales */
   const [deloadView, setDeloadView] = useState(false);
   const [descOpen, setDescOpen] = useState(false);
+  /** Tuile dont on choisit le préréglage (page « Pratique », 2ᵉ niveau) */
+  const [practiceTile, setPracticeTile] = useState<TileId>('meditation');
   const [ask, setAsk] = useState<'save' | 'delete' | null>(null);
   const noteRef = useAutoGrow(d.note, 72, 200);
 
@@ -325,7 +343,9 @@ export function BlockEditor({
   // Ancien délai de rappel (10 min, 1 h) : gardé et affiché tant qu'on n'en choisit pas un autre.
   const reminders = REMINDER_CHOICES.includes(d.reminderMin) ? REMINDER_CHOICES : [...REMINDER_CHOICES, d.reminderMin];
   const repeatLabel = REPEAT_CHOICES.find((r) => r.value === d.repeat)?.label ?? '';
-  const plusSummary = [habit ? habit.name : 'Aucune habitude', repeated ? (d.work ? 'lié au travail' : 'pas lié au travail') : ''].filter(Boolean).join(' · ');
+  // Lot 18 : une tâche avec pratique coche l'habitude de la tuile ; la sienne est masquée (jamais deux habitudes cochées).
+  const practice = d.kind === 'tache' ? d.practice : null;
+  const plusSummary = [practice ? practiceLabel(tiles, practice) : habit ? habit.name : 'Aucune habitude', repeated ? (d.work ? 'lié au travail' : 'pas lié au travail') : ''].filter(Boolean).join(' · ');
 
   const pickKind = (k: BlockKind) => {
     if (k === d.kind) return;
@@ -356,6 +376,8 @@ export function BlockEditor({
     title: d.title.trim(),
     reminderMin: d.untimed ? null : d.reminderMin,
     programId: seance ? d.programId : null,
+    practice,
+    habitId: practice ? null : d.habitId,
     work: repeated && d.work,
   });
   const save = () => {
@@ -369,7 +391,12 @@ export function BlockEditor({
     onSave(finalDraft(), scope);
   };
 
-  const back = () => setPage(page === 'habit' ? 'plus' : 'main');
+  const back = () => setPage(page === 'practiceTile' ? 'practice' : page === 'habit' || page === 'practice' ? 'plus' : 'main');
+  const pickPractice = (v: string | null, tile?: TileId) => {
+    // Sans titre, le bloc prend le nom de la tuile (« Méditation »).
+    set({ practice: v, ...(tile && !d.title.trim() ? { title: TILE_NAMES[tile] } : {}) });
+    setPage('plus');
+  };
   const title = page === 'main' ? (isNew ? 'Nouveau bloc' : 'Modifier le bloc') : PAGE_TITLES[page];
   const cancel = (
     <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Annuler et fermer la fiche">
@@ -530,7 +557,8 @@ export function BlockEditor({
   } else if (page === 'plus') {
     body = (
       <Group>
-        <SettingRow label="Habitude liée" value={habit ? habit.name : 'Aucune'} onPress={() => setPage('habit')} />
+        {d.kind === 'tache' ? <SettingRow label="Pratique" value={practiceLabel(tiles, practice)} onPress={() => setPage('practice')} /> : null}
+        {!practice ? <SettingRow label="Habitude liée" value={habit ? habit.name : 'Aucune'} onPress={() => setPage('habit')} /> : null}
         {repeated ? (
           <Pressable onPress={() => set({ work: !d.work })} accessibilityRole="checkbox" accessibilityState={{ checked: d.work }} aria-checked={d.work} accessibilityLabel="Lié au travail" style={styles.row}>
             <View style={styles.rowLeft}>
@@ -543,6 +571,49 @@ export function BlockEditor({
           </Pressable>
         ) : null}
       </Group>
+    );
+  } else if (page === 'practice') {
+    // Lot 18 : même liste que l'appui long des tuiles Séances — une tuile, puis l'un de ses préréglages.
+    body = (
+      <>
+        <Muted>Le bloc lance la pratique depuis Aujourd’hui ; à la fin, il est coché avec l’habitude de la tuile.</Muted>
+        <Group>
+          <Option label="Aucune" a11y="Pratique : Aucune" selected={!practice} onPress={() => pickPractice(null)} />
+          {TILE_IDS.map((t) => (
+            <SettingRow
+              key={t}
+              label={TILE_NAMES[t]}
+              value={practice?.startsWith(`${t}:`) ? '✓' : undefined}
+              onPress={() => {
+                setPracticeTile(t);
+                setPage('practiceTile');
+              }}
+            />
+          ))}
+        </Group>
+      </>
+    );
+  } else if (page === 'practiceTile') {
+    const t = tiles[practiceTile];
+    body = (
+      <>
+        <Muted>{TILE_NAMES[practiceTile]}</Muted>
+        <Group>
+          {t.presets.map((p) => {
+            const v = practiceKey(practiceTile, p.id);
+            return (
+              <Option
+                key={p.id}
+                label={p.name}
+                a11y={`Pratique : ${TILE_NAMES[practiceTile]} · ${p.name}`}
+                sub={`${presetHint(p)}${p.id === t.defaultId ? ' · par défaut' : ''}`}
+                selected={practiceLabel(tiles, practice) === `${TILE_NAMES[practiceTile]} · ${p.name}`}
+                onPress={() => pickPractice(v, practiceTile)}
+              />
+            );
+          })}
+        </Group>
+      </>
     );
   } else if (page === 'habit') {
     body = (
