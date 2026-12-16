@@ -1,21 +1,37 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
-// Notification de fin de repos (séance) ou de méditation : une seule à la fois, identifiant fixe.
-// Elle vibre sur le téléphone et sur la montre qui relaie les notifications. (Version web : timer.web.ts.)
-const CHANNEL = 'chrono';
+import { OLD_SIGNAL_CHANNELS, SIGNAL_CHANNELS, intervalSignal, type SignalKind } from '@/logic';
+
+// Signaux des chronos (lot 17) : une catégorie Android par cas (src/logic/signals.ts), qui sonne et vibre
+// sur le téléphone verrouillé comme sur la montre qui relaie les notifications. (Version web : timer.web.ts.)
 const ID = 'chrono-fin';
 
-async function ensureChannel() {
-  if (Platform.OS !== 'android') return;
-  await Notifications.setNotificationChannelAsync(CHANNEL, {
-    name: 'Fin de repos et de méditation',
-    description: 'Prévient quand le repos entre deux séries ou le minuteur de méditation est fini.',
-    // eslint-disable-next-line import/namespace -- AndroidImportance existe bien (enum réexporté que le plugin d'import ne suit pas) ; vérifié par TypeScript.
-    importance: Notifications.AndroidImportance.HIGH,
-    vibrationPattern: [0, 400, 200, 400],
+let channelsReady: Promise<void> | null = null;
+/** Crée les trois catégories et supprime les anciennes (une fois par lancement de l'appli). */
+export function setupSignalChannels(): Promise<void> {
+  if (Platform.OS !== 'android') return Promise.resolve();
+  channelsReady ??= (async () => {
+    for (const old of OLD_SIGNAL_CHANNELS) await Notifications.deleteNotificationChannelAsync(old);
+    for (const ch of Object.values(SIGNAL_CHANNELS))
+      await Notifications.setNotificationChannelAsync(ch.id, {
+        name: ch.name,
+        description: ch.description,
+        importance:
+          ch.importance === 'high'
+            ? // eslint-disable-next-line import/namespace -- AndroidImportance existe bien (enum réexporté que le plugin d'import ne suit pas) ; vérifié par TypeScript.
+              Notifications.AndroidImportance.HIGH
+            : // eslint-disable-next-line import/namespace -- voir plus haut.
+              Notifications.AndroidImportance.DEFAULT,
+        sound: ch.sound,
+        vibrationPattern: ch.vibration,
+      });
+  })().catch(() => {
+    channelsReady = null; // réessayé à la prochaine demande
   });
+  return channelsReady;
 }
+const ensureChannel = setupSignalChannels;
 
 // Les demandes passent l'une après l'autre : « +15 s » tapé vite ne laisse jamais deux notifications.
 let queue: Promise<void> = Promise.resolve();
@@ -31,16 +47,16 @@ const clear = async () => {
   await Notifications.dismissNotificationAsync(ID);
 };
 
-/** Programme la notification de fin (remplace la précédente). */
-export function scheduleTimerEnd(at: Date, title: string, body: string): Promise<void> {
+/** Programme la notification de fin de repos ou de méditation minutée (remplace la précédente). */
+export function scheduleTimerEnd(at: Date, title: string, body: string, kind: Extract<SignalKind, 'repos' | 'meditation'>): Promise<void> {
   return enqueue(async () => {
     await clear();
     if (at.getTime() <= Date.now() || !(await Notifications.getPermissionsAsync()).granted) return;
     await ensureChannel();
     await Notifications.scheduleNotificationAsync({
       identifier: ID,
-      content: { title, body },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: CHANNEL },
+      content: { title, body, data: { kind } },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: SIGNAL_CHANNELS[kind].id },
     });
   });
 }
@@ -58,30 +74,8 @@ export async function requestTimerPermission(): Promise<boolean> {
 }
 
 // ——— Intervalles : une notification par changement, programmée d'avance ———
-// Bip (ou gong) et vibration à chaque changement, sur le téléphone verrouillé comme sur la montre qui
-// relaie les notifications. Canaux à part : le son d'un canal Android ne change plus une fois créé.
+// Catégorie « Intervalles » (bip) ou « Méditation » (gong) selon le son choisi pour la séquence.
 const INTERVAL = 'intervalle-';
-const SOUND_CHANNEL = { bip: 'intervalles-bip', gong: 'intervalles-gong' } as const;
-
-async function ensureIntervalChannels() {
-  if (Platform.OS !== 'android') return;
-  await Notifications.setNotificationChannelAsync(SOUND_CHANNEL.bip, {
-    name: 'Changements d’intervalle',
-    description: 'Bip et vibration à chaque changement d’intervalle (fractionné, stretching).',
-    // eslint-disable-next-line import/namespace -- voir plus haut.
-    importance: Notifications.AndroidImportance.HIGH,
-    sound: 'bip.wav',
-    vibrationPattern: [0, 300, 150, 300],
-  });
-  await Notifications.setNotificationChannelAsync(SOUND_CHANNEL.gong, {
-    name: 'Début et fin de méditation',
-    description: 'Gong au début et à la fin d’une méditation minutée.',
-    // eslint-disable-next-line import/namespace -- voir plus haut.
-    importance: Notifications.AndroidImportance.HIGH,
-    sound: 'gong.wav',
-    vibrationPattern: [0, 500],
-  });
-}
 
 const clearIntervals = async () => {
   const ids = (await Notifications.getAllScheduledNotificationsAsync()).map((n) => n.identifier);
@@ -103,14 +97,15 @@ export function scheduleIntervalChanges(changes: IntervalChange[], sound: 'bip' 
   return enqueue(async () => {
     await clearIntervals();
     if (!(await Notifications.getPermissionsAsync()).granted) return;
-    await ensureIntervalChannels();
+    await ensureChannel();
+    const kind = intervalSignal(sound);
     const now = Date.now();
     for (const [i, c] of changes.entries()) {
       if (c.at.getTime() <= now) continue;
       await Notifications.scheduleNotificationAsync({
         identifier: `${INTERVAL}${i}`,
-        content: { title: c.title, body: c.body, data: { kind: 'intervalle' } },
-        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: c.at, channelId: SOUND_CHANNEL[sound] },
+        content: { title: c.title, body: c.body, data: { kind } },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: c.at, channelId: SIGNAL_CHANNELS[kind].id },
       });
     }
   });

@@ -39,7 +39,7 @@ const DOTS = 72;
 
 const notifyEnd = (cd: Countdown) => {
   const at = countdownAlarm(cd, Date.now());
-  if (at) void scheduleTimerEnd(at, 'Méditation terminée', 'Touche « Terminer » pour noter la durée.');
+  if (at) void scheduleTimerEnd(at, 'Méditation terminée', 'Touche « Terminer » pour noter la durée.', 'meditation');
 };
 
 /**

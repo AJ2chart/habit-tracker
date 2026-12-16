@@ -8,7 +8,7 @@ import {
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider } from 'expo-sqlite';
-import { Suspense } from 'react';
+import { Suspense, useEffect } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
@@ -19,6 +19,7 @@ import { unlockDatabase } from '@/db/encryption';
 import { migrate } from '@/db/schema';
 import { AppDataProvider } from '@/hooks/use-app-data';
 import { useOpenDayFromNotification } from '@/notifications/open-day';
+import { setupSignalChannels } from '@/notifications/timer';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 /** Ouverture de la base : déverrouillage (chiffrement) puis mise à jour du schéma. */
@@ -56,6 +57,8 @@ function Loading() {
 
 export default function RootLayout() {
   useOpenDayFromNotification();
+  // Lot 17 : les trois catégories de signaux existent dès le lancement, les anciennes sont supprimées.
+  useEffect(() => void setupSignalChannels(), []);
   // Space Grotesk (titres et chiffres) : chargée avant le premier affichage, pour éviter un saut de police.
   const [fontsLoaded, fontError] = useFonts({ SpaceGrotesk_400Regular, SpaceGrotesk_500Medium, SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold });
   if (!fontsLoaded && !fontError) return <Loading />;

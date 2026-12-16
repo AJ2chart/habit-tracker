@@ -15,6 +15,8 @@ import {
   flattenPlan,
   formatClock,
   formatSeconds,
+  intervalSignal,
+  SIGNAL_CHANNELS,
   intervalAt,
   isFinished,
   isPaused,
@@ -37,7 +39,6 @@ import {
 import { cancelIntervalChanges, hasTimerPermission, requestTimerPermission, scheduleIntervalChanges } from '@/notifications/timer';
 
 const LEAD_SEC = 3;
-const CHANGE_VIBRATION = [0, 300, 150, 300];
 
 /** Notifications des changements à venir (et de la fin), d'après l'heure de fin du chrono. */
 function scheduleChanges(flat: FlatInterval[], cd: Countdown, plan: IntervalPlan, title: string, fromStart: boolean) {
@@ -143,15 +144,16 @@ export default function IntervalsScreen() {
   // Changement d'intervalle, appli ouverte et notifications refusées : l'écran vibre lui-même.
   const pos = cd ? intervalAt(flat, elapsedMs(cd, now) / 1000) : null;
   const lastIndex = useRef(-1);
+  const sound = plan?.sound ?? 'bip';
   useEffect(() => {
     const i = pos?.index ?? -1;
     if (cd && i !== lastIndex.current) {
       lastIndex.current = i;
       void hasTimerPermission().then((ok) => {
-        if (!ok) Vibration.vibrate(CHANGE_VIBRATION);
+        if (!ok) Vibration.vibrate(SIGNAL_CHANNELS[intervalSignal(sound)].vibration);
       });
     }
-  }, [pos?.index, cd]);
+  }, [pos?.index, cd, sound]);
 
   const header = (
     <Text style={[styles.top, { color: c.textSecondary }]} numberOfLines={1}>

@@ -2542,4 +2542,37 @@ t("lot 16a : Aujourd'hui en trois temps (bornes, jour sans travail, bloc à chev
   assert.equal(L.taskAgeLabel(0), "");
   assert.ok(Math.abs(L.slotProgress("08:15", "18:00", "10:42") - 147 / 585) < 1e-9);
 });
-console.log(`${passed} groupes au total (avec lot 16a)`);
+t("lot 17 : signaux des chronos, une catégorie Android par cas", () => {
+  const ch = L.SIGNAL_CHANNELS;
+  assert.deepEqual(Object.values(ch).map((c) => c.name), ["Fin de repos", "Intervalles", "Méditation"]);
+  // Identifiants nouveaux et distincts : le son d'un canal Android ne change plus une fois créé.
+  const ids = Object.values(ch).map((c) => c.id);
+  assert.equal(new Set(ids).size, 3);
+  for (const id of ids) assert.ok(!L.OLD_SIGNAL_CHANNELS.includes(id));
+  assert.deepEqual(L.OLD_SIGNAL_CHANNELS, ["chrono", "intervalles-bip", "intervalles-gong"]);
+  // Fin de repos et intervalles : bip et bandeau ; méditation : gong, importance « par défaut » (son et vibration, sans bandeau).
+  assert.equal(ch.repos.sound, "bip.wav");
+  assert.equal(ch.intervalles.sound, "bip.wav");
+  assert.equal(ch.meditation.sound, "gong.wav");
+  assert.equal(ch.repos.importance, "high");
+  assert.equal(ch.intervalles.importance, "high");
+  assert.equal(ch.meditation.importance, "default");
+  for (const c of Object.values(ch)) assert.ok(c.vibration.some((ms, i) => i % 2 === 1 && ms > 0), c.name);
+  // Seuls bip.wav et gong.wav sont livrés (app.json).
+  const app = readFileSync("app.json", "utf8");
+  for (const c of Object.values(ch)) assert.ok(app.includes(`./assets/sounds/${c.sound}`), c.sound);
+  // Une séquence sonne selon le son choisi.
+  assert.equal(L.intervalSignal("gong"), "meditation");
+  assert.equal(L.intervalSignal("bip"), "intervalles");
+  // Appli ouverte : bandeau pour la fin de repos et les rappels, pas pour intervalles ni méditation.
+  assert.equal(L.signalBanner("repos"), true);
+  assert.equal(L.signalBanner("intervalles"), false);
+  assert.equal(L.signalBanner("meditation"), false);
+  assert.equal(L.signalBanner(undefined), true);
+  // Les écrans passent bien par ces catégories (aucun ancien canal écrit en dur).
+  const src = ["src/notifications/timer.ts", "src/app/seance.tsx", "src/app/meditation.tsx", "src/app/intervalles.tsx"].map((f) => readFileSync(f, "utf8")).join("\n");
+  for (const old of L.OLD_SIGNAL_CHANNELS) assert.ok(!src.includes(`'${old}'`), old);
+  assert.ok(readFileSync("src/app/meditation.tsx", "utf8").includes("'meditation');"));
+  assert.ok(readFileSync("src/app/seance.tsx", "utf8").includes("'repos');"));
+});
+console.log(`${passed} groupes au total (avec lot 17)`);

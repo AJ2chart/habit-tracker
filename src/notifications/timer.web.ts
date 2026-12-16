@@ -1,6 +1,10 @@
 // Version web (aperçu et contrôle visuel) : pas de notification de fin de chrono.
 
-export function scheduleTimerEnd(_at: Date, _title: string, _body: string): Promise<void> {
+export function setupSignalChannels(): Promise<void> {
+  return Promise.resolve();
+}
+
+export function scheduleTimerEnd(_at: Date, _title: string, _body: string, _kind: 'repos' | 'meditation'): Promise<void> {
   return Promise.resolve();
 }
 

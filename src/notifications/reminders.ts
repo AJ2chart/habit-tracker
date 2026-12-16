@@ -10,6 +10,7 @@ import {
   plannedBlockReminders,
   plannedMorning,
   plannedReminders,
+  signalBanner,
   wakeScreenTarget,
   type Data,
   type MorningSettings,
@@ -27,11 +28,11 @@ const BLOCK = 'bloc-';
 
 /** Affiche les notifications même quand l'appli est ouverte. (Version web : reminders.web.ts.) */
 Notifications.setNotificationHandler({
-  // Changement d'intervalle, appli ouverte : l'écran l'affiche déjà ; on garde le son et la vibration, sans bandeau.
+  // Intervalles et méditation, appli ouverte : l'écran les affiche déjà ; on garde le son et la vibration, sans bandeau.
   handleNotification: async (n) => ({
     shouldPlaySound: true,
     shouldSetBadge: false,
-    shouldShowBanner: n.request.content.data?.kind !== 'intervalle',
+    shouldShowBanner: signalBanner(n.request.content.data?.kind),
     shouldShowList: true,
   }),
 });

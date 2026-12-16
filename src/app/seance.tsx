@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 
 import { BigButton, FocusScreen, RoundButton, useNow } from '@/components/session/focus';
 import { ExerciseList } from '@/components/session/session-sheet';
@@ -24,6 +24,7 @@ import {
   formatSeconds,
   DOUBLE_TAP_MS,
   isFinished,
+  SIGNAL_CHANNELS,
   LOAD_STEP,
   MAX_DISTANCE_KM,
   MAX_LOAD_KG,
@@ -47,7 +48,7 @@ import {
   type Program,
   type Slot,
 } from '@/logic';
-import { cancelTimerEnd, requestTimerPermission, scheduleTimerEnd } from '@/notifications/timer';
+import { cancelTimerEnd, hasTimerPermission, requestTimerPermission, scheduleTimerEnd } from '@/notifications/timer';
 
 const REST_STEP = 15;
 
@@ -117,10 +118,16 @@ export default function SessionScreen() {
   const resting = !!rest && !isFinished(rest, now);
   const wasResting = useRef(false);
   useEffect(() => {
-    // Repos fini (chrono à 0) : on revient à la série ; la notification a déjà sonné.
-    if (wasResting.current && !resting) setRest(null);
+    // Repos fini (chrono à 0) : on revient à la série ; la notification a déjà sonné. Notifications
+    // refusées : l'écran vibre lui-même (appli ouverte seulement), pas quand on passe le repos.
+    if (wasResting.current && !resting && rest) {
+      setRest(null);
+      void hasTimerPermission().then((ok) => {
+        if (!ok) Vibration.vibrate(SIGNAL_CHANNELS.repos.vibration);
+      });
+    }
     wasResting.current = resting;
-  }, [resting]);
+  }, [resting, rest]);
 
   // Toutes les séries notées (y compris par l'écran Intervalles) : bloc coché et durée de la séance enregistrée.
   const complete = !!program && done !== null && done >= totalSets(program) && totalSets(program) > 0;
@@ -184,7 +191,7 @@ export default function SessionScreen() {
     const at = countdownAlarm(cd, Date.now());
     const next = positionAfter(program, (done ?? 0) + 1);
     const nextEx = next ? program.exercises[next.ex] : null;
-    if (at && nextEx) void scheduleTimerEnd(at, 'Repos terminé', `${nextEx.name} : série ${next!.set + 1} sur ${nextEx.sets}`);
+    if (at && nextEx) void scheduleTimerEnd(at, 'Repos terminé', `${nextEx.name} : série ${next!.set + 1} sur ${nextEx.sets}`, 'repos');
   };
 
   const validate = async (confirmed = false) => {
