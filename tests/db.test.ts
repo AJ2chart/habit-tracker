@@ -51,7 +51,7 @@ import {
   setWorkoutRpe,
   startWorkout,
 } from "../src/db/actions";
-import { INTERVAL_PRESETS, dayFlow, parseProgram, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress } from "../src/logic";
+import { INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -563,6 +563,39 @@ async function main() {
     const old = { ...dump, schemaVersion: 15, tables: { ...dump.tables, slots: dump.tables.slots.map(({ practice: _, ...x }) => x) } };
     await restoreDatabase(copy as never, old);
     assert.ok(Object.values((await loadData(copy as never)).slots).flat().every((s) => s.practice === null));
+  });
+
+  await t("lot 18b : bloc « Méditation » 07:00 tous les jours, lancé depuis Aujourd'hui : bloc coché, pratique dans l'Analyse, habitude de la tuile cochée", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const day = "2026-12-16";
+    await addHabit(db as never, "Méditation", 7);
+    let data = await loadData(db as never);
+    const tileHabit = data.habits[0].id;
+    await addRule(db as never, { title: "Méditation", start: "07:00", end: "07:10", habitId: null, type: "daily", days: [], from: day, kind: "tache", practice: "meditation:med-10" });
+    for (const d of [day, "2026-12-17"]) {
+      data = await loadData(db as never);
+      await ensureOccurrences(db as never, data, d);
+    }
+    data = await loadData(db as never);
+    const block = data.slots[day][0];
+    assert.deepEqual([block.practice, block.done, block.habitId], ["meditation:med-10", false, null]);
+    // Quitter sans terminer : l'écran n'enregistre rien (aucun appel) ; une durée invalide n'enregistre rien non plus.
+    await assert.rejects(saveTimedStep(db as never, { date: day, time: "07:10", habitId: tileHabit, name: "Méditation", seconds: NaN, slotId: block.id }));
+    data = await loadData(db as never);
+    assert.deepEqual([data.slots[day][0].done, data.checks[day] ?? [], practicesBetween(data, day, day)], [false, [], []]);
+    // « Terminer » : comme une pratique lancée depuis la tuile (habitude de la tuile), et le bloc coché.
+    await saveTimedStep(db as never, { date: day, time: "07:10", habitId: tileHabit, name: "Méditation", seconds: 600, slotId: block.id });
+    data = await loadData(db as never);
+    assert.equal(data.slots[day][0].done, true);
+    assert.deepEqual(data.checks[day], [tileHabit]);
+    assert.deepEqual(practicesBetween(data, day, day).map((p) => [p.name, p.times, p.minutes]), [["Méditation", 1, 10]]);
+    // Le lendemain, l'occurrence suivante n'est pas cochée ; sans habitude liée à la tuile, le bloc est coché quand même.
+    assert.equal(data.slots["2026-12-17"][0].done, false);
+    await saveTimedStep(db as never, { date: "2026-12-17", time: "07:10", habitId: null, name: "Méditation", seconds: 590, slotId: data.slots["2026-12-17"][0].id });
+    data = await loadData(db as never);
+    assert.deepEqual([data.slots["2026-12-17"][0].done, data.checks["2026-12-17"] ?? []], [true, []]);
+    assert.equal(practicesBetween(data, day, "2026-12-17")[0].times, 2);
   });
 
   await t("blocs : type, sans heure, rappel ; règle liée au travail ; valeurs refusées", async () => {

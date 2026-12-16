@@ -73,7 +73,8 @@ export default function IntervalsScreen() {
     preset: presetParam,
     tile: tileParam,
     p: tilePresetId,
-  } = useLocalSearchParams<{ slot?: string; ex?: string; habit?: string; preset?: string; tile?: string; p?: string }>();
+    bloc,
+  } = useLocalSearchParams<{ slot?: string; ex?: string; habit?: string; preset?: string; tile?: string; p?: string; bloc?: string }>();
   const tile = TILE_IDS.find((t) => t === tileParam);
   const { db, data, today } = useAppData();
   const c = useTheme();
@@ -207,7 +208,7 @@ export default function IntervalsScreen() {
           await addMeasure(db, { date: slot.date, typeId: exercise.measureTypeId, value: doneSec, time: nowHM(), slotId: slot.id });
         } else if (habit) await saveTimedStep(db, { date: today, time: nowHM(), habitId: habit.id, name: habit.name, seconds: doneSec });
         // Tuile « Lancer » (S3) : pratique toujours enregistrée ; habitude liée cochée s'il y en a une.
-        else if (tile) await saveTimedStep(db, { date: today, time: nowHM(), habitId: tileHabit?.id ?? null, name: tileHabit?.name ?? TILE_NAMES[tile], seconds: doneSec });
+        else if (tile) await saveTimedStep(db, { date: today, time: nowHM(), habitId: tileHabit?.id ?? null, name: tileHabit?.name ?? TILE_NAMES[tile], seconds: doneSec, slotId: bloc ?? null });
         back();
       } catch {
         setError('La durée n’a pas pu être enregistrée. Réessaie.');

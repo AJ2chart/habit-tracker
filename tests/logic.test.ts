@@ -2541,6 +2541,12 @@ t("lot 16a : Aujourd'hui en trois temps (bornes, jour sans travail, bloc à chev
   assert.equal(L.slotIcon(cats, slot("Étirements du soir", "21:00", "21:15")), "stretching");
   assert.equal(L.slotIcon(cats, slot("HIIT", "18:00", "18:20", { ruleId: "w" })), "fractionne"); // pratique avant travail
   assert.equal(L.slotIcon(cats, slot("Réunion", "08:00", "18:00", { ruleId: "w", categoryId: "c" })), "travail"); // travail avant catégorie
+  // Lot 18 : la pratique du bloc donne l'icône de sa tuile, avant l'habitude, le titre et le travail ; la séance reste haltère.
+  assert.equal(L.slotIcon(cats, slot("Lecture", "21:00", "21:15", { practice: "stretching:stretching-8", categoryId: "l" })), "stretching");
+  assert.equal(L.slotIcon(cats, slot("Calme", "06:15", "06:30", { habitId: "hm", practice: "fractionne:hiit-30-30" })), "fractionne");
+  assert.equal(L.slotIcon(cats, slot("Pause", "09:00", "09:10", { ruleId: "w", practice: "meditation:préréglage-supprimé" })), "meditation");
+  assert.equal(L.slotIcon(cats, slot("Pull A", "07:00", "08:00", { kind: "seance", practice: "meditation:med-10" })), "seance");
+  assert.equal(L.slotIcon(cats, slot("Cours", "18:30", "19:30", { categoryId: "c", practice: "yoga:x" })), "ordinateur"); // tuile inconnue : ignorée
   assert.equal(L.slotIcon(cats, slot("Cours", "18:30", "19:30", { categoryId: "c" })), "ordinateur");
   assert.equal(L.slotIcon(cats, slot("Roman", "18:00", "18:30", { categoryId: "l" })), "livre");
   assert.equal(L.slotIcon(cats, slot("Lire 20 pages", "18:00", "18:30")), "livre"); // titre sans catégorie

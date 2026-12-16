@@ -248,6 +248,11 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   await db.runAsync("UPDATE slots SET id = 'bloc-widget' WHERE date = ? AND start_time = '06:00' AND rule_id IS NULL", today);
   const widgetRule = await addRule(db, { title: 'Bloc ouvert par le widget', start: '07:15', end: '07:45', habitId: null, type: 'daily', days: [], from: addDays(today, 1), categoryId: 'cat-perso' });
   await db.runAsync("UPDATE recurring_rules SET id = 'regle-widget' WHERE id = ?", widgetRule);
+  // Lot 18 : blocs avec pratique, à partir de demain (Aujourd'hui reste tel que les autres contrôles l'attendent) :
+  // « Méditation guidée » 07:00 tous les jours (Méditation 10 min) ; « Souffle du soir » dont le préréglage a été
+  // supprimé (il prend le préréglage par défaut de la tuile Fractionné).
+  await addRule(db, { title: 'Méditation guidée', start: '07:00', end: '07:10', habitId: null, type: 'daily', days: [], from: addDays(today, 1), kind: 'tache', practice: 'meditation:med-10' });
+  await addSlot(db, { date: addDays(today, 1), start: '21:00', end: '21:10', habitId: null, title: 'Souffle du soir', practice: 'fractionne:preregle-supprime' }, await loadData(db));
 
   await saveSettings(db, {
     // Dernière sauvegarde : sa date s'affiche sur la ligne « Sauvegarde » de Réglages (base vide : « Jamais »).

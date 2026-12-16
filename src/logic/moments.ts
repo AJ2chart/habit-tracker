@@ -1,5 +1,6 @@
 // Lot 16a : Aujourd'hui en trois temps — Matin, Journée, Soir.
 import { sortSlots } from "./recurring";
+import { parsePractice } from "./tiles";
 import { activeRules } from "./settings-home";
 import type { MorningItem } from "./reminders";
 import type { Data, DayKey, Slot } from "./types";
@@ -75,7 +76,7 @@ export const momentOf = (time: string, bounds: { start: string; end: string }): 
 // ——— Table des icônes (lot 16c) : un seul endroit, l'ordre compte ———
 // 1. check-in → soleil ; journal → lune (fixés dans `dayMoments`)
 // 2. bloc Séance → haltère
-// 3. méditation, stretching, fractionné (habitude liée, tuile Séances ou nom) → leur icône
+// 3. méditation, stretching, fractionné (pratique du bloc, habitude liée, tuile Séances ou nom) → leur icône
 // 4. bloc « lié au travail » → mallette
 // 5. catégorie, puis mots du titre (TSSR → ordinateur, lecture → livre…)
 // 6. type : Tâche → coche, RDV → calendrier
@@ -107,6 +108,9 @@ const match = (table: [RegExp, ActivityIcon][], ...texts: string[]) => {
 /** Icône déduite d'un bloc, selon la table ci-dessus. */
 export function slotIcon(data: Pick<Data, "rules" | "categories"> & Partial<Pick<Data, "habits">>, s: Slot): ActivityIcon {
   if (s.kind === "seance") return "seance";
+  // Lot 18 : bloc avec pratique → l'icône de sa tuile.
+  const tile = parsePractice(s.practice)?.tile;
+  if (tile) return tile;
   const habit = s.habitId ? data.habits?.find((h) => h.id === s.habitId)?.name : undefined;
   const practice = match(PRACTICES, habit ?? "", s.title);
   if (practice) return practice;

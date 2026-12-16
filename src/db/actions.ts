@@ -1012,10 +1012,12 @@ export async function removePlan(db: SQLiteDatabase, planId: string, today: DayK
  */
 export async function saveTimedStep(
   db: SQLiteDatabase,
-  s: { date: DayKey; time: string; habitId: string | null; name: string; seconds: number },
+  s: { date: DayKey; time: string; habitId: string | null; name: string; seconds: number; slotId?: string | null },
 ) {
   const seconds = finite(s.seconds);
   await inTransaction(db, async () => {
+    // Lot 18 : pratique lancée depuis un bloc d'Aujourd'hui → le bloc est coché (la pratique reste « hors séance »).
+    if (s.slotId) await db.runAsync("UPDATE slots SET done = 1, updated_at = datetime('now') WHERE id = ?", s.slotId);
     if (seconds > 0) {
       const found = await db.getFirstAsync<{ id: string }>(
         "SELECT id FROM measure_types WHERE archived = 0 AND kind = 'duree' AND lower(name) = lower(?) ORDER BY created_at, rowid LIMIT 1",

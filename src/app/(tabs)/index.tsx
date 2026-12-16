@@ -7,6 +7,7 @@ import { EveningCard } from '@/components/today/journal-card';
 import { MomentsView } from '@/components/today/moments';
 import { MorningEntryCard } from '@/components/today/morning-entry-card';
 import { NotesSheet } from '@/components/today/notes-card';
+import { PracticeSheet } from '@/components/today/practice-sheet';
 import { HabitsSection, NotesFold, TasksSection } from '@/components/today/day-lists';
 import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
 import { Button, Muted, Screen, TextButton } from '@/components/ui';
@@ -51,7 +52,9 @@ import {
   opensSession,
   nowHM,
   parseMorningSettings,
+  parseTiles,
   planBalance,
+  practicePreset,
   presetById,
   remainingLabel,
   sameDayLastYear,
@@ -75,6 +78,8 @@ export default function TodayScreen() {
   const { setEditor, remove, sheet: blockSheet } = useBlockEditor();
   /** Fiche du bloc Séance ouverte (identifiant du bloc) : relue dans les données pour rester à jour. */
   const [sessionId, setSessionId] = useState<string | null>(null);
+  /** Lot 18 : bloc avec pratique dont le détail est ouvert (« Lancer », « Modifier le bloc ») */
+  const [practiceId, setPracticeId] = useState<string | null>(null);
   const [addingHabit, setAddingHabit] = useState(false);
   const [managing, setManaging] = useState(false);
   /** Activité dépliée dans son temps : « checkin » ou « journal » */
@@ -156,6 +161,7 @@ export default function TodayScreen() {
     setWidgetBlock(null);
     setNotesOpen(null);
     if (opensSession(widgetSlot)) setSessionId(widgetSlot.id);
+    else if (widgetSlot.practice) setPracticeId(widgetSlot.id);
     else setEditor({ mode: 'edit', slot: widgetSlot });
   });
 
@@ -175,7 +181,15 @@ export default function TodayScreen() {
   const planSlot = (s: Slot) => setEditor({ mode: 'edit', slot: s, timed: true });
   const sessionSlot = sessionId ? (slots.find((s) => s.id === sessionId) ?? null) : null;
   /** Toucher un bloc : un bloc Séance lié à un modèle ouvre sa fiche (exercices, Commencer) ; les autres, l'éditeur. */
-  const openSlot = (s: Slot) => (opensSession(s) ? setSessionId(s.id) : setEditor({ mode: 'edit', slot: s }));
+  const openSlot = (s: Slot) => (opensSession(s) ? setSessionId(s.id) : s.practice ? setPracticeId(s.id) : setEditor({ mode: 'edit', slot: s }));
+  // Lot 18 : un bloc avec pratique lance le minuteur ou les intervalles de son préréglage ; coché à la fin.
+  const tiles = parseTiles(settings);
+  const practiceSlot = practiceId ? (slots.find((s) => s.id === practiceId) ?? null) : null;
+  const launchPractice = (s: Slot) => {
+    const p = practicePreset(tiles, s.practice);
+    if (!p) return;
+    router.navigate({ pathname: p.preset.minutes ? '/meditation' : '/intervalles', params: { tile: p.tile, p: p.preset.id, bloc: s.id } });
+  };
   const openSession = (id: string) => router.navigate({ pathname: '/seance', params: { slot: id } });
 
   const sleep = data.sleep[day];
@@ -289,6 +303,7 @@ export default function TodayScreen() {
     if (a.kind === 'checkin' || a.kind === 'journal') return setOpenKey(a.key);
     if (a.kind === 'routine') return launchRoutine(a.item);
     if (opensSession(a.slot)) return openSession(a.slot.id);
+    if (a.slot.practice && !a.slot.done) return launchPractice(a.slot);
     return void run(() => setSlotDone(db, a.slot, true));
   };
   const goLabel = (a: Activity) => {
@@ -296,6 +311,7 @@ export default function TodayScreen() {
     if (a.kind === 'journal') return 'Écrire';
     if (a.kind === 'routine') return a.item.preset || a.item.durationMin ? 'Lancer' : 'Fait';
     if (opensSession(a.slot)) return 'Commencer';
+    if (a.slot.practice && !a.slot.done) return 'Lancer';
     return a.slot.start <= now ? 'Terminé' : 'Fait';
   };
   const detail = (a: Activity) => {
@@ -303,7 +319,7 @@ export default function TodayScreen() {
     if (a.kind === 'journal') return eveningWritten ? (evening!.mood != null ? `Fait · ${MoodLabels[evening!.mood].toLowerCase()}` : 'Fait') : 'Comment s’est passée ta journée ?';
     if (a.kind === 'routine')
       return a.item.preset ? (presetById(a.item.preset)?.name ?? 'Intervalles') : a.item.durationMin ? `${a.item.durationMin} min` : 'Habitude du matin';
-    return [`${a.slot.start} – ${a.slot.end}`, remainingLabel(a.slot.start, a.slot.end, isToday ? now : ''), blockDetail({ ...a.slot, note: slotNote(data, a.slot) })]
+    return [`${a.slot.start} – ${a.slot.end}`, remainingLabel(a.slot.start, a.slot.end, isToday ? now : ''), practicePreset(tiles, a.slot.practice)?.preset.name, blockDetail({ ...a.slot, note: slotNote(data, a.slot) })]
       .filter(Boolean)
       .join(' · ');
   };
@@ -446,6 +462,23 @@ export default function TodayScreen() {
         onDelete={(id) => run(() => deleteNote(db, id))}
       />
       {blockSheet}
+      <PracticeSheet
+        slot={practiceSlot}
+        practice={practiceSlot ? practicePreset(tiles, practiceSlot.practice) : null}
+        onClose={() => setPracticeId(null)}
+        onLaunch={() => {
+          if (!practiceSlot) return;
+          setPracticeId(null);
+          launchPractice(practiceSlot);
+        }}
+        onEditBlock={() => {
+          if (!practiceSlot) return;
+          const s = practiceSlot;
+          setPracticeId(null);
+          // Laisse la fiche se fermer avant d'ouvrir l'éditeur (deux fenêtres à la suite).
+          setTimeout(() => setEditor({ mode: 'edit', slot: s }), 350);
+        }}
+      />
       <SessionSheet
         slot={sessionSlot}
         data={data}
