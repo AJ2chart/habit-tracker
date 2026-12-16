@@ -1,9 +1,11 @@
 // Widgets Android (lot 6) : la copie que l'appli dépose pour les widgets « Aube · Journée » et « Aube · Semaine ».
 // Le widget ne lit jamais la base chiffrée : il n'a que cette copie, limitée aux blocs des 7 prochains jours
-// (heure, titre, couleur de catégorie, fait ou non) et à la charge de Volt de chaque jour. Jamais de journal,
-// d'humeur, de sommeil ni de texte de note.
+// (heure, titre, couleur de catégorie, fait ou non, temps et icône), à la charge de Volt de chaque jour, aux bornes
+// Matin / Journée / Soir et aux habitudes du jour (nom, icône, cochée ou non ; décision du 16 déc. 2026, lot 19d).
+// Jamais de journal, d'humeur, de sommeil ni de texte de note.
 import { addDays, fromKey, toKey } from "./dates";
-import { categoryOf } from "./planning";
+import { momentOf, nameIcon, slotIcon, workBounds, type ActivityIcon, type MomentKey } from "./moments";
+import { categoryOf, todoItems } from "./planning";
 import { plannedOccurrences, sortSlots } from "./recurring";
 import type { Data, DayKey, Slot } from "./types";
 
@@ -11,6 +13,8 @@ import type { Data, DayKey, Slot } from "./types";
 export const WIDGET_DAYS = 7;
 /** Longueur maximale d'un titre dans la copie (le widget n'en montre qu'une ligne). */
 export const WIDGET_TITLE_MAX = 80;
+/** Longueur maximale d'un nom d'habitude dans la copie (le widget n'en montre que l'icône ou l'initiale). */
+export const WIDGET_HABIT_MAX = 40;
 /** Version du format de la copie, lue par le module natif (`modules/aube-widgets`). */
 export const WIDGET_FORMAT = 1;
 
@@ -51,6 +55,20 @@ export interface WidgetBlock {
   /** Couleur de la catégorie ("#RRGGBB"), "" sans catégorie */
   color: string;
   done: boolean;
+  /** Temps du bloc (comme sur Aujourd'hui), "" pour un bloc sans heure */
+  moment: MomentKey | "";
+  /** Icône au trait (table de `moments.ts`) */
+  icon: ActivityIcon;
+}
+
+/** Une habitude du jour dans la copie du widget (rangée du bas du format étroit). */
+export interface WidgetHabit {
+  name: string;
+  /** Icône déduite du nom, "" si aucune : le widget montre alors `initial` */
+  icon: ActivityIcon | "";
+  /** Première lettre du nom, en majuscule */
+  initial: string;
+  done: boolean;
 }
 
 export interface WidgetDay {
@@ -60,6 +78,11 @@ export interface WidgetDay {
   blocks: WidgetBlock[];
   /** Charge de Volt de ce jour (0 à 100) */
   charge: number;
+  /** Bornes de la Journée (`workBounds`) : avant `morningEnd` → Matin, à partir de `eveningStart` → Soir */
+  morningEnd: string;
+  eveningStart: string;
+  /** Habitudes du jour (non archivées, hors celles déjà planifiées en bloc ce jour), dans l'ordre de la liste */
+  habits: WidgetHabit[];
 }
 
 export interface WidgetSnapshot {
@@ -89,10 +112,20 @@ export function widgetSnapshot(data: Data, now: Date): WidgetSnapshot {
     const slots = dayBlocks(data, day);
     const checked = data.checks[day] ?? [];
     const habitsDone = habits.filter((h) => checked.includes(h.id)).length;
+    const bounds = workBounds(data, day);
+    const dayHabits = todoItems(data, day).flatMap((i) => (i.kind === "habit" ? [i] : []));
     days.push({
       day,
       label: widgetDayLabel(day),
       charge: voltCharge(slots, habitsDone, habits.length),
+      morningEnd: bounds.start,
+      eveningStart: bounds.end,
+      habits: habits.flatMap((h) => {
+        const item = dayHabits.find((i) => i.habit.id === h.id);
+        if (!item) return [];
+        const name = h.name.replace(/\s+/g, " ").trim().slice(0, WIDGET_HABIT_MAX);
+        return [{ name, icon: nameIcon(name) ?? "", initial: (name.charAt(0) || "?").toLocaleUpperCase("fr-FR"), done: item.done }];
+      }),
       blocks: slots.map((s) => ({
         key: s.id.startsWith("prevu-") && s.ruleId ? s.ruleId : s.id,
         start: s.untimed ? "" : s.start,
@@ -101,6 +134,8 @@ export function widgetSnapshot(data: Data, now: Date): WidgetSnapshot {
         title: s.title.replace(/\s+/g, " ").trim().slice(0, WIDGET_TITLE_MAX),
         color: categoryOf(data, s.categoryId)?.color ?? "",
         done: s.done,
+        moment: s.untimed ? "" : momentOf(s.start, bounds),
+        icon: slotIcon(data, s),
       })),
     });
   }

@@ -121,6 +121,11 @@ export function slotIcon(data: Pick<Data, "rules" | "categories"> & Partial<Pick
   return s.kind === "rdv" ? "rdv" : "tache";
 }
 
+/** Icône déduite d'un nom seul (habitude du widget Journée, lot 19d) : pratique, puis mots de la table ; sinon null. */
+export function nameIcon(name: string): ActivityIcon | null {
+  return match(PRACTICES, name) ?? match(CATEGORY_ICONS, name);
+}
+
 /** Icône d'une étape de la routine du matin : sa pratique (nom, séquence), sinon méditation pour un minuteur simple. */
 export function routineIcon(item: MorningItem): ActivityIcon {
   const practice = match(PRACTICES, item.label, item.preset ?? "");

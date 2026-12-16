@@ -1999,8 +1999,8 @@ t("lot 6 : widgets, blocs de chaque jour et charge de Volt", () => {
   const today = snap.days[0];
   // 4 blocs (1 fait) + 2 habitudes actives (1 cochée) : 2/6 = 33 %.
   assert.equal(today.charge, 33);
-  assert.deepEqual(today.blocks[0], { key: "Appeler", start: "", end: "", untimed: true, title: "Appeler", color: "", done: false });
-  assert.deepEqual(today.blocks[1], { key: "Course", start: "07:00", end: "08:00", untimed: false, title: "Course", color: "#3DDC84", done: true });
+  assert.deepEqual(today.blocks[0], { key: "Appeler", start: "", end: "", untimed: true, title: "Appeler", color: "", done: false, moment: "", icon: "tache" });
+  assert.deepEqual(today.blocks[1], { key: "Course", start: "07:00", end: "08:00", untimed: false, title: "Course", color: "#3DDC84", done: true, moment: "matin", icon: "seance" });
   // Répétition pas encore créée : la clé est la règle (pour ouvrir le bloc une fois créé).
   assert.equal(today.blocks[2].key, "Méditer");
   // Jours à venir : rien de fait, habitudes à 0.
@@ -2022,7 +2022,9 @@ t("lot 6 : widgets, blocs de chaque jour et charge de Volt", () => {
   const json = JSON.stringify(L.widgetSnapshot(d, new Date(2026, 11, 8)));
   assert.ok(!json.includes("SECRET"));
   assert.deepEqual(Object.keys(JSON.parse(json)).sort(), ["days", "format"]);
-  assert.deepEqual(Object.keys(JSON.parse(json).days[0]).sort(), ["blocks", "charge", "day", "label"]);
+  // Lot 19d (décision du 16 déc.) : bornes des temps et habitudes du jour ajoutées, rien d'autre.
+  assert.deepEqual(Object.keys(JSON.parse(json).days[0]).sort(), ["blocks", "charge", "day", "eveningStart", "habits", "label", "morningEnd"]);
+  assert.deepEqual(Object.keys(JSON.parse(json).days[0].habits[0]).sort(), ["done", "icon", "initial", "name"]);
 
   // Bloc ouvert depuis le widget : par identifiant, sinon l'occurrence créée de la règle ; jamais un bloc retiré.
   const occ = [slot("s1", "2026-12-10", "09:00", "09:30", { ruleId: "Méditer" }), slot("s2", "2026-12-10", "10:00", "11:00", { ruleId: "r2", skipped: true })];
@@ -2624,4 +2626,62 @@ t("widgets Android : aucun élément <View> nu (refusé par Android, le widget n
   const dir = "modules/aube-widgets/android/src/main/res/layout";
   for (const f of readdirSync(dir)) assert.ok(!/<View[\s>]/.test(readFileSync(`${dir}/${f}`, "utf8")), f);
 });
-console.log(`${passed} groupes au total (avec lot 19c)`);
+t("lot 19d : copie du widget Journée — temps des blocs, bornes, icônes, habitudes du jour", () => {
+  const d = empty();
+  d.categories = [{ id: "c1", name: "Lecture", color: "#4FC3F7" } as (typeof d.categories)[number]];
+  d.habits = [
+    { id: "h1", name: "  méditation   du matin ", perWeek: 7 },
+    { id: "h2", name: "Lire", perWeek: 7 },
+    { id: "h3", name: "étirements", perWeek: 7 },
+    { id: "h4", name: "Eau", perWeek: 7 },
+    { id: "h5", name: "Ancienne", perWeek: 7, archived: true },
+    { id: "h6", name: "Mal-de-tête ÉTÉ", perWeek: 7 },
+    { id: "h7", name: "Planifiée", perWeek: 7 },
+  ];
+  const slot = (id: string, start: string, end: string, extra: Partial<L.Slot> = {}): L.Slot => ({ id, date: "2026-12-16", start, end, title: id, habitId: null, ruleId: null, done: false, ...extra });
+  const rule = (id: string, extra: Partial<L.RecurringRule>): L.RecurringRule => ({ id, title: id, start: "09:00", end: "17:30", habitId: null, type: "daily", days: [], from: "2026-12-01", ...extra });
+  // Travail de 09:00 à 17:30 ce jour-là : Matin avant 09:00, Soir à partir de 17:30.
+  d.rules = [rule("Bureau", { work: true })];
+  d.slots["2026-12-16"] = [
+    slot("travail", "09:00", "17:30", { ruleId: "Bureau", title: "Bureau" }),
+    slot("Séance jambes", "07:00", "08:00", { kind: "seance" }),
+    slot("Roman", "12:30", "13:00", { categoryId: "c1" }),
+    slot("Dentiste", "17:30", "18:00", { kind: "rdv" }),
+    slot("Appel", "", "", { untimed: true }),
+    slot("Planifiée", "20:00", "20:30", { habitId: "h7" }),
+  ];
+  d.checks["2026-12-16"] = ["h2", "h5"];
+  const day = L.widgetSnapshot(d, new Date(2026, 11, 16, 12, 0)).days[0];
+  assert.equal(day.morningEnd, "09:00");
+  assert.equal(day.eveningStart, "17:30");
+  const by = (title: string) => day.blocks.find((b) => b.title === title)!;
+  assert.deepEqual([by("Séance jambes").moment, by("Séance jambes").icon], ["matin", "seance"]);
+  assert.deepEqual([by("Bureau").moment, by("Bureau").icon], ["journee", "travail"]);
+  assert.deepEqual([by("Roman").moment, by("Roman").icon], ["journee", "livre"]);
+  // Un bloc qui commence pile à la fin de la Journée est du Soir, comme sur Aujourd'hui.
+  assert.deepEqual([by("Dentiste").moment, by("Dentiste").icon], ["soir", "rdv"]);
+  assert.deepEqual([by("Appel").moment, by("Appel").icon], ["", "tache"]);
+  // Même temps que l'écran Aujourd'hui (dayMoments) pour chaque bloc à heure fixe.
+  const moments = L.dayMoments(d, { day: "2026-12-16", today: "2026-12-16", now: "12:00", wake: "06:30", checkInDone: false, routine: [], journalDone: false });
+  for (const m of moments) for (const a of m.items) if (a.kind === "slot") assert.equal(by(a.title).moment, m.key, a.title);
+  // Habitudes du jour : ordre de la liste, sans l'archivée ni celle déjà planifiée en bloc ; icône déduite du nom
+  // (accents, tirets, majuscules ignorés), sinon l'initiale ; nom aux espaces ramassés.
+  assert.deepEqual(day.habits, [
+    { name: "méditation du matin", icon: "meditation", initial: "M", done: false },
+    { name: "Lire", icon: "livre", initial: "L", done: true },
+    { name: "étirements", icon: "stretching", initial: "É", done: false },
+    { name: "Eau", icon: "", initial: "E", done: false },
+    { name: "Mal-de-tête ÉTÉ", icon: "", initial: "M", done: false },
+  ]);
+  assert.equal(L.nameIcon("SÉANCE de Muscu"), "seance");
+  assert.equal(L.nameIcon("Eau"), null);
+  // Nom très long coupé ; un jour à venir n'a aucune habitude cochée.
+  d.habits[3] = { id: "h4", name: "x".repeat(200), perWeek: 7 };
+  const snap = L.widgetSnapshot(d, new Date(2026, 11, 16, 12, 0));
+  assert.equal(snap.days[0].habits[3].name.length, L.WIDGET_HABIT_MAX);
+  assert.ok(snap.days[1].habits.every((h) => !h.done));
+  // Jour sans travail ni répétition liée au travail : bornes habituelles 08:00 – 18:00.
+  d.rules = [];
+  assert.deepEqual([L.widgetSnapshot(d, new Date(2026, 11, 20)).days[0].morningEnd, L.widgetSnapshot(d, new Date(2026, 11, 20)).days[0].eveningStart], ["08:00", "18:00"]);
+});
+console.log(`${passed} groupes au total (avec lot 19d)`);

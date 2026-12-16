@@ -10,7 +10,7 @@ import { NotesSheet } from '@/components/today/notes-card';
 import { PracticeSheet } from '@/components/today/practice-sheet';
 import { HabitsSection, NotesFold, TasksSection } from '@/components/today/day-lists';
 import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
-import { Button, Muted, Screen, TextButton } from '@/components/ui';
+import { Button, Muted, Screen, TextButton, type ScreenScroll } from '@/components/ui';
 import { EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
 import {
   addHabit,
@@ -104,29 +104,49 @@ export default function TodayScreen() {
   // Jour demandé depuis un autre onglet (Journal) : ?day=YYYY-MM-DD, t = horodatage pour rouvrir le même jour.
   // Widgets Android : « + Note » (?note=1) ouvre la saisie d'une note du jour, clavier sorti ; « + Tâche » (?task=1)
   // ouvre le jour même, curseur dans « Ajouter une tâche » ; toucher un bloc (?day=…&block=…) ouvre ce bloc
-  // (w=1 : lien venu d'un widget). Effacés une fois lus, pour qu'un même toucher rouvre.
-  const params = useLocalSearchParams<{ day?: string; t?: string; note?: string; task?: string; block?: string; w?: string }>();
+  // (w=1 : lien venu d'un widget). Lot 19d, widget Journée étroit : « + » (?add=1) ouvre la fiche « Nouveau bloc »
+  // sur le jour même ; une habitude (?habits=1) ouvre le jour même sur la section Habitudes. Effacés une fois lus,
+  // pour qu'un même toucher rouvre.
+  const params = useLocalSearchParams<{ day?: string; t?: string; note?: string; task?: string; add?: string; habits?: string; block?: string; w?: string }>();
   const [widgetBlock, setWidgetBlock] = useState<{ day: string; key: string } | null>(null);
   /** Demande de curseur dans « Ajouter une tâche » (widget « + Tâche ») : remise à false une fois servie. */
   const [taskFocus, setTaskFocus] = useState(false);
   const taskFocused = useCallback(() => setTaskFocus(false), []);
-  useOnChange(`${params.day ?? ''}|${params.t ?? ''}|${params.note ?? ''}|${params.task ?? ''}|${params.block ?? ''}|${params.w ?? ''}`, () => {
+  /** Demande de défilement jusqu'aux habitudes (widget Journée) : remise à false une fois servie. */
+  const [habitsFocus, setHabitsFocus] = useState(false);
+  const scrollRef = useRef<ScreenScroll>(null);
+  const habitsY = useRef<number | null>(null);
+  /** Défile jusqu'à la section Habitudes, une fois sa place connue (onLayout), puis efface la demande. */
+  const showHabits = useCallback(() => {
+    if (habitsY.current == null) return;
+    scrollRef.current?.scrollTo({ y: Math.max(0, habitsY.current - 12), animated: true });
+    setHabitsFocus(false);
+  }, []);
+  useEffect(() => {
+    if (!habitsFocus) return;
+    // Laisse l'écran revenir au jour même et placer la section avant de défiler.
+    const t = setTimeout(showHabits, 300);
+    return () => clearTimeout(t);
+  }, [habitsFocus, showHabits]);
+  useOnChange(`${params.day ?? ''}|${params.t ?? ''}|${params.note ?? ''}|${params.task ?? ''}|${params.add ?? ''}|${params.habits ?? ''}|${params.block ?? ''}|${params.w ?? ''}`, () => {
     const asked = params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day) ? params.day : null;
-    if (params.note || params.task) {
+    const quick = params.note || params.task || params.add || params.habits;
+    if (quick) {
       setPicked(null);
-      setEditor(null);
+      setEditor(params.add && !params.note && !params.task ? { mode: 'new', day: today } : null);
       setSessionId(null);
       setNotesOpen(params.note ? 'new' : null);
       if (params.task && !params.note) setTaskFocus(true);
+      if (params.habits && !params.note && !params.task && !params.add) setHabitsFocus(true);
     } else if (asked) setPicked(asked);
     // Une nouvelle demande remplace la précédente (un bloc introuvable, supprimé depuis, n'ouvre rien).
-    if (params.block && asked && !params.note && !params.task) setWidgetBlock({ day: asked, key: params.block });
+    if (params.block && asked && !quick) setWidgetBlock({ day: asked, key: params.block });
   });
   // Effacés sur cet écran-ci (router.setParams viserait le groupe d'onglets, pas Aujourd'hui).
   const navigation = useNavigation();
-  const fromWidget = !!(params.note || params.task || params.block || params.w);
+  const fromWidget = !!(params.note || params.task || params.add || params.habits || params.block || params.w);
   useEffect(() => {
-    if (fromWidget) navigation.setParams({ note: undefined, task: undefined, block: undefined, w: undefined } as never);
+    if (fromWidget) navigation.setParams({ note: undefined, task: undefined, add: undefined, habits: undefined, block: undefined, w: undefined } as never);
   }, [fromWidget, navigation]);
 
   const day = picked ?? today;
@@ -377,7 +397,7 @@ export default function TodayScreen() {
     <View style={styles.flex}>
       <ExactAlarmSheet db={db} morningEnabled={morning.enabled} />
       <WakeScreenSheet db={db} morningEnabled={morning.enabled} />
-      <Screen header={header}>
+      <Screen header={header} scrollRef={scrollRef}>
         {!isToday ? (
           <View style={{ alignItems: 'flex-start' }}>
             <TextButton label="Revenir à aujourd'hui" onPress={() => setPicked(null)} />
@@ -421,7 +441,13 @@ export default function TodayScreen() {
         />
 
         {/* Lot 16b : habitudes sans heure, tâches toujours visibles, notes repliées en bas (« Il y a un an » dedans). */}
-        <HabitsSection habits={habitsLeft} onToggle={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlan={planHabit} onManage={() => setManaging(true)} />
+        <View
+          onLayout={(e) => {
+            habitsY.current = e.nativeEvent.layout.y;
+            if (habitsFocus) showHabits();
+          }}>
+          <HabitsSection habits={habitsLeft} onToggle={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlan={planHabit} onManage={() => setManaging(true)} />
+        </View>
 
         <TasksSection
           slots={untimed}

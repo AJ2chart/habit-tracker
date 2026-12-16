@@ -2167,8 +2167,9 @@ const hasFieldValue = (page, value) => page.evaluate((v) => [...document.querySe
  * qu'ils ouvrent sont lus par l'écran Aujourd'hui, comme sur le web. « + Note » (?w=1&note=1) ouvre la saisie
  * d'une note, champ actif (clavier sorti) ; un bloc (?w=1&day=…&block=…) ouvre ce bloc, y compris une répétition
  * pas encore créée ce jour-là. Lot 19 : « + Tâche » (?w=1&task=1) ramène au jour même, même si un autre jour était
- * affiché, curseur dans « Ajouter une tâche » ; la tâche est créée sans heure. Les paramètres du widget sont effacés
- * une fois lus.
+ * affiché, curseur dans « Ajouter une tâche » ; la tâche est créée sans heure. Lot 19d (Journée étroit) : « + »
+ * (?w=1&add=1) ouvre la fiche « Nouveau bloc » sur le jour même ; une habitude (?w=1&habits=1) ramène au jour même
+ * et fait défiler jusqu'à la section Habitudes. Les paramètres du widget sont effacés une fois lus.
  */
 async function widgetPass(browser) {
   const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
@@ -2253,6 +2254,53 @@ async function widgetPass(browser) {
   await page.waitForTimeout(400);
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/widget-tache.png` });
+
+  // f) « + » du widget Journée étroit (lot 19d), appli ouverte sur un autre jour : fiche « Nouveau bloc » du jour même.
+  where.current = 'widget · + Nouveau bloc';
+  const fromOtherDay = async (query) => {
+    await page.goto(`${BASE}/?day=2026-11-27`);
+    await page.getByRole('button', { name: 'Revenir à aujourd\'hui' }).filter({ visible: true }).first().waitFor({ timeout: 120_000 });
+    await page.evaluate((q) => {
+      window.history.pushState(null, '', `/?${q}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }, query);
+  };
+  await fromOtherDay('w=1&add=1');
+  let sheet = null;
+  try {
+    await page.getByText('Nouveau bloc', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 10_000 });
+    sheet = await fiche(page).getAttribute('aria-label');
+  } catch {
+    report(where.current, 'fiche non ouverte', '« + » du widget Journée : la fiche « Nouveau bloc » ne s’ouvre pas');
+  }
+  // Horloge du contrôle fixée au mercredi 25 nov. 2026 : la fiche doit être sur ce jour-là.
+  if (sheet !== null && !/25 nov/.test(sheet ?? '')) report(where.current, 'mauvais jour', `la fiche « Nouveau bloc » n’est pas sur le jour même (${sheet})`);
+  if (/[?&](add|w)=/.test(page.url())) report(where.current, 'lien non effacé', `paramètres du widget encore dans l’adresse : ${page.url()}`);
+  await page.waitForTimeout(400);
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/widget-nouveau-bloc.png` });
+
+  // g) Habitude du widget Journée étroit (lot 19d), appli ouverte sur un autre jour : jour même, section Habitudes
+  // amenée à l'écran par défilement (les données extrêmes la placent bien plus bas que le haut de l'écran).
+  where.current = 'widget · habitudes';
+  await fromOtherDay('w=1&habits=1');
+  const habitsHead = page.getByText('HABITUDES', { exact: true }).filter({ visible: true }).first();
+  const vh2 = page.viewportSize()?.height ?? 0;
+  let inView = false;
+  for (let i = 0; i < 40 && !inView; i++) {
+    const hb = await habitsHead.boundingBox().catch(() => null);
+    // Premier tiers de l'écran : le soir, les temps passés sont repliés et la section est déjà visible tout en bas
+    // sans défilement (vu en vérifiant ce détecteur sur un lien cassé) ; seul le défilement l'amène en haut.
+    inView = !!hb && hb.y >= 0 && hb.y + hb.height <= vh2 / 3;
+    if (!inView) await page.waitForTimeout(250);
+  }
+  if (!inView) report(where.current, 'habitudes pas en haut', 'une habitude du widget n’amène pas la section Habitudes en haut de l’écran');
+  if (await page.getByRole('button', { name: 'Revenir à aujourd\'hui' }).filter({ visible: true }).count())
+    report(where.current, 'mauvais jour', 'une habitude du widget n’est pas revenue au jour même');
+  if (/[?&](habits|w)=/.test(page.url())) report(where.current, 'lien non effacé', `paramètres du widget encore dans l’adresse : ${page.url()}`);
+  await page.waitForTimeout(400);
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/widget-habitudes.png` });
 
   // d) Bloc introuvable (supprimé depuis la dernière copie) : le jour s'ouvre, sans erreur ni fenêtre.
   where.current = 'widget · bloc supprimé';
