@@ -78,6 +78,8 @@ Un texte attendu par le contrôle visuel se cherche seulement parmi les élémen
 
 Un élément rogné par un conteneur qui masque le débordement (carte aux coins arrondis, ligne qui glisse) est une alerte « bloc coupé en silence », même s'il n'a pas de texte : vu au lot 3, la marque « habitude » était coupée au bord de la carte « À faire » sans qu'aucun détecteur ne le voie. La version web doit rendre comme Android (textes et champs qui rétrécissent dans leur ligne, règle dans `src/app/_layout.tsx`) : un écart du web donne de fausses alertes ou en cache de vraies.
 
+Toute modification de briques natives (`modules/`, `plugins/`, bibliothèque avec du code natif, mise à jour d'Expo ou de React Native) passe la version dans `app.json` dans le même lot : la mise à jour à distance suit cette version (`runtimeVersion` : `appVersion`), et sans ce passage une fusion sur `main` enverrait au téléphone du code prévu pour des briques natives qu'il n'a pas, avec un risque de plantage. Le Contrôle béton vérifie ce passage avant chaque nouvelle version Android (vu au lot 19b : version passée de 1.7.1 à 1.8.0 avec la mise à jour d'Expo).
+
 Avant le Contrôle béton, fusionner `main` dans la branche du chantier (`git fetch` puis `git merge origin/main`) et contrôler la version fusionnée : d'autres sessions publient sur `main` pendant un chantier et peuvent avoir modifié les mêmes écrans (vu à la phase A : la carte « À faire » refaite en parallèle par une autre session).
 
 Une date des données de test (`src/db/test-seed.ts`) se calcule toujours à partir de `today` (`addDays(today, -2)`…), jamais écrite en dur : le contrôle visuel fixe son horloge (25 nov. 2026), et une date fixe peut tomber dans son futur (vu au lot 14 : sauvegarde du 12 déc. affichée « il y a -18 jour »).
