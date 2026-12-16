@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- « Aube · Ajout rapide » (3×1) : « + Note » et « + Tâche » côte à côte, chacun ouvre sa saisie, clavier sorti. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/aube_widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/aube_widget_bg"
+  android:gravity="center_vertical"
+  android:orientation="horizontal"
+  android:padding="8dp">
+
+  <TextView
+    android:id="@+id/aube_widget_quick_note"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1"
+    android:background="@drawable/aube_widget_btn"
+    android:contentDescription="Nouvelle note rapide"
+    android:fontFamily="@font/aube_widget_grotesk_bold"
+    android:gravity="center"
+    android:maxHeight="48dp"
+    android:singleLine="true"
+    android:text="+ Note"
+    android:textColor="@color/aube_widget_on_accent"
+    android:textSize="14sp" />
+
+  <TextView
+    android:id="@+id/aube_widget_quick_task"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_marginLeft="8dp"
+    android:layout_weight="1"
+    android:background="@drawable/aube_widget_btn"
+    android:contentDescription="Nouvelle tâche du jour"
+    android:fontFamily="@font/aube_widget_grotesk_bold"
+    android:gravity="center"
+    android:maxHeight="48dp"
+    android:singleLine="true"
+    android:text="+ Tâche"
+    android:textColor="@color/aube_widget_on_accent"
+    android:textSize="14sp" />
+</LinearLayout>

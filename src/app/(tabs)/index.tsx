@@ -102,26 +102,31 @@ export default function TodayScreen() {
   );
 
   // Jour demandé depuis un autre onglet (Journal) : ?day=YYYY-MM-DD, t = horodatage pour rouvrir le même jour.
-  // Widgets Android : « + Note » (?note=1) ouvre la saisie d'une note du jour, clavier sorti ; toucher un bloc
-  // (?day=…&block=…) ouvre ce bloc (w=1 : lien venu d'un widget). Effacés une fois lus, pour qu'un même toucher rouvre.
-  const params = useLocalSearchParams<{ day?: string; t?: string; note?: string; block?: string; w?: string }>();
+  // Widgets Android : « + Note » (?note=1) ouvre la saisie d'une note du jour, clavier sorti ; « + Tâche » (?task=1)
+  // ouvre le jour même, curseur dans « Ajouter une tâche » ; toucher un bloc (?day=…&block=…) ouvre ce bloc
+  // (w=1 : lien venu d'un widget). Effacés une fois lus, pour qu'un même toucher rouvre.
+  const params = useLocalSearchParams<{ day?: string; t?: string; note?: string; task?: string; block?: string; w?: string }>();
   const [widgetBlock, setWidgetBlock] = useState<{ day: string; key: string } | null>(null);
-  useOnChange(`${params.day ?? ''}|${params.t ?? ''}|${params.note ?? ''}|${params.block ?? ''}|${params.w ?? ''}`, () => {
+  /** Demande de curseur dans « Ajouter une tâche » (widget « + Tâche ») : remise à false une fois servie. */
+  const [taskFocus, setTaskFocus] = useState(false);
+  const taskFocused = useCallback(() => setTaskFocus(false), []);
+  useOnChange(`${params.day ?? ''}|${params.t ?? ''}|${params.note ?? ''}|${params.task ?? ''}|${params.block ?? ''}|${params.w ?? ''}`, () => {
     const asked = params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day) ? params.day : null;
-    if (params.note) {
+    if (params.note || params.task) {
       setPicked(null);
       setEditor(null);
       setSessionId(null);
-      setNotesOpen('new');
+      setNotesOpen(params.note ? 'new' : null);
+      if (params.task && !params.note) setTaskFocus(true);
     } else if (asked) setPicked(asked);
     // Une nouvelle demande remplace la précédente (un bloc introuvable, supprimé depuis, n'ouvre rien).
-    if (params.block && asked && !params.note) setWidgetBlock({ day: asked, key: params.block });
+    if (params.block && asked && !params.note && !params.task) setWidgetBlock({ day: asked, key: params.block });
   });
   // Effacés sur cet écran-ci (router.setParams viserait le groupe d'onglets, pas Aujourd'hui).
   const navigation = useNavigation();
-  const fromWidget = !!(params.note || params.block || params.w);
+  const fromWidget = !!(params.note || params.task || params.block || params.w);
   useEffect(() => {
-    if (fromWidget) navigation.setParams({ note: undefined, block: undefined, w: undefined } as never);
+    if (fromWidget) navigation.setParams({ note: undefined, task: undefined, block: undefined, w: undefined } as never);
   }, [fromWidget, navigation]);
 
   const day = picked ?? today;
@@ -425,6 +430,8 @@ export default function TodayScreen() {
           onPlan={planSlot}
           onRemove={remove}
           onAdd={(title) => run(() => addSlot(db, { date: day, start: '', end: '', title, habitId: null, untimed: true }, data))}
+          focus={taskFocus && isToday}
+          onFocused={taskFocused}
         />
 
         <NotesFold

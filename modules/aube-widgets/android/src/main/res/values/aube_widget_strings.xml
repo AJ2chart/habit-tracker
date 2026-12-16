@@ -6,4 +6,6 @@
   <string name="aube_widget_week_description">Les 7 prochains jours : nombre de blocs et premier bloc.</string>
   <string name="aube_widget_note_label">Aube · + Note</string>
   <string name="aube_widget_note_description">Écrire une note rapide.</string>
+  <string name="aube_widget_quick_label">Aube · Ajout rapide</string>
+  <string name="aube_widget_quick_description">Ajouter une note ou une tâche du jour.</string>
 </resources>

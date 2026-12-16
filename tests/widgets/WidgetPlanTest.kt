@@ -137,6 +137,7 @@ fun main() {
 
   t("liens vers l'appli", {
     eq(WidgetPlan.noteQuery(), "w=1&note=1")
+    eq(WidgetPlan.taskQuery(), "w=1&task=1")
     eq(WidgetPlan.dayQuery("2026-12-08"), "w=1&day=2026-12-08")
     eq(WidgetPlan.blockQuery("2026-12-08", "abc"), "w=1&day=2026-12-08&block=abc")
   })

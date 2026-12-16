@@ -164,6 +164,8 @@ object WidgetPlan {
 
   /** Paramètres du lien qui ouvre l'appli (lus par l'écran Aujourd'hui). `w=1` : le lien vient d'un widget. */
   fun noteQuery(): String = "w=1&note=1"
+  /** « + Tâche » : Aujourd'hui (le jour même), champ « Ajouter une tâche » ouvert. */
+  fun taskQuery(): String = "w=1&task=1"
   fun dayQuery(day: String): String = "w=1&day=$day"
   fun blockQuery(day: String, encodedKey: String): String = "w=1&day=$day&block=$encodedKey"
 }

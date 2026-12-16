@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Display } from '@/constants/theme';
@@ -112,6 +112,8 @@ export function TasksSection({
   onPlan,
   onRemove,
   onAdd,
+  focus = false,
+  onFocused,
 }: {
   slots: Slot[];
   onToggle: (s: Slot) => void;
@@ -119,8 +121,22 @@ export function TasksSection({
   onPlan: (s: Slot) => void;
   onRemove: (s: Slot, mode: RemoveMode) => void;
   onAdd: (title: string) => void;
+  /** Widget « + Tâche » : curseur dans le champ, clavier sorti (l'écran défile jusqu'au champ). */
+  focus?: boolean;
+  /** Appelé une fois le focus donné ; à garder stable (useCallback), sinon le délai repart à chaque rendu. */
+  onFocused?: () => void;
 }) {
   const c = useTheme();
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  useEffect(() => {
+    if (!focus) return;
+    // Laisse l'écran se dessiner (retour au jour même) avant de donner le focus.
+    const t = setTimeout(() => {
+      input.current?.focus();
+      onFocused?.();
+    }, 150);
+    return () => clearTimeout(t);
+  }, [focus, onFocused]);
   const [menu, setMenu] = useState<string | null>(null);
   const [doneOpen, setDoneOpen] = useState(false);
   const [draft, setDraft] = useState('');
@@ -183,6 +199,7 @@ export function TasksSection({
       <View style={styles.task}>
         <Text style={[styles.plus, { color: c.textSecondary }]}>+</Text>
         <TextInput
+          ref={input}
           value={draft}
           onChangeText={setDraft}
           onSubmitEditing={add}

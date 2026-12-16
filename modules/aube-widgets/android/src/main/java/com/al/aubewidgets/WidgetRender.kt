@@ -11,7 +11,7 @@ import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 
-/** Dessin des trois widgets d'après la copie (`WidgetStore`). */
+/** Dessin des quatre widgets d'après la copie (`WidgetStore`). */
 object WidgetRender {
   private val ACCENT = Color.parseColor("#FFD23F")
   private val TEXT = Color.parseColor("#F2F3F5")
@@ -19,7 +19,7 @@ object WidgetRender {
   /** Trait d'un bloc sans catégorie */
   private val FAINT = Color.parseColor("#3D4045")
 
-  val PROVIDERS = listOf(DayWidgetProvider::class.java, WeekWidgetProvider::class.java, NoteWidgetProvider::class.java)
+  val PROVIDERS = listOf(DayWidgetProvider::class.java, WeekWidgetProvider::class.java, NoteWidgetProvider::class.java, QuickWidgetProvider::class.java)
 
   /** Identifiants de tous les widgets posés sur l'écran d'accueil, par fournisseur. */
   private fun ids(ctx: Context, mgr: AppWidgetManager, cls: Class<*>): IntArray = mgr.getAppWidgetIds(ComponentName(ctx, cls))
@@ -44,6 +44,7 @@ object WidgetRender {
       when (cls) {
         DayWidgetProvider::class.java -> day(ctx, options)
         WeekWidgetProvider::class.java -> week(ctx, options)
+        QuickWidgetProvider::class.java -> quick(ctx)
         else -> note(ctx)
       }
     } catch (e: Exception) {
@@ -176,6 +177,14 @@ object WidgetRender {
       }
       v.addView(R.id.aube_widget_list, r)
     }
+    return v
+  }
+
+  /** « Aube · Ajout rapide » : « + Note » (même lien que le widget 1×1) et « + Tâche ». */
+  fun quick(ctx: Context): RemoteViews {
+    val v = RemoteViews(ctx.packageName, R.layout.aube_widget_quick)
+    v.setOnClickPendingIntent(R.id.aube_widget_quick_note, open(ctx, WidgetPlan.noteQuery()))
+    v.setOnClickPendingIntent(R.id.aube_widget_quick_task, open(ctx, WidgetPlan.taskQuery()))
     return v
   }
 

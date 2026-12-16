@@ -2166,7 +2166,9 @@ const hasFieldValue = (page, value) => page.evaluate((v) => [...document.querySe
  * Widgets Android (lot 6) : les widgets eux-mêmes ne sont vérifiables que sur le téléphone, mais les liens
  * qu'ils ouvrent sont lus par l'écran Aujourd'hui, comme sur le web. « + Note » (?w=1&note=1) ouvre la saisie
  * d'une note, champ actif (clavier sorti) ; un bloc (?w=1&day=…&block=…) ouvre ce bloc, y compris une répétition
- * pas encore créée ce jour-là. Les paramètres du widget sont effacés une fois lus.
+ * pas encore créée ce jour-là. Lot 19 : « + Tâche » (?w=1&task=1) ramène au jour même, même si un autre jour était
+ * affiché, curseur dans « Ajouter une tâche » ; la tâche est créée sans heure. Les paramètres du widget sont effacés
+ * une fois lus.
  */
 async function widgetPass(browser) {
   const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
@@ -2217,6 +2219,40 @@ async function widgetPass(browser) {
   if (!found) report(where.current, 'bloc non ouvert', 'toucher une répétition à venir dans le widget n’ouvre pas ce bloc');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/widget-bloc.png` });
+
+  // e) « + Tâche » (widget Ajout rapide, lot 19), appli déjà ouverte sur un autre jour : le lien arrive par la
+  // navigation (comme sur le téléphone, sans recharger), le jour même revient et le champ a le focus.
+  where.current = 'widget · + Tâche';
+  await page.goto(`${BASE}/?day=2026-11-27`);
+  await page.getByRole('button', { name: 'Revenir à aujourd\'hui' }).filter({ visible: true }).first().waitFor({ timeout: 120_000 });
+  await page.evaluate(() => {
+    window.history.pushState(null, '', '/?w=1&task=1');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  let taskFocused = false;
+  for (let i = 0; i < 40 && !taskFocused; i++) {
+    taskFocused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Ajouter une tâche');
+    if (!taskFocused) await page.waitForTimeout(250);
+  }
+  if (!taskFocused) report(where.current, 'champ inactif', '« + Tâche » du widget : « Ajouter une tâche » n’a pas le focus (clavier non sorti)');
+  if (await page.getByRole('button', { name: 'Revenir à aujourd\'hui' }).filter({ visible: true }).count())
+    report(where.current, 'mauvais jour', '« + Tâche » du widget n’est pas revenu au jour même');
+  const field = page.getByLabel('Ajouter une tâche', { exact: true }).filter({ visible: true }).first();
+  const box = await field.boundingBox();
+  const vh = page.viewportSize()?.height ?? 0;
+  if (!box || box.y < 0 || box.y + box.height > vh) report(where.current, 'champ hors écran', `« Ajouter une tâche » n’est pas à l’écran (${JSON.stringify(box)})`);
+  if (/[?&](task|w)=/.test(page.url())) report(where.current, 'lien non effacé', `paramètres du widget encore dans l’adresse : ${page.url()}`);
+  await page.keyboard.type('Tâche du widget');
+  await page.keyboard.press('Enter');
+  const added = page.getByRole('button', { name: 'Tâche du widget, sans horaire. Ouvrir' }).filter({ visible: true });
+  try {
+    await added.first().waitFor({ timeout: 10_000 });
+  } catch {
+    report(where.current, 'tâche non créée', '« + Tâche » du widget : la tâche saisie n’apparaît pas sans heure dans « Tâches »');
+  }
+  await page.waitForTimeout(400);
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/widget-tache.png` });
 
   // d) Bloc introuvable (supprimé depuis la dernière copie) : le jour s'ouvre, sans erreur ni fenêtre.
   where.current = 'widget · bloc supprimé';
