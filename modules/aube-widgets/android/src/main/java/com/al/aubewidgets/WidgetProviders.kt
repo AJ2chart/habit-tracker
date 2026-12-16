@@ -30,5 +30,5 @@ class WeekWidgetProvider : AubeWidgetProvider()
 /** « Aube · + Note » (1×1). */
 class NoteWidgetProvider : AubeWidgetProvider()
 
-/** « Aube · Ajout rapide » (2×1) : « + Note » et « + Tâche ». */
+/** « Aube · Ajout rapide » (2×1) : « Note » et « Tâche ». */
 class QuickWidgetProvider : AubeWidgetProvider()

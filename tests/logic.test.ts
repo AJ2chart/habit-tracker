@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import * as L from "../src/logic";
 import type { Data } from "../src/logic";
@@ -2600,7 +2600,7 @@ t("lot 17 : signaux des chronos, une catégorie Android par cas", () => {
   assert.ok(readFileSync("src/app/meditation.tsx", "utf8").includes("'meditation');"));
   assert.ok(readFileSync("src/app/seance.tsx", "utf8").includes("'repos');"));
 });
-t("lot 19c : widget « Ajout rapide » en 2×1, ronds de taille fixe (plus d'ovales étirés)", () => {
+t("lot 19c : widget « Ajout rapide » en 2×1, deux moitiés égales (icône et mot), sans bouton étiré", () => {
   const res = "modules/aube-widgets/android/src/main/res";
   const info = readFileSync(`${res}/xml/aube_widget_quick_info.xml`, "utf8");
   assert.ok(info.includes('android:targetCellWidth="2"'), "2 cases de large");
@@ -2609,16 +2609,19 @@ t("lot 19c : widget « Ajout rapide » en 2×1, ronds de taille fixe (plus d'ova
   const layout = readFileSync(`${res}/layout/aube_widget_quick.xml`, "utf8");
   // Bug de la 1.8.0 : boutons « pilule » étirés sur toute la hauteur du widget, devenus d'énormes ovales.
   assert.ok(!layout.includes("@drawable/aube_widget_btn"), "pas de bouton pilule étiré");
-  const rounds = layout.match(/<ImageView[^>]*>/g) ?? [];
-  assert.equal(rounds.length, 2, "deux ronds");
-  for (const r of rounds) {
-    assert.ok(r.includes('android:layout_width="44dp"') && r.includes('android:layout_height="44dp"'), "rond de taille fixe");
-    assert.ok(r.includes("@drawable/aube_widget_round"), "fond rond jaune");
-  }
+  const icons = (layout.match(/<ImageView[^>]*>/g) ?? []).filter((v) => v.includes("android:src="));
+  assert.equal(icons.length, 2, "deux icônes");
+  for (const v of icons) assert.ok(v.includes('android:layout_width="28dp"') && v.includes('android:layout_height="28dp"'), "icône de taille fixe");
   assert.ok(layout.includes("@drawable/aube_widget_ic_note") && layout.includes("@drawable/aube_widget_ic_task"), "icônes note et tâche");
+  assert.ok(layout.includes('android:text="Note"') && layout.includes('android:text="Tâche"'), "un mot sous chaque icône");
+  assert.ok(layout.includes('android:layout_weight="1"'), "moitiés égales");
   // Liens inchangés, posés par WidgetRender.quick sur chaque moitié.
   const render = readFileSync("modules/aube-widgets/android/src/main/java/com/al/aubewidgets/WidgetRender.kt", "utf8");
   assert.ok(render.includes("R.id.aube_widget_quick_note, open(ctx, WidgetPlan.noteQuery())"));
   assert.ok(render.includes("R.id.aube_widget_quick_task, open(ctx, WidgetPlan.taskQuery())"));
+});
+t("widgets Android : aucun élément <View> nu (refusé par Android, le widget ne se chargerait pas)", () => {
+  const dir = "modules/aube-widgets/android/src/main/res/layout";
+  for (const f of readdirSync(dir)) assert.ok(!/<View[\s>]/.test(readFileSync(`${dir}/${f}`, "utf8")), f);
 });
 console.log(`${passed} groupes au total (avec lot 19c)`);

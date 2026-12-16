@@ -1,50 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- « Aube · Ajout rapide » (2×1) : pilule sombre et deux ronds jaunes à icône au trait, sans texte (comme le
-     widget du bloc-notes du téléphone). Note à gauche, tâche à droite ; chaque moitié entière est touchable. -->
+<!-- « Aube · Ajout rapide » (2×1) : carte gris foncé, deux moitiés égales (icône jaune au trait et un mot), séparées
+     par un filet fin. Note à gauche, tâche à droite ; chaque moitié entière est touchable. Pas d’élément View nu : les
+     widgets Android ne savent pas l'afficher (le filet est une ImageView). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
   android:id="@+id/aube_widget_root"
   android:layout_width="match_parent"
-  android:layout_height="wrap_content"
-  android:layout_gravity="center_vertical"
-  android:background="@drawable/aube_widget_pill_bg"
-  android:gravity="center_vertical"
-  android:orientation="horizontal"
-  android:paddingLeft="6dp"
-  android:paddingTop="6dp"
-  android:paddingRight="6dp"
-  android:paddingBottom="6dp">
+  android:layout_height="match_parent"
+  android:background="@drawable/aube_widget_quick_bg"
+  android:orientation="horizontal">
 
-  <FrameLayout
+  <LinearLayout
     android:id="@+id/aube_widget_quick_note"
     android:layout_width="0dp"
-    android:layout_height="wrap_content"
+    android:layout_height="match_parent"
     android:layout_weight="1"
-    android:contentDescription="Nouvelle note rapide">
+    android:contentDescription="Nouvelle note rapide"
+    android:gravity="center"
+    android:orientation="vertical">
 
     <ImageView
-      android:layout_width="44dp"
-      android:layout_height="44dp"
-      android:layout_gravity="center"
-      android:background="@drawable/aube_widget_round"
+      android:layout_width="28dp"
+      android:layout_height="28dp"
       android:importantForAccessibility="no"
-      android:padding="10dp"
       android:src="@drawable/aube_widget_ic_note" />
-  </FrameLayout>
 
-  <FrameLayout
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="4dp"
+      android:importantForAccessibility="no"
+      android:singleLine="true"
+      android:text="Note"
+      android:textColor="@color/aube_widget_text"
+      android:textSize="12sp" />
+  </LinearLayout>
+
+  <ImageView
+    android:layout_width="1dp"
+    android:layout_height="match_parent"
+    android:layout_marginTop="16dp"
+    android:layout_marginBottom="16dp"
+    android:background="@color/aube_widget_line"
+    android:importantForAccessibility="no" />
+
+  <LinearLayout
     android:id="@+id/aube_widget_quick_task"
     android:layout_width="0dp"
-    android:layout_height="wrap_content"
+    android:layout_height="match_parent"
     android:layout_weight="1"
-    android:contentDescription="Nouvelle tâche du jour">
+    android:contentDescription="Nouvelle tâche du jour"
+    android:gravity="center"
+    android:orientation="vertical">
 
     <ImageView
-      android:layout_width="44dp"
-      android:layout_height="44dp"
-      android:layout_gravity="center"
-      android:background="@drawable/aube_widget_round"
+      android:layout_width="28dp"
+      android:layout_height="28dp"
       android:importantForAccessibility="no"
-      android:padding="10dp"
       android:src="@drawable/aube_widget_ic_task" />
-  </FrameLayout>
+
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="4dp"
+      android:importantForAccessibility="no"
+      android:singleLine="true"
+      android:text="Tâche"
+      android:textColor="@color/aube_widget_text"
+      android:textSize="12sp" />
+  </LinearLayout>
 </LinearLayout>
