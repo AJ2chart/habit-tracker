@@ -2600,4 +2600,25 @@ t("lot 17 : signaux des chronos, une catégorie Android par cas", () => {
   assert.ok(readFileSync("src/app/meditation.tsx", "utf8").includes("'meditation');"));
   assert.ok(readFileSync("src/app/seance.tsx", "utf8").includes("'repos');"));
 });
-console.log(`${passed} groupes au total (avec lot 17)`);
+t("lot 19c : widget « Ajout rapide » en 2×1, ronds de taille fixe (plus d'ovales étirés)", () => {
+  const res = "modules/aube-widgets/android/src/main/res";
+  const info = readFileSync(`${res}/xml/aube_widget_quick_info.xml`, "utf8");
+  assert.ok(info.includes('android:targetCellWidth="2"'), "2 cases de large");
+  assert.ok(info.includes('android:targetCellHeight="1"'), "1 case de haut");
+  assert.ok(info.includes('android:minWidth="110dp"'), "largeur minimale de 2 cases");
+  const layout = readFileSync(`${res}/layout/aube_widget_quick.xml`, "utf8");
+  // Bug de la 1.8.0 : boutons « pilule » étirés sur toute la hauteur du widget, devenus d'énormes ovales.
+  assert.ok(!layout.includes("@drawable/aube_widget_btn"), "pas de bouton pilule étiré");
+  const rounds = layout.match(/<ImageView[^>]*>/g) ?? [];
+  assert.equal(rounds.length, 2, "deux ronds");
+  for (const r of rounds) {
+    assert.ok(r.includes('android:layout_width="44dp"') && r.includes('android:layout_height="44dp"'), "rond de taille fixe");
+    assert.ok(r.includes("@drawable/aube_widget_round"), "fond rond jaune");
+  }
+  assert.ok(layout.includes("@drawable/aube_widget_ic_note") && layout.includes("@drawable/aube_widget_ic_task"), "icônes note et tâche");
+  // Liens inchangés, posés par WidgetRender.quick sur chaque moitié.
+  const render = readFileSync("modules/aube-widgets/android/src/main/java/com/al/aubewidgets/WidgetRender.kt", "utf8");
+  assert.ok(render.includes("R.id.aube_widget_quick_note, open(ctx, WidgetPlan.noteQuery())"));
+  assert.ok(render.includes("R.id.aube_widget_quick_task, open(ctx, WidgetPlan.taskQuery())"));
+});
+console.log(`${passed} groupes au total (avec lot 19c)`);

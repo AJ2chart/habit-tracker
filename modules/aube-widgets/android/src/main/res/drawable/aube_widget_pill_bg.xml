@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pilule sombre du widget « Ajout rapide » (coins à moitié de la hauteur). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+  <solid android:color="@color/aube_widget_bg" />
+  <stroke android:width="1dp" android:color="@color/aube_widget_line" />
+  <corners android:radius="999dp" />
+</shape>
