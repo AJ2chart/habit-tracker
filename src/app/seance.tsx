@@ -24,6 +24,8 @@ import {
   formatSeconds,
   DOUBLE_TAP_MS,
   isFinished,
+  lastSetLabel,
+  lastSets,
   SIGNAL_CHANNELS,
   LOAD_STEP,
   MAX_DISTANCE_KM,
@@ -40,6 +42,7 @@ import {
   restAfter,
   setsDoneForSlot,
   startCountdown,
+  startLoad,
   totalSets,
   upNextLabel,
   valueStep,
@@ -101,8 +104,15 @@ export default function SessionScreen() {
 
   const pos = program && done !== null ? positionAfter(program, done) : null;
   const ex = program && pos ? program.exercises[pos.ex] : undefined;
+  /** Séries du même exercice à la dernière séance du même nom (lot 20) : charge préremplie et ligne grise. */
+  const last = data && slot && ex ? lastSets(data, slot, ex.measureTypeId) : [];
   useOnChange(pos ? `${program?.id}-${pos.ex}-${pos.set}` : '', () => {
-    if (ex) setVal(planned(ex));
+    if (!ex || !pos) return;
+    // Charge de la série d'avant : celle qu'on vient de valider (l'écran n'attend pas la relecture des données) ; à la
+    // reprise d'une séance, la dernière série notée.
+    const today = data && slot ? (data.measures[slot.date] ?? []).filter((m) => m.slotId === slot.id && m.typeId === ex.measureTypeId) : [];
+    const previous = pos.set > 0 ? val.load || (today[today.length - 1]?.load ?? null) : null;
+    setVal({ ...planned(ex), load: ex.kind === 'reps' ? startLoad(last, pos.set, previous, ex.load) : 0 });
   });
 
   // Une seule autorisation demandée, au début ; la notification de fin est annulée en quittant l'écran.
@@ -247,6 +257,7 @@ export default function SessionScreen() {
   const goal = ex.kind === 'duree' ? formatClock(ex.target) : ex.kind === 'distance' ? formatDistance(ex.target) : String(ex.target);
   const left = rest ? remainingSec(rest, now) : 0;
   const pace = ex.kind === 'distance' ? paceSecPerKm(val.seconds, val.value) : null;
+  const lastLabel = lastSetLabel(ex, last, pos.set);
 
   // En séance, le haut de l'écran ouvre la liste de tous les exercices (où on en est, ce qui reste).
   const listButton = (
@@ -316,6 +327,11 @@ export default function SessionScreen() {
               {`${unit} · objectif `}
               <Text style={styles.num}>{goal}</Text>
             </Text>
+            {lastLabel ? (
+              <Text style={[styles.hint, { color: c.textSecondary }]} numberOfLines={1}>
+                {lastLabel}
+              </Text>
+            ) : null}
             {ex.kind === 'reps' ? (
               <View style={styles.small}>
                 <RoundButton glyph="−" label={`${decimalInput(LOAD_STEP)} kg de moins`} onPress={() => setVal({ ...val, load: Math.max(0, val.load - LOAD_STEP) })} />

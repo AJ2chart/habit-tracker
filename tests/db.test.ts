@@ -51,7 +51,7 @@ import {
   setWorkoutRpe,
   startWorkout,
 } from "../src/db/actions";
-import { INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress } from "../src/logic";
+import { INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress, lastSets, doneExercises } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -1467,6 +1467,34 @@ async function main() {
     data = await loadData(db as never);
     assert.equal(data.programs.length, 2);
     await assert.rejects(saveProgramForSlot(db as never, "inconnu", { name: "X", exercises: [{ name: "A", kind: "reps", sets: 1, target: 1, restSec: 0 }] }));
+  });
+
+  await t("lot 20 : les kg de chaque série sont gardés (fin de séance, « juste aujourd'hui ») et repris à la Push A suivante", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const pid = await saveProgram(db as never, { name: "Push A", exercises: [{ name: "Développé couché", kind: "reps", sets: 3, target: 8, restSec: 90 }] });
+    let data = await loadData(db as never);
+    const slot = (date: string) => addSlot(db as never, { date, start: "18:00", end: "19:00", title: "Push A", habitId: null, kind: "seance", programId: pid }, data);
+    const first = await slot("2026-12-07");
+    const [dc] = data.programs[0].exercises;
+    const t0 = Date.UTC(2026, 11, 7, 17, 0, 0);
+    // Comme l'écran Séance : début, une mesure par série validée, puis fin et bloc coché.
+    await startWorkout(db as never, { id: first, date: "2026-12-07", programId: pid }, t0);
+    for (const [i, load] of [60, 62.5, 62.5].entries())
+      await addMeasure(db as never, { date: "2026-12-07", typeId: dc.measureTypeId!, value: 8 - i, time: `18:0${i}`, slotId: first, load });
+    // « Modifier » en pleine séance (copie « juste aujourd'hui ») : les séries notées gardent leurs kg.
+    await saveProgramForSlot(db as never, first, { name: "Push A", exercises: [{ name: "Développé couché", kind: "reps", sets: 4, target: 8, restSec: 90 }] });
+    await finishWorkout(db as never, first, t0 + 50 * 60_000);
+    data = await loadData(db as never);
+    await setSlotDone(db as never, data.slots["2026-12-07"].find((x) => x.id === first)!, true);
+    data = await loadData(db as never);
+    const done = data.slots["2026-12-07"].find((x) => x.id === first)!;
+    assert.deepEqual(doneExercises(data, done), [{ name: "Développé couché", summary: "8 · 7 · 6 · 62,5 kg" }]);
+    // Push A suivante (modèle d'origine) : les séries de la dernière fois, kg compris.
+    const next = await slot("2026-12-10");
+    data = await loadData(db as never);
+    const s2 = data.slots["2026-12-10"].find((x) => x.id === next)!;
+    assert.deepEqual(lastSets(data, s2, dc.measureTypeId).map((m) => [m.value, m.load]), [[8, 60], [7, 62.5], [6, 62.5]]);
   });
 
   await t("lot 4 : séance réalisée (début, fin, durée, ressenti), séries avec charge et temps, lectures sport", async () => {

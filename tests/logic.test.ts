@@ -2145,6 +2145,50 @@ t("S1b : ligne Programme, modèles listés, historique des séances faites", () 
   assert.equal(L.doneLength(d, d.slots["2026-12-07"][0]), "");
 });
 
+t("lot 20 : séries de la dernière séance du même nom (Push A), charge préremplie série par série, ligne grise", () => {
+  const d = empty();
+  d.programs = [
+    { id: "p", name: "Push A", exercises: [{ id: "e", name: "Développé couché", kind: "reps", sets: 3, target: 8, restSec: 90, load: 50, measureTypeId: "dc" }] },
+    { id: "pc", name: "Push A", exercises: [], sourceId: "p" }, // copie « juste aujourd'hui »
+    { id: "p2", name: "push-a", exercises: [] }, // même nom, autre modèle (programme réimporté), écrit autrement
+    { id: "q", name: "Push B", exercises: [] },
+  ];
+  const s = (id: string, date: string, programId: string) => ({ id, date, start: "18:00", end: "19:00", title: id, habitId: null, ruleId: null, done: false, kind: "seance" as const, programId });
+  const w = (slotId: string, date: string, programId: string) => ({ id: `w${slotId}`, slotId, date, programId, planId: null, durationSec: 3000, rpe: null });
+  const m = (slotId: string, date: string, value: number, load: number | null, typeId = "dc") => ({ id: `${slotId}-${value}-${load}`, date, typeId, value, time: "18:10", slotId, load });
+  const today = s("now", "2026-12-10", "p");
+  assert.deepEqual(L.lastSets(d, today, "dc"), []);
+  assert.equal(L.lastSetLabel({ kind: "reps" }, [], 0), "");
+  d.workouts = [w("a", "2026-12-01", "pc"), w("b", "2026-12-03", "q"), w("c", "2026-12-05", "p2"), w("f", "2026-12-12", "p")];
+  d.measures["2026-12-01"] = [m("a", "2026-12-01", 8, 60), m("a", "2026-12-01", 8, 62.5)];
+  d.measures["2026-12-03"] = [m("b", "2026-12-03", 10, 99)]; // Push B : jamais reprise
+  d.measures["2026-12-05"] = [m("c", "2026-12-05", 5, 20, "autre")]; // même nom, mais pas cet exercice
+  d.measures["2026-12-12"] = [m("f", "2026-12-12", 1, 200)]; // séance future : ignorée
+  // La plus récente où l'exercice a des séries : la copie du 1er (le 5 n'en a pas pour cet exercice).
+  assert.deepEqual(L.lastSets(d, today, "dc").map((x) => x.load), [60, 62.5]);
+  d.measures["2026-12-05"].push(m("c", "2026-12-05", 7, 65), m("c", "2026-12-05", 6, null));
+  assert.deepEqual(L.lastSets(d, today, "dc").map((x) => [x.value, x.load]), [[7, 65], [6, null]]); // même nom, écrit autrement
+  assert.deepEqual(L.lastSets(d, today, null), []);
+  // Sa propre séance n'est jamais « la dernière fois ».
+  d.workouts.push(w("now", "2026-12-10", "p"));
+  d.measures["2026-12-10"] = [m("now", "2026-12-10", 3, 100)];
+  assert.deepEqual(L.lastSets(d, today, "dc").map((x) => x.load), [65, null]);
+  // Charge : même série la dernière fois, sinon la série d'avant aujourd'hui, sinon le modèle, sinon rien.
+  const last = L.lastSets(d, today, "dc");
+  assert.equal(L.startLoad(last, 0, null, 50), 65);
+  assert.equal(L.startLoad(last, 1, 70, 50), 70); // sans charge la dernière fois : celle de la série d'avant
+  assert.equal(L.startLoad(last, 2, 70, 50), 70); // série qui n'existait pas la dernière fois
+  assert.equal(L.startLoad([], 0, null, 50), 50);
+  assert.equal(L.startLoad([], 0, null, null), 0);
+  assert.equal(L.lastSetLabel({ kind: "reps" }, last, 0), "Dernière fois : 7 rép. · 65 kg");
+  assert.equal(L.lastSetLabel({ kind: "reps" }, last, 1), "Dernière fois : 6 rép.");
+  assert.equal(L.lastSetLabel({ kind: "reps" }, last, 2), "");
+  assert.equal(L.lastSetLabel({ kind: "reps" }, [{ value: 8, load: 72.5 }], 0), "Dernière fois : 8 rép. · 72,5 kg");
+  assert.equal(L.lastSetLabel({ kind: "duree" }, [{ value: 45, load: null }], 0), "Dernière fois : 45 s"); // comme la carte de la séance
+  assert.equal(L.lastSetLabel({ kind: "distance" }, [{ value: 5250, load: null, seconds: 1638 }], 0), "Dernière fois : 5,25 km en 27:18");
+  assert.equal(L.lastSetLabel({ kind: "intervalles" }, [{ value: 600, load: null }], 0), "");
+});
+
 t("S2 : note « pour la prochaine fois » reprise du même modèle (copie du jour comprise), effacée = rien", () => {
   const d = empty();
   d.programs = [

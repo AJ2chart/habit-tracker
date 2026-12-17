@@ -3,6 +3,7 @@ import { addDays, fromKey, mondayOf, plural } from "./dates";
 import { planTotalSec } from "./intervals";
 import { slotsForDay } from "./reminders";
 import { formatDuration } from "./sleep";
+import { exerciseKey } from "./exercises";
 import { formatClock, formatSeconds } from "./timer";
 import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, parseCount, parseDecimal, parseDuration, totalSets } from "./workout";
 import type { Data, DayKey, Exercise, Measure, Plan, Program, Slot, Workout } from "./types";
@@ -185,6 +186,47 @@ function sameModel(data: Data, s: Slot): Workout[] {
   const model = modelId(data, s.programId);
   if (!model) return [];
   return data.workouts.filter((w) => w.slotId !== s.id && w.durationSec != null && w.date <= s.date && modelId(data, w.programId) === model).reverse();
+}
+
+/** Nom d'une séance pour la reconnaître d'une fois sur l'autre : « Push A » = « push-a » (accents, majuscules, espaces ignorés). */
+const sessionKey = (data: Pick<Data, "programs">, programId: string | null | undefined) => {
+  const name = data.programs.find((p) => p.id === programId)?.name;
+  return name ? exerciseKey(name) : "";
+};
+
+/**
+ * Séries notées pour un exercice à la dernière séance du même nom (« Push A ») ou du même modèle, sans ce bloc :
+ * la plus récente où cet exercice a des séries (séance finie ou non), dans l'ordre où elles ont été faites. [] si aucune.
+ */
+export function lastSets(data: Data, s: Slot, typeId: string | null | undefined): Measure[] {
+  if (!typeId) return [];
+  const model = modelId(data, s.programId);
+  const key = sessionKey(data, s.programId);
+  if (!model && !key) return [];
+  const same = (w: Workout) => (!!model && modelId(data, w.programId) === model) || (!!key && sessionKey(data, w.programId) === key);
+  const past = data.workouts.filter((w) => w.slotId !== s.id && w.date <= s.date && same(w));
+  for (let i = past.length - 1; i >= 0; i--) {
+    const w = past[i];
+    const sets = (data.measures[w.date] ?? []).filter((m) => m.slotId === w.slotId && m.typeId === typeId);
+    if (sets.length) return sets;
+  }
+  return [];
+}
+
+/**
+ * Charge préremplie pour la série `set` (lot 20) : celle de la même série la dernière fois ; sinon celle de la série
+ * d'avant aujourd'hui (une charge saisie n'est pas perdue à la série suivante) ; sinon la charge prévue du modèle.
+ */
+export function startLoad(last: Pick<Measure, "load">[], set: number, todayPrevious: number | null, planned: number | null | undefined): number {
+  return last[set]?.load ?? todayPrevious ?? planned ?? 0;
+}
+
+/** Ligne grise d'une série : « Dernière fois : 8 rép. · 70 kg » (la même série la dernière fois) ; '' si elle n'existait pas. */
+export function lastSetLabel(e: Pick<Exercise, "kind">, last: (Pick<Measure, "value" | "load"> & { seconds?: number | null })[], set: number): string {
+  const m = last[set];
+  if (!m || e.kind === "intervalles") return "";
+  const value = e.kind === "reps" ? `${m.value} rép.` : setValue(e.kind, m.value) + (e.kind === "distance" && m.seconds ? ` en ${formatClock(m.seconds)}` : "");
+  return `Dernière fois : ${value}${e.kind === "reps" && m.load ? ` · ${formatLoad(m.load)}` : ""}`;
 }
 
 /** Note laissée à la dernière séance du même modèle ('' si effacée ou jamais écrite). */

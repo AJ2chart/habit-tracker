@@ -1385,9 +1385,12 @@ async function sessionPass(browser) {
   await validate.waitFor({ timeout: 30_000 });
   await has('Série 1 sur 2 · Dos droit', 'en série (note de l’exercice)');
   await label('8 répétitions', 'répétitions pré-remplies');
-  await label('Charge 60 kg', 'charge pré-remplie');
+  // Lot 20 : la charge de la même série à la dernière « Course et force » (70 kg, données de test) remplace celle du
+  // modèle (60 kg), et la ligne grise rappelle ce qui a été fait.
+  await label('Charge 70 kg', 'charge reprise de la dernière séance du même nom');
+  await has('Dernière fois : 8 rép. · 70 kg', 'en série (dernière séance du même nom)');
   await page.getByRole('button', { name: '2,5 kg de plus' }).click();
-  await label('Charge 62,5 kg', 'après « +2,5 kg »');
+  await label('Charge 72,5 kg', 'après « +2,5 kg »');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-charge.png` });
   await tap();
@@ -1398,6 +1401,9 @@ async function sessionPass(browser) {
   await has('0:45', 'après « −15 s »');
   await skip.click();
   await validate.waitFor({ timeout: 30_000 });
+  // Lot 20 : la charge réglée à la série 1 reste à la série 2 (elle repartait à celle du modèle et la série était notée sans).
+  await label('Charge 72,5 kg', 'à la série 2 (charge de la série 1 gardée)');
+  if (await page.getByText(/^Dernière fois/).filter({ visible: true }).count()) report(where.current, 'texte en trop', '« Dernière fois » pour une série qui n’existait pas la dernière fois');
 
   where.current = 'Séance · saisie au clavier';
   await page.getByRole('button', { name: 'Saisir le réalisé au clavier' }).click();
@@ -1484,7 +1490,7 @@ async function sessionPass(browser) {
   // Le détail des séries a quitté la fin de séance : il est dans la carte du jour (charges, distance et temps).
   await page.goto(`${BASE}/seances`);
   await page.getByText(/cette semaine$/).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
-  await has(/^8 · 7 · 65 kg$/, 'dans la carte du jour (charges)');
+  await has(/^8 · 7 · 72,5 kg$/, 'dans la carte du jour (charges)');
   await has(/^5,25 km en 27:18$/, 'dans la carte du jour (distance)');
   await has(/· ressenti 7\/10$/, 'dans la carte du jour (ressenti)');
 
