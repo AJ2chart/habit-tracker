@@ -2626,6 +2626,38 @@ t("widgets Android : aucun élément <View> nu (refusé par Android, le widget n
   const dir = "modules/aube-widgets/android/src/main/res/layout";
   for (const f of readdirSync(dir)) assert.ok(!/<View[\s>]/.test(readFileSync(`${dir}/${f}`, "utf8")), f);
 });
+t("widgets Android : chaque élément utilisé par le dessin existe (identifiant, mise en page, icône, couleur)", () => {
+  // Un nom absent ne se voit qu'à la fabrication de la version Android (lot 19d : format étroit refait).
+  const res = "modules/aube-widgets/android/src/main/res";
+  const files = (d: string) => readdirSync(`${res}/${d}`).map((f) => f.replace(/\.xml$/, ""));
+  const all = readdirSync(res).flatMap((d) => readdirSync(`${res}/${d}`).map((f) => readFileSync(`${res}/${d}/${f}`, "utf8"))).join("\n");
+  const known: Record<string, Set<string>> = {
+    id: new Set([...all.matchAll(/@\+id\/(\w+)/g)].map((m) => m[1])),
+    layout: new Set(files("layout")),
+    drawable: new Set(files("drawable")),
+    color: new Set([...all.matchAll(/<color name="(\w+)"/g)].map((m) => m[1])),
+    string: new Set([...all.matchAll(/<string name="(\w+)"/g)].map((m) => m[1])),
+    xml: new Set(files("xml")),
+  };
+  const src = "modules/aube-widgets/android/src/main/java/com/al/aubewidgets";
+  let n = 0;
+  for (const f of readdirSync(src)) {
+    for (const m of readFileSync(`${src}/${f}`, "utf8").matchAll(/\bR\.(\w+)\.(\w+)/g)) {
+      assert.ok(known[m[1]]?.has(m[2]), `${f} : R.${m[1]}.${m[2]} introuvable`);
+      n++;
+    }
+  }
+  assert.ok(n > 40, `${n} éléments seulement : la recherche ne trouve plus le code`);
+  // Le format étroit (lot 19d) a ses propres lignes, et l'ancienne ligne sur deux étages n'existe plus.
+  for (const l of ["aube_widget_day_narrow", "aube_widget_n_fold", "aube_widget_n_current", "aube_widget_n_line", "aube_widget_n_habit_on", "aube_widget_n_habit_off", "aube_widget_n_habit_more"]) {
+    assert.ok(known.layout.has(l), l);
+  }
+  assert.ok(!known.layout.has("aube_widget_row_block_narrow"));
+  // Volt est retiré du format étroit ; fond gris doux, pas de fond noir.
+  const narrow = readFileSync(`${res}/layout/aube_widget_day_narrow.xml`, "utf8");
+  assert.ok(!/volt/i.test(narrow.replace(/<!--[\s\S]*?-->/g, "")));
+  assert.match(narrow, /@drawable\/aube_widget_soft_bg/);
+});
 t("lot 19d : copie du widget Journée — temps des blocs, bornes, icônes, habitudes du jour", () => {
   const d = empty();
   d.categories = [{ id: "c1", name: "Lecture", color: "#4FC3F7" } as (typeof d.categories)[number]];

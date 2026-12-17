@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- « +N » à la dernière place de la rangée d'habitudes. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/aube_widget_n_row"
+  android:layout_width="0dp"
+  android:layout_height="30dp"
+  android:layout_weight="1">
+
+  <TextView
+    android:id="@+id/aube_widget_n_text"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_gravity="center"
+    android:importantForAccessibility="no"
+    android:singleLine="true"
+    android:textColor="@color/aube_widget_text2"
+    android:textSize="12sp" />
+</FrameLayout>

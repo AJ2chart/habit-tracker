@@ -39,6 +39,14 @@ object WidgetStore {
           day = d.getString("day"),
           label = d.optString("label"),
           charge = d.optInt("charge"),
+          morningEnd = d.optString("morningEnd").ifEmpty { "08:00" },
+          eveningStart = d.optString("eveningStart").ifEmpty { "18:00" },
+          habits = d.optJSONArray("habits")?.let { hs ->
+            (0 until hs.length()).map { k ->
+              val h = hs.getJSONObject(k)
+              WHabit(h.optString("name"), h.optString("icon"), h.optString("initial"), h.optBoolean("done"))
+            }
+          } ?: emptyList(),
           blocks = (0 until blocks.length()).map { j ->
             val b = blocks.getJSONObject(j)
             WBlock(
@@ -49,6 +57,8 @@ object WidgetStore {
               title = b.optString("title"),
               color = b.optString("color"),
               done = b.optBoolean("done"),
+              moment = b.optString("moment"),
+              icon = b.optString("icon"),
             )
           },
         )

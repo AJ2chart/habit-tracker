@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Titre d'un temps en cours ou à venir (« Journée », « Soir »). -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/aube_widget_n_text"
+  android:layout_width="match_parent"
+  android:layout_height="22dp"
+  android:gravity="bottom"
+  android:paddingBottom="4dp"
+  android:singleLine="true"
+  android:textColor="@color/aube_widget_text2"
+  android:textSize="11sp" />

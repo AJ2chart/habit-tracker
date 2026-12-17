@@ -8,4 +8,8 @@
   <color name="aube_widget_text2">#A6A9B0</color>
   <color name="aube_widget_accent">#FFD23F</color>
   <color name="aube_widget_on_accent">#0B0B0C</color>
+  <!-- Format étroit de la Journée (lot 19d) : teinte jaune légère, rouge léger des non faits, filet. -->
+  <color name="aube_widget_soft">#3A3312</color>
+  <color name="aube_widget_miss">#FF8A75</color>
+  <color name="aube_widget_faint">#3D4045</color>
 </resources>
