@@ -60,6 +60,13 @@ jobs:
           npx expo-doctor 2>&1 | tee e2e-out/doctor.txt
           exit ${PIPESTATUS[0]}
 
+      # Classes Android pour compiler le code des widgets (≈ 140 Mo) : gardées d'un contrôle à l'autre.
+      - name: Garder les classes Android (compilation des widgets)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/aube
+          key: android-all-14-robolectric-10818077
+
       - name: Tests de la logique, de la base et de la sauvegarde
         id: unit
         continue-on-error: true
@@ -69,7 +76,7 @@ jobs:
         run: |
           mkdir -p e2e-out
           set -o pipefail
-          { npx --yes tsx tests/logic.test.ts && npx --yes tsx tests/db.test.ts && npx --yes tsx tests/backup.test.ts && bash scripts/test-widgets.sh; } 2>&1 | tee e2e-out/tests.txt
+          { npx --yes tsx tests/logic.test.ts && npx --yes tsx tests/db.test.ts && npx --yes tsx tests/backup.test.ts && bash scripts/test-widgets.sh && bash scripts/compile-widgets-android.sh; } 2>&1 | tee e2e-out/tests.txt
 
       - name: Préparer le navigateur de test
         run: |
