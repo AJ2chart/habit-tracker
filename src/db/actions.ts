@@ -884,6 +884,19 @@ export async function finishWorkout(db: SQLiteDatabase, slotId: string, nowMs: n
   await db.runAsync('UPDATE workouts SET duration_sec = MAX(0, CAST((? - started_ms) / 1000 AS INTEGER)) WHERE slot_id = ?', Math.round(finite(nowMs)), slotId);
 }
 
+/**
+ * Repos en cours entre deux séries, gardé dans la séance (survit à l'écran quitté et à l'appli fermée) ;
+ * null l'efface (repos passé, terminé ou séance finie).
+ */
+export async function setWorkoutRest(db: SQLiteDatabase, slotId: string, rest: { endAt: number; totalMs: number } | null) {
+  await db.runAsync(
+    'UPDATE workouts SET rest_end_ms = ?, rest_total_ms = ? WHERE slot_id = ?',
+    rest ? Math.round(finite(rest.endAt)) : null,
+    rest ? Math.max(0, Math.round(finite(rest.totalMs))) : null,
+    slotId,
+  );
+}
+
 /** Ressenti de l'effort (1 à 10), ou null pour l'effacer. */
 export async function setWorkoutRpe(db: SQLiteDatabase, slotId: string, rpe: number | null) {
   if (rpe != null && (!Number.isInteger(rpe) || rpe < 1 || rpe > 10)) throw new Error('Ressenti invalide (1 à 10).');

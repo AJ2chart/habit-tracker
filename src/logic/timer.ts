@@ -67,6 +67,15 @@ export function resumeCountdown(c: Countdown, now: number): Countdown {
   return { ...c, endAt: now + c.pausedLeft, pausedLeft: null };
 }
 
+/** Délai au-delà duquel une fin de chrono constatée n'a pas été vue en direct (on revient d'ailleurs). */
+export const LIVE_END_MS = 2000;
+
+/**
+ * Fin du repos vue en direct : écran affiché, appli ouverte, et constatée moins de 2 s après l'heure de fin
+ * (l'écran se rafraîchit 4 fois par seconde). Sinon, le repos a fini pendant qu'on était ailleurs.
+ */
+export const restEndSeenLive = (c: Countdown, now: number, visible: boolean) => visible && c.pausedLeft == null && now - c.endAt < LIVE_END_MS;
+
 /** Heure à laquelle la notification de fin doit sonner ; null en pause ou si c'est déjà fini. */
 export const countdownAlarm = (c: Countdown, now: number): Date | null =>
   c.pausedLeft == null && c.endAt > now ? new Date(c.endAt) : null;

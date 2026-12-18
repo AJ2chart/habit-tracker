@@ -1,12 +1,12 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 
 import { BigButton, FocusScreen, RoundButton, useNow } from '@/components/session/focus';
 import { ExerciseList } from '@/components/session/session-sheet';
 import { Button, Field, Row, Screen, Sheet } from '@/components/ui';
 import { Display, Spacing } from '@/constants/theme';
-import { addMeasure, finishWorkout, setSlotDone, setWorkoutNote, setWorkoutRpe, startWorkout, WORKOUT_NOTE_MAX } from '@/db/actions';
+import { addMeasure, finishWorkout, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, WORKOUT_NOTE_MAX } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -39,6 +39,7 @@ import {
   planSummary,
   positionAfter,
   remainingSec,
+  restEndSeenLive,
   restAfter,
   setsDoneForSlot,
   startCountdown,
@@ -51,6 +52,7 @@ import {
   type Program,
   type Slot,
 } from '@/logic';
+import { hasExactAlarmPermission, requestExactAlarmPermission } from '@/notifications/reminders';
 import { cancelTimerEnd, hasTimerPermission, requestTimerPermission, scheduleTimerEnd } from '@/notifications/timer';
 
 const REST_STEP = 15;
@@ -88,11 +90,17 @@ export default function SessionScreen() {
   const [done, setDone] = useState<number | null>(null);
   const [val, setVal] = useState<Done>({ value: 0, load: 0, seconds: null });
   const [typing, setTyping] = useState(false);
+  /** Repos en cours, gardé aussi dans la séance (base) : il survit à l'écran quitté et à l'appli fermée. */
   const [rest, setRest] = useState<Countdown | null>(null);
+  /** Repos fini pendant qu'on était ailleurs : « Repos terminé », sans passer tout seul à la série suivante. */
+  const [restOver, setRestOver] = useState(false);
+  /** Android : « Alarmes et rappels » refusée, la fin de repos peut sonner en retard téléphone en veille. */
+  const [inexact, setInexact] = useState(false);
+  const focused = useIsFocused();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [listOpen, setListOpen] = useState(false);
-  const now = useNow(!!rest);
+  const now = useNow(!!rest && !restOver);
   useKeepScreenOn('seance');
 
   // Les données arrivent après le premier rendu (et reviennent de l'écran Intervalles) : la reprise est recalculée.
@@ -115,29 +123,62 @@ export default function SessionScreen() {
     setVal({ ...planned(ex), load: ex.kind === 'reps' ? startLoad(last, pos.set, previous, ex.load) : 0 });
   });
 
-  // Une seule autorisation demandée, au début ; la notification de fin est annulée en quittant l'écran.
+  // Une seule autorisation demandée, au début. La notification de fin reste programmée en quittant l'écran :
+  // le repos continue ailleurs (Aujourd'hui, arrière-plan, appli fermée).
   useEffect(() => {
     void requestTimerPermission();
-    return () => void cancelTimerEnd();
   }, []);
+
+  // Repos gardé dans la séance : repris à l'arrivée sur l'écran (une fois les données chargées). Fini entre-temps :
+  // « Repos terminé ».
+  const savedRest = data && slotId ? data.workouts.find((w) => w.slotId === slotId)?.rest : undefined;
+  useOnChange(`${slotId}|${!!data}`, () => {
+    if (!data || !savedRest) return;
+    const cd: Countdown = { endAt: savedRest.endAt, totalMs: savedRest.totalMs, pausedLeft: null };
+    setRest(cd);
+    setRestOver(isFinished(cd, Date.now()));
+  });
+
+  const persistRest = (cd: Countdown | null) => {
+    if (slot) void setWorkoutRest(db, slot.id, cd ? { endAt: cd.endAt, totalMs: cd.totalMs } : null).catch(() => {});
+  };
 
   /** S5 : heure de la dernière série validée, et question « valider encore ? » après un double toucher */
   const lastValid = useRef(0);
   const [askDouble, setAskDouble] = useState(false);
 
-  const resting = !!rest && !isFinished(rest, now);
-  const wasResting = useRef(false);
-  useEffect(() => {
-    // Repos fini (chrono à 0) : on revient à la série ; la notification a déjà sonné. Notifications
-    // refusées : l'écran vibre lui-même (appli ouverte seulement), pas quand on passe le repos.
-    if (wasResting.current && !resting && rest) {
+  const resting = !!rest && !restOver && !isFinished(rest, now);
+  /** Repos arrivé à 0 : compté une fois par fin vue en direct, pour vibrer et effacer le repos de la séance. */
+  const [liveEnds, setLiveEnds] = useState(0);
+  const reachedEnd = !!rest && !restOver && isFinished(rest, now);
+  useOnChange(reachedEnd, () => {
+    if (!reachedEnd || !rest) return;
+    // Fin vue sous les yeux (écran affiché, appli ouverte) : on revient à la série, comme avant. Fini pendant
+    // qu'on était ailleurs (autre écran, arrière-plan, appli fermée) : « Repos terminé » jusqu'au toucher.
+    if (restEndSeenLive(rest, now, focused && AppState.currentState === 'active')) {
       setRest(null);
-      void hasTimerPermission().then((ok) => {
-        if (!ok) Vibration.vibrate(SIGNAL_CHANNELS.repos.vibration);
-      });
-    }
-    wasResting.current = resting;
-  }, [resting, rest]);
+      setLiveEnds((n) => n + 1);
+    } else setRestOver(true);
+  });
+  useEffect(() => {
+    if (!liveEnds) return;
+    // La notification a déjà sonné. Notifications refusées : l'écran vibre lui-même (appli ouverte seulement),
+    // pas quand on passe le repos.
+    if (slotId) void setWorkoutRest(db, slotId, null).catch(() => {});
+    void hasTimerPermission().then((ok) => {
+      if (!ok) Vibration.vibrate(SIGNAL_CHANNELS.repos.vibration);
+    });
+  }, [liveEnds, db, slotId]);
+
+  // Repos en cours : vérifie « Alarmes et rappels » (et au retour de la page Android qui la donne).
+  const restKey = rest?.endAt ?? 0;
+  useEffect(() => {
+    if (!restKey) return;
+    const check = () => void hasExactAlarmPermission().then((ok) => setInexact(!ok));
+    check();
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && check());
+    return () => sub.remove();
+  }, [restKey]);
 
   // Toutes les séries notées (y compris par l'écran Intervalles) : bloc coché et durée de la séance enregistrée.
   const complete = !!program && done !== null && done >= totalSets(program) && totalSets(program) > 0;
@@ -145,6 +186,7 @@ export default function SessionScreen() {
     if (!complete || !slot || slot.done) return;
     void (async () => {
       await cancelTimerEnd();
+      await setWorkoutRest(db, slot.id, null);
       await finishWorkout(db, slot.id, Date.now());
       await setSlotDone(db, slot, true);
       await reload();
@@ -197,11 +239,11 @@ export default function SessionScreen() {
       />
     );
 
-  const schedule = (cd: Countdown) => {
+  /** Notification de fin du repos (remplace la précédente) ; `next` : la série qui suit le repos. */
+  const schedule = (cd: Countdown, next: { ex: number; set: number } | null) => {
     const at = countdownAlarm(cd, Date.now());
-    const next = positionAfter(program, (done ?? 0) + 1);
     const nextEx = next ? program.exercises[next.ex] : null;
-    if (at && nextEx) void scheduleTimerEnd(at, 'Repos terminé', `${nextEx.name} : série ${next!.set + 1} sur ${nextEx.sets}`, 'repos');
+    if (at && next && nextEx) void scheduleTimerEnd(at, 'Repos terminé', `${nextEx.name} : série ${next.set + 1} sur ${nextEx.sets}`, 'repos');
   };
 
   const validate = async (confirmed = false) => {
@@ -228,7 +270,9 @@ export default function SessionScreen() {
       if (done + 1 < total && pause > 0) {
         const cd = startCountdown(Date.now(), pause);
         setRest(cd);
-        schedule(cd);
+        setRestOver(false);
+        await setWorkoutRest(db, slot.id, cd);
+        schedule(cd, positionAfter(program, done + 1));
       }
       setDone(done + 1);
       await reload();
@@ -243,11 +287,15 @@ export default function SessionScreen() {
     if (!rest) return;
     const cd = addSeconds(rest, Date.now(), sec);
     setRest(cd);
+    persistRest(cd);
     if (isFinished(cd, Date.now())) void cancelTimerEnd();
-    else schedule(cd); // remplace la notification précédente
+    else schedule(cd, pos); // remplace la notification précédente
   };
+  /** « Passer » le repos, ou quitter « Repos terminé » : la notification est annulée (et retirée si affichée). */
   const skip = () => {
     setRest(null);
+    setRestOver(false);
+    persistRest(null);
     void cancelTimerEnd();
   };
 
@@ -281,7 +329,7 @@ export default function SessionScreen() {
           </View>
         ) : null}
         <Text style={[styles.hint, { color: c.textSecondary }]} numberOfLines={2}>
-          {ex.kind === 'intervalles' ? 'Intervalles' : resting ? `Prochaine série : ${pos.set + 1} sur ${ex.sets}` : `Série ${pos.set + 1} sur ${ex.sets}`}
+          {ex.kind === 'intervalles' ? 'Intervalles' : resting || restOver ? `Prochaine série : ${pos.set + 1} sur ${ex.sets}` : `Série ${pos.set + 1} sur ${ex.sets}`}
           {ex.note ? ` · ${ex.note}` : ''}
         </Text>
       </View>
@@ -298,6 +346,18 @@ export default function SessionScreen() {
             <View style={[styles.bar, { backgroundColor: c.line }]}>
               <View style={[styles.barFill, { width: `${Math.round(countdownProgress(rest, now) * 100)}%`, backgroundColor: c.accent }]} />
             </View>
+            {inexact ? (
+              <Pressable onPress={() => void requestExactAlarmPermission().then((ok) => setInexact(!ok))} hitSlop={10} accessibilityRole="button" accessibilityLabel="Autoriser les alarmes pour un bip de fin à l’heure">
+                <Text style={[styles.type, styles.alarm, { color: c.goal }]}>Bip à l’heure même en veille : autoriser les alarmes</Text>
+              </Pressable>
+            ) : null}
+          </>
+        ) : restOver ? (
+          <>
+            <Text style={[styles.kicker, { color: c.accent }]}>ϟ RECHARGÉ</Text>
+            <Text style={[styles.over, { color: c.text }]} accessibilityRole="alert">
+              Repos terminé
+            </Text>
           </>
         ) : ex.kind === 'intervalles' ? (
           <>
@@ -363,6 +423,8 @@ export default function SessionScreen() {
             <BigButton label={`+${REST_STEP} s`} accessibilityLabel={`Ajouter ${REST_STEP} secondes de repos`} variant="ghost" onPress={() => changeRest(REST_STEP)} style={styles.flex} />
             <BigButton label="Passer" accessibilityLabel="Passer le repos" variant="light" onPress={skip} style={styles.flex} />
           </View>
+        ) : restOver ? (
+          <BigButton label="Série suivante" accessibilityLabel="Fin du repos : passer à la série suivante" onPress={skip} />
         ) : ex.kind === 'intervalles' ? (
           <BigButton label="Lancer les intervalles" onPress={() => router.push({ pathname: '/intervalles', params: { slot: slot.id, ex: String(pos.ex) } })} />
         ) : askDouble ? (
@@ -563,6 +625,8 @@ const styles = StyleSheet.create({
   small: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: Spacing.one },
   load: { fontFamily: Display.medium, fontSize: 20, minWidth: 110, textAlign: 'center', fontVariant: ['tabular-nums'] },
   type: { fontSize: 14, fontWeight: '600', marginTop: Spacing.one },
+  alarm: { textAlign: 'center', marginTop: Spacing.two },
+  over: { fontFamily: Display.bold, fontSize: 36, letterSpacing: -0.7, textAlign: 'center' },
   bottom: { gap: Spacing.three },
   pair: { flexDirection: 'row', gap: 10 },
   ask: { gap: 10 },

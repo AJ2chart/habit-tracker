@@ -56,7 +56,14 @@ export function scheduleTimerEnd(at: Date, title: string, body: string, kind: Ex
     await Notifications.scheduleNotificationAsync({
       identifier: ID,
       content: { title, body, data: { kind } },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: SIGNAL_CHANNELS[kind].id },
+      // Fin de repos : « alarmClock », à l'heure exacte même téléphone en veille (autorisation « Alarmes et
+      // rappels » ; sans elle, livraison normale). La méditation garde la livraison habituelle.
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: at,
+        channelId: SIGNAL_CHANNELS[kind].id,
+        ...(kind === 'repos' ? { delivery: 'alarmClock' as const } : {}),
+      },
     });
   });
 }

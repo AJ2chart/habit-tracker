@@ -48,6 +48,7 @@ import {
   saveWorkoutEdit,
   deleteSessionRecords,
   setWorkoutNote,
+  setWorkoutRest,
   setWorkoutRpe,
   startWorkout,
 } from "../src/db/actions";
@@ -248,6 +249,19 @@ async function main() {
     await migrate(db as never);
     assert.equal(version(db), DB_VERSION);
     assert.deepEqual({ ...(db.raw.prepare("SELECT duration_sec, rpe, note FROM workouts").get() as object) }, { duration_sec: 1814, rpe: 7, note: null });
+  });
+
+  await t("migration v16 → v17 : repos en cours gardé dans la séance, séances gardées", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    db.raw.exec(`ALTER TABLE workouts DROP COLUMN rest_end_ms; ALTER TABLE workouts DROP COLUMN rest_total_ms;
+      INSERT INTO workouts (id, slot_id, date, program_id, plan_id, started_ms, duration_sec, rpe, note) VALUES ('w', 's', '2026-12-08', 'p', NULL, 0, NULL, NULL, 'x');
+      PRAGMA user_version = 16;`);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    assert.deepEqual({ ...(db.raw.prepare("SELECT note, rest_end_ms, rest_total_ms FROM workouts").get() as object) }, { note: "x", rest_end_ms: null, rest_total_ms: null });
+    await migrate(db as never); // relancée : sans effet
+    assert.equal(version(db), DB_VERSION);
   });
 
   await t("migration d'une base v3 existante (données gardées)", async () => {
@@ -1548,6 +1562,13 @@ async function main() {
     assert.equal((await noteOf())!.length, 500);
     await setWorkoutNote(db as never, sid, "");
     assert.equal(await noteOf(), "");
+    // Repos en cours gardé dans la séance (bug : chrono perdu en quittant l'écran) : relu tel quel, effacé par null.
+    const restOf = async () => (await loadData(db as never)).workouts.find((w) => w.slotId === sid)!.rest;
+    assert.equal(await restOf(), null);
+    await setWorkoutRest(db as never, sid, { endAt: t0 + 90_000.4, totalMs: 90_000 });
+    assert.deepEqual(await restOf(), { endAt: t0 + 90_000, totalMs: 90_000 });
+    await setWorkoutRest(db as never, sid, null);
+    assert.equal(await restOf(), null);
     // S2b : « Modifier » une séance faite. Une série corrigée, une retirée, une ajoutée ; les mesures d'un autre
     // type (hors modèle) gardées ; durée, ressenti, note ; tout ou rien.
     data = await loadData(db as never);

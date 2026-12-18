@@ -1256,11 +1256,18 @@ async function sessionPass(browser) {
 
   // b) Repos : chrono qui décompte depuis l'heure de fin, reprise après arrière-plan, +15 s, Passer.
   where.current = 'Séance · repos';
+  // « Alarmes et rappels » refusée (simulée sur le web) : le lien qui la demande s'affiche pendant le repos.
+  await page.evaluate(() => localStorage.setItem('aube-alarmes-refusees', '1'));
   await tap();
   await page.getByText('ϟ RECHARGE').waitFor({ timeout: 30_000 });
   for (const t of ['1:30', 'Prochaine série : 2 sur 4', '+15 s', 'Passer']) await has(t, 'en repos');
+  const alarmLink = page.getByText('Bip à l’heure même en veille : autoriser les alarmes', { exact: true }).filter({ visible: true });
+  await alarmLink.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', 'lien « autoriser les alarmes » absent, autorisation refusée'));
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-repos.png` });
+  await alarmLink.click();
+  await page.waitForTimeout(400);
+  if (await alarmLink.count()) report(where.current, 'lien resté', '« autoriser les alarmes » encore affiché une fois l’autorisation donnée');
   await at(43); // l'appli « revient » 43 s plus tard : le temps restant est recalculé
   await has('0:47', 'après 43 s de repos');
   await page.getByRole('button', { name: 'Ajouter 15 secondes de repos' }).click();
@@ -1270,25 +1277,51 @@ async function sessionPass(browser) {
   await validate.waitFor({ timeout: 30_000 });
   await has('Série 2 sur 4', 'après « Passer »');
   await has('15', 'après « Passer » (objectif pré-rempli)');
-  // Repos laissé jusqu'au bout : l'écran revient tout seul à la série suivante.
+  // Repos laissé jusqu'au bout sous les yeux (fin vue à la seconde près) : l'écran revient tout seul à la série suivante.
   await tap();
   await page.getByText('ϟ RECHARGE').waitFor({ timeout: 30_000 });
-  await at(43 + 300);
+  await at(43 + 91);
   await page.waitForTimeout(600);
   if (await page.getByText('ϟ RECHARGE').count()) report(where.current, 'repos sans fin', 'le repos reste affiché une fois le chrono à 0');
   await has('Série 3 sur 4', 'après un repos laissé jusqu’au bout');
 
-  // c) Reprise : quitter puis revenir reprend à la série suivante (séries déjà notées).
+  // c) Reprise : quitter puis revenir reprend à la série suivante (séries déjà notées), repos compris (bug : le
+  // chrono disparaissait en quittant l'écran et la série suivante passait toute seule).
   where.current = 'Séance · reprise';
+  const seen = (text) => page.getByText(text, { exact: true }).filter({ visible: true });
+  const reopen = async () => {
+    await page.getByRole('button', { name: 'Retour' }).click();
+    await openBlock('Séance haut du corps', 'Reprendre la séance');
+    await page.getByRole('button', { name: 'Reprendre la séance' }).click();
+  };
+  await tap(); // série 3 validée : repos avant la série 4
+  await page.getByText('ϟ RECHARGE').waitFor({ timeout: 30_000 });
+  await at(cur + 20);
+  await reopen();
+  await seen('ϟ RECHARGE').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'repos perdu', 'le chrono de repos a disparu au retour sur la séance'));
+  for (const t of ['1:10', 'Prochaine série : 4 sur 4']) if (!(await seen(t).count())) report(where.current, 'texte absent', `« ${t} » absent au retour pendant le repos`);
+  // Repos fini pendant qu'on était ailleurs : « Repos terminé », sans passer tout seul à la série suivante.
   await page.getByRole('button', { name: 'Retour' }).click();
+  await at(343); // repos fini depuis longtemps ; même heure qu'avant ce scénario pour la suite du contrôle
   await openBlock('Séance haut du corps', 'Reprendre la séance');
   await page.getByRole('button', { name: 'Reprendre la séance' }).click();
+  where.current = 'Séance · repos terminé';
+  await seen('Repos terminé').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Repos terminé » absent au retour après la fin du repos'));
+  if (await validate.count()) report(where.current, 'série passée seule', '« Valider la série » affiché alors que le repos fini n’a pas été confirmé');
+  if (!(await seen('Prochaine série : 4 sur 4').count())) report(where.current, 'texte absent', '« Prochaine série : 4 sur 4 » absent après le repos');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/seance-repos-termine.png` });
+  await page.getByRole('button', { name: 'Fin du repos : passer à la série suivante' }).click();
   await validate.waitFor({ timeout: 30_000 });
-  await has('Série 3 sur 4', 'à la reprise');
+  await has('Série 4 sur 4', 'après « Série suivante »');
+  // Revenir encore : le repos confirmé ne réapparaît pas.
+  where.current = 'Séance · reprise';
+  await reopen();
+  await validate.waitFor({ timeout: 30_000 });
+  if (await seen('Repos terminé').count()) report(where.current, 'repos revenu', '« Repos terminé » réaffiché après « Série suivante »');
+  await has('Série 4 sur 4', 'à la reprise');
 
   // d) Exercice en durée : valeur en minutes:secondes, pas de 5 s.
-  await tap();
-  await skip.click();
   await tap();
   await skip.click();
   where.current = 'Séance · durée';

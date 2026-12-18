@@ -732,6 +732,18 @@ t("chrono de repos : temps restant calculé depuis l'heure de fin, +15 s, passer
   assert.equal(L.countdownAlarm(L.startCountdown(t0, 0), t0), null);
 });
 
+t("repos : fin vue en direct ou constatée au retour (« Repos terminé »)", () => {
+  const t0 = 2_000_000;
+  const c = L.startCountdown(t0, 90);
+  // Écran affiché, appli ouverte, fin constatée au tic suivant : retour à la série comme avant.
+  assert.equal(L.restEndSeenLive(c, t0 + 90_250, true), true);
+  // Retour d'un autre écran ou de l'arrière-plan après la fin : pas vu en direct → « Repos terminé ».
+  assert.equal(L.restEndSeenLive(c, t0 + 90_000 + L.LIVE_END_MS, true), false);
+  assert.equal(L.restEndSeenLive(c, t0 + 400_000, true), false);
+  // Écran caché (autre onglet) ou appli en arrière-plan : jamais vu en direct, même pile à l'heure.
+  assert.equal(L.restEndSeenLive(c, t0 + 90_250, false), false);
+});
+
 t("chrono : reprise après arrière-plan, pause et reprise (méditation)", () => {
   const t0 = 5_000_000;
   const c = L.startCountdown(t0, 600);

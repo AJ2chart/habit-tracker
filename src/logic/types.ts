@@ -262,6 +262,8 @@ export interface Workout {
   rpe: number | null;
   /** Note « pour la prochaine fois » ; null = jamais saisie, '' = effacée */
   note?: string | null;
+  /** Repos en cours entre deux séries (heure de fin et durée prévue, en ms) ; null = aucun */
+  rest?: { endAt: number; totalMs: number } | null;
 }
 
 /** Programme importé : plan de plusieurs semaines qui a créé des blocs Séance. */

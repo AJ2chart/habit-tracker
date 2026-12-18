@@ -15,10 +15,16 @@ export function syncReminders(_data: Data, _settings: ReminderSettings, _morning
   return Promise.resolve();
 }
 
+// Contrôle visuel seulement : « aube-alarmes-refusees » dans le stockage du navigateur simule l'autorisation
+// « Alarmes et rappels » refusée, pour afficher le lien qui la demande (écran Séance, repos).
+const EXACT_DENIED = 'aube-alarmes-refusees';
+const storage = () => (typeof localStorage === 'undefined' ? null : localStorage);
+
 export async function hasExactAlarmPermission(): Promise<boolean> {
-  return true;
+  return storage()?.getItem(EXACT_DENIED) !== '1';
 }
 
 export async function requestExactAlarmPermission(): Promise<boolean> {
+  storage()?.removeItem(EXACT_DENIED);
   return true;
 }

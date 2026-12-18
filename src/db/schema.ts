@@ -6,7 +6,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 16;
+export const DB_VERSION = 17;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -410,6 +410,17 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
         if (!cols.some((c) => c.name === 'practice')) await db.execAsync(`ALTER TABLE ${t} ADD COLUMN practice TEXT;`);
       }
       await db.execAsync('PRAGMA user_version = 16;');
+    });
+  }
+
+  if (version < 17) {
+    // Repos entre deux séries gardé dans la séance (heure de fin et durée prévue, en ms) : il survit à un
+    // changement d'écran, au passage en arrière-plan et à la fermeture de l'appli. NULL = pas de repos en cours.
+    await inTransaction(db, async () => {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(workouts)');
+      if (!cols.some((c) => c.name === 'rest_end_ms')) await db.execAsync('ALTER TABLE workouts ADD COLUMN rest_end_ms INTEGER;');
+      if (!cols.some((c) => c.name === 'rest_total_ms')) await db.execAsync('ALTER TABLE workouts ADD COLUMN rest_total_ms INTEGER;');
+      await db.execAsync('PRAGMA user_version = 17;');
     });
   }
 
