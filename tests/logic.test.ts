@@ -2787,13 +2787,20 @@ t("lot 22 : signaux des séquences à l'heure exacte (3-5-3-5 ×25), écran ouve
   assert.equal(L.upcomingChanges(changes, start + 5)[0].at, start + 3000);
   assert.equal(L.upcomingChanges(changes, start + 3000).length, changes.length - 2);
   assert.equal(L.upcomingChanges(changes, start + 400_000).length, 0);
-  // Écran : appli ouverte → signal immédiat déclenché à l'heure exacte ; arrière-plan → notifications programmées,
-  // annulées au retour (jamais deux signaux). Le mode Respiration reste sans signal.
+  // Écran : appli ouverte → l'appli joue elle-même son et vibration à l'heure exacte (lot 22b : une notification,
+  // même immédiate, gardait 1 s de retard sur le téléphone) ; arrière-plan → notifications programmées, annulées
+  // au retour (jamais deux signaux). Le mode Respiration reste sans signal.
   const screen = readFileSync("src/app/intervalles.tsx", "utf8");
-  for (const k of ["signalIntervalNow", "scheduleIntervalChanges", "cancelIntervalChanges", "AppState.addEventListener", "intervalChanges("]) assert.ok(screen.includes(k), k);
-  assert.ok(readFileSync("src/notifications/timer.ts", "utf8").includes("trigger: { channelId: SIGNAL_CHANNELS[kind].id }"));
-  assert.ok(readFileSync("src/notifications/timer.web.ts", "utf8").includes("export async function signalIntervalNow"));
-  assert.ok(!/signalIntervalNow|scheduleIntervalChanges|Vibration/.test(readFileSync("src/app/respiration.tsx", "utf8")));
+  for (const k of ["useSignalSound", "Vibration.vibrate", "scheduleIntervalChanges", "cancelIntervalChanges", "AppState.addEventListener", "intervalChanges("]) assert.ok(screen.includes(k), k);
+  const sound = readFileSync("src/hooks/use-signal-sound.ts", "utf8");
+  assert.ok(sound.includes("mixWithOthers") && sound.includes("playsInSilentMode: false"));
+  // Lecteur audio sans micro ni lecture en arrière-plan ; brique native = version Android passée (1.8.2).
+  const app = JSON.parse(readFileSync("app.json", "utf8")).expo;
+  const audio = app.plugins.find((x: unknown) => Array.isArray(x) && x[0] === "expo-audio");
+  assert.deepEqual(audio?.[1], { microphonePermission: false, recordAudioAndroid: false, enableBackgroundPlayback: false });
+  assert.ok(!JSON.stringify(app.android ?? {}).includes("RECORD_AUDIO"));
+  assert.notEqual(app.version, "1.8.1");
+  assert.ok(!/useSignalSound|scheduleIntervalChanges|Vibration/.test(readFileSync("src/app/respiration.tsx", "utf8")));
 });
 t("lot 19c : widget « Ajout rapide » en 2×1, deux moitiés égales (icône et mot), sans bouton étiré", () => {
   const res = "modules/aube-widgets/android/src/main/res";

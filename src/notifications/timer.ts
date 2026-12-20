@@ -99,31 +99,6 @@ export interface IntervalChange {
   body: string;
 }
 
-let direct = 0;
-/**
- * Lot 22 — Signal immédiat, déclenché par l'écran à l'heure exacte quand l'appli est ouverte : même catégorie
- * (son, vibration, montre) que les notifications programmées, mais sans le retard d'Android sur une alarme
- * programmée (1 à 2 s vus sur le téléphone). Hors de la file : rien ne doit le retarder. L'écran ne l'appelle
- * que si les notifications sont autorisées (sinon il vibre lui-même).
- */
-export async function signalIntervalNow(title: string, body: string, sound: 'bip' | 'gong'): Promise<void> {
-  try {
-    await ensureChannel();
-    const kind = intervalSignal(sound);
-    const prev = `${INTERVAL}direct-${direct}`;
-    direct += 1;
-    await Notifications.scheduleNotificationAsync({
-      identifier: `${INTERVAL}direct-${direct}`,
-      content: { title, body, data: { kind } },
-      trigger: { channelId: SIGNAL_CHANNELS[kind].id },
-    });
-    // Le signal précédent est retiré de la liste : un seul à la fois.
-    void Notifications.dismissNotificationAsync(prev).catch(() => {});
-  } catch {
-    // Un signal raté ne doit jamais bloquer la séquence.
-  }
-}
-
 /** Remplace les notifications de changement d'intervalle par celles-ci (celles déjà passées sont ignorées). */
 export function scheduleIntervalChanges(changes: IntervalChange[], sound: 'bip' | 'gong'): Promise<void> {
   return enqueue(async () => {

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Carnet d'aube",
     "slug": "habit-tracker",
-    "version": "1.8.1",
+    "version": "1.8.2",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "habittracker",
@@ -58,7 +58,15 @@
       ],
       "expo-image",
       "./plugins/with-wake-screen",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

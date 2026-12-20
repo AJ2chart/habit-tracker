@@ -37,14 +37,15 @@ import {
   type IntervalPlan,
   type TileSettings,
 } from '@/logic';
-import { cancelIntervalChanges, hasTimerPermission, requestTimerPermission, scheduleIntervalChanges, signalIntervalNow } from '@/notifications/timer';
+import { useSignalSound } from '@/hooks/use-signal-sound';
+import { cancelIntervalChanges, requestTimerPermission, scheduleIntervalChanges } from '@/notifications/timer';
 
 const LEAD_SEC = 3;
 
 /**
  * Exécution d'une séquence d'intervalles : décompte de 3 s, grand chrono de l'intervalle en cours, nom du
  * suivant, barre de progression globale ; pause, passer, arrêter. Écran gardé allumé. Signaux (lot 22) :
- * appli ouverte, l'écran déclenche lui-même chaque changement à l'heure exacte (bip ou gong, vibration) ;
+ * appli ouverte, l'écran joue lui-même chaque changement à l'heure exacte (bip ou gong, vibration) ;
  * appli en arrière-plan ou écran verrouillé, notifications programmées d'avance (relayées par la montre),
  * annulées au retour dans l'appli : jamais deux signaux pour un même changement.
  * Ouvert depuis l'écran Séance (`slot` + `ex`) ou une étape de la routine du matin (`habit`).
@@ -132,6 +133,11 @@ export default function IntervalsScreen() {
   const pos = cd ? intervalAt(flat, elapsedMs(cd, now) / 1000) : null;
 
   // Signaux (lot 22). Relancés à chaque départ, reprise ou « Passer » (heure de fin changée) ; coupés en pause et à l'arrêt.
+  const playSound = useSignalSound(plan?.sound ?? 'bip');
+  const play = useRef(playSound);
+  useEffect(() => {
+    play.current = playSound;
+  });
   const live = cd && !isPaused(cd) && stoppedMs == null ? cd : null;
   useEffect(() => {
     const l = latest.current;
@@ -141,33 +147,24 @@ export default function IntervalsScreen() {
     const withDueNow = justStarted.current;
     justStarted.current = false;
     let timers: ReturnType<typeof setTimeout>[] = [];
-    let allowed = false;
     const clearTimers = () => {
       timers.forEach(clearTimeout);
       timers = [];
     };
-    const fire = (title: string, body: string) => {
-      if (allowed) void signalIntervalNow(title, body, sound);
-      else Vibration.vibrate(SIGNAL_CHANNELS[intervalSignal(sound)].vibration);
+    // Appli ouverte : l'écran joue lui-même le son et la vibration, à l'heure exacte (lot 22b : une notification,
+    // même immédiate, arrivait environ 1 s en retard sur le téléphone).
+    const fire = () => {
+      Vibration.vibrate(SIGNAL_CHANNELS[intervalSignal(sound)].vibration);
+      play.current();
     };
-    // Appli ouverte : l'écran sonne lui-même, à l'heure exacte.
-    // `turn` : un passage plus récent (arrière-plan, sortie de l'écran) annule celui-ci.
-    let turn = 0;
     const foreground = (due: boolean) => {
       clearTimers();
-      const mine = ++turn;
       void cancelIntervalChanges();
-      // Autorisation lue d'abord : sinon le signal du départ partirait en simple vibration.
-      void hasTimerPermission().then((ok) => {
-        if (mine !== turn) return;
-        allowed = ok;
-        for (const c of upcomingChanges(changes, Date.now(), due)) timers.push(setTimeout(() => fire(c.title, c.body), Math.max(0, c.at - Date.now())));
-      });
+      for (const c of upcomingChanges(changes, Date.now(), due)) timers.push(setTimeout(fire, Math.max(0, c.at - Date.now())));
     };
     // Arrière-plan ou écran verrouillé : notifications programmées pour les changements restants.
     const background = () => {
       clearTimers();
-      turn += 1;
       void scheduleIntervalChanges(
         upcomingChanges(changes, Date.now()).map((c) => ({ ...c, at: new Date(c.at) })),
         sound,
@@ -178,7 +175,6 @@ export default function IntervalsScreen() {
     const sub = AppState.addEventListener('change', (st) => (st === 'active' ? foreground(false) : background()));
     return () => {
       sub.remove();
-      turn += 1;
       clearTimers();
       void cancelIntervalChanges();
     };
