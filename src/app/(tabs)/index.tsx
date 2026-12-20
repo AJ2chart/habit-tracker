@@ -55,6 +55,7 @@ import {
   parseTiles,
   planBalance,
   practicePreset,
+  presetScreen,
   presetById,
   remainingLabel,
   sameDayLastYear,
@@ -213,7 +214,7 @@ export default function TodayScreen() {
   const launchPractice = (s: Slot) => {
     const p = practicePreset(tiles, s.practice);
     if (!p) return;
-    router.navigate({ pathname: p.preset.minutes ? '/meditation' : '/intervalles', params: { tile: p.tile, p: p.preset.id, bloc: s.id } });
+    router.navigate({ pathname: presetScreen(p.preset), params: { tile: p.tile, p: p.preset.id, bloc: s.id } });
   };
   const openSession = (id: string) => router.navigate({ pathname: '/seance', params: { slot: id } });
 

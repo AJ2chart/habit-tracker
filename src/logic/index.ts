@@ -24,6 +24,7 @@ export * from "./widgets";
 export * from "./changes";
 export * from "./seances";
 export * from "./tiles";
+export * from "./breath";
 export * from "./settings-home";
 export * from "./exercises";
 export * from "./moments";

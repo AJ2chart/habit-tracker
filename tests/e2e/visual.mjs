@@ -2515,7 +2515,7 @@ async function seancesPass(browser) {
   where.current = 'Séances · nouveau préréglage';
   await page.getByRole('button', { name: 'Nouveau préréglage Méditation' }).click();
   await expect('Nouveau préréglage', 'du titre de l’éditeur');
-  await expect('Minuteur simple', 'du choix minuteur / séquence');
+  for (const t of ['Minuteur', 'Séquence', 'Respiration']) await expect(t, 'du choix minuteur / séquence / respiration');
   await check(page, where.current);
   await page.getByRole('button', { name: 'Enregistrer le préréglage' }).click();
   await expect('Donne un nom au préréglage.', 'après « Enregistrer » sans nom');
@@ -2538,19 +2538,60 @@ async function seancesPass(browser) {
   await page.waitForTimeout(300);
   if (!(await page.getByRole('button', { name: 'Lancer Soir-Été 15, 3 min' }).count())) report(where.current, 'préréglage non modifié', '« Soir-Été 15 » ne dure pas 3 min après la modification en séquence');
   await check(page, `${where.current} · panneau`);
+  // Lot 21 : créer un préréglage de respiration (cycles et secondes de chaque phase), qui s'ouvre en mode Respiration.
+  where.current = 'Séances · préréglage de respiration';
+  await page.getByRole('button', { name: 'Nouveau préréglage Méditation' }).click();
+  await page.getByRole('button', { name: 'Respiration', exact: true }).click();
+  for (const t of ['CYCLES', 'INSPIRE (S)', 'BLOQUE, PLEIN (S)', 'EXPIRE (S)', 'BLOQUE, VIDE (S)', 'Bloque à 0 : pas de pause. Un cercle guide la respiration, sans son ni vibration.'])
+    await expect(t, 'de l’éditeur de respiration');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/seances-tuile-respiration.png`, fullPage: true });
+  await page.getByLabel('Nom du préréglage').fill('Cohérence-Été 5-5');
+  await page.getByLabel('Secondes pour inspirer').fill('0');
+  await page.getByRole('button', { name: 'Enregistrer le préréglage' }).click();
+  await expect('Inspire : entre 1 et 60 secondes.', 'après « Enregistrer » avec une inspiration à 0');
+  await page.getByLabel('Nombre de cycles').fill('20');
+  await page.getByLabel('Secondes pour inspirer').fill('5');
+  await page.getByLabel('Secondes à bloquer poumons pleins').fill('0');
+  await page.getByLabel('Secondes pour expirer').fill('5');
+  await page.getByLabel('Secondes à bloquer poumons vides').fill('');
+  await page.getByRole('button', { name: 'Enregistrer le préréglage' }).click();
+  await page.waitForTimeout(300);
+  if (!(await page.getByRole('button', { name: 'Lancer Cohérence-Été 5-5, 3 min' }).count())) report(where.current, 'préréglage absent', '« Cohérence-Été 5-5 » (3 min) n’apparaît pas dans le panneau après « Enregistrer »');
+  await check(page, `${where.current} · panneau`);
   where.current = 'Séances · panneau de tuile';
-  // Toucher une ligne : lancée une fois (séquence Respiration), enregistrée, visible dans l'Analyse.
-  await page.getByRole('button', { name: /^Lancer Respiration 4-7-8, / }).click();
-  await page.waitForURL(/\/intervalles/, { timeout: 30_000 }).catch(() => report(where.current, 'non lancé', 'toucher « Respiration 4-7-8 » ne lance pas la séquence'));
-  await visible(/Méditation · Respiration 4-7-8/).first().waitFor({ timeout: 30_000 }).catch(() => {});
-  await expect(/Méditation · Respiration 4-7-8/, 'du minuteur lancé depuis le panneau');
-  await page.clock.setFixedTime(new Date(new Date(MORNING).getTime() + 5_000));
-  await page.getByRole('button', { name: 'Mettre en pause' }).waitFor({ timeout: 30_000 }).catch(() => {});
-  await page.clock.setFixedTime(new Date(new Date(MORNING).getTime() + 65_000));
-  await page.waitForTimeout(600);
-  await page.getByRole('button', { name: 'Arrêter' }).click();
-  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-  await page.waitForURL(/\/seances/, { timeout: 30_000 }).catch(() => report(where.current, 'retour absent', '« Enregistrer » ne revient pas à l’onglet Séances'));
+  // Lot 21 : toucher « Carré 4-4-4-4 » : lancé une fois en mode Respiration (cercle, phase, points, cycles ;
+  // ni gros décompte ni bouton « Passer » du mode Intervalles), enregistré par « Terminer », visible dans l'Analyse.
+  const at = (ms) => page.clock.setFixedTime(new Date(new Date(MORNING).getTime() + ms));
+  await at(0);
+  await page.getByRole('button', { name: /^Lancer Carré 4-4-4-4, / }).click();
+  await page.waitForURL(/\/respiration/, { timeout: 30_000 }).catch(() => report(where.current, 'non lancé', 'toucher « Carré 4-4-4-4 » n’ouvre pas le mode Respiration'));
+  await visible(/Méditation · Carré 4-4-4-4/).first().waitFor({ timeout: 30_000 }).catch(() => {});
+  await expect(/Méditation · Carré 4-4-4-4/, 'du titre du mode Respiration');
+  await expect('Installe-toi', 'avant la première inspiration');
+  await page.getByRole('button', { name: 'Mettre en pause' }).waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'non démarré', 'la respiration ne démarre pas après 3 s'));
+  const circle = async () => (await page.getByLabel(/^Cercle de respiration, /).first().getAttribute('aria-label')) ?? '';
+  const breathStep = async (ms, phase, extra, size, label) => {
+    await at(ms);
+    await page.waitForTimeout(400);
+    await expect(phase, label);
+    await expect(extra, label);
+    const c = await circle();
+    if (size && !c.endsWith(size)) report(where.current, 'cercle', `${label} : cercle à « ${c} », attendu ${size}`);
+  };
+  await breathStep(1_000, 'Inspire', 'Cycle 1 / 10 · ≈ 3 min', '', 'à l’inspiration');
+  await check(page, `${where.current} · respiration`);
+  await page.screenshot({ path: `${OUT}/respiration.png`, fullPage: true });
+  await breathStep(5_000, 'Bloque', 'Cycle 1 / 10 · ≈ 3 min', '100 %', 'à la rétention poumons pleins');
+  if (!(await page.getByLabel('Seconde 2 sur 4').filter({ visible: true }).count())) report(where.current, 'points', 'les points des secondes ne montrent pas « Seconde 2 sur 4 » à la 2ᵉ seconde de la rétention');
+  await breathStep(13_000, 'Bloque', 'Cycle 1 / 10 · ≈ 3 min', '35 %', 'à la rétention poumons vides');
+  await breathStep(17_000, 'Inspire', 'Cycle 2 / 10 · ≈ 3 min', '', 'au deuxième cycle');
+  for (const t of [/^\d+:\d\d$/, 'Passer', 'Arrêter'])
+    if (await visible(t).count()) report(where.current, 'mode Intervalles', `« ${t} » affiché en mode Respiration`);
+  await at(65_000);
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Terminer', exact: true }).click();
+  await page.waitForURL(/\/seances/, { timeout: 30_000 }).catch(() => report(where.current, 'retour absent', '« Terminer » ne revient pas à l’onglet Séances'));
   await page.clock.setFixedTime(new Date(MORNING));
   await page.goto(`${BASE}/analyse`);
   await visible('PRATIQUES CHRONOMÉTRÉES').first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'pratique absente', '« PRATIQUES CHRONOMÉTRÉES » absent de l’Analyse après une pratique lancée par une tuile'));

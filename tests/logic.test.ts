@@ -2345,10 +2345,11 @@ t("Lot 18 : pratique d'un bloc (tuile:préréglage, préréglage supprimé → d
 t("S3 : tuiles « Lancer » (préréglages, défaut, réglages abîmés, habitude proposée)", () => {
   const def = L.parseTiles({});
   assert.deepEqual(L.TILE_IDS.map((id) => L.presetHint(L.defaultPreset(def[id]))), ["6 min", "10 min", "30/30"]);
-  assert.deepEqual(def.meditation.presets.map((p) => `${p.name} · ${L.presetHint(p)}`), ["10 min · 10 min", "5 min · 5 min", "20 min · 20 min", "Respiration 4-7-8 · 6 min"]);
+  assert.deepEqual(def.meditation.presets.map((p) => `${p.name} · ${L.presetHint(p)}`), ["10 min · 10 min", "5 min · 5 min", "20 min · 20 min", "Respiration 4-7-8 · 6 min", "Carré 4-4-4-4 · 3 min", "2-5-2-5 · 2 min"]);
   assert.deepEqual(L.parseTiles({ [L.TILES_KEY]: "{pas du json" }), def);
   // Préréglage abîmé retiré ; défaut disparu → premier ; tuile vide → origine ; habitude gardée.
   const raw = {
+    v: 2,
     meditation: { presets: [{ id: "x", name: "", minutes: 5 }, { id: "y", name: "Courte", minutes: 3 }, { id: "z", name: "Trop", minutes: 999 }], defaultId: "x", habitId: "h1" },
     stretching: { presets: [], defaultId: "a" },
     fractionne: { presets: [{ id: "f", name: "Tabata", plan: { warmupSec: 0, groups: [{ repeat: 8, steps: [{ name: "Effort", sec: 20 }, { name: "Récup", sec: 10 }] }], cooldownSec: 0, sound: "bip" } }], defaultId: "f", habitId: 3 },
@@ -2363,7 +2364,7 @@ t("S3 : tuiles « Lancer » (préréglages, défaut, réglages abîmés, habitud
   // Retirer : jamais le dernier ; le défaut passe au premier restant.
   assert.deepEqual(L.removePreset(t.meditation, "y"), t.meditation);
   const m = L.removePreset(def.meditation, "med-10");
-  assert.deepEqual([m.presets.length, m.defaultId], [3, "med-5"]);
+  assert.deepEqual([m.presets.length, m.defaultId], [5, "med-5"]);
   assert.equal(L.removePreset(def.meditation, "med-20").defaultId, "med-10");
   // Habitude proposée : même nom, accents et majuscules ignorés ; jamais une archivée.
   const habits = [{ id: "a", name: "MEDITATION ", perWeek: 7, archived: true }, { id: "b", name: " méditation", perWeek: 7 }, { id: "c", name: "Fractionné-court", perWeek: 2 }];
@@ -2371,6 +2372,97 @@ t("S3 : tuiles « Lancer » (préréglages, défaut, réglages abîmés, habitud
   assert.equal(L.suggestedHabit(habits, "fractionne"), undefined);
   assert.equal(L.linkedHabit(habits, { ...def.meditation, habitId: "a" }), undefined); // archivée
   assert.equal(L.linkedHabit(habits, { ...def.meditation, habitId: "b" })?.name, " méditation");
+});
+
+t("Lot 21 : préréglages de respiration (mode Respiration, ajoutés aux anciens réglages une seule fois)", () => {
+  const def = L.defaultTiles();
+  const breath = def.meditation.presets.filter((p) => p.breath).map((p) => [p.name, L.presetScreen(p)]);
+  assert.deepEqual(breath, [["Respiration 4-7-8", "/respiration"], ["Carré 4-4-4-4", "/respiration"], ["2-5-2-5", "/respiration"]]);
+  assert.equal(L.presetScreen(def.meditation.presets[0]), "/meditation");
+  assert.equal(L.presetScreen(def.fractionne.presets[0]), "/intervalles");
+  const carre = def.meditation.presets.find((p) => p.id === "breath-carre")!;
+  assert.equal(L.planSummary(carre.plan!), "10 × (Inspire 4 s · Bloque 4 s · Expire 4 s · Bloque 4 s)");
+  assert.equal(L.planSummary(def.meditation.presets.find((p) => p.id === "breath-2525")!.plan!), "10 × (Inspire 2 s · Bloque 5 s · Expire 2 s · Bloque 5 s)");
+  // Réglages enregistrés avant le lot 21 (sans version) : 4-7-8 en mode Respiration, carré et 2-5-2-5 ajoutés,
+  // sans « Rétablir les préréglages d'origine » ; le reste (défaut, habitude, autres préréglages) ne change pas.
+  const old = JSON.parse(JSON.stringify(def));
+  old.meditation.presets = old.meditation.presets.filter((p: { id: string }) => !["breath-carre", "breath-2525"].includes(p.id)).map(({ breath: _b, ...p }: { breath?: true }) => p);
+  old.meditation.defaultId = "med-20";
+  old.meditation.habitId = "h1";
+  const up = L.parseTiles({ [L.TILES_KEY]: JSON.stringify(old) });
+  assert.deepEqual(up.meditation.presets.map((p) => `${p.name}${p.breath ? " (R)" : ""}`), ["10 min", "5 min", "20 min", "Respiration 4-7-8 (R)", "Carré 4-4-4-4 (R)", "2-5-2-5 (R)"]);
+  assert.deepEqual([up.meditation.defaultId, up.meditation.habitId], ["med-20", "h1"]);
+  // Une fois réenregistré, un préréglage supprimé ne revient pas.
+  const saved = L.parseTiles(L.serializeTiles({ ...up, meditation: L.removePreset(up.meditation, "breath-2525") }));
+  assert.deepEqual(saved.meditation.presets.map((p) => p.id), ["med-10", "med-5", "med-20", "breath-478", "breath-carre"]);
+  // Nom déjà pris (majuscules, accents, espaces ignorés) ou tuile pleine : rien n'est ajouté.
+  const taken = { meditation: { presets: [{ id: "a", name: " carré 4-4-4-4", minutes: 5 }], defaultId: "a", habitId: null } };
+  assert.deepEqual(L.parseTiles({ [L.TILES_KEY]: JSON.stringify(taken) }).meditation.presets.map((p) => p.id), ["a", "breath-2525"]);
+  const full = { meditation: { presets: Array.from({ length: L.PRESETS_MAX }, (_, i) => ({ id: `m${i}`, name: `M ${i}`, minutes: i + 1 })), defaultId: "m0", habitId: null } };
+  assert.equal(L.parseTiles({ [L.TILES_KEY]: JSON.stringify(full) }).meditation.presets.length, L.PRESETS_MAX);
+  // Modifier un préréglage de respiration le garde en mode Respiration.
+  const d = L.presetDraft("meditation", carre);
+  d.name = "Carré lent";
+  const r = L.savePresetDraft(def.meditation, "meditation", d, "breath-carre", () => "x");
+  assert.ok(r.ok && r.value.presets.find((p) => p.id === "breath-carre")?.breath);
+});
+
+t("Lot 21 : créer un préréglage de respiration (cycles, Inspire, Bloque, Expire, Bloque)", () => {
+  const def = L.defaultTiles();
+  // Lecture d'un préréglage existant : 4-7-8 → rétention poumons pleins 7 s, aucune poumons vides.
+  const p478 = def.meditation.presets.find((p) => p.id === "breath-478")!;
+  assert.equal(L.presetDraft("meditation", p478).mode, "breath");
+  assert.deepEqual(L.presetDraft("meditation", p478).breath, { cycles: "19", inhale: "4", holdIn: "7", exhale: "8", holdOut: "0" });
+  assert.deepEqual(L.planToBreath(def.meditation.presets.find((p) => p.id === "breath-2525")!.plan!), { cycles: "10", inhale: "2", holdIn: "5", exhale: "2", holdOut: "5" });
+  // Nouveau préréglage en mode Respiration : séquence Inspire / Bloque / Expire, rétention à 0 (ou vide) sautée.
+  const d = { ...L.presetDraft("meditation"), name: "Cohérence-Été 5-5", mode: "breath" as const, breath: { cycles: "30", inhale: "5", holdIn: "0", exhale: "5", holdOut: "" } };
+  const r = L.savePresetDraft(def.meditation, "meditation", d, null, () => "custom-b");
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  const made = r.value.presets.at(-1)!;
+  assert.deepEqual([made.id, made.name, made.breath, L.presetScreen(made), L.presetHint(made)], ["custom-b", "Cohérence-Été 5-5", true, "/respiration", "5 min"]);
+  assert.equal(L.planSummary(made.plan!), "30 × (Inspire 5 s · Expire 5 s)");
+  assert.deepEqual(L.parseTiles(L.serializeTiles({ ...def, meditation: r.value })).meditation.presets.at(-1), made);
+  // Repasser en séquence : plus en mode Respiration.
+  const seq = L.savePresetDraft(r.value, "meditation", { ...L.presetDraft("meditation", made), mode: "sequence" }, "custom-b", () => "x");
+  assert.ok(seq.ok && !seq.value.presets.at(-1)!.breath);
+  // Erreurs : cycles, inspiration ou expiration absentes, durées hors bornes ou non entières.
+  const err = (b: Partial<L.BreathDraft>) => {
+    const x = L.checkBreathDraft({ ...L.NEW_BREATH, ...b });
+    return x.ok ? "" : x.error;
+  };
+  assert.equal(err({ cycles: "0" }), "Nombre de cycles entre 1 et 99.");
+  assert.equal(err({ cycles: "abc" }), "Nombre de cycles entre 1 et 99.");
+  assert.equal(err({ inhale: "0" }), "Inspire : entre 1 et 60 secondes.");
+  assert.equal(err({ exhale: "" }), "Expire : entre 1 et 60 secondes.");
+  assert.equal(err({ holdIn: "61" }), "Bloque : entre 0 et 60 secondes.");
+  assert.equal(err({ holdOut: "2,5" }), "Bloque : entre 0 et 60 secondes.");
+  assert.equal(err({}), "");
+  // Respiration réservée à la tuile Méditation : ailleurs, le brouillon reste une séquence.
+  assert.ok(!L.presetDraft("stretching", made).breath || L.presetDraft("stretching", made).mode === "sequence");
+});
+
+t("Lot 21 : mode Respiration (cercle, phase, points des secondes, cycles)", () => {
+  const plan = L.defaultTiles().meditation.presets.find((p) => p.id === "breath-carre")!.plan!;
+  const at = (s: number) => L.breathAt(plan, s)!;
+  // Inspire : le cercle grossit du plus petit au plein ; Bloque : reste plein ; Expire : rétrécit ; Bloque : reste petit.
+  assert.deepEqual([at(0).name, at(0).scale, at(0).second, at(0).seconds, at(0).cycle, at(0).cycles], ["Inspire", L.BREATH_MIN, 1, 4, 1, 10]);
+  assert.ok(at(1).scale < at(2).scale && at(2).scale < at(3).scale);
+  assert.deepEqual([at(4).name, at(4).kind, at(4).scale, at(7.9).second], ["Bloque", "hold", L.BREATH_MAX, 4]);
+  assert.ok(at(9).scale < L.BREATH_MAX && at(11).scale < at(9).scale);
+  assert.deepEqual([at(12).name, at(12).scale, at(15).scale], ["Bloque", L.BREATH_MIN, L.BREATH_MIN]);
+  assert.deepEqual([at(16).name, at(16).cycle], ["Inspire", 2]);
+  assert.equal(at(159.9).cycle, 10);
+  assert.equal(L.breathAt(plan, 160), null);
+  // 4-7-8 : « Retiens » est une rétention, cercle plein.
+  const p478 = L.defaultTiles().meditation.presets.find((p) => p.id === "breath-478")!.plan!;
+  assert.deepEqual([L.breathAt(p478, 5)!.name, L.breathAt(p478, 5)!.scale], ["Retiens", L.BREATH_MAX]);
+  // Noms reconnus sans tenir compte des accents ni des majuscules ; le reste est une rétention.
+  assert.deepEqual(["INSPIRER", " expiration", "Expire-lent", "Pause"].map(L.breathKind), ["in", "out", "out", "hold"]);
+  // Rétention en tout début de séquence : cercle petit.
+  const holdFirst = { warmupSec: 0, groups: [{ repeat: 1, steps: [{ name: "Bloque", sec: 2 }, { name: "Inspire", sec: 2 }] }], cooldownSec: 0, sound: "gong" as const };
+  assert.deepEqual([L.breathAt(holdFirst, 1)!.scale, L.breathAt(holdFirst, 1)!.cycles], [L.BREATH_MIN, 1]);
+  assert.deepEqual([L.breathTotalLabel(160), L.breathTotalLabel(140), L.breathTotalLabel(10)], ["≈ 3 min", "≈ 2 min", "≈ 1 min"]);
 });
 
 t("S3 : pratiques chronométrées hors séance dans l'Analyse", () => {
@@ -2410,7 +2502,7 @@ t("S3b : tuiles, créer et modifier un préréglage (minuteur, séquence, erreur
   if (!r.ok) return;
   assert.deepEqual(r.value.presets.at(-1), { id: "custom-1", name: "15 min du soir", minutes: 15 });
   assert.equal(r.value.defaultId, "med-10"); // le défaut ne change pas
-  assert.equal(t.meditation.presets.length, 4); // l'original n'est pas modifié sur place
+  assert.equal(t.meditation.presets.length, 6); // l'original n'est pas modifié sur place
   // Erreurs : nom vide, nom en double (accents et majuscules ignorés), minutes hors bornes, séquence invalide.
   const err = (dd: typeof d, i: string | null = null) => { const x = L.savePresetDraft(r.value, "meditation", dd, i, id); return x.ok ? "" : x.error; };
   assert.equal(err({ ...d, name: " " }), "Donne un nom au préréglage.");

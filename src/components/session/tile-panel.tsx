@@ -58,6 +58,7 @@ export function TilePanel({
   if (editing) {
     const d = editing.draft;
     const set = (patch: Partial<PresetDraft>) => setEditing({ ...editing, draft: { ...d, ...patch } });
+    const setBreath = (patch: Partial<PresetDraft['breath']>) => set({ breath: { ...d.breath, ...patch } });
     const save = () => {
       const r = savePresetDraft(settings, tile, d, editing.id, () => `custom-${Date.now().toString(36)}`);
       if (!r.ok) return setError(r.error);
@@ -75,11 +76,33 @@ export function TilePanel({
         <Field label="NOM" accessibilityLabel="Nom du préréglage" value={d.name} onChangeText={(name) => set({ name })} placeholder="Ex. 15 min du soir" maxLength={PRESET_NAME_MAX} />
         {tileAllowsMinutes(tile) ? (
           <Row>
-            <Chip label="Minuteur simple" selected={d.mode === 'minutes'} onPress={() => set({ mode: 'minutes' })} style={styles.flex} />
+            <Chip label="Minuteur" selected={d.mode === 'minutes'} onPress={() => set({ mode: 'minutes' })} style={styles.flex} />
             <Chip label="Séquence" selected={d.mode === 'sequence'} onPress={() => set({ mode: 'sequence' })} style={styles.flex} />
+            <Chip label="Respiration" selected={d.mode === 'breath'} onPress={() => set({ mode: 'breath' })} style={styles.flex} />
           </Row>
         ) : null}
-        {d.mode === 'minutes' && tileAllowsMinutes(tile) ? (
+        {d.mode === 'breath' && tileAllowsMinutes(tile) ? (
+          <>
+            <Field label="CYCLES" accessibilityLabel="Nombre de cycles" value={d.breath.cycles} onChangeText={(cycles) => setBreath({ cycles })} keyboardType="number-pad" maxLength={2} placeholder="10" />
+            <Row>
+              <View style={styles.flex}>
+                <Field label="INSPIRE (S)" accessibilityLabel="Secondes pour inspirer" value={d.breath.inhale} onChangeText={(inhale) => setBreath({ inhale })} keyboardType="number-pad" maxLength={2} placeholder="4" />
+              </View>
+              <View style={styles.flex}>
+                <Field label="BLOQUE, PLEIN (S)" accessibilityLabel="Secondes à bloquer poumons pleins" value={d.breath.holdIn} onChangeText={(holdIn) => setBreath({ holdIn })} keyboardType="number-pad" maxLength={2} placeholder="0" />
+              </View>
+            </Row>
+            <Row>
+              <View style={styles.flex}>
+                <Field label="EXPIRE (S)" accessibilityLabel="Secondes pour expirer" value={d.breath.exhale} onChangeText={(exhale) => setBreath({ exhale })} keyboardType="number-pad" maxLength={2} placeholder="4" />
+              </View>
+              <View style={styles.flex}>
+                <Field label="BLOQUE, VIDE (S)" accessibilityLabel="Secondes à bloquer poumons vides" value={d.breath.holdOut} onChangeText={(holdOut) => setBreath({ holdOut })} keyboardType="number-pad" maxLength={2} placeholder="0" />
+              </View>
+            </Row>
+            <Muted>Bloque à 0 : pas de pause. Un cercle guide la respiration, sans son ni vibration.</Muted>
+          </>
+        ) : d.mode === 'minutes' && tileAllowsMinutes(tile) ? (
           <Field
             label="DURÉE (MINUTES)"
             accessibilityLabel="Durée en minutes du préréglage"
@@ -92,7 +115,7 @@ export function TilePanel({
         ) : (
           <IntervalEditor of="du préréglage" value={d.intervals} onChange={(intervals) => set({ intervals })} onPreset={(name, intervals) => set({ intervals, name: d.name.trim() ? d.name : name })} />
         )}
-        <Muted>Durées : 1:30, 90 ou 1 min 30.</Muted>
+        {d.mode === 'sequence' || !tileAllowsMinutes(tile) ? <Muted>Durées : 1:30, 90 ou 1 min 30.</Muted> : null}
         {error ? <Text style={[styles.error, { color: c.warn }]} accessibilityRole="alert">{error}</Text> : null}
         <Row>
           <Button label="Annuler" variant="ghost" onPress={cancel} style={styles.flex} />

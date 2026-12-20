@@ -21,6 +21,7 @@ import {
   parseTiles,
   planLabel,
   presetHint,
+  presetScreen,
   serializeTiles,
   sessionHistory,
   exercisesLabel,
@@ -42,9 +43,8 @@ const LETTERS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const STATE_SPOKEN = { faite: 'séance faite', prevue: 'séance prévue', manquee: 'séance manquée', repos: 'repos' } as const;
 const longDay = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 
-/** Lancer un préréglage de tuile : minuteur simple (écran Méditation) ou séquence (écran Intervalles). */
-const launch = (tile: TileId, p: TilePreset) =>
-  router.push({ pathname: p.minutes ? '/meditation' : '/intervalles', params: { tile, p: p.id } });
+/** Lancer un préréglage de tuile : minuteur simple (Méditation), respiration (lot 21) ou séquence (Intervalles). */
+const launch = (tile: TileId, p: TilePreset) => router.push({ pathname: presetScreen(p), params: { tile, p: p.id } });
 
 /**
  * Onglet Séances (chantier Séances, S1) : compteur de la semaine, pastilles des 7 jours (toucher = la carte
