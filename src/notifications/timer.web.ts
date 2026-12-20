@@ -26,6 +26,10 @@ export function scheduleIntervalChanges(_changes: IntervalChange[], _sound: 'bip
   return Promise.resolve();
 }
 
+export async function signalIntervalNow(_title: string, _body: string, _sound: 'bip' | 'gong'): Promise<void> {
+  return Promise.resolve();
+}
+
 export function cancelIntervalChanges(): Promise<void> {
   return Promise.resolve();
 }

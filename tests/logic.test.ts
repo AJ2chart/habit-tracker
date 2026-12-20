@@ -2755,6 +2755,46 @@ t("lot 17 : signaux des chronos, une catégorie Android par cas", () => {
   assert.ok(readFileSync("src/app/meditation.tsx", "utf8").includes("'meditation');"));
   assert.ok(readFileSync("src/app/seance.tsx", "utf8").includes("'repos');"));
 });
+t("lot 22 : signaux des séquences à l'heure exacte (3-5-3-5 ×25), écran ouvert ou notifications, jamais en double", () => {
+  // Bug vu sur le téléphone le 20 déc. 2026 : gong en plein « Hold » au lieu du changement d'étape.
+  const plan = {
+    warmupSec: 0,
+    cooldownSec: 0,
+    sound: "gong" as const,
+    groups: [{ repeat: 25, steps: [{ name: "Inspire", sec: 3 }, { name: "Hold", sec: 5 }, { name: "Expire", sec: 3 }, { name: "Hold vide", sec: 5 }] }],
+  };
+  const flat = L.flattenPlan(plan);
+  const start = 1_000_000;
+  const total = flat.reduce((n, i) => n + i.sec, 0);
+  assert.equal(total, 400);
+  const changes = L.intervalChanges(flat, start + total * 1000, "Méditation · 3-5-3-5");
+  assert.equal(changes.length, flat.length + 1);
+  // Chaque signal tombe pile au moment où l'écran passe à l'étape (même calcul que le chrono).
+  for (const [i, c] of changes.entries()) {
+    const elapsed = (c.at - start) / 1000;
+    if (i < flat.length) {
+      assert.equal(elapsed, flat[i].startSec);
+      assert.equal(L.intervalAt(flat, elapsed)?.index, i, `signal ${i} au début de « ${flat[i].name} »`);
+      if (i > 0) assert.equal(L.intervalAt(flat, elapsed - 0.001)?.index, i - 1);
+    } else assert.equal(L.intervalAt(flat, elapsed), null);
+  }
+  assert.deepEqual(changes.slice(0, 2).map((c) => c.at - start), [0, 3000]);
+  assert.equal(changes[1].title, "Hold · 1/25");
+  assert.equal(changes[1].body, "5 s · ensuite Expire");
+  assert.deepEqual(changes.at(-1), { at: start + 400_000, title: "Terminé", body: "Méditation · 3-5-3-5" });
+  // Départ : le premier intervalle sonne aussi ; reprise ou retour dans l'appli : rien de passé n'est rejoué.
+  assert.equal(L.upcomingChanges(changes, start + 5, true)[0].at, start);
+  assert.equal(L.upcomingChanges(changes, start + 5)[0].at, start + 3000);
+  assert.equal(L.upcomingChanges(changes, start + 3000).length, changes.length - 2);
+  assert.equal(L.upcomingChanges(changes, start + 400_000).length, 0);
+  // Écran : appli ouverte → signal immédiat déclenché à l'heure exacte ; arrière-plan → notifications programmées,
+  // annulées au retour (jamais deux signaux). Le mode Respiration reste sans signal.
+  const screen = readFileSync("src/app/intervalles.tsx", "utf8");
+  for (const k of ["signalIntervalNow", "scheduleIntervalChanges", "cancelIntervalChanges", "AppState.addEventListener", "intervalChanges("]) assert.ok(screen.includes(k), k);
+  assert.ok(readFileSync("src/notifications/timer.ts", "utf8").includes("trigger: { channelId: SIGNAL_CHANNELS[kind].id }"));
+  assert.ok(readFileSync("src/notifications/timer.web.ts", "utf8").includes("export async function signalIntervalNow"));
+  assert.ok(!/signalIntervalNow|scheduleIntervalChanges|Vibration/.test(readFileSync("src/app/respiration.tsx", "utf8")));
+});
 t("lot 19c : widget « Ajout rapide » en 2×1, deux moitiés égales (icône et mot), sans bouton étiré", () => {
   const res = "modules/aube-widgets/android/src/main/res";
   const info = readFileSync(`${res}/xml/aube_widget_quick_info.xml`, "utf8");
@@ -2869,4 +2909,4 @@ t("lot 19d : copie du widget Journée — temps des blocs, bornes, icônes, habi
   d.rules = [];
   assert.deepEqual([L.widgetSnapshot(d, new Date(2026, 11, 20)).days[0].morningEnd, L.widgetSnapshot(d, new Date(2026, 11, 20)).days[0].eveningStart], ["08:00", "18:00"]);
 });
-console.log(`${passed} groupes au total (avec lot 19d)`);
+console.log(`${passed} groupes au total (avec lot 22)`);
