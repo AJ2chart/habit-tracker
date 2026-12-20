@@ -26,6 +26,7 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
 
 ## Processus de travail (validé par l'utilisateur le 11 déc. 2026)
 - **Rôles** : le Claude du chat cadre les lots avec l'utilisateur (objectif, critère de fin), sans écrire de code. Toi, Claude Code, tu développes un lot à la fois, une fois le lot validé.
+- **Plan** : une fois un lot décidé, le Claude du chat l'écrit lui-même dans `docs/plan.md` (et la ligne de `docs/decisions.md`), prêt à être lancé : « Lot N de docs/plan.md » suffit à Claude Code pour le développer (précisé par l'utilisateur le 20 déc. 2026).
 - **Une branche par lot**, supprimée après fusion. Pas de branche de sauvegarde, ni de branche créée à partir d'une autre branche.
 - **Rien sur `main` sans le « oui » de l'utilisateur.** Une fusion vaut validation.
 - **À la fin d'un lot** : cocher le lot dans `docs/plan.md` avec sa date, et ajouter une ligne dans `docs/decisions.md` pour chaque choix tranché par l'utilisateur.
