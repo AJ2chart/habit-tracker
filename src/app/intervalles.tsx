@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 
 import { BigButton, FocusScreen, useNow } from '@/components/session/focus';
 import { Display, Spacing } from '@/constants/theme';
@@ -15,7 +15,9 @@ import {
   flattenPlan,
   formatClock,
   formatSeconds,
+  intervalChanges,
   intervalSignal,
+  upcomingChanges,
   SIGNAL_CHANNELS,
   intervalAt,
   isFinished,
@@ -30,38 +32,21 @@ import {
   setRemaining,
   startCountdown,
   type Countdown,
-  type FlatInterval,
   TILE_IDS,
   TILE_NAMES,
   type IntervalPlan,
   type TileSettings,
 } from '@/logic';
-import { cancelIntervalChanges, hasTimerPermission, requestTimerPermission, scheduleIntervalChanges } from '@/notifications/timer';
+import { cancelIntervalChanges, hasTimerPermission, requestTimerPermission, scheduleIntervalChanges, signalIntervalNow } from '@/notifications/timer';
 
 const LEAD_SEC = 3;
 
-/** Notifications des changements à venir (et de la fin), d'après l'heure de fin du chrono. */
-function scheduleChanges(flat: FlatInterval[], cd: Countdown, plan: IntervalPlan, title: string, fromStart: boolean) {
-  const total = flat.reduce((n, i) => n + i.sec, 0);
-  const now = Date.now();
-  const changes = flat.map((it, i) => {
-    const next = flat[i + 1];
-    const at = cd.endAt - (total - it.startSec) * 1000;
-    return {
-      // Le tout premier intervalle sonne aussi (début de séance, gong de méditation).
-      at: new Date(i === 0 && fromStart ? Math.max(at, now + 500) : at),
-      title: `${it.name}${it.round ? ` · ${it.round}` : ''}`,
-      body: next ? `${formatSeconds(it.sec)} · ensuite ${next.name}` : formatSeconds(it.sec),
-    };
-  });
-  changes.push({ at: new Date(cd.endAt), title: 'Terminé', body: title });
-  void scheduleIntervalChanges(changes, plan.sound);
-}
-
 /**
  * Exécution d'une séquence d'intervalles : décompte de 3 s, grand chrono de l'intervalle en cours, nom du
- * suivant, barre de progression globale ; pause, passer, arrêter. Écran gardé allumé ; chaque changement
- * est une notification programmée d'avance (bip ou gong, vibration, relayée par la montre écran verrouillé).
+ * suivant, barre de progression globale ; pause, passer, arrêter. Écran gardé allumé. Signaux (lot 22) :
+ * appli ouverte, l'écran déclenche lui-même chaque changement à l'heure exacte (bip ou gong, vibration) ;
+ * appli en arrière-plan ou écran verrouillé, notifications programmées d'avance (relayées par la montre),
+ * annulées au retour dans l'appli : jamais deux signaux pour un même changement.
  * Ouvert depuis l'écran Séance (`slot` + `ex`) ou une étape de la routine du matin (`habit`).
  */
 export default function IntervalsScreen() {
@@ -116,6 +101,8 @@ export default function IntervalsScreen() {
 
   // Valeurs à jour pour le démarrage différé (les données rechargées ne relancent pas la séquence).
   const latest = useRef({ flat, plan, total, title });
+  /** Vrai juste après le départ : le premier intervalle sonne aussi (début de séance, gong de méditation). */
+  const justStarted = useRef(false);
   useEffect(() => {
     latest.current = { flat, plan, total, title };
   });
@@ -133,8 +120,8 @@ export default function IntervalsScreen() {
         if (!l.plan) return;
         const start = startCountdown(Date.now(), l.total);
         setStartedMs(Date.now());
+        justStarted.current = true;
         setCd(start);
-        scheduleChanges(l.flat, start, l.plan, l.title, true);
       }, wait),
     );
     return () => timers.forEach(clearTimeout);
@@ -142,19 +129,60 @@ export default function IntervalsScreen() {
   useEffect(() => () => void cancelIntervalChanges(), []);
   const leadLeft = cd ? 0 : Math.ceil(Math.max(0, leadEnd - now) / 1000);
 
-  // Changement d'intervalle, appli ouverte et notifications refusées : l'écran vibre lui-même.
   const pos = cd ? intervalAt(flat, elapsedMs(cd, now) / 1000) : null;
-  const lastIndex = useRef(-1);
-  const sound = plan?.sound ?? 'bip';
+
+  // Signaux (lot 22). Relancés à chaque départ, reprise ou « Passer » (heure de fin changée) ; coupés en pause et à l'arrêt.
+  const live = cd && !isPaused(cd) && stoppedMs == null ? cd : null;
   useEffect(() => {
-    const i = pos?.index ?? -1;
-    if (cd && i !== lastIndex.current) {
-      lastIndex.current = i;
+    const l = latest.current;
+    if (!live || !l.plan) return;
+    const sound = l.plan.sound;
+    const changes = intervalChanges(l.flat, live.endAt, l.title);
+    const withDueNow = justStarted.current;
+    justStarted.current = false;
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    let allowed = false;
+    const clearTimers = () => {
+      timers.forEach(clearTimeout);
+      timers = [];
+    };
+    const fire = (title: string, body: string) => {
+      if (allowed) void signalIntervalNow(title, body, sound);
+      else Vibration.vibrate(SIGNAL_CHANNELS[intervalSignal(sound)].vibration);
+    };
+    // Appli ouverte : l'écran sonne lui-même, à l'heure exacte.
+    // `turn` : un passage plus récent (arrière-plan, sortie de l'écran) annule celui-ci.
+    let turn = 0;
+    const foreground = (due: boolean) => {
+      clearTimers();
+      const mine = ++turn;
+      void cancelIntervalChanges();
+      // Autorisation lue d'abord : sinon le signal du départ partirait en simple vibration.
       void hasTimerPermission().then((ok) => {
-        if (!ok) Vibration.vibrate(SIGNAL_CHANNELS[intervalSignal(sound)].vibration);
+        if (mine !== turn) return;
+        allowed = ok;
+        for (const c of upcomingChanges(changes, Date.now(), due)) timers.push(setTimeout(() => fire(c.title, c.body), Math.max(0, c.at - Date.now())));
       });
-    }
-  }, [pos?.index, cd, sound]);
+    };
+    // Arrière-plan ou écran verrouillé : notifications programmées pour les changements restants.
+    const background = () => {
+      clearTimers();
+      turn += 1;
+      void scheduleIntervalChanges(
+        upcomingChanges(changes, Date.now()).map((c) => ({ ...c, at: new Date(c.at) })),
+        sound,
+      );
+    };
+    if (AppState.currentState === 'active') foreground(withDueNow);
+    else background();
+    const sub = AppState.addEventListener('change', (st) => (st === 'active' ? foreground(false) : background()));
+    return () => {
+      sub.remove();
+      turn += 1;
+      clearTimers();
+      void cancelIntervalChanges();
+    };
+  }, [live]);
 
   const header = (
     <Text style={[styles.top, { color: c.textSecondary }]} numberOfLines={1}>
@@ -244,24 +272,16 @@ export default function IntervalsScreen() {
   const toggle = () => {
     const t = Date.now();
     if (paused) {
-      const r = resumeCountdown(cd, t);
-      setCd(r);
-      scheduleChanges(flat, r, plan, title, false);
-    } else {
-      setCd(pauseCountdown(cd, t));
-      void cancelIntervalChanges();
-    }
+      setCd(resumeCountdown(cd, t));
+    } else setCd(pauseCountdown(cd, t));
   };
   const skip = () => {
     if (!pos) return;
     const t = Date.now();
-    const n = setRemaining(cd, t, next ? (total - next.startSec) * 1000 : 0);
-    setCd(n);
-    if (!isPaused(n)) scheduleChanges(flat, n, plan, title, false);
+    setCd(setRemaining(cd, t, next ? (total - next.startSec) * 1000 : 0));
   };
   const stop = () => {
     setStoppedMs(elapsedMs(cd, Date.now()));
-    void cancelIntervalChanges();
   };
 
   return (

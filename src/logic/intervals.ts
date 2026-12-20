@@ -45,6 +45,41 @@ export function intervalAt(flat: FlatInterval[], elapsedSec: number): { index: n
   return null;
 }
 
+/** Un signal de séquence : heure exacte (ms), texte de la notification. */
+export interface IntervalChangeAt {
+  at: number;
+  title: string;
+  body: string;
+}
+
+/**
+ * Lot 22 — Heures exactes des signaux d'une séquence qui finit à `endAt` (ms) : un par début d'intervalle,
+ * puis « Terminé » à la fin. Chaque heure tombe pile sur le changement affiché par l'écran
+ * (même calcul que le chrono : fin − temps restant).
+ */
+export function intervalChanges(flat: FlatInterval[], endAt: number, title: string): IntervalChangeAt[] {
+  const total = flat.reduce((n, i) => n + i.sec, 0);
+  const changes = flat.map((it, i) => {
+    const next = flat[i + 1];
+    return {
+      at: endAt - (total - it.startSec) * 1000,
+      title: `${it.name}${it.round ? ` · ${it.round}` : ""}`,
+      body: next ? `${formatSeconds(it.sec)} · ensuite ${next.name}` : formatSeconds(it.sec),
+    };
+  });
+  changes.push({ at: endAt, title: "Terminé", body: title });
+  return changes;
+}
+
+/**
+ * Signaux encore à venir après `now`. `withDueNow` (départ de la séquence) garde aussi ceux tombés
+ * depuis `graceMs` au plus : le premier intervalle sonne au départ. Ailleurs (reprise, retour dans
+ * l'appli), un signal passé n'est jamais rejoué : il a déjà sonné, par l'écran ou par une notification.
+ */
+export function upcomingChanges(changes: IntervalChangeAt[], now: number, withDueNow = false, graceMs = 1000): IntervalChangeAt[] {
+  return changes.filter((c) => c.at > now || (withDueNow && c.at > now - graceMs));
+}
+
 /** « 10 × (Effort 30 s · Récup 30 s) », échauffement et retour au calme en plus. */
 export function planSummary(p: IntervalPlan): string {
   const parts: string[] = [];
