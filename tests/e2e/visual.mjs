@@ -3244,6 +3244,139 @@ async function reglagesPass(browser) {
  * récentes, tuiles sur deux colonnes, cases cochées absentes de l'aperçu, heure (aujourd'hui) ou date (année si autre),
  * recherche sans accents ni majuscules, avec tiret ; base vide : texte d'aide.
  */
+/**
+ * Lot 23b : la note. « + » → note vide, curseur dans le titre ; cases ajoutées par le bouton puis par Entrée ; cochée,
+ * une case part en fin de liste, barrée ; case vide effacée ; icône choisie ; épinglée ; gardée au retour (au fil de
+ * la frappe) ; rouverte intacte ; supprimée avec confirmation ; une note laissée vide n'est pas gardée ; clavier simulé.
+ */
+async function noteEditorChecks(page, where) {
+  const tiles = () => page.getByLabel(/^Note : /).filter({ visible: true }).count();
+  const cases = () => page.getByLabel(/^Case : /).filter({ visible: true });
+  const caseTexts = async () => Promise.all((await cases().all()).map((l) => l.inputValue()));
+  const backToList = async () => {
+    await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).last().click();
+    await page.getByLabel('Chercher dans le bloc-notes').filter({ visible: true }).waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(600);
+  };
+
+  where.current = 'Note · nouvelle';
+  await btn(page, 'Nouvelle note').click();
+  const title = page.getByLabel('Titre de la note').filter({ visible: true });
+  await title.waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'écran absent', '« + » n’ouvre pas une note'));
+  if (!(await title.evaluate((el) => el === document.activeElement))) report(where.current, 'curseur', 'le curseur n’est pas dans le titre d’une nouvelle note');
+  if (!(await page.getByText('Nouvelle note', { exact: true }).filter({ visible: true }).count())) report(where.current, 'texte absent', '« Nouvelle note » absent sous le titre');
+  await check(page, where.current);
+  await title.fill('Liste de courses');
+  await btn(page, 'Case à cocher').click();
+  await page.waitForTimeout(200);
+  await page.keyboard.type('Lait');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Pain');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Œufs');
+  await page.waitForTimeout(200);
+  if (JSON.stringify(await caseTexts()) !== JSON.stringify(['Lait', 'Pain', 'Œufs'])) report(where.current, 'cases', `cases créées par le bouton puis Entrée : ${JSON.stringify(await caseTexts())}`);
+  // Entrée puis effacer dans la case vide : elle disparaît.
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(150);
+  if ((await cases().count()) !== 4) report(where.current, 'cases', 'Entrée n’ajoute pas de case');
+  await page.keyboard.press('Backspace');
+  await page.waitForTimeout(200);
+  if ((await cases().count()) !== 3) report(where.current, 'cases', 'effacer dans une case vide ne la retire pas');
+  // Cocher « Lait » : en fin de liste, barrée.
+  where.current = 'Note · cocher';
+  await page.getByRole('checkbox', { name: 'Lait' }).filter({ visible: true }).click();
+  await page.waitForTimeout(200);
+  if (JSON.stringify(await caseTexts()) !== JSON.stringify(['Pain', 'Œufs', 'Lait'])) report(where.current, 'ordre', `la case cochée ne part pas en fin de liste : ${JSON.stringify(await caseTexts())}`);
+  if ((await page.getByRole('checkbox', { name: 'Lait' }).getAttribute('aria-checked')) !== 'true') report(where.current, 'case', '« Lait » n’est pas cochée');
+  const deco = await page.getByLabel('Case : Lait').evaluate((el) => getComputedStyle(el).textDecorationLine);
+  if (!deco.includes('line-through')) report(where.current, 'barré', 'une case cochée n’est pas barrée');
+  await check(page, where.current);
+
+  // Icône : 17 + « Aucune », choisie en touchant l'icône à côté du titre.
+  where.current = 'Note · icône';
+  await btn(page, 'Choisir une icône').click();
+  await page.getByText('Icône de la note', { exact: true }).filter({ visible: true }).waitFor({ timeout: 10_000 });
+  const cells = await page.getByRole('button', { name: /^Icône |^Aucune icône$/ }).filter({ visible: true }).count();
+  if (cells !== 18) report(where.current, 'icônes', `${cells} choix d’icône au lieu de 18 (17 + Aucune)`);
+  await page.waitForTimeout(600); // police des icônes chargée
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/note-icones.png` });
+  await btn(page, 'Icône Chariot').click();
+  await btn(page, 'Icône : Chariot. Changer').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'icône', 'l’icône choisie n’est pas à côté du titre'));
+
+  // Épingler (⋮), une fois la note enregistrée au fil de la frappe.
+  where.current = 'Note · épingler';
+  await btn(page, 'Options de la note').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'menu absent', '⋮ absent : la note ne s’enregistre pas au fil de la frappe'));
+  await btn(page, 'Options de la note').click();
+  await btn(page, 'Épingler').click();
+  await page.getByText(/· épinglée$/).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'épingle', '« épinglée » absent sous le titre'));
+  if (!(await page.getByText(/^Créée le \d+ \S+$|^Créée le \d+ \S+ · épinglée$/).filter({ visible: true }).count())) report(where.current, 'dates', '« Créée le … » absent sous le titre');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/note-liste.png` });
+
+  // Retour : la note est dans les épinglées, avec son heure ; rouverte intacte.
+  where.current = 'Note · retour au bloc-notes';
+  await backToList();
+  if ((await tiles()) !== 8) report(where.current, 'tuile', `${await tiles()} tuiles au lieu de 8 après la création`);
+  const mine = page.getByLabel(/^Note : Liste de courses, \d\d:\d\d$/).filter({ visible: true });
+  if (!(await mine.count())) report(where.current, 'tuile absente', 'tuile « Liste de courses » (avec son heure) absente');
+  else {
+    const yMine = (await mine.boundingBox()).y;
+    const yRecent = (await page.getByText('RÉCENTES', { exact: true }).filter({ visible: true }).boundingBox()).y;
+    if (yMine > yRecent) report(where.current, 'épingle', 'la note épinglée n’est pas dans « Épinglées »');
+    // Aperçu : cases non cochées seulement.
+    if (!(await mine.getByText('Pain', { exact: true }).count()) || (await mine.getByText('Lait', { exact: true }).count())) report(where.current, 'aperçu', 'l’aperçu ne montre pas seulement les cases non cochées');
+  }
+  await check(page, where.current);
+  where.current = 'Note · rouverte';
+  await mine.click();
+  await page.getByLabel('Titre de la note').filter({ visible: true }).waitFor({ timeout: 10_000 });
+  if ((await page.getByLabel('Titre de la note').filter({ visible: true }).inputValue()) !== 'Liste de courses') report(where.current, 'titre', 'titre perdu');
+  if (JSON.stringify(await caseTexts()) !== JSON.stringify(['Pain', 'Œufs', 'Lait'])) report(where.current, 'cases', `cases perdues : ${JSON.stringify(await caseTexts())}`);
+  if (!(await btn(page, 'Icône : Chariot. Changer').count())) report(where.current, 'icône', 'icône perdue');
+
+  // Supprimer, avec confirmation.
+  where.current = 'Note · supprimer';
+  await btn(page, 'Options de la note').click();
+  await btn(page, 'Supprimer').click();
+  await page.getByText('Supprimer cette note ?', { exact: true }).filter({ visible: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'confirmation', 'pas de confirmation avant de supprimer'));
+  await check(page, where.current);
+  await btn(page, 'Supprimer').click();
+  await page.getByLabel('Chercher dans le bloc-notes').filter({ visible: true }).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'retour', 'pas de retour au bloc-notes après la suppression'));
+  await page.waitForTimeout(600);
+  if ((await tiles()) !== 7 || (await page.getByLabel(/^Note : Liste de courses/).count())) report(where.current, 'suppression', 'la note supprimée est encore là');
+
+  // Note laissée vide : pas gardée.
+  where.current = 'Note · vide';
+  await btn(page, 'Nouvelle note').click();
+  await page.getByLabel('Titre de la note').filter({ visible: true }).waitFor({ timeout: 10_000 });
+  await page.waitForTimeout(700);
+  await backToList();
+  if ((await tiles()) !== 7) report(where.current, 'note vide', 'une note laissée vide est gardée');
+
+  // Clavier simulé : la case en cours de frappe reste visible, au bout d'un long brouillon.
+  where.current = 'Note · clavier';
+  await page.getByLabel(/^Note : Brouillon de lettre,/).filter({ visible: true }).click();
+  await page.getByLabel('Titre de la note').filter({ visible: true }).waitFor({ timeout: 10_000 });
+  const full = page.viewportSize();
+  const kb = { width: full.width, height: Math.round(full.height * 0.55) };
+  await page.setViewportSize(kb);
+  await page.waitForTimeout(300);
+  const add = btn(page, 'Case à cocher');
+  await add.scrollIntoViewIfNeeded();
+  await add.click();
+  for (const item of ['Un', 'Deux', 'Trois', 'Quatre', 'Cinq', 'Six']) {
+    await page.keyboard.type(item);
+    await page.waitForTimeout(250);
+    const box = await page.getByLabel(`Case : ${item}`).filter({ visible: true }).boundingBox();
+    if (!box || box.y < 0 || box.y + box.height > kb.height) report(where.current, 'champ sous le clavier', `la case « ${item} » en cours de frappe est cachée par le clavier simulé (${kb.height} px visibles)`);
+    await page.keyboard.press('Enter');
+  }
+  await page.screenshot({ path: `${OUT}/note-clavier.png` });
+  await page.setViewportSize(full);
+}
+
 async function blocNotesPass(browser) {
   for (const [vp, size] of [['petit', VIEWPORTS.petit], ['telephone', VIEWPORTS.telephone]]) {
     const context = await browser.newContext({ viewport: size, locale: 'fr-FR', timezoneId: 'Europe/Paris' });
@@ -3302,6 +3435,7 @@ async function blocNotesPass(browser) {
     await btn(page, 'Effacer la recherche').click();
     await page.waitForTimeout(300);
     if ((await tile(/^Note : /).count()) !== 7) report(where.current, 'effacer', 'toutes les notes ne reviennent pas après « Effacer la recherche »');
+    if (vp === 'telephone') await noteEditorChecks(page, where);
     await context.close();
   }
 

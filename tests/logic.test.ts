@@ -2136,6 +2136,61 @@ t("lot 23 : bloc-notes (lignes, aperçu, tri, recherche, date, colonnes, hors wi
   assert.doesNotMatch(JSON.stringify(L.widgetSnapshot(d, new Date(2026, 11, 20))), /secret/);
 });
 
+t("lot 23b : éditeur d'une note (blocs, cases cochées en fin de liste, icônes, dates)", () => {
+  // Lignes de texte qui se suivent : un seul bloc ; aller-retour sans perte.
+  const body = "Pour samedi\nau marché\n[ ] Lait\n[ ] Pain\nAprès\n[x] Riz";
+  const b = L.toBlocks(body);
+  assert.deepEqual(b.map((x) => [x.kind, x.text, x.done]), [["text", "Pour samedi\nau marché", false], ["check", "Lait", false], ["check", "Pain", false], ["text", "Après", false], ["check", "Riz", true]]);
+  assert.equal(L.fromBlocks(b), body);
+  assert.equal(new Set(b.map((x) => x.key)).size, b.length);
+  assert.deepEqual(L.toBlocks("").map((x) => [x.kind, x.text]), [["text", ""]]);
+  // Une case ne garde pas de retour à la ligne (sinon elle deviendrait du texte).
+  assert.equal(L.fromBlocks([{ key: "k", kind: "check", text: "a\nb", done: false }]), "[ ] a b");
+  // Cocher : la case part en fin de liste ; décocher : elle revient juste avant les cochées.
+  const lait = b[1].key;
+  const t1 = L.toggleBlock(b, lait);
+  assert.deepEqual(t1.map((x) => x.text), ["Pour samedi\nau marché", "Pain", "Après", "Riz", "Lait"]);
+  assert.equal(t1[4].done, true);
+  const t2 = L.toggleBlock(t1, b[4].key); // décoche « Riz »
+  assert.deepEqual(t2.map((x) => `${x.text}${x.done ? "✓" : ""}`), ["Pour samedi\nau marché", "Pain", "Après", "Riz", "Lait✓"]);
+  assert.deepEqual(L.toggleBlock(b, b[0].key).map((x) => x.key), b.map((x) => x.key)); // un texte ne se coche pas
+  assert.deepEqual(b.map((x) => x.text)[1], "Lait"); // la liste reçue n'est pas modifiée
+  // Ajouter une case : après la case touchée (Entrée), sinon avant les cochées ; un texte vide devient la case.
+  const a1 = L.addCheckBlock(t1, t1[1].key);
+  assert.deepEqual(a1.blocks.map((x) => x.text), ["Pour samedi\nau marché", "Pain", "", "Après", "Riz", "Lait"]);
+  assert.equal(a1.blocks[2].key, a1.key);
+  const a2 = L.addCheckBlock(t1);
+  assert.deepEqual(a2.blocks.map((x) => `${x.kind}:${x.text}`), ["text:Pour samedi\nau marché", "check:Pain", "text:Après", "check:", "check:Riz", "check:Lait"]);
+  const fresh = L.toBlocks("");
+  const a3 = L.addCheckBlock(fresh);
+  assert.deepEqual(a3.blocks.map((x) => x.kind), ["check"]);
+  assert.equal(a3.key, fresh[0].key);
+  // Effacer une case vide : le curseur va au bloc d'avant ; jamais de note sans bloc.
+  const r1 = L.removeBlock(a1.blocks, a1.key);
+  assert.equal(r1.blocks.length, 5);
+  assert.equal(r1.focus, a1.blocks[1].key);
+  assert.equal(L.removeBlock(a3.blocks, a3.key).blocks.length, 1);
+  // Note vide : ni titre ni texte.
+  assert.equal(L.isBlankNote("  ", L.toBlocks("\n[ ] ")), true);
+  assert.equal(L.isBlankNote("", L.toBlocks("[ ] x")), false);
+  assert.equal(L.isBlankNote("Titre", fresh), false);
+  // Icônes : 17, clés uniques, une clé inconnue n'affiche rien.
+  assert.equal(L.NOTE_ICONS.length, 17);
+  assert.equal(new Set(L.NOTE_ICONS.map(([k]) => k)).size, 17);
+  assert.equal(L.noteIconSymbol("panier"), "shopping_cart");
+  assert.equal(L.noteIconSymbol("sport"), "exercise");
+  assert.equal(L.noteIconSymbol("valise"), null);
+  assert.equal(L.noteIconSymbol(null), null);
+  // Chaque icône existe dans la collection dessinée sur Android et le web.
+  const symbols = JSON.parse(readFileSync("node_modules/expo-symbols/build/android/symbols.json", "utf8"));
+  for (const [, name] of L.NOTE_ICONS) assert.ok(name in symbols, name);
+  for (const name of ["add_reaction", "check_box"]) assert.ok(name in symbols, name);
+  // « Créée le … · modifiée … ».
+  assert.equal(L.noteDates({ createdAt: "2026-12-18 09:00:00", updatedAt: "2026-12-18 09:00:30" }, "2026-12-20"), "Créée le 18 déc.");
+  assert.equal(L.noteDates({ createdAt: "2026-12-18 09:00:00", updatedAt: "2026-12-20 07:05:00" }, "2026-12-20"), "Créée le 18 déc. · modifiée à 07:05");
+  assert.equal(L.noteDates({ createdAt: "2025-12-18 09:00:00", updatedAt: "2026-12-19 07:05:00" }, "2026-12-20"), "Créée le 18 déc. 2025 · modifiée le 19 déc.");
+});
+
 // ——— Chantier Séances, S1 : onglet Séances ———
 
 t("S1 : pastilles de la semaine (faite, prévue, manquée, repos) et compteur", () => {

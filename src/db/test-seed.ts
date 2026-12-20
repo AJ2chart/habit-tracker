@@ -111,10 +111,10 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   // mot très longs, étiquette avec tiret et accent, note d'aujourd'hui (heure) et d'une autre année (date avec année).
   const at = (days: number, h: number) => new Date(fromKey(addDays(today, -days)).getTime() + h * 3600_000);
   await addNotepadNote(db, { title: 'Courses', icon: 'panier', pinned: true, body: '[ ] Lait\n[ ] Pain complet\n[ ] Œufs\n[ ] Café moulu\n[ ] Pommes\n[x] Riz\n[x] Huile d’olive' }, at(0, 9.5));
-  await addNotepadNote(db, { title: `Idées ${word}`, icon: 'ampoule', pinned: true, body: `${long.repeat(4)}\n#mal-de-tête #Été` }, at(3, 20));
+  await addNotepadNote(db, { title: `Idées ${word}`, icon: 'idee', pinned: true, body: `${long.repeat(4)}\n#mal-de-tête #Été` }, at(3, 20));
   await addNotepadNote(db, { title: '', body: 'Appeler le garagiste pour le contrôle technique' }, at(1, 18));
   await addNotepadNote(db, { title: 'Brouillon de lettre', body: `Madame, Monsieur,\n\n${long.repeat(12)}\n\nCordialement` }, at(6, 11));
-  await addNotepadNote(db, { title: 'Valise vacances', icon: 'valise', body: 'Penser à tout\n[ ] Passeport\n[x] Chargeur\n[ ] Crème solaire' }, at(12, 8));
+  await addNotepadNote(db, { title: 'Valise vacances', icon: 'voyage', body: 'Penser à tout\n[ ] Passeport\n[x] Chargeur\n[ ] Crème solaire' }, at(12, 8));
   await addNotepadNote(db, { title: 'Mémo', body: word }, at(40, 14));
   await addNotepadNote(db, { title: 'Liste finie', body: '[x] Tout\n[x] Est\n[x] Fait' }, at(400, 10));
   await setHabitChecked(db, today, habits[2].id, true);

@@ -52,8 +52,12 @@ export const noteDay = (stamp: string): DayKey => stamp.slice(0, 10);
 
 /** Quand affiché sur une tuile : l'heure si c'est aujourd'hui, sinon la date (« 12 déc. », avec l'année si autre). */
 export function noteWhen(stamp: string, today: DayKey): string {
+  return noteDay(stamp) === today ? stamp.slice(11, 16) : noteDate(stamp, today);
+}
+
+/** Date seule d'un horodatage (« 12 déc. », avec l'année si ce n'est pas celle d'aujourd'hui). */
+export function noteDate(stamp: string, today: DayKey): string {
   const day = noteDay(stamp);
-  if (day === today) return stamp.slice(11, 16);
   return fromKey(day).toLocaleDateString("fr-FR", {
     day: "numeric",
     month: "short",
@@ -101,4 +105,114 @@ export function twoColumns<T>(items: readonly T[], weight: (item: T) => number):
 export function tileWeight(note: NotepadNote): number {
   const { lines, more } = notePreview(note);
   return 2 + lines.reduce((s, l) => s + Math.min(3, Math.ceil((l.text.length || 1) / 18)), 0) + (more ? 1 : 0);
+}
+
+/**
+ * Icônes d'une note (lot 23b, maquette `docs/maquettes/lot23-tuiles-icones.jpg`), dans l'ordre du choix : clé gardée
+ * en base → nom de l'icône au trait (collection d'icônes Google, expo-symbols). Une clé inconnue n'affiche rien.
+ */
+export const NOTE_ICONS = [
+  ["panier", "shopping_cart"],
+  ["livres", "book_5"],
+  ["idee", "lightbulb"],
+  ["document", "list_alt_check"],
+  ["cle", "key"],
+  ["etudes", "school"],
+  ["travail", "work"],
+  ["sport", "exercise"],
+  ["repas", "restaurant"],
+  ["voyage", "flight"],
+  ["cadeau", "redeem"],
+  ["film", "movie"],
+  ["coeur", "favorite"],
+  ["maison", "home"],
+  ["argent", "euro"],
+  ["telephone", "smartphone"],
+  ["musique", "music_note"],
+] as const;
+
+export type NoteIcon = (typeof NOTE_ICONS)[number][0];
+
+/** Nom de l'icône au trait d'une clé, null si aucune ou inconnue. */
+export const noteIconSymbol = (key: string | null | undefined) => NOTE_ICONS.find(([k]) => k === key)?.[1] ?? null;
+
+/**
+ * Éditeur d'une note : blocs de texte libre (plusieurs lignes) et cases à cocher (une ligne), dans l'ordre.
+ * Des lignes de texte qui se suivent forment un seul bloc. `key` : identifiant stable pour l'affichage.
+ */
+export type NoteBlock = { key: string; kind: "text" | "check"; text: string; done: boolean };
+
+let blockSeq = 0;
+const blockKey = () => `b${++blockSeq}`;
+
+export function toBlocks(body: string): NoteBlock[] {
+  const out: NoteBlock[] = [];
+  for (const l of parseNoteBody(body)) {
+    const last = out[out.length - 1];
+    if (l.kind === "text" && last?.kind === "text") last.text += `\n${l.text}`;
+    else out.push({ key: blockKey(), kind: l.kind, text: l.text, done: l.done });
+  }
+  return out.length ? out : [{ key: blockKey(), kind: "text", text: "", done: false }];
+}
+
+export const fromBlocks = (blocks: readonly NoteBlock[]) =>
+  blocks.map((b) => (b.kind === "check" ? `[${b.done ? "x" : " "}] ${b.text.replace(/\n/g, " ")}` : b.text)).join("\n");
+
+/** Rien d'écrit : ni titre ni texte (une note vide n'est pas gardée). */
+export const isBlankNote = (title: string, blocks: readonly NoteBlock[]) => !title.trim() && blocks.every((b) => !b.text.trim());
+
+/** Fin de la partie active : position de la première case cochée du groupe de fin (cochées en fin de liste). */
+function activeEnd(blocks: readonly NoteBlock[]) {
+  let i = blocks.length;
+  while (i > 0 && blocks[i - 1].kind === "check" && blocks[i - 1].done) i--;
+  return i;
+}
+
+/**
+ * Coche ou décoche une case : cochée, elle part en fin de liste (barrée) ; décochée, elle revient juste avant les
+ * cases cochées. Renvoie une nouvelle liste.
+ */
+export function toggleBlock(blocks: readonly NoteBlock[], key: string): NoteBlock[] {
+  const b = blocks.find((x) => x.key === key);
+  if (!b || b.kind !== "check") return [...blocks];
+  const rest = blocks.filter((x) => x.key !== key);
+  const moved = { ...b, done: !b.done };
+  if (moved.done) return [...rest, moved];
+  const at = activeEnd(rest);
+  return [...rest.slice(0, at), moved, ...rest.slice(at)];
+}
+
+/**
+ * Nouvelle case vide : après la case `after` (touche Entrée dans une case), sinon à la fin de la partie active
+ * (bouton « Case à cocher ») ; un bloc de texte vide à cet endroit devient la case. Renvoie la liste et la clé.
+ */
+export function addCheckBlock(blocks: readonly NoteBlock[], after?: string): { blocks: NoteBlock[]; key: string } {
+  const list = [...blocks];
+  let at = after ? list.findIndex((x) => x.key === after) + 1 : activeEnd(list);
+  if (at <= 0) at = after ? list.length : at;
+  const prev = list[at - 1];
+  if (!after && prev?.kind === "text" && !prev.text.trim()) {
+    list[at - 1] = { ...prev, kind: "check", text: "", done: false };
+    return { blocks: list, key: prev.key };
+  }
+  const nb: NoteBlock = { key: blockKey(), kind: "check", text: "", done: false };
+  list.splice(at, 0, nb);
+  return { blocks: list, key: nb.key };
+}
+
+/** Retire un bloc (case vide effacée) ; renvoie la liste et le bloc qui reprend le curseur (celui d'avant). */
+export function removeBlock(blocks: readonly NoteBlock[], key: string): { blocks: NoteBlock[]; focus: string | null } {
+  const i = blocks.findIndex((x) => x.key === key);
+  if (i < 0) return { blocks: [...blocks], focus: null };
+  const list = blocks.filter((x) => x.key !== key);
+  if (!list.length) list.push({ key: blockKey(), kind: "text", text: "", done: false });
+  return { blocks: list, focus: list[Math.max(0, i - 1)].key };
+}
+
+/** « Créée le 20 déc. · modifiée à 09:30 » (ou « modifiée le 21 déc. ») ; sans modification après la création, la date seule. */
+export function noteDates(note: Pick<NotepadNote, "createdAt" | "updatedAt">, today: DayKey): string {
+  const created = `Créée le ${noteDate(note.createdAt, today)}`;
+  if (note.updatedAt.slice(0, 16) <= note.createdAt.slice(0, 16)) return created;
+  const when = noteWhen(note.updatedAt, today);
+  return `${created} · modifiée ${noteDay(note.updatedAt) === today ? `à ${when}` : `le ${when}`}`;
 }

@@ -1,7 +1,9 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Muted, Screen } from '@/components/ui';
+import { NoteIcon } from '@/components/notepad/note-icon';
+import { IconButton, Muted, Screen } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
@@ -10,7 +12,7 @@ import { notePreview, notepadSections, noteTitle, noteWhen, tileWeight, twoColum
 /**
  * Bloc-notes (lot 23) : notes libres, à part des notes du jour, ouvert depuis la section « Notes » d'Aujourd'hui.
  * « Chercher », puis « Épinglées » et « Récentes » (dernière modification d'abord), en tuiles sur deux colonnes de
- * hauteur variable. Lot 23a : liste seulement ; la note elle-même s'ouvre au lot 23b.
+ * hauteur variable. Toucher une tuile ouvre la note ; le « + » gris en haut à droite en crée une (lot 23b).
  */
 export default function NotepadScreen() {
   const c = useTheme();
@@ -21,7 +23,7 @@ export default function NotepadScreen() {
   const found = pinned.length + recent.length;
 
   return (
-    <Screen title="Bloc-notes" back="/">
+    <Screen title="Bloc-notes" back="/" right={<IconButton label="Nouvelle note" glyph="+" onPress={() => router.push('/note')} />}>
       <View style={[styles.searchBox, { backgroundColor: c.backgroundElement, borderColor: c.line }]}>
         <Text style={{ color: c.textSecondary, fontSize: 16 }}>⌕</Text>
         <TextInput
@@ -83,26 +85,32 @@ function Tile({ note, today }: { note: NotepadNote; today: DayKey }) {
   // 4 lignes d'aperçu en tout : chaque ligne en prend une, la dernière garde ce qui reste (un long paragraphe).
   const left = (i: number) => (i === lines.length - 1 ? 4 - i : 1);
   return (
-    <View
-      accessible
+    <Pressable
+      onPress={() => router.push({ pathname: '/note', params: { id: note.id } })}
+      accessibilityRole="button"
       accessibilityLabel={`Note : ${noteTitle(note)}, ${when}`}
-      style={[styles.tile, { backgroundColor: c.backgroundElement, borderColor: c.line }]}>
-      {title ? (
-        <Text style={[styles.tileTitle, { color: c.text }]} numberOfLines={2}>
-          {title}
-        </Text>
+      style={({ pressed }) => [styles.tile, { backgroundColor: c.backgroundElement }, pressed && { opacity: 0.7 }]}>
+      {title || note.icon ? (
+        <View style={styles.titleRow}>
+          {note.icon ? <NoteIcon icon={note.icon} size={18} /> : null}
+          {title ? (
+            <Text style={[styles.tileTitle, { color: c.text }]} numberOfLines={2}>
+              {title}
+            </Text>
+          ) : null}
+        </View>
       ) : null}
       {lines.map((l, i) => (
         <View key={i} style={styles.line}>
           {l.kind === 'check' ? <View style={[styles.box, { borderColor: c.textSecondary }]} /> : null}
-          <Text style={[styles.lineText, { color: title ? c.textSecondary : c.text }]} numberOfLines={left(i)}>
+          <Text style={[styles.lineText, { color: c.text }]} numberOfLines={left(i)}>
             {l.text}
           </Text>
         </View>
       ))}
       {!title && !lines.length ? <Text style={[styles.lineText, { color: c.textSecondary }]}>Note vide</Text> : null}
       <Text style={[styles.when, { color: c.textSecondary }]}>{when}</Text>
-    </View>
+    </Pressable>
   );
 }
 
@@ -113,10 +121,11 @@ const styles = StyleSheet.create({
   kicker: { fontSize: 11, letterSpacing: 0.66 },
   columns: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
   column: { flex: 1, minWidth: 0, gap: 10 },
-  tile: { borderWidth: 1, borderRadius: Radius.control, padding: 12, gap: 6 },
-  tileTitle: { fontSize: 15, fontWeight: '600', lineHeight: 20 },
+  tile: { borderRadius: Radius.card - 4, padding: 14, gap: 6 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  tileTitle: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 21 },
   line: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  box: { width: 13, height: 13, borderRadius: 3, borderWidth: 1.5, marginTop: 3 },
+  box: { width: 13, height: 13, borderRadius: 2, borderWidth: 1.5, marginTop: 3 },
   lineText: { flex: 1, minWidth: 0, fontSize: 14, lineHeight: 19 },
   when: { fontSize: 12, fontVariant: ['tabular-nums'] },
 });
