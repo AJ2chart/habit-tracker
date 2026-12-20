@@ -2802,6 +2802,21 @@ t("lot 22 : signaux des séquences à l'heure exacte (3-5-3-5 ×25), écran ouve
   assert.notEqual(app.version, "1.8.1");
   assert.ok(!/useSignalSound|scheduleIntervalChanges|Vibration/.test(readFileSync("src/app/respiration.tsx", "utf8")));
 });
+t("dépendances : chaque brique Expo demandée par une bibliothèque est installée directement", () => {
+  // Vu au Contrôle béton du lot 22b : expo-audio demande expo-asset ; sans lui, plantage possible hors d'Expo Go.
+  const deps = JSON.parse(readFileSync("package.json", "utf8")).dependencies as Record<string, string>;
+  for (const name of Object.keys(deps)) {
+    let pkg: { peerDependencies?: Record<string, string>; peerDependenciesMeta?: Record<string, { optional?: boolean }> };
+    try {
+      pkg = JSON.parse(readFileSync(`node_modules/${name}/package.json`, "utf8"));
+    } catch {
+      continue;
+    }
+    // Une brique facultative (expo-dev-client pour expo-updates…) n'est pas exigée.
+    for (const peer of Object.keys(pkg.peerDependencies ?? {}))
+      if (peer.startsWith("expo-") && !pkg.peerDependenciesMeta?.[peer]?.optional) assert.ok(deps[peer], `${name} demande ${peer}`);
+  }
+});
 t("lot 19c : widget « Ajout rapide » en 2×1, deux moitiés égales (icône et mot), sans bouton étiré", () => {
   const res = "modules/aube-widgets/android/src/main/res";
   const info = readFileSync(`${res}/xml/aube_widget_quick_info.xml`, "utf8");
