@@ -21,6 +21,7 @@ import type {
   MorningEntry,
   PriorityKept,
   DayNote,
+  NotepadNote,
   RecurringRule,
   SleepEntry,
   Slot,
@@ -73,6 +74,7 @@ type SlotRow = {
   practice: string | null;
   carried: number;
 };
+type NotepadRow = { id: string; icon: string | null; title: string; body: string; pinned: number; created_at: string; updated_at: string };
 type JournalRow = { date: string; mood: number | null; energy: number | null; text: string };
 type GoalRow = {
   id: string;
@@ -378,6 +380,14 @@ const PARTS: Part[] = [
     load: async (db) => ({
       imports: (await db.getAllAsync<PlanImportRow>('SELECT id, name, weeks, start_date, removed FROM program_plans ORDER BY created_at, rowid')).map(
         (p): Plan => ({ id: p.id, name: p.name, weeks: p.weeks, start: p.start_date, removed: p.removed === 1 }),
+      ),
+    }),
+  },
+  {
+    tables: ['notepad_notes'],
+    load: async (db) => ({
+      notepad: (await db.getAllAsync<NotepadRow>('SELECT id, icon, title, body, pinned, created_at, updated_at FROM notepad_notes ORDER BY created_at, rowid')).map(
+        (n): NotepadNote => ({ id: n.id, icon: n.icon, title: n.title, body: n.body, pinned: n.pinned === 1, createdAt: n.created_at, updatedAt: n.updated_at }),
       ),
     }),
   },

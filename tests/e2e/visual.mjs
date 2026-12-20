@@ -10,7 +10,7 @@ mkdirSync(OUT, { recursive: true });
 
 const VIEWPORTS = { petit: { width: 360, height: 740 }, maquette: { width: 390, height: 844 }, telephone: { width: 393, height: 851 }, tablette: { width: 820, height: 1180 } };
 const SCHEMES = ['light', 'dark'];
-const ROUTES = { aujourdhui: '/', semaine: '/semaine', objectifs: '/objectifs', seances: '/seances', modeles: '/modeles', programmes: '/programmes', historique: '/historique', analyse: '/analyse', journal: '/journal', reglages: '/reglages', reglagesMatin: '/reglages/matin', reglagesSoir: '/reglages/soir', reglagesCategories: '/reglages/categories', reglagesRepetitions: '/reglages/repetitions', reglagesSauvegarde: '/reglages/sauvegarde', seance: '/seance', meditation: '/meditation', modele: '/modele', importer: '/import-programme', intervalles: '/intervalles' };
+const ROUTES = { aujourdhui: '/', semaine: '/semaine', objectifs: '/objectifs', seances: '/seances', modeles: '/modeles', programmes: '/programmes', historique: '/historique', analyse: '/analyse', journal: '/journal', reglages: '/reglages', reglagesMatin: '/reglages/matin', reglagesSoir: '/reglages/soir', reglagesCategories: '/reglages/categories', reglagesRepetitions: '/reglages/repetitions', reglagesSauvegarde: '/reglages/sauvegarde', seance: '/seance', meditation: '/meditation', modele: '/modele', importer: '/import-programme', intervalles: '/intervalles', blocNotes: '/bloc-notes' };
 const MORNING = '2026-11-25T08:00:00';
 const EVENING = '2026-11-25T19:30:00';
 const NIGHT = '2026-11-25T21:30:00';
@@ -3239,6 +3239,85 @@ async function reglagesPass(browser) {
   }
 }
 
+/**
+ * Lot 23a : écran Bloc-notes, ouvert depuis la section « Notes » d'Aujourd'hui (« Tout le bloc-notes »). Épinglées puis
+ * récentes, tuiles sur deux colonnes, cases cochées absentes de l'aperçu, heure (aujourd'hui) ou date (année si autre),
+ * recherche sans accents ni majuscules, avec tiret ; base vide : texte d'aide.
+ */
+async function blocNotesPass(browser) {
+  for (const [vp, size] of [['petit', VIEWPORTS.petit], ['telephone', VIEWPORTS.telephone]]) {
+    const context = await browser.newContext({ viewport: size, locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+    const page = await context.newPage();
+    const where = { current: `Bloc-notes · ${vp} · chargement` };
+    watchConsole(page, where);
+    await page.clock.setFixedTime(new Date(MORNING));
+    await page.goto(`${BASE}/?seed=extreme`);
+    await waitReady(page);
+    await gotoToday(page);
+    const visible = (t) => page.getByText(t, { exact: typeof t === 'string' }).filter({ visible: true });
+    const tile = (re) => page.getByLabel(re).filter({ visible: true });
+
+    // Depuis Aujourd'hui : section « Notes » dépliée, lien en fin de section.
+    where.current = `Bloc-notes · ${vp} · lien d'Aujourd'hui`;
+    await page.getByRole('button', { name: /^Notes/ }).filter({ visible: true }).first().click();
+    const link = btn(page, 'Tout le bloc-notes');
+    await link.waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'lien absent', '« Tout le bloc-notes » absent de la section Notes'));
+    await check(page, where.current);
+    await link.click();
+
+    where.current = `Bloc-notes · ${vp} · écran`;
+    const search = page.getByLabel('Chercher dans le bloc-notes').filter({ visible: true });
+    await search.waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', 'le lien n’ouvre pas le Bloc-notes'));
+    await tile(/^Note : Courses, /).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'tuile absente', 'tuile « Courses » absente'));
+    for (const t of ['ÉPINGLÉES', 'RÉCENTES', 'Lait', 'Pain complet', 'Appeler le garagiste pour le contrôle technique', 'Passeport'])
+      if (!(await visible(t).count())) report(where.current, 'texte absent', `« ${t} » absent`);
+    // Cases cochées absentes de l'aperçu ; 4 lignes au plus (« Pommes », 5e case, absente).
+    for (const t of ['Riz', 'Chargeur', 'Pommes']) if (await visible(t).count()) report(where.current, 'aperçu', `« ${t} » ne devrait pas être dans l’aperçu`);
+    // Heure pour la note modifiée aujourd'hui, date pour les autres, avec l'année si elle diffère.
+    if (!(await tile(/^Note : Courses, 09:30$/).count())) report(where.current, 'heure', '« Courses » modifiée aujourd’hui ne montre pas « 09:30 »');
+    if (!(await tile(/^Note : Liste finie, \d+ \S+ 2025$/).count())) report(where.current, 'date', 'la note d’une autre année ne montre pas l’année');
+    if (!(await tile(/^Note : Appeler le garagiste/).count())) report(where.current, 'sans titre', 'la note sans titre n’est pas nommée par sa première ligne');
+    // Épinglées avant récentes : « Courses » (épinglée, la plus récente) au-dessus de « Brouillon de lettre ».
+    const y = async (re) => (await tile(re).first().boundingBox())?.y ?? -1;
+    if ((await y(/^Note : Courses,/)) > (await y(/^Note : Brouillon de lettre,/))) report(where.current, 'ordre', 'les épinglées ne sont pas avant les récentes');
+    // Deux colonnes : deux tuiles côte à côte.
+    const xs = new Set();
+    for (const b of await tile(/^Note : /).all()) xs.add(Math.round((await b.boundingBox())?.x ?? 0));
+    if (xs.size !== 2) report(where.current, 'colonnes', `${xs.size} colonne(s) de tuiles au lieu de 2`);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/bloc-notes-${vp}.png`, fullPage: true });
+
+    // Recherche : majuscules, accents et tiret ; aucun résultat ; effacer.
+    where.current = `Bloc-notes · ${vp} · recherche`;
+    await search.fill('#MAL-DE-TÊTE');
+    await page.waitForTimeout(300);
+    if ((await tile(/^Note : /).count()) !== 1 || !(await tile(/^Note : Idées /).count())) report(where.current, 'recherche', '« #MAL-DE-TÊTE » ne trouve pas la seule note « Idées »');
+    await check(page, where.current);
+    await search.fill('Œufs');
+    await page.waitForTimeout(300);
+    if ((await tile(/^Note : /).count()) !== 1) report(where.current, 'recherche', '« Œufs » ne trouve pas la seule note « Courses »');
+    await search.fill('introuvable');
+    await visible('Aucune note ne contient « introuvable ».').first().waitFor({ timeout: 5_000 }).catch(() => report(where.current, 'texte absent', '« Aucune note ne contient… » absent'));
+    await check(page, `${where.current} · aucun résultat`);
+    await btn(page, 'Effacer la recherche').click();
+    await page.waitForTimeout(300);
+    if ((await tile(/^Note : /).count()) !== 7) report(where.current, 'effacer', 'toutes les notes ne reviennent pas après « Effacer la recherche »');
+    await context.close();
+  }
+
+  // Base vide : texte d'aide.
+  const empty = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+  const p2 = await empty.newPage();
+  const where = { current: 'Bloc-notes · base vide' };
+  watchConsole(p2, where);
+  await p2.goto(`${BASE}/?seed=empty`);
+  await waitReady(p2);
+  await p2.goto(`${BASE}/bloc-notes`);
+  await p2.getByText(/^Aucune note pour l’instant/).first().waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'texte absent', '« Aucune note pour l’instant… » absent'));
+  await check(p2, where.current);
+  await empty.close();
+}
+
 const browser = await chromium.launch();
 try {
   // ONLY=extreme,timed… : seulement ces parties (pour corriger vite) ; sans ONLY, tout le contrôle (Contrôle béton).
@@ -3260,6 +3339,7 @@ try {
   if (run('fiche')) await fichePass(browser);
   if (run('pratique')) await pratiquePass(browser);
   if (run('exercices')) await exercicesPass(browser);
+  if (run('blocnotes')) await blocNotesPass(browser);
   if (run('timed')) await timedPass(browser, false);
   if (run('slow')) await timedPass(browser, true);
 } catch (e) {

@@ -8,6 +8,7 @@ import {
   addMeasures,
   addMeasureType,
   addNote,
+  addNotepadNote,
   addRule,
   addSlot,
   ensureOccurrences,
@@ -106,6 +107,16 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   await setDaysOff(db, [addDays(today, -3), addDays(today, -10)], 'off');
   await setDaysOff(db, range(addDays(today, 5), addDays(today, 18)), 'vacances');
   for (let n = 0; n < 12; n++) await addNote(db, today, `${String(8 + n).padStart(2, '0')}:1${n % 10}`, n === 0 ? word : `${long.repeat(3)} #tag${n}`);
+  // Lot 23 : bloc-notes. Épinglées et récentes, liste de courses (cochées en fin, barrées), note sans titre, titre et
+  // mot très longs, étiquette avec tiret et accent, note d'aujourd'hui (heure) et d'une autre année (date avec année).
+  const at = (days: number, h: number) => new Date(fromKey(addDays(today, -days)).getTime() + h * 3600_000);
+  await addNotepadNote(db, { title: 'Courses', icon: 'panier', pinned: true, body: '[ ] Lait\n[ ] Pain complet\n[ ] Œufs\n[ ] Café moulu\n[ ] Pommes\n[x] Riz\n[x] Huile d’olive' }, at(0, 9.5));
+  await addNotepadNote(db, { title: `Idées ${word}`, icon: 'ampoule', pinned: true, body: `${long.repeat(4)}\n#mal-de-tête #Été` }, at(3, 20));
+  await addNotepadNote(db, { title: '', body: 'Appeler le garagiste pour le contrôle technique' }, at(1, 18));
+  await addNotepadNote(db, { title: 'Brouillon de lettre', body: `Madame, Monsieur,\n\n${long.repeat(12)}\n\nCordialement` }, at(6, 11));
+  await addNotepadNote(db, { title: 'Valise vacances', icon: 'valise', body: 'Penser à tout\n[ ] Passeport\n[x] Chargeur\n[ ] Crème solaire' }, at(12, 8));
+  await addNotepadNote(db, { title: 'Mémo', body: word }, at(40, 14));
+  await addNotepadNote(db, { title: 'Liste finie', body: '[x] Tout\n[x] Est\n[x] Fait' }, at(400, 10));
   await setHabitChecked(db, today, habits[2].id, true);
   await setPlanValidated(db, addDays(today, -1), true);
   await saveMorning(db, today, {

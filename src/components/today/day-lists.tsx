@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -290,6 +291,14 @@ export function NotesFold({
             <Text style={[styles.hint, { color: c.textSecondary }]}>Pas encore de note aujourd’hui.</Text>
           )}
           {lastYear}
+          {/* Lot 23 : notes libres, à part des notes du jour. */}
+          <Pressable
+            onPress={() => router.push('/bloc-notes')}
+            accessibilityRole="button"
+            accessibilityLabel="Tout le bloc-notes"
+            style={({ pressed }) => [styles.notepadLink, pressed && { opacity: 0.6 }]}>
+            <Text style={[styles.link, { color: c.textSecondary }]}>Tout le bloc-notes ›</Text>
+          </Pressable>
         </View>
       ) : null}
     </View>
@@ -303,6 +312,7 @@ const styles = StyleSheet.create({
   kicker: { fontSize: 11, letterSpacing: 0.66 },
   extra: { fontSize: 12 },
   link: { fontSize: 13 },
+  notepadLink: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   hint: { fontSize: 12, paddingVertical: 4 },
   habits: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, rowGap: 2 },
   habit: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, maxWidth: '100%' },

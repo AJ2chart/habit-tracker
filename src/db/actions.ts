@@ -8,6 +8,7 @@ import {
   EXERCISE_KINDS,
   mondayOf,
   NOTE_MAX,
+  noteStampOf,
   parsePlan,
   planTotalSec,
   isChecked,
@@ -591,6 +592,61 @@ export async function updateNote(db: SQLiteDatabase, id: string, text: string) {
 
 export async function deleteNote(db: SQLiteDatabase, id: string) {
   await db.runAsync('DELETE FROM day_notes WHERE id = ?', id);
+}
+
+// ——— Bloc-notes (lot 23) ———
+
+/** Longueur maximale du texte d'une note du bloc-notes (brouillons longs compris). */
+export const NOTEPAD_MAX = 20000;
+
+/** Nouvelle note du bloc-notes ; renvoie son identifiant. */
+export async function addNotepadNote(
+  db: SQLiteDatabase,
+  note: { title?: string; body?: string; icon?: string | null; pinned?: boolean },
+  now: Date = new Date(),
+): Promise<string> {
+  const id = newId();
+  const at = noteStampOf(now);
+  await db.runAsync(
+    'INSERT INTO notepad_notes (id, icon, title, body, pinned, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    id,
+    note.icon ?? null,
+    (note.title ?? '').slice(0, 200),
+    (note.body ?? '').slice(0, NOTEPAD_MAX),
+    note.pinned ? 1 : 0,
+    at,
+    at,
+  );
+  return id;
+}
+
+/** Modifie le titre, le texte ou l'icône d'une note : elle passe en tête des récentes (date de modification). */
+export async function updateNotepadNote(
+  db: SQLiteDatabase,
+  id: string,
+  patch: { title?: string; body?: string; icon?: string | null },
+  now: Date = new Date(),
+) {
+  const sets: string[] = [];
+  const args: (string | null)[] = [];
+  const set = (col: string, v: string | null) => {
+    sets.push(`${col} = ?`);
+    args.push(v);
+  };
+  if (patch.title !== undefined) set('title', patch.title.slice(0, 200));
+  if (patch.body !== undefined) set('body', patch.body.slice(0, NOTEPAD_MAX));
+  if (patch.icon !== undefined) set('icon', patch.icon);
+  if (!sets.length) return;
+  await db.runAsync(`UPDATE notepad_notes SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`, ...args, noteStampOf(now), id);
+}
+
+/** Épingle ou désépingle une note (ce n'est pas une modification : sa date ne change pas). */
+export async function setNotepadPinned(db: SQLiteDatabase, id: string, on: boolean) {
+  await db.runAsync('UPDATE notepad_notes SET pinned = ? WHERE id = ?', on ? 1 : 0, id);
+}
+
+export async function deleteNotepadNote(db: SQLiteDatabase, id: string) {
+  await db.runAsync('DELETE FROM notepad_notes WHERE id = ?', id);
 }
 
 // ——— Jours off et vacances ———

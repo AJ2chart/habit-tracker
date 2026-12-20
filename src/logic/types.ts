@@ -156,6 +156,20 @@ export interface DayNote {
   text: string;
 }
 
+/** Note du bloc-notes (lot 23) : libre, à part des notes du jour. */
+export interface NotepadNote {
+  id: string;
+  /** Icône choisie (clé de la liste des icônes), null = aucune */
+  icon: string | null;
+  title: string;
+  /** Texte libre et cases à cocher, une par ligne (« [ ] … », « [x] … ») */
+  body: string;
+  pinned: boolean;
+  /** "YYYY-MM-DD HH:MM:SS", heure du téléphone */
+  createdAt: string;
+  updatedAt: string;
+}
+
 /** Jour sans travail : les règles liées au travail n'y créent pas de bloc. */
 export type DayOffKind = "off" | "vacances";
 
@@ -312,4 +326,6 @@ export interface Data {
   workouts: Workout[];
   /** Programmes importés, retirés compris (base v12) */
   imports: Plan[];
+  /** Bloc-notes, dans l'ordre de création (base v18) */
+  notepad: NotepadNote[];
 }

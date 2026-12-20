@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import * as L from "../src/logic";
-import type { Data } from "../src/logic";
+import type { Data, NotepadNote } from "../src/logic";
 
 let passed = 0;
 const t = (name: string, fn: () => void) => {
@@ -10,7 +10,7 @@ const t = (name: string, fn: () => void) => {
   console.log("ok -", name);
 };
 
-const empty = (): Data => ({ habits: [], checks: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {}, daysOff: {}, measureTypes: [], measures: {}, skipped: {}, programs: [], categories: [], workouts: [], imports: [] });
+const empty = (): Data => ({ habits: [], checks: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {}, daysOff: {}, measureTypes: [], measures: {}, skipped: {}, programs: [], categories: [], workouts: [], imports: [], notepad: [] });
 
 t("dates", () => {
   assert.equal(L.mondayOf("2026-11-23"), "2026-11-23"); // lundi
@@ -2066,7 +2066,7 @@ console.log(`${passed} groupes au total (avec fluidité)`);
 // Fluidité, lot F3 : rappels et widgets reprogrammés seulement si une donnée qui les concerne a changé.
 t("changements qui concernent les rappels", () => {
   assert.equal(L.affectsReminders(["measures"]), false);
-  assert.equal(L.affectsReminders(["workouts", "programs", "program_exercises", "program_plans", "goals", "weekly_reviews"]), false);
+  assert.equal(L.affectsReminders(["workouts", "programs", "program_exercises", "program_plans", "goals", "weekly_reviews", "notepad_notes"]), false);
   for (const t of ["slots", "recurring_rules", "habit_checks", "habits", "journal_entries", "sleep_entries", "morning_entries", "day_plans", "day_notes", "days_off", "categories", "measure_types", "settings", "jour", "*"])
     assert.equal(L.affectsReminders(["measures", t]), true, t);
   assert.equal(L.affectsReminders([]), false);
@@ -2075,9 +2075,67 @@ t("changements qui concernent les rappels", () => {
   const files = ["logic/reminders", "logic/blocks", "logic/widgets", "logic/recurring", "logic/planning", "logic/questions", "logic/intervals", "logic/timer", "logic/dates", "notifications/reminders", "notifications/wake-screen", "widgets/sync"];
   for (const f of files) {
     const src = readFileSync(`src/${f}.ts`, "utf8");
-    assert.doesNotMatch(src, /\.(measures|workouts|programs|imports|goals|reviews)\b/, `src/${f}.ts lit une donnée hors rappels`);
+    assert.doesNotMatch(src, /\.(measures|workouts|programs|imports|goals|reviews|notepad)\b/, `src/${f}.ts lit une donnée hors rappels`);
   }
 });
+// ——— Lot 23 : bloc-notes ———
+
+t("lot 23 : bloc-notes (lignes, aperçu, tri, recherche, date, colonnes, hors widgets)", () => {
+  const note = (id: string, o: Partial<NotepadNote> = {}): NotepadNote => ({ id, icon: null, title: "", body: "", pinned: false, createdAt: "2026-12-01 08:00:00", updatedAt: "2026-12-01 08:00:00", ...o });
+  // Texte et cases mélangés, aller-retour sans perte.
+  const body = "Pour samedi\n[ ] Lait\n[x] Pain\n[X] Riz\n[ ]\nfin";
+  const lines = L.parseNoteBody(body);
+  assert.deepEqual(lines.map((l) => [l.kind, l.text, l.done]), [["text", "Pour samedi", false], ["check", "Lait", false], ["check", "Pain", true], ["check", "Riz", true], ["check", "", false], ["text", "fin", false]]);
+  assert.equal(L.writeNoteBody(lines), "Pour samedi\n[ ] Lait\n[x] Pain\n[x] Riz\n[ ] \nfin");
+  assert.deepEqual(L.noteChecks(note("a", { body })), { total: 3, done: 2 });
+  // Aperçu : 4 lignes au plus, sans lignes vides ni cases cochées.
+  const list = note("l", { body: "[x] Fait\n[ ] Un\n\n[ ] Deux\n[ ] Trois\n[ ] Quatre\n[ ] Cinq" });
+  const p = L.notePreview(list);
+  assert.deepEqual(p.lines.map((l) => l.text), ["Un", "Deux", "Trois", "Quatre"]);
+  assert.equal(p.more, true);
+  assert.equal(L.notePreview(note("c", { body: "[ ] Un" })).more, false);
+  // Titre affiché : titre, sinon première ligne, sinon « Note sans titre ».
+  assert.equal(L.noteTitle(note("t", { title: "  Courses " })), "Courses");
+  assert.equal(L.noteTitle(note("t", { body: "\n[ ] Lait" })), "Lait");
+  assert.equal(L.noteTitle(note("t")), "Note sans titre");
+  // Heure si modifiée aujourd'hui, date sinon, avec l'année si ce n'est pas la même.
+  assert.equal(L.noteWhen("2026-12-20 09:05:07", "2026-12-20"), "09:05");
+  assert.equal(L.noteWhen("2026-12-12 09:05:07", "2026-12-20"), "12 déc.");
+  assert.equal(L.noteWhen("2025-11-03 09:05:07", "2026-12-20"), "3 nov. 2025");
+  assert.equal(L.noteStampOf(new Date(2026, 0, 2, 3, 4, 5)), "2026-01-02 03:04:05");
+  assert.equal(L.noteDay("2026-01-02 03:04:05"), "2026-01-02");
+  // Épinglées et récentes, dernière modification d'abord.
+  const notes = [
+    note("old", { title: "Vieille", updatedAt: "2026-11-01 10:00:00" }),
+    note("pin", { title: "Courses", pinned: true, updatedAt: "2026-11-02 10:00:00" }),
+    note("new", { title: "Neuve", body: "Idée #mal-de-tête", updatedAt: "2026-12-19 10:00:00" }),
+    note("été", { title: "ÉTÉ à la mer", body: "[ ] Crème", updatedAt: "2026-12-18 10:00:00" }),
+  ];
+  const all = L.notepadSections(notes);
+  assert.deepEqual(all.pinned.map((n) => n.id), ["pin"]);
+  assert.deepEqual(all.recent.map((n) => n.id), ["new", "été", "old"]);
+  assert.equal(notes[0].id, "old"); // la liste reçue n'est pas triée sur place
+  // Recherche : titre et texte, sans tenir compte des accents ni des majuscules ; tirets, # et caractères spéciaux.
+  const ids = (q: string) => { const r = L.notepadSections(notes, q); return [...r.pinned, ...r.recent].map((n) => n.id); };
+  assert.deepEqual(ids("ete"), ["new", "été"]); // « tête » contient aussi « ete »
+  assert.deepEqual(ids("ete a la"), ["été"]);
+  assert.deepEqual(ids("Été À"), ["été"]);
+  assert.deepEqual(ids("#MAL-DE-TÊTE"), ["new"]);
+  assert.deepEqual(ids("mal-de"), ["new"]);
+  assert.deepEqual(ids("crème"), ["été"]);
+  assert.deepEqual(ids("[ ]"), []); // les marques de case ne sont pas du texte
+  assert.deepEqual(ids("(.*"), []);
+  assert.deepEqual(ids("   "), ["pin", "new", "été", "old"]);
+  // Deux colonnes : chaque tuile dans la plus courte, dans l'ordre.
+  assert.deepEqual(L.twoColumns([5, 1, 1, 1, 3, 2], (x) => x), [[5, 2], [1, 1, 1, 3]]);
+  assert.deepEqual(L.twoColumns([], (x: number) => x), [[], []]);
+  assert.ok(L.tileWeight(note("w", { body: "x".repeat(500) })) > L.tileWeight(note("w", { body: "x" })));
+  // Le bloc-notes n'entre jamais dans la copie lue par les widgets.
+  const d = empty();
+  d.notepad = [note("secret", { title: "Titre secret", body: "Texte secret" })];
+  assert.doesNotMatch(JSON.stringify(L.widgetSnapshot(d, new Date(2026, 11, 20))), /secret/);
+});
+
 // ——— Chantier Séances, S1 : onglet Séances ———
 
 t("S1 : pastilles de la semaine (faite, prévue, manquée, repos) et compteur", () => {

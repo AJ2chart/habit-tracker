@@ -51,6 +51,10 @@ import {
   setWorkoutRest,
   setWorkoutRpe,
   startWorkout,
+  addNotepadNote,
+  updateNotepadNote,
+  setNotepadPinned,
+  deleteNotepadNote,
 } from "../src/db/actions";
 import { INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress, lastSets, doneExercises } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
@@ -1860,6 +1864,59 @@ async function main() {
     await setSlotDone(db, store.get().data!.slots[today][0], true);
     await same("bloc fait");
     assert.equal(affectsReminders(changes[1]), true);
+  });
+
+  await t("lot 23 : bloc-notes (migration v17 → v18, écriture, épingle, sauvegarde, à part des notes du jour)", async () => {
+    // Base v17 telle que publiée : la table du bloc-notes n'existe pas encore, les notes du jour restent.
+    const db = fakeDb();
+    await migrate(db as never);
+    db.raw.exec(`DROP TABLE notepad_notes; PRAGMA user_version = 17;
+      INSERT INTO day_notes (id, date, time, text) VALUES ('n1', '2026-12-20', '10:00', 'Note du jour');`);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    assert.deepEqual(columns(db, "notepad_notes"), ["id", "icon", "title", "body", "pinned", "created_at", "updated_at"]);
+    let d = await loadData(db as never);
+    assert.deepEqual(d.notepad, []);
+    assert.equal(d.notes["2026-12-20"].length, 1);
+
+    const id = await addNotepadNote(db as never, { title: "Courses", body: "[ ] Lait\n[x] Pain", icon: "panier" }, new Date(2026, 11, 20, 9, 5, 7));
+    const other = await addNotepadNote(db as never, { body: "Idée #mal-de-tête" }, new Date(2026, 11, 20, 10, 0));
+    d = await loadData(db as never);
+    assert.deepEqual(d.notepad[0], { id, icon: "panier", title: "Courses", body: "[ ] Lait\n[x] Pain", pinned: false, createdAt: "2026-12-20 09:05:07", updatedAt: "2026-12-20 09:05:07" });
+    assert.equal(d.notepad[1].icon, null);
+    assert.equal(d.notepad[1].title, "");
+    // Une note du bloc-notes n'est pas une note du jour.
+    assert.equal(d.notes["2026-12-20"].length, 1);
+
+    // Modifier : date de modification à jour, création gardée ; épingler ne compte pas comme une modification.
+    await updateNotepadNote(db as never, id, { body: "[x] Lait\n[x] Pain" }, new Date(2026, 11, 21, 8, 0));
+    await setNotepadPinned(db as never, id, true);
+    await updateNotepadNote(db as never, other, {}, new Date(2026, 11, 22, 8, 0)); // rien à changer : rien n'est écrit
+    d = await loadData(db as never);
+    const n = d.notepad.find((x) => x.id === id)!;
+    assert.equal(n.body, "[x] Lait\n[x] Pain");
+    assert.equal(n.pinned, true);
+    assert.equal(n.createdAt, "2026-12-20 09:05:07");
+    assert.equal(n.updatedAt, "2026-12-21 08:00:00");
+    assert.equal(d.notepad.find((x) => x.id === other)!.updatedAt, "2026-12-20 10:00:00");
+    await updateNotepadNote(db as never, other, { icon: "ampoule", title: "Idées" }, new Date(2026, 11, 22, 8, 0));
+    d = await loadData(db as never);
+    assert.deepEqual([d.notepad[1].icon, d.notepad[1].title, d.notepad[1].body], ["ampoule", "Idées", "Idée #mal-de-tête"]);
+
+    // Sauvegarde : le bloc-notes part et revient avec le reste.
+    const dump = await dumpDatabase(db as never);
+    assert.equal(dump.tables.notepad_notes.length, 2);
+    await deleteNotepadNote(db as never, id);
+    assert.equal((await loadData(db as never)).notepad.length, 1);
+    await restoreDatabase(db as never, dump);
+    d = await loadData(db as never);
+    assert.equal(d.notepad.length, 2);
+    assert.equal(d.notepad.find((x) => x.id === id)!.pinned, true);
+    // Sauvegarde d'avant le bloc-notes (v17) : restaurée sans erreur.
+    const old = { ...dump, schemaVersion: 17, tables: { ...dump.tables } };
+    delete (old.tables as Record<string, unknown>).notepad_notes;
+    await restoreDatabase(db as never, old);
+    assert.equal((await loadData(db as never)).notes["2026-12-20"].length, 1);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

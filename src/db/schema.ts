@@ -6,7 +6,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 17;
+export const DB_VERSION = 18;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -421,6 +421,26 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       if (!cols.some((c) => c.name === 'rest_end_ms')) await db.execAsync('ALTER TABLE workouts ADD COLUMN rest_end_ms INTEGER;');
       if (!cols.some((c) => c.name === 'rest_total_ms')) await db.execAsync('ALTER TABLE workouts ADD COLUMN rest_total_ms INTEGER;');
       await db.execAsync('PRAGMA user_version = 17;');
+    });
+  }
+
+  if (version < 18) {
+    // Lot 23 : bloc-notes, notes libres à part des notes du jour (texte et cases à cocher, une par ligne).
+    // Horodatages à l'heure du téléphone ("YYYY-MM-DD HH:MM:SS"), écrits par l'appli.
+    await inTransaction(db, async () => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS notepad_notes (
+          id TEXT PRIMARY KEY NOT NULL,
+          icon TEXT,
+          title TEXT NOT NULL DEFAULT '',
+          body TEXT NOT NULL DEFAULT '',
+          pinned INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS notepad_notes_updated ON notepad_notes (updated_at);
+        PRAGMA user_version = 18;
+      `);
     });
   }
 
