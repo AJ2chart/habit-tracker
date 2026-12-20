@@ -9,6 +9,7 @@ import {
   addMeasureType,
   addNote,
   addNotepadNote,
+  updateNotepadNote,
   addRule,
   addSlot,
   ensureOccurrences,
@@ -110,13 +111,20 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   // Lot 23 : bloc-notes. Épinglées et récentes, liste de courses (cochées en fin, barrées), note sans titre, titre et
   // mot très longs, étiquette avec tiret et accent, note d'aujourd'hui (heure) et d'une autre année (date avec année).
   const at = (days: number, h: number) => new Date(fromKey(addDays(today, -days)).getTime() + h * 3600_000);
-  await addNotepadNote(db, { title: 'Courses', icon: 'panier', pinned: true, body: '[ ] Lait\n[ ] Pain complet\n[ ] Œufs\n[ ] Café moulu\n[ ] Pommes\n[x] Riz\n[x] Huile d’olive' }, at(0, 9.5));
+  // Créée avant-hier, modifiée aujourd'hui (« modifiée à 09:30 », et dans « Notes du jour »).
+  const courses = await addNotepadNote(db, { title: 'Courses', icon: 'panier', pinned: true, body: '[ ] Lait\n[ ] Pain complet\n[ ] Œufs\n[ ] Café moulu\n[ ] Pommes\n[x] Riz\n[x] Huile d’olive' }, at(2, 9));
+  await updateNotepadNote(db, courses, { title: 'Courses' }, at(0, 9.5));
   await addNotepadNote(db, { title: `Idées ${word}`, icon: 'idee', pinned: true, body: `${long.repeat(4)}\n#mal-de-tête #Été` }, at(3, 20));
   await addNotepadNote(db, { title: '', body: 'Appeler le garagiste pour le contrôle technique' }, at(1, 18));
-  await addNotepadNote(db, { title: 'Brouillon de lettre', body: `Madame, Monsieur,\n\n${long.repeat(12)}\n\nCordialement` }, at(6, 11));
+  // Modifiée un autre jour que sa création : « modifiée le … ».
+  const draft = await addNotepadNote(db, { title: 'Brouillon de lettre', body: `Madame, Monsieur,\n\n${long.repeat(12)}\n\nCordialement` }, at(6, 11));
+  await updateNotepadNote(db, draft, { title: 'Brouillon de lettre' }, at(1, 22));
   await addNotepadNote(db, { title: 'Valise vacances', icon: 'voyage', body: 'Penser à tout\n[ ] Passeport\n[x] Chargeur\n[ ] Crème solaire' }, at(12, 8));
   await addNotepadNote(db, { title: 'Mémo', body: word }, at(40, 14));
   await addNotepadNote(db, { title: 'Liste finie', body: '[x] Tout\n[x] Est\n[x] Fait' }, at(400, 10));
+  // Sans titre et toute cochée (« Tout est coché (2) ») ; vide (« Note vide », restée après un arrêt de l'appli).
+  await addNotepadNote(db, { title: '', body: '[x] Ampoules\n[x] Piles' }, at(50, 9));
+  await addNotepadNote(db, { title: '', body: '' }, at(60, 9));
   await setHabitChecked(db, today, habits[2].id, true);
   await setPlanValidated(db, addDays(today, -1), true);
   await saveMorning(db, today, {

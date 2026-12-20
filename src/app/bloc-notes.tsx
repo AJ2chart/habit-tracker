@@ -7,7 +7,7 @@ import { IconButton, Muted, Screen } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { notePreview, notepadSections, noteTitle, noteWhen, tileWeight, twoColumns, type DayKey, type NotepadNote } from '@/logic';
+import { noteChecks, notePreview, notepadSections, noteTitle, noteWhen, tileWeight, twoColumns, type DayKey, type NotepadNote } from '@/logic';
 
 /**
  * Bloc-notes (lot 23) : notes libres, à part des notes du jour, ouvert depuis la section « Notes » d'Aujourd'hui.
@@ -80,6 +80,7 @@ function Section({ title, notes, today }: { title: string; notes: NotepadNote[];
 function Tile({ note, today }: { note: NotepadNote; today: DayKey }) {
   const c = useTheme();
   const { lines } = notePreview(note);
+  const checks = noteChecks(note);
   const when = noteWhen(note.updatedAt, today);
   const title = note.title.trim();
   // 4 lignes d'aperçu en tout : chaque ligne en prend une, la dernière garde ce qui reste (un long paragraphe).
@@ -108,7 +109,12 @@ function Tile({ note, today }: { note: NotepadNote; today: DayKey }) {
           </Text>
         </View>
       ))}
-      {!title && !lines.length ? <Text style={[styles.lineText, { color: c.textSecondary }]}>Note vide</Text> : null}
+      {/* Rien à montrer : une liste finie (cases toutes cochées, cachées de l'aperçu) ou une note vide. */}
+      {!lines.length && checks.total ? (
+        <Text style={[styles.lineText, { color: c.textSecondary }]}>{`Tout est coché (${checks.total})`}</Text>
+      ) : !title && !lines.length ? (
+        <Text style={[styles.lineText, { color: c.textSecondary }]}>Note vide</Text>
+      ) : null}
       <Text style={[styles.when, { color: c.textSecondary }]}>{when}</Text>
     </Pressable>
   );

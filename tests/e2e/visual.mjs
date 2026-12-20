@@ -3318,7 +3318,7 @@ async function noteEditorChecks(page, where) {
   // Retour : la note est dans les épinglées, avec son heure ; rouverte intacte.
   where.current = 'Note · retour au bloc-notes';
   await backToList();
-  if ((await tiles()) !== 8) report(where.current, 'tuile', `${await tiles()} tuiles au lieu de 8 après la création`);
+  if ((await tiles()) !== 10) report(where.current, 'tuile', `${await tiles()} tuiles au lieu de 10 après la création`);
   const mine = page.getByLabel(/^Note : Liste de courses, \d\d:\d\d$/).filter({ visible: true });
   if (!(await mine.count())) report(where.current, 'tuile absente', 'tuile « Liste de courses » (avec son heure) absente');
   else {
@@ -3345,7 +3345,7 @@ async function noteEditorChecks(page, where) {
   await btn(page, 'Supprimer').click();
   await page.getByLabel('Chercher dans le bloc-notes').filter({ visible: true }).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'retour', 'pas de retour au bloc-notes après la suppression'));
   await page.waitForTimeout(600);
-  if ((await tiles()) !== 7 || (await page.getByLabel(/^Note : Liste de courses/).count())) report(where.current, 'suppression', 'la note supprimée est encore là');
+  if ((await tiles()) !== 9 || (await page.getByLabel(/^Note : Liste de courses/).count())) report(where.current, 'suppression', 'la note supprimée est encore là');
 
   // Note laissée vide : pas gardée.
   where.current = 'Note · vide';
@@ -3353,12 +3353,13 @@ async function noteEditorChecks(page, where) {
   await page.getByLabel('Titre de la note').filter({ visible: true }).waitFor({ timeout: 10_000 });
   await page.waitForTimeout(700);
   await backToList();
-  if ((await tiles()) !== 7) report(where.current, 'note vide', 'une note laissée vide est gardée');
+  if ((await tiles()) !== 9) report(where.current, 'note vide', 'une note laissée vide est gardée');
 
   // Clavier simulé : la case en cours de frappe reste visible, au bout d'un long brouillon.
   where.current = 'Note · clavier';
   await page.getByLabel(/^Note : Brouillon de lettre,/).filter({ visible: true }).click();
   await page.getByLabel('Titre de la note').filter({ visible: true }).waitFor({ timeout: 10_000 });
+  if (!(await page.getByText('Créée le 19 nov. · modifiée le 24 nov.', { exact: true }).filter({ visible: true }).count())) report(where.current, 'dates', '« Créée le 19 nov. · modifiée le 24 nov. » absent sous le titre du brouillon');
   const full = page.viewportSize();
   const kb = { width: full.width, height: Math.round(full.height * 0.55) };
   await page.setViewportSize(kb);
@@ -3413,6 +3414,11 @@ async function notesDuJourChecks(browser) {
   const title = page.getByLabel('Titre de la note').filter({ visible: true });
   await title.waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'ouverture', 'toucher la note du bloc-notes ne l’ouvre pas'));
   if ((await title.count()) && (await title.inputValue()) !== 'Courses') report(where.current, 'ouverture', 'ce n’est pas la note « Courses » qui s’ouvre');
+  if (!(await page.getByText('Créée le 23 nov. · modifiée à 09:30 · épinglée', { exact: true }).filter({ visible: true }).count())) report(where.current, 'dates', '« Créée le 23 nov. · modifiée à 09:30 · épinglée » absent sous le titre de « Courses »');
+  // Note supprimée entre-temps (lien ancien) : message, pas d'écran vide.
+  await page.goto(`${BASE}/note?id=disparue`);
+  await page.getByText('Cette note n’existe plus.', { exact: true }).filter({ visible: true }).waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Cette note n’existe plus. » absent pour une note supprimée'));
+  await check(page, `${where.current} · note supprimée`);
 
   // Widget « Note » : bascule vers le bloc-notes, texte déjà tapé repris.
   where.current = 'Notes du jour · widget vers le bloc-notes';
@@ -3480,6 +3486,8 @@ async function blocNotesPass(browser) {
     for (const t of ['ÉPINGLÉES', 'RÉCENTES', 'Lait', 'Pain complet', 'Appeler le garagiste pour le contrôle technique', 'Passeport'])
       if (!(await visible(t).count())) report(where.current, 'texte absent', `« ${t} » absent`);
     // Cases cochées absentes de l'aperçu ; 4 lignes au plus (« Pommes », 5e case, absente).
+    // Textes qui n'apparaissent que dans certains cas : liste toute cochée, note vide.
+    for (const t of ['Tout est coché (3)', 'Tout est coché (2)', 'Note vide']) if (!(await visible(t).count())) report(where.current, 'texte absent', `« ${t} » absent`);
     for (const t of ['Riz', 'Chargeur', 'Pommes']) if (await visible(t).count()) report(where.current, 'aperçu', `« ${t} » ne devrait pas être dans l’aperçu`);
     // Heure pour la note modifiée aujourd'hui, date pour les autres, avec l'année si elle diffère.
     if (!(await tile(/^Note : Courses, 09:30$/).count())) report(where.current, 'heure', '« Courses » modifiée aujourd’hui ne montre pas « 09:30 »');
@@ -3509,7 +3517,7 @@ async function blocNotesPass(browser) {
     await check(page, `${where.current} · aucun résultat`);
     await btn(page, 'Effacer la recherche').click();
     await page.waitForTimeout(300);
-    if ((await tile(/^Note : /).count()) !== 7) report(where.current, 'effacer', 'toutes les notes ne reviennent pas après « Effacer la recherche »');
+    if ((await tile(/^Note : /).count()) !== 9) report(where.current, 'effacer', 'toutes les notes ne reviennent pas après « Effacer la recherche »');
     if (vp === 'telephone') await noteEditorChecks(page, where);
     await context.close();
   }
