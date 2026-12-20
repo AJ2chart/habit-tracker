@@ -2438,6 +2438,11 @@ t("Lot 21 : créer un préréglage de respiration (cycles, Inspire, Bloque, Expi
   assert.equal(err({ holdIn: "61" }), "Bloque : entre 0 et 60 secondes.");
   assert.equal(err({ holdOut: "2,5" }), "Bloque : entre 0 et 60 secondes.");
   assert.equal(err({}), "");
+  // Séquence saisie avant le lot 21 (« Hold » en anglais, retour au calme) passée en Respiration : durées reprises.
+  const old = { id: "b", name: "Breath 😮‍💨🫁", plan: { warmupSec: 0, groups: [{ repeat: 12, steps: [{ name: "Inspire", sec: 3 }, { name: "Hold", sec: 5 }, { name: "Expire", sec: 3 }, { name: "Hold", sec: 5 }] }], cooldownSec: 300, sound: "gong" as const } };
+  assert.equal(L.presetDraft("meditation", old).mode, "sequence");
+  assert.deepEqual(L.presetDraft("meditation", old).breath, { cycles: "12", inhale: "3", holdIn: "5", exhale: "3", holdOut: "5" });
+  assert.deepEqual(L.presetDraft("meditation", { ...old, plan: { ...old.plan, groups: [{ repeat: 10, steps: [{ name: "Effort", sec: 30 }] }] } }).breath, L.NEW_BREATH);
   // Respiration réservée à la tuile Méditation : ailleurs, le brouillon reste une séquence.
   assert.ok(!L.presetDraft("stretching", made).breath || L.presetDraft("stretching", made).mode === "sequence");
 });

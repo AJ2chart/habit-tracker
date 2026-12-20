@@ -2545,6 +2545,9 @@ async function seancesPass(browser) {
   for (const t of ['CYCLES', 'INSPIRE (S)', 'BLOQUE, PLEIN (S)', 'EXPIRE (S)', 'BLOQUE, VIDE (S)', 'Bloque à 0 : pas de pause. Un cercle guide la respiration, sans son ni vibration.'])
     await expect(t, 'de l’éditeur de respiration');
   await check(page, where.current);
+  // « Enregistrer » toujours en haut de la feuille (vu au lot 21 : bas de la feuille hors d'atteinte sur le téléphone).
+  const saveBox = await page.getByRole('button', { name: 'Enregistrer le préréglage' }).filter({ visible: true }).boundingBox();
+  if (!saveBox || saveBox.y > page.viewportSize().height / 3) report(where.current, 'Enregistrer hors d’atteinte', `« Enregistrer » n’est pas en haut de l’éditeur de préréglage (y = ${saveBox?.y ?? 'absent'})`);
   await page.screenshot({ path: `${OUT}/seances-tuile-respiration.png`, fullPage: true });
   await page.getByLabel('Nom du préréglage').fill('Cohérence-Été 5-5');
   await page.getByLabel('Secondes pour inspirer').fill('0');

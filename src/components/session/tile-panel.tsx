@@ -71,8 +71,16 @@ export function TilePanel({
       setError(null);
     };
     return (
-      <Sheet visible onClose={cancel} title={editing.id ? 'Modifier le préréglage' : 'Nouveau préréglage'}>
+      // « Enregistrer » en haut, toujours visible : sur le téléphone, le bas de la feuille pouvait rester hors
+      // d'atteinte sans défilement possible (vu au lot 21 avec l'éditeur de respiration).
+      <Sheet
+        visible
+        full
+        onClose={cancel}
+        title={editing.id ? 'Modifier le préréglage' : 'Nouveau préréglage'}
+        right={<TextButton label="Enregistrer" accessibilityLabel="Enregistrer le préréglage" onPress={save} />}>
         <Muted>{`Tuile ${TILE_NAMES[tile]}`}</Muted>
+        {error ? <Text style={[styles.error, { color: c.warn }]} accessibilityRole="alert">{error}</Text> : null}
         <Field label="NOM" accessibilityLabel="Nom du préréglage" value={d.name} onChangeText={(name) => set({ name })} placeholder="Ex. 15 min du soir" maxLength={PRESET_NAME_MAX} />
         {tileAllowsMinutes(tile) ? (
           <Row>
@@ -116,11 +124,7 @@ export function TilePanel({
           <IntervalEditor of="du préréglage" value={d.intervals} onChange={(intervals) => set({ intervals })} onPreset={(name, intervals) => set({ intervals, name: d.name.trim() ? d.name : name })} />
         )}
         {d.mode === 'sequence' || !tileAllowsMinutes(tile) ? <Muted>Durées : 1:30, 90 ou 1 min 30.</Muted> : null}
-        {error ? <Text style={[styles.error, { color: c.warn }]} accessibilityRole="alert">{error}</Text> : null}
-        <Row>
-          <Button label="Annuler" variant="ghost" onPress={cancel} style={styles.flex} />
-          <Button label="Enregistrer" accessibilityLabel="Enregistrer le préréglage" onPress={save} style={styles.flex} />
-        </Row>
+        <Button label="Annuler" variant="ghost" onPress={cancel} />
       </Sheet>
     );
   }

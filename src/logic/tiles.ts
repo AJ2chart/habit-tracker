@@ -194,6 +194,12 @@ export function planToBreath(p: IntervalPlan): BreathDraft {
   return d;
 }
 
+/** Séquence dont le premier groupe a une inspiration et une expiration. */
+const hasBreathSteps = (p: IntervalPlan) => {
+  const kinds = (p.groups[0]?.steps ?? []).map((st) => breathKind(st.name));
+  return kinds.includes("in") && kinds.includes("out");
+};
+
 /** Vérifie une respiration saisie : séquence Inspire, Bloque, Expire, Bloque (rétentions à 0 sautées). */
 export function checkBreathDraft(d: BreathDraft): { ok: true; value: IntervalPlan } | { ok: false; error: string } {
   const cycles = parseCount(d.cycles, 1, MAX_REPEAT);
@@ -233,7 +239,8 @@ export function presetDraft(tile: TileId, p?: TilePreset): PresetDraft {
       mode: p.minutes ? "minutes" : p.breath && tileAllowsMinutes(tile) ? "breath" : "sequence",
       minutes: p.minutes ? String(p.minutes) : "10",
       intervals: p.plan ? planToDraft(p.plan) : { ...NEW_INTERVALS, sound: tile === "meditation" ? "gong" : "bip" },
-      breath: p.breath && p.plan ? planToBreath(p.plan) : NEW_BREATH,
+      // Une séquence qui a déjà Inspire et Expire garde ses durées si on la passe en Respiration.
+      breath: p.plan && (p.breath || hasBreathSteps(p.plan)) ? planToBreath(p.plan) : NEW_BREATH,
     };
   const minutes = tileAllowsMinutes(tile);
   return { name: "", mode: minutes ? "minutes" : "sequence", minutes: "10", intervals: { ...NEW_INTERVALS, sound: minutes ? "gong" : "bip" }, breath: NEW_BREATH };
