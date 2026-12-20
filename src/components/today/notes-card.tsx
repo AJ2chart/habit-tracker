@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Card, Sheet } from '@/components/ui';
+import { Card, Chip, Sheet } from '@/components/ui';
 import { Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { DayNote } from '@/logic';
@@ -17,6 +17,7 @@ export function NotesCard({
   onDelete,
   autoFocus,
   editId,
+  onNotepad,
 }: {
   notes: DayNote[];
   /** Note ouverte directement en modification (touchée dans l'aperçu d'Aujourd'hui) */
@@ -26,6 +27,11 @@ export function NotesCard({
   onAdd: (text: string) => void;
   onUpdate: (id: string, text: string) => void;
   onDelete: (id: string) => void;
+  /**
+   * Lot 23c : bascule « Du jour / Bloc-notes » de la saisie d'une nouvelle note (widgets « Note », « + Note ») :
+   * « Bloc-notes » ouvre une note du bloc-notes, avec ce qui était déjà tapé.
+   */
+  onNotepad?: (draft: string) => void;
 }) {
   const c = useTheme();
   const [draft, setDraft] = useState('');
@@ -78,6 +84,13 @@ export function NotesCard({
           </Pressable>
         </View>
       ))}
+      {/* Juste au-dessus du champ, pour rester visible avec lui (la feuille défile jusqu'au champ actif). */}
+      {autoFocus && onNotepad ? (
+        <View style={styles.toggle}>
+          <Chip label="Du jour" selected onPress={() => {}} accessibilityLabel="Note du jour" style={styles.flex} />
+          <Chip label="Bloc-notes" onPress={() => onNotepad(draft.trim())} accessibilityLabel="Écrire dans le bloc-notes" style={styles.flex} />
+        </View>
+      ) : null}
       <View style={styles.addRow}>
         <TextInput
           value={draft}
@@ -123,6 +136,7 @@ export function NotesSheet({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  toggle: { flexDirection: 'row', gap: 8 },
   note: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   time: { fontSize: 13, fontVariant: ['tabular-nums'], paddingTop: 2, width: 40 },
   text: { fontSize: 15, lineHeight: 21 },

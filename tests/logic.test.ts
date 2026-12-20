@@ -2191,6 +2191,21 @@ t("lot 23b : éditeur d'une note (blocs, cases cochées en fin de liste, icônes
   assert.equal(L.noteDates({ createdAt: "2025-12-18 09:00:00", updatedAt: "2026-12-19 07:05:00" }, "2026-12-20"), "Créée le 18 déc. 2025 · modifiée le 19 déc.");
 });
 
+t("lot 23c : notes du bloc-notes dans « Notes du jour »", () => {
+  const note = (id: string, createdAt: string, updatedAt: string): NotepadNote => ({ id, icon: null, title: id, body: "", pinned: false, createdAt, updatedAt });
+  const notes = [
+    note("creee", "2026-12-20 18:00:00", "2026-12-20 18:00:00"),
+    note("modifiee", "2026-12-01 08:00:00", "2026-12-20 07:30:00"),
+    note("creee-puis-modifiee-demain", "2026-12-20 12:15:00", "2026-12-21 09:00:00"),
+    note("autre", "2026-12-02 08:00:00", "2026-12-03 08:00:00"),
+  ];
+  assert.deepEqual(L.notepadOfDay(notes, "2026-12-20").map((x) => `${x.time} ${x.note.id}`), ["07:30 modifiee", "12:15 creee-puis-modifiee-demain", "18:00 creee"]);
+  assert.deepEqual(L.notepadOfDay(notes, "2026-12-21").map((x) => `${x.time} ${x.note.id}`), ["09:00 creee-puis-modifiee-demain"]);
+  assert.deepEqual(L.notepadOfDay(notes, "2026-12-01").map((x) => x.note.id), ["modifiee"]);
+  assert.deepEqual(L.notepadOfDay([], "2026-12-20"), []);
+  assert.equal(notes[0].id, "creee"); // la liste reçue n'est pas triée sur place
+});
+
 // ——— Chantier Séances, S1 : onglet Séances ———
 
 t("S1 : pastilles de la semaine (faite, prévue, manquée, repos) et compteur", () => {

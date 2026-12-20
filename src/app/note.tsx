@@ -55,7 +55,8 @@ const SAVE_DELAY = 500;
  */
 export default function NoteScreen() {
   const { data } = useAppData();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  // `text` : nouvelle note commencée dans la saisie d'une note du jour (bascule « Bloc-notes », lot 23c).
+  const { id, text } = useLocalSearchParams<{ id?: string; text?: string }>();
   const stored = id ? data?.notepad.find((n) => n.id === id) : null;
   if (id && !data) return null;
   if (id && !stored)
@@ -65,7 +66,7 @@ export default function NoteScreen() {
       </Screen>
     );
   // Saisie initialisée une seule fois depuis la note : une relecture des données ne la remplace jamais.
-  return <NoteEditor key={id ?? 'nouvelle'} initial={stored ?? null} />;
+  return <NoteEditor key={id ?? 'nouvelle'} initial={stored ?? null} draft={id ? '' : (text ?? '')} />;
 }
 
 function Header({ onMenu }: { onMenu?: () => void }) {
@@ -78,7 +79,7 @@ function Header({ onMenu }: { onMenu?: () => void }) {
   );
 }
 
-function NoteEditor({ initial }: { initial: NotepadNote | null }) {
+function NoteEditor({ initial, draft }: { initial: NotepadNote | null; draft: string }) {
   const c = useTheme();
   const { db, data, today } = useAppData();
   const [noteId, setNoteId] = useState<string | null>(initial?.id ?? null);
@@ -86,7 +87,7 @@ function NoteEditor({ initial }: { initial: NotepadNote | null }) {
 
   const [title, setTitle] = useState(initial?.title ?? '');
   const [icon, setIcon] = useState<string | null>(initial?.icon ?? null);
-  const [blocks, setBlocks] = useState<NoteBlock[]>(() => toBlocks(initial?.body ?? ''));
+  const [blocks, setBlocks] = useState<NoteBlock[]>(() => toBlocks(initial?.body ?? draft));
   const [iconsOpen, setIconsOpen] = useState(false);
   const [menu, setMenu] = useState<null | 'menu' | 'confirm'>(null);
   const inputs = useRef(new Map<string, ComponentRef<typeof TextInput> | null>());
@@ -100,7 +101,8 @@ function NoteEditor({ initial }: { initial: NotepadNote | null }) {
     icon: initial?.icon ?? (null as string | null),
     blocks,
     noteId: initial?.id ?? (null as string | null),
-    dirty: false,
+    // Texte repris de la saisie d'une note du jour : à enregistrer même sans autre frappe.
+    dirty: !initial && !!draft.trim(),
   });
   const chain = useRef<Promise<void>>(Promise.resolve());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);

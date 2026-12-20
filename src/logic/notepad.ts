@@ -216,3 +216,15 @@ export function noteDates(note: Pick<NotepadNote, "createdAt" | "updatedAt">, to
   const when = noteWhen(note.updatedAt, today);
   return `${created} · modifiée ${noteDay(note.updatedAt) === today ? `à ${when}` : `le ${when}`}`;
 }
+
+/**
+ * Lot 23c : notes du bloc-notes créées ou modifiées ce jour-là, pour « Notes du jour », avec leur heure
+ * (dernière modification si elle est de ce jour, sinon création), de la plus ancienne à la plus récente.
+ * Une note n'apparaît qu'aux jours de sa création et de sa dernière modification (l'appli ne garde que la dernière).
+ */
+export function notepadOfDay(notes: readonly NotepadNote[], day: DayKey): { note: NotepadNote; time: string }[] {
+  return notes
+    .filter((n) => noteDay(n.createdAt) === day || noteDay(n.updatedAt) === day)
+    .map((n) => ({ note: n, time: (noteDay(n.updatedAt) === day ? n.updatedAt : n.createdAt).slice(11, 16) }))
+    .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+}

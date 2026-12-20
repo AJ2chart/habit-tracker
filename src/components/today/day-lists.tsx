@@ -4,7 +4,9 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { taskAgeLabel, type DayNote, type Habit, type Slot } from '@/logic';
+import { noteTitle, taskAgeLabel, type DayNote, type Habit, type NotepadNote, type Slot } from '@/logic';
+
+import { NoteSymbol } from '@/components/notepad/note-icon';
 
 import { GhostMenu, type RemoveMode } from './moments';
 
@@ -241,11 +243,14 @@ export function TasksSection({
  */
 export function NotesFold({
   notes,
+  notepad = [],
   onNew,
   onOpen,
   lastYear,
 }: {
   notes: DayNote[];
+  /** Lot 23c : notes du bloc-notes créées ou modifiées ce jour-là (icône carnet ; toucher = ouvrir la note) */
+  notepad?: { note: NotepadNote; time: string }[];
   onNew: () => void;
   onOpen: (id: string) => void;
   /** « Il y a un an » : contenu affiché une fois déplié (absent sans journal l'an dernier) */
@@ -253,7 +258,12 @@ export function NotesFold({
 }) {
   const c = useTheme();
   const [open, setOpen] = useState(false);
-  const label = notes.length ? `Notes : ${notes.length}` : 'Notes';
+  const count = notes.length + notepad.length;
+  const label = count ? `Notes : ${count}` : 'Notes';
+  // Notes du jour et du bloc-notes mêlées par heure, la plus récente d'abord.
+  const items = [...notes.map((n) => ({ day: n, time: n.time })), ...notepad.map((p) => ({ pad: p.note, time: p.time }))].sort((a, b) =>
+    a.time < b.time ? 1 : a.time > b.time ? -1 : 0,
+  );
   return (
     <View style={[styles.notes, { borderTopColor: RULE }]}>
       <View style={styles.notesRow}>
@@ -266,7 +276,7 @@ export function NotesFold({
           style={({ pressed }) => [styles.notesHit, pressed && { opacity: 0.6 }]}>
           <Text style={[styles.pen, { color: c.textSecondary }]}>✎</Text>
           <Text style={[styles.kicker, { color: c.textSecondary }]}>NOTES</Text>
-          {notes.length ? <Text style={[styles.extra, NUM, { color: c.textSecondary }]}>{notes.length}</Text> : null}
+          {count ? <Text style={[styles.extra, NUM, { color: c.textSecondary }]}>{count}</Text> : null}
           <Text style={[styles.chev, { color: c.textSecondary }]}>{open ? '⌃' : '⌄'}</Text>
         </Pressable>
         <Pressable onPress={onNew} accessibilityRole="button" accessibilityLabel="Écrire une note" style={({ pressed }) => [styles.round, { backgroundColor: c.backgroundElement }, pressed && { opacity: 0.6 }]}>
@@ -275,18 +285,35 @@ export function NotesFold({
       </View>
       {open ? (
         <View style={styles.notesBody}>
-          {notes.length ? (
-            [...notes].reverse().map((n) => (
-              <Pressable
-                key={n.id}
-                onPress={() => onOpen(n.id)}
-                accessibilityRole="button"
-                accessibilityLabel={`Note de ${n.time} : ${n.text}. Modifier`}
-                style={({ pressed }) => [styles.note, pressed && { opacity: 0.6 }]}>
-                <Text style={[styles.noteTime, NUM, { color: c.textSecondary }]}>{n.time}</Text>
-                <Text style={[styles.noteText, { color: c.text }]}>{n.text}</Text>
-              </Pressable>
-            ))
+          {items.length ? (
+            items.map((it) =>
+              'day' in it && it.day ? (
+                <Pressable
+                  key={it.day.id}
+                  onPress={() => onOpen(it.day.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Note de ${it.time} : ${it.day.text}. Modifier`}
+                  style={({ pressed }) => [styles.note, pressed && { opacity: 0.6 }]}>
+                  <Text style={[styles.noteTime, NUM, { color: c.textSecondary }]}>{it.time}</Text>
+                  <Text style={[styles.noteText, { color: c.text }]}>{it.day.text}</Text>
+                </Pressable>
+              ) : 'pad' in it && it.pad ? (
+                <Pressable
+                  key={`pad-${it.pad.id}`}
+                  onPress={() => router.push({ pathname: '/note', params: { id: it.pad.id } })}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Bloc-notes, ${it.time} : ${noteTitle(it.pad)}. Ouvrir`}
+                  style={({ pressed }) => [styles.note, pressed && { opacity: 0.6 }]}>
+                  <Text style={[styles.noteTime, NUM, { color: c.textSecondary }]}>{it.time}</Text>
+                  <View style={styles.padIcon}>
+                    <NoteSymbol name="book_2" size={15} color={c.textSecondary} />
+                  </View>
+                  <Text style={[styles.noteText, { color: c.text }]} numberOfLines={2}>
+                    {noteTitle(it.pad)}
+                  </Text>
+                </Pressable>
+              ) : null,
+            )
           ) : (
             <Text style={[styles.hint, { color: c.textSecondary }]}>Pas encore de note aujourd’hui.</Text>
           )}
@@ -312,6 +339,7 @@ const styles = StyleSheet.create({
   kicker: { fontSize: 11, letterSpacing: 0.66 },
   extra: { fontSize: 12 },
   link: { fontSize: 13 },
+  padIcon: { paddingTop: 2 },
   notepadLink: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   hint: { fontSize: 12, paddingVertical: 4 },
   habits: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, rowGap: 2 },

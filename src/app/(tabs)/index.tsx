@@ -67,6 +67,7 @@ import {
   type Habit,
   type MorningItem,
   type Slot,
+  notepadOfDay,
 } from '@/logic';
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -464,6 +465,7 @@ export default function TodayScreen() {
         <NotesFold
           key={`notes-${day}`}
           notes={notes}
+          notepad={notepadOfDay(data.notepad, day)}
           onNew={() => setNotesOpen('new')}
           onOpen={(id) => {
             setNotesEdit(id);
@@ -494,6 +496,11 @@ export default function TodayScreen() {
         onAdd={(text) => run(() => (isToday ? addQuickNote(db, text) : addNote(db, day, nowHM(), text)))}
         onUpdate={(id, text) => run(() => updateNote(db, id, text))}
         onDelete={(id) => run(() => deleteNote(db, id))}
+        onNotepad={(draft) => {
+          setNotesOpen(null);
+          // La feuille se ferme d'abord, puis la note du bloc-notes s'ouvre (deux fenêtres à la suite).
+          setTimeout(() => router.push({ pathname: '/note', params: draft ? { text: draft } : {} }), 300);
+        }}
       />
       {blockSheet}
       <PracticeSheet
