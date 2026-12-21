@@ -337,6 +337,9 @@ async function visualPass(browser, data) {
       // Fin de rangée : rien d'autre dans la rangée ne se trouve après lui.
       const last = await plus.evaluate((e) => e.parentElement?.lastElementChild === e);
       if (!last) report(`${data} · petit · dark`, 'place du « + »', '« + » des habitudes pas en fin de rangée');
+      // En bout de ligne, à droite (retour du 21 déc. : au milieu, il ressemblait à une habitude de plus).
+      const right = await plus.evaluate((e) => e.parentElement.getBoundingClientRect().right - e.getBoundingClientRect().right);
+      if (Math.abs(right) > 1) report(`${data} · petit · dark`, 'place du « + »', `« + » des habitudes pas collé à droite (${Math.round(right)} px du bord)`);
     }
   }
   for (const name of ['Ajouter un bloc', 'Écrire une note', 'Nouvelle habitude']) {
