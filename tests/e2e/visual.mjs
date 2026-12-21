@@ -340,6 +340,11 @@ async function visualPass(browser, data) {
       // En bout de ligne, à droite (retour du 21 déc. : au milieu, il ressemblait à une habitude de plus).
       const right = await plus.evaluate((e) => e.parentElement.getBoundingClientRect().right - e.getBoundingClientRect().right);
       if (Math.abs(right) > 1) report(`${data} · petit · dark`, 'place du « + »', `« + » des habitudes pas collé à droite (${Math.round(right)} px du bord)`);
+      // Même axe que le « + » des notes (retour du 21 déc. : les deux « + » n'étaient pas alignés sur le téléphone).
+      const glyph = await plus.locator('div').last().boundingBox();
+      const notes = await page.getByRole('button', { name: 'Écrire une note', exact: true }).filter({ visible: true }).first().boundingBox().catch(() => null);
+      if (glyph && notes && Math.abs(glyph.x + glyph.width / 2 - (notes.x + notes.width / 2)) > 1)
+        report(`${data} · petit · dark`, 'alignement des « + »', `« + » des habitudes décalé de ${Math.round(glyph.x + glyph.width / 2 - (notes.x + notes.width / 2))} px par rapport au « + » des notes`);
     }
   }
   for (const name of ['Ajouter un bloc', 'Écrire une note', 'Nouvelle habitude']) {
