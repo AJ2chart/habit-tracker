@@ -324,10 +324,23 @@ async function visualPass(browser, data) {
   await page.emulateMedia({ colorScheme: 'dark' });
   await gotoToday(page);
   await openFolds(page);
-  // « Gérer les habitudes » est toujours là, base vide comprise : c'est le seul point d'ajout d'une habitude.
-  if (await page.getByRole('button', { name: 'Nouvelle habitude' }).count()) report(`${data} · petit · dark`, 'bouton en trop', '« Nouvelle habitude » encore sur Aujourd’hui (attendu seulement dans « Gérer »)');
-  for (const name of ['Ajouter un bloc', 'Écrire une note']) {
-    const btn = page.getByRole('button', { name }).first();
+  // Lot 24 : « + » gris en fin de rangée des habitudes, avec ou sans habitude ; zone de toucher de 44 px ; jamais jaune.
+  {
+    const plus = page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true });
+    if ((await plus.count()) !== 1) report(`${data} · petit · dark`, 'bouton « + » des habitudes', `${await plus.count()} bouton(s) « Nouvelle habitude » sur Aujourd’hui (attendu : 1)`);
+    else {
+      const box = await plus.boundingBox();
+      if (!box || box.width < 44 || box.height < 44) report(`${data} · petit · dark`, 'zone de toucher', `« + » des habitudes trop petit : ${box ? `${Math.round(box.width)}×${Math.round(box.height)}` : 'invisible'} (44 px attendus)`);
+      if ((await plus.textContent())?.trim() !== '+') report(`${data} · petit · dark`, 'bouton « + » des habitudes', `texte « ${await plus.textContent()} » au lieu de « + »`);
+      const color = await plus.locator('div').last().evaluate((e) => getComputedStyle(e).color);
+      if (color === 'rgb(255, 210, 63)') report(`${data} · petit · dark`, 'couleur du « + »', '« + » des habitudes jaune (attendu gris)');
+      // Fin de rangée : rien d'autre dans la rangée ne se trouve après lui.
+      const last = await plus.evaluate((e) => e.parentElement?.lastElementChild === e);
+      if (!last) report(`${data} · petit · dark`, 'place du « + »', '« + » des habitudes pas en fin de rangée');
+    }
+  }
+  for (const name of ['Ajouter un bloc', 'Écrire une note', 'Nouvelle habitude']) {
+    const btn = page.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
     if (!(await btn.count())) {
       report(`${data} · petit · dark`, 'bouton absent', `« ${name} » introuvable sur Aujourd'hui`);
       continue;
@@ -338,6 +351,16 @@ async function visualPass(browser, data) {
     await page.waitForTimeout(300);
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/${data}-feuille-${name.replace(/\W+/g, '-')}.png` });
+    if (name === 'Nouvelle habitude') {
+      // Un toucher sur « + » ouvre directement la fiche, curseur dans le champ, « Ajouter » visible.
+      const field = page.getByPlaceholder('Ex. Lecture 20 pages').filter({ visible: true });
+      if (!(await field.count())) report(where.current, 'fiche absente', '« + » n’ouvre pas « Nouvelle habitude »');
+      else if (!(await field.evaluate((e) => e === document.activeElement))) report(where.current, 'curseur absent', 'le champ « Nom » n’a pas le curseur à l’ouverture');
+      if (await page.getByText('Gérer les habitudes', { exact: true }).count()) report(where.current, 'deux fenêtres', '« Gérer » ouvert en plus de « Nouvelle habitude »');
+      const add = page.getByRole('button', { name: 'Ajouter', exact: true }).filter({ visible: true });
+      const ab = (await add.count()) ? await add.boundingBox() : null;
+      if (!ab || ab.y + ab.height > (page.viewportSize()?.height ?? 0)) report(where.current, 'Ajouter hors d’écran', '« Ajouter » pas visible dans la fiche « Nouvelle habitude »');
+    }
     if (name === 'Gérer les habitudes') {
       // « + Nouvelle habitude » dans « Gérer » : « Gérer » se ferme, « Nouvelle habitude » s'ouvre.
       where.current = `${data} · petit · dark · feuille « Nouvelle habitude » (depuis Gérer)`;
@@ -353,8 +376,23 @@ async function visualPass(browser, data) {
   }
   if (data === 'empty') {
     // Base vide : textes des listes vides.
-    for (const text of ['+ Rien de prévu · Planifier un bloc', 'HABITUDES', 'Gérer', 'Aucune habitude pour l’instant.', 'Pas encore de note aujourd’hui.'])
+    for (const text of ['+ Rien de prévu · Planifier un bloc', 'HABITUDES', 'Aucune habitude pour l’instant.', 'Pas encore de note aujourd’hui.'])
       if (!(await page.getByText(text, { exact: true }).count())) report(`${data} · petit · dark · Aujourd'hui`, 'texte absent', `« ${text} » absent de la base vide`);
+    // Lot 24 : sans habitude, le « + » remplace le lien « Gérer » de l'en-tête.
+    if (await page.getByRole('button', { name: 'Gérer les habitudes' }).count()) report(`${data} · petit · dark · Aujourd'hui`, 'Gérer en trop', '« Gérer » encore dans l’en-tête des habitudes (remplacé par « + »)');
+    // Création en 2 touchers depuis la base vide : « + », nom, « Ajouter ».
+    where.current = `${data} · petit · dark · habitude créée par « + »`;
+    await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true }).click();
+    await page.getByPlaceholder('Ex. Lecture 20 pages').filter({ visible: true }).fill('Première habitude');
+    await page.getByRole('button', { name: 'Ajouter', exact: true }).filter({ visible: true }).click();
+    try {
+      await page.getByRole('checkbox', { name: 'Première habitude' }).filter({ visible: true }).waitFor({ timeout: 15_000 });
+    } catch {
+      report(where.current, 'habitude non créée', '« Première habitude » absente après « + » puis « Ajouter »');
+    }
+    if (await page.getByText('Aucune habitude pour l’instant.', { exact: true }).filter({ visible: true }).count()) report(where.current, 'texte en trop', '« Aucune habitude pour l’instant. » encore là après l’ajout');
+    if ((await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true }).count()) !== 1) report(where.current, 'bouton « + » des habitudes', '« + » absent après l’ajout de la première habitude');
+    await check(page, where.current);
   }
   if (data === 'extreme') {
     // Écran Aujourd'hui : chaque partie et chaque texte qui n'apparaît que dans certains cas.
@@ -834,10 +872,9 @@ async function timedPass(browser, slow) {
   await page.getByRole('button', { name: 'Retirer : Tâche éclair' }).click();
   await page.waitForTimeout(1000);
   if (await task.count()) report(where.current, 'bloc non retiré', '« Tâche éclair » encore là après « Retirer »');
-  // Habitudes (lot 16b) : « Gérer » seulement s'il n'y en a aucune ; un rond à cocher, sans compteur.
+  // Habitudes (lot 16b) : un rond à cocher, sans compteur. Lot 24 : création par le « + » de la rangée, en 2 touchers.
   if ((await page.getByText('HABITUDES', { exact: true }).count()) > 1) report(where.current, 'doublon', 'la section « Habitudes » apparaît deux fois');
-  await page.getByRole('button', { name: 'Gérer les habitudes' }).click();
-  await page.getByRole('button', { name: '+ Nouvelle habitude', exact: true }).click();
+  await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true }).click();
   await page.getByPlaceholder('Ex. Lecture 20 pages').waitFor({ timeout: 30_000 });
   await page.getByPlaceholder('Ex. Lecture 20 pages').fill('Habitude éclair');
   await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
@@ -1819,6 +1856,11 @@ async function clavierPass(browser) {
       return page.getByLabel('Ce soir : note', { exact: true });
     }],
     ['saisie du check-in', '2026-11-25T05:52:00', 'Check-in', async (page) => page.getByRole('button', { name: /^Lever : \d\d:\d\d$/ })],
+    // Lot 24 : fiche ouverte par le « + » des habitudes ; le champ et « Ajouter » restent au-dessus du clavier.
+    ['Nouvelle habitude', '2026-11-25T09:42:00', null, async (page) => {
+      await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true }).click();
+      return page.getByPlaceholder('Ex. Lecture 20 pages');
+    }],
   ];
   for (const [name, time, open, field] of cases) {
     const context = await browser.newContext({ viewport: full, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
@@ -1839,6 +1881,8 @@ async function clavierPass(browser) {
     await loc.focus();
     await page.waitForTimeout(800);
     if (!(await visibleIn(loc))) report(where.current, 'champ sous le clavier', `« ${name} » est caché par le clavier simulé (${kb.height} px visibles)`);
+    if (name === 'Nouvelle habitude' && !(await visibleIn(page.getByRole('button', { name: 'Ajouter', exact: true }).filter({ visible: true }).first())))
+      report(where.current, 'bouton sous le clavier', `« Ajouter » est caché par le clavier simulé (${kb.height} px visibles)`);
     await page.screenshot({ path: `${OUT}/clavier-${name.replace(/ /g, '-')}.png` });
     await context.close();
   }

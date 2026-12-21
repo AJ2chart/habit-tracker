@@ -448,7 +448,7 @@ export default function TodayScreen() {
             habitsY.current = e.nativeEvent.layout.y;
             if (habitsFocus) showHabits();
           }}>
-          <HabitsSection habits={habitsLeft} onToggle={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlan={planHabit} onManage={() => setManaging(true)} />
+          <HabitsSection habits={habitsLeft} onToggle={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlan={planHabit} onManage={() => setManaging(true)} onAdd={() => setAddingHabit(true)} />
         </View>
 
         <TasksSection

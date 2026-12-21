@@ -29,36 +29,30 @@ function Head({ title, extra, right }: { title: string; extra?: string; right?: 
 
 /**
  * Habitudes sans heure (lot 16b) : un rond à cocher par habitude, sans compteur. Appui long → Planifier
- * (lui donner une heure : elle passe dans son temps) ou Gérer ; « Gérer » visible s'il n'y en a aucune.
+ * (lui donner une heure : elle passe dans son temps) ou Gérer. Lot 24 : un petit « + » gris en fin de rangée
+ * (même retour à la ligne) ouvre directement « Nouvelle habitude », avec ou sans habitudes.
  */
 export function HabitsSection({
   habits,
   onToggle,
   onPlan,
   onManage,
+  onAdd,
 }: {
   habits: { habit: Habit; done: boolean }[];
   onToggle: (h: Habit, on: boolean) => void;
   onPlan: (h: Habit) => void;
   onManage: () => void;
+  onAdd: () => void;
 }) {
   const c = useTheme();
   const [menu, setMenu] = useState<Habit | null>(null);
   return (
     <View style={styles.section}>
-      <Head
-        title="Habitudes"
-        right={
-          !habits.length ? (
-            <Pressable onPress={onManage} hitSlop={10} accessibilityRole="button" accessibilityLabel="Gérer les habitudes">
-              <Text style={[styles.link, { color: c.textSecondary }]}>Gérer</Text>
-            </Pressable>
-          ) : null
-        }
-      />
-      {habits.length ? (
-        <View style={styles.habits}>
-          {habits.map(({ habit: h, done }) => (
+      <Head title="Habitudes" />
+      <View style={styles.habits}>
+        {habits.length ? (
+          habits.map(({ habit: h, done }) => (
             <Pressable
               key={h.id}
               onPress={() => onToggle(h, !done)}
@@ -74,11 +68,19 @@ export function HabitsSection({
               </View>
               <Text style={[styles.habitName, { color: done ? c.textSecondary : c.text }]}>{h.name}</Text>
             </Pressable>
-          ))}
-        </View>
-      ) : (
-        <Text style={[styles.hint, { color: c.textSecondary }]}>Aucune habitude pour l’instant.</Text>
-      )}
+          ))
+        ) : (
+          <Text style={[styles.hint, styles.habitsEmpty, { color: c.textSecondary }]}>Aucune habitude pour l’instant.</Text>
+        )}
+        {/* Gris et discret (pas jaune : un seul bouton jaune par écran), zone de toucher de 44 px. */}
+        <Pressable
+          onPress={onAdd}
+          accessibilityRole="button"
+          accessibilityLabel="Nouvelle habitude"
+          style={({ pressed }) => [styles.habitAdd, pressed && { opacity: 0.6 }]}>
+          <Text style={[styles.habitAddGlyph, { color: c.textSecondary }]}>+</Text>
+        </Pressable>
+      </View>
       {menu ? (
         <GhostMenu
           title={menu.name}
@@ -344,6 +346,9 @@ const styles = StyleSheet.create({
   hint: { fontSize: 12, paddingVertical: 4 },
   habits: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, rowGap: 2 },
   habit: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, maxWidth: '100%' },
+  habitsEmpty: { alignSelf: 'center' },
+  habitAdd: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  habitAddGlyph: { fontSize: 22, lineHeight: 26, fontWeight: '300' },
   hring: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   hmark: { fontSize: 10, fontWeight: '700', lineHeight: 12 },
   habitName: { fontSize: 14, flexShrink: 1 },
