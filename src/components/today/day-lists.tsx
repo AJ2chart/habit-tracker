@@ -347,8 +347,9 @@ const styles = StyleSheet.create({
   habits: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, rowGap: 2 },
   habit: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, maxWidth: '100%' },
   habitsEmpty: { alignSelf: 'center' },
-  // Poussé en bout de ligne (à droite, comme le « + » des notes) pour ne pas ressembler à une habitude de plus.
-  habitAdd: { minWidth: 44, minHeight: 44, marginLeft: 'auto', alignItems: 'flex-end', justifyContent: 'center' },
+  // Poussé en bout de ligne (à droite) pour ne pas ressembler à une habitude de plus ; le « + » est centré sur le
+  // même axe que celui du rond des notes (36 px, collé à droite) : 44 px de toucher dont 8 à gauche.
+  habitAdd: { width: 44, minHeight: 44, paddingLeft: 8, marginLeft: 'auto', alignItems: 'center', justifyContent: 'center' },
   habitAddGlyph: { fontSize: 18, lineHeight: 22, fontWeight: '300' },
   hring: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   hmark: { fontSize: 10, fontWeight: '700', lineHeight: 12 },
