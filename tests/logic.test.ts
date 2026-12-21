@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
+import { strFromU8, unzipSync } from "fflate";
 import * as L from "../src/logic";
 import type { Data, NotepadNote, Slot } from "../src/logic";
 
@@ -3132,5 +3133,58 @@ t("lot 25 : retour dans une feuille — question, sous-page, saisie modifiée", 
   assert.equal(L.draftChanged({ title: "Mal-de-tête" }, { title: "Mal-de-tête" }), false);
   assert.equal(L.draftChanged({ title: "ÉTÉ" }, { title: "été" }), true);
   assert.equal(L.draftChanged({ breath: { cycles: "10" }, id: null }, { id: null, breath: { cycles: "10" } }), false);
+});
+
+t("P2a : programme en tableau (.xlsx)", () => {
+  const plan = { id: "pl", name: "Prépa / 10 km", weeks: 2, start: "2026-11-23" };
+  const ex = (o: Partial<L.Exercise>): L.Exercise => ({ id: "e", name: "Squat", kind: "reps", sets: 4, target: 8, restSec: 90, measureTypeId: null, ...o });
+  const push = { id: "m1", name: "Push A", exercises: [ex({ load: 40, note: "Dos droit" }), ex({ name: "Gainage", kind: "duree", sets: 3, target: 45, restSec: 30 }), ex({ name: "Footing", kind: "distance", sets: 1, target: 5000, restSec: 0 })] };
+  const hiit = { id: "m2", name: "HIIT", exercises: [ex({ name: "Fractionné 30/30", kind: "intervalles", sets: 1, target: 1200, restSec: 0 })] };
+  const slot = (id: string, date: string, start: string, programId: string | null, extra: Partial<Slot> = {}): Slot =>
+    ({ id, date, start, end: start ? "19:30" : "", title: programId === "m2" ? "HIIT" : "Push A", habitId: null, ruleId: null, done: false, kind: "seance", programId, planId: "pl", ...extra }) as Slot;
+  const data = {
+    ...empty(),
+    programs: [push, hiit],
+    slots: {
+      "2026-12-02": [slot("b", "2026-12-02", "", "m2")],
+      "2026-11-23": [slot("a", "2026-11-23", "18:30", "m1", { done: true }), slot("x", "2026-11-23", "07:00", "m1", { planId: "autre" })],
+      "2026-11-25": [slot("s", "2026-11-25", "18:30", "m1", { skipped: true })],
+      "2026-12-06": [slot("c", "2026-12-06", "10:00", null)],
+    },
+  };
+  const rows = L.planSheetRows(data, plan);
+  // Séance faite comprise, séance d'un autre programme et séance retirée exclues ; ordre des dates.
+  assert.deepEqual(rows, [
+    [1, "Lundi", "18:30", "Push A", "Squat", null, 4, 8, 40, 90, "Dos droit"],
+    [1, "Lundi", "18:30", "Push A", "Gainage", null, 3, "45 s", null, 30, null],
+    [1, "Lundi", "18:30", "Push A", "Footing", null, 1, "5 km", null, 0, null],
+    [2, "Mercredi", null, "HIIT", "Fractionné 30/30", null, 1, "intervalles", null, null, null],
+    [2, "Dimanche", "10:00", "Push A"],
+  ]);
+  assert.equal(L.exerciseTargetCell({ kind: "duree", target: 90 }), "1 min 30");
+  assert.equal(L.parseDuration(String(L.exerciseTargetCell({ kind: "duree", target: 90 }))), 90);
+  assert.equal(L.exerciseTargetCell({ kind: "distance", target: 400 }), "400 m");
+  assert.equal(L.planWeekOf(plan, "2026-11-29"), 1);
+  assert.equal(L.planWeekOf(plan, "2026-11-30"), 2);
+  assert.equal(L.planWeekOf({ start: "2027-03-22" }, "2027-03-29"), 2); // passage à l'heure d'été
+  assert.equal(L.planSheetFileName(plan), "Prépa 10 km.xlsx");
+  assert.equal(L.columnName(0), "A");
+  assert.equal(L.columnName(25), "Z");
+  assert.equal(L.columnName(26), "AA");
+  // Fichier : zip lisible, deux feuilles, en-tête figé, texte échappé (accents, tirets, majuscules, & < ").
+  const book = L.planWorkbook({ ...data, programs: [{ ...push, name: "Push & <Mal-de-tête> \"É\"" }, hiit] }, plan);
+  const files = unzipSync(L.buildXlsx(book));
+  for (const f of ["[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/styles.xml", "xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml"]) assert.ok(files[f], f);
+  const sheet = strFromU8(files["xl/worksheets/sheet1.xml"]);
+  assert.match(strFromU8(files["xl/workbook.xml"]), /name="Programme".*name="Aide"/);
+  assert.match(sheet, /state="frozen"/);
+  assert.match(sheet, /<c r="A1" t="inlineStr" s="1"><is><t xml:space="preserve">Semaine<\/t>/);
+  assert.match(sheet, /<c r="I2"><v>40<\/v><\/c>/);
+  assert.match(sheet, /<c r="H5" t="inlineStr"><is><t xml:space="preserve">intervalles<\/t>/);
+  assert.ok(!/<c r="F2"/.test(sheet), "cellule vide non écrite");
+  const named = L.buildXlsx([{ name: "A/B", rows: [["Push & <Mal-de-tête> \"É\"\u0001"]] }]);
+  const xml = strFromU8(unzipSync(named)["xl/worksheets/sheet1.xml"]);
+  assert.match(xml, /Push &amp; &lt;Mal-de-tête&gt; &quot;É&quot;<\/t>/);
+  assert.match(strFromU8(unzipSync(named)["xl/workbook.xml"]), /name="A B"/);
 });
 console.log(`${passed} groupes au total (avec lot 22)`);

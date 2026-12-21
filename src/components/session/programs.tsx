@@ -44,15 +44,19 @@ export function PlansList({
   onRemovePlan,
   hours,
   onHours,
+  onExport,
 }: {
   imports: Plan[];
   onRemovePlan: (id: string) => Promise<void>;
   /** P1 : résumé des heures des séances à venir (« Lun, Mer 18:00 ») ; absent = plus de séance à venir */
   hours?: Record<string, string>;
   onHours?: (id: string) => void;
+  /** P2a : « Exporter en tableau » (fichier .xlsx partagé) ; renvoie un message d'erreur, ou null */
+  onExport?: (id: string) => Promise<string | null>;
 }) {
   const c = useTheme();
   const [confirm, setConfirm] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<{ id: string; text: string } | null>(null);
   const plans = imports.filter((p) => !p.removed);
   return (
     <Card>
@@ -77,6 +81,19 @@ export function PlansList({
               </View>
               <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
             </Pressable>
+          ) : null}
+          {onExport ? (
+            <Button
+              label="Exporter en tableau"
+              variant="small"
+              accessibilityLabel={`Exporter le programme ${p.name} en tableau`}
+              onPress={() => void onExport(p.id).then((text) => setExportError(text ? { id: p.id, text } : null))}
+            />
+          ) : null}
+          {exportError?.id === p.id ? (
+            <Text style={[styles.error, { color: c.warn }]} accessibilityRole="alert">
+              {exportError.text}
+            </Text>
           ) : null}
           {confirm === p.id ? (
             <View style={styles.confirm}>
@@ -105,4 +122,5 @@ const styles = StyleSheet.create({
   chevron: { fontSize: 22 },
   plan: { gap: Spacing.one, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.two },
   confirm: { gap: Spacing.one },
+  error: { fontSize: 14, lineHeight: 20 },
 });

@@ -1,7 +1,8 @@
 // Contrôle visuel de la version web (Contrôle béton).
 // Lance : BASE=http://localhost:8081 node tests/e2e/visual.mjs
 // Sortie : rapport complet (jamais tronqué) + captures dans e2e-out/. Code de sortie 1 s'il reste une alerte.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { strFromU8, unzipSync } from 'fflate';
 import { chromium } from 'playwright';
 
 const BASE = process.env.BASE ?? 'http://localhost:8081';
@@ -1779,6 +1780,32 @@ async function sessionPass(browser) {
   const enduranceTime = await page.getByText('Endurance', { exact: true }).filter({ visible: true }).first().locator('xpath=..').innerText().catch(() => '');
   if (!/\b18:00\b/.test(enduranceTime) || /07:15/.test(enduranceTime))
     report(where.current, 'heure non appliquée', `la séance du mardi 8 déc. n’est pas passée de 07:15 à 18:00 (lu : « ${enduranceTime.replace(/\s+/g, ' ')} »)`);
+  // P2a : « Exporter en tableau » : un fichier .xlsx téléchargé (menu Partager sur le téléphone), lisible, une ligne
+  // par exercice ; l'heure appliquée juste avant y figure (le tableau suit les séances, pas le fichier d'import).
+  where.current = 'Programmes · exporter en tableau';
+  await page.goto(`${BASE}/programmes`);
+  const exportBtn = page.getByRole('button', { name: 'Exporter le programme Prépa 10 km en tableau' }).filter({ visible: true }).first();
+  await exportBtn.waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'bouton absent', '« Exporter en tableau » absent du programme Prépa 10 km'));
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/programmes-exporter.png`, fullPage: true });
+  const download = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), exportBtn.click()]).then(([d]) => d).catch(() => null);
+  if (!download) report(where.current, 'fichier absent', '« Exporter en tableau » ne produit aucun fichier');
+  else {
+    if (download.suggestedFilename() !== 'Prépa 10 km.xlsx') report(where.current, 'nom de fichier', `fichier nommé « ${download.suggestedFilename()} » au lieu de « Prépa 10 km.xlsx »`);
+    const bytes = readFileSync(await download.path());
+    let sheet = '';
+    try {
+      sheet = strFromU8(unzipSync(new Uint8Array(bytes))['xl/worksheets/sheet1.xml']);
+    } catch (e) {
+      report(where.current, 'fichier illisible', `le tableau exporté n’est pas un .xlsx lisible (${e.message})`);
+    }
+    const cells = [...sheet.matchAll(/<t xml:space="preserve">([^<]*)<\/t>/g)].map((m) => m[1]);
+    for (const want of ['Semaine', 'Reps / durée / distance', 'Mardi', '18:00', 'Endurance', 'Footing', '6 km', 'Samedi'])
+      if (!cells.includes(want)) report(where.current, 'tableau incomplet', `« ${want} » absent du tableau exporté`);
+    const rows = (sheet.match(/<row /g) ?? []).length;
+    if (rows !== 4) report(where.current, 'tableau incomplet', `${rows - 1} ligne(s) d’exercice au lieu de 3 (une par séance de Prépa 10 km)`);
+  }
+  if (await page.getByText('Le tableau n’a pas pu être créé ou partagé.').filter({ visible: true }).count()) report(where.current, 'erreur affichée', 'message d’erreur après « Exporter en tableau »');
   await page.goto(`${BASE}/programmes`);
   await page.getByRole('button', { name: 'Retirer ce programme' }).nth(1).waitFor({ timeout: 60_000 }).catch(() => {});
   where.current = 'Import · retirer';
@@ -3770,7 +3797,9 @@ async function retourPass(browser) {
   await context.close();
 }
 
-const browser = await chromium.launch();
+// Navigateur en UTF-8 quelle que soit la machine : sans cela, Chrome remplace un nom de fichier accentué
+// (« Prépa 10 km.xlsx ») par « download » et le contrôle de l'export donnerait une fausse alerte (vu au lot P2a).
+const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
 try {
   // ONLY=extreme,timed… : seulement ces parties (pour corriger vite) ; sans ONLY, tout le contrôle (Contrôle béton).
   const only = process.env.ONLY?.split(',');

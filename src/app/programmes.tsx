@@ -2,12 +2,14 @@ import { useState } from 'react';
 
 import { PlanHoursSheet } from '@/components/session/plan-hours';
 import { PlansList } from '@/components/session/programs';
+import { shareFile } from '@/components/session/share-file';
 import { Screen } from '@/components/ui';
 import { removePlan, setPlanTimes } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
-import { planDays, planHoursSummary, planUpcoming } from '@/logic';
+import { buildXlsx, planDays, planHoursSummary, planSheetFileName, planUpcoming, planWorkbook, XLSX_MIME } from '@/logic';
 
-/** Programmes importés (S1b : déplacés de Réglages vers l'onglet Séances) ; P1 : « Heures » de chaque programme. */
+/** Programmes importés (S1b : déplacés de Réglages vers l'onglet Séances) ; P1 : « Heures » de chaque programme ;
+ * P2a : « Exporter en tableau » (.xlsx partagé). */
 export default function PlansScreen() {
   const { db, data, today, reload } = useAppData();
   const [editing, setEditing] = useState<string | null>(null);
@@ -22,6 +24,16 @@ export default function PlansScreen() {
           imports={data.imports}
           hours={hours}
           onHours={setEditing}
+          onExport={async (id) => {
+            const p = plans.find((x) => x.id === id);
+            if (!p) return null;
+            try {
+              await shareFile(buildXlsx(planWorkbook(data, p)), planSheetFileName(p), XLSX_MIME);
+              return null;
+            } catch {
+              return 'Le tableau n’a pas pu être créé ou partagé.';
+            }
+          }}
           onRemovePlan={async (id) => {
             await removePlan(db, id, today);
             await reload();

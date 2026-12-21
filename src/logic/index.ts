@@ -32,3 +32,5 @@ export * from "./exercises";
 export * from "./moments";
 export * from "./signals";
 export * from "./notepad";
+export * from "./xlsx";
+export * from "./program-sheet";
