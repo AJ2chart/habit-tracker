@@ -26,7 +26,7 @@ export function AddHabitSheet({
   });
 
   return (
-    <Sheet visible={visible} onClose={onClose} title="Nouvelle habitude">
+    <Sheet visible={visible} onClose={onClose} dirty={!!name.trim() || perWeek !== 7} title="Nouvelle habitude">
       <Field label="Nom" value={name} onChangeText={setName} placeholder="Ex. Lecture 20 pages" autoFocus />
       <Muted>Fois par semaine</Muted>
       <Row>

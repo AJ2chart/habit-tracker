@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Card, Chip, Sheet } from '@/components/ui';
 import { Radius } from '@/constants/theme';
+import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
 import type { DayNote } from '@/logic';
 
@@ -18,6 +19,7 @@ export function NotesCard({
   autoFocus,
   editId,
   onNotepad,
+  onTyping,
 }: {
   notes: DayNote[];
   /** Note ouverte directement en modification (touchée dans l'aperçu d'Aujourd'hui) */
@@ -32,11 +34,17 @@ export function NotesCard({
    * « Bloc-notes » ouvre une note du bloc-notes, avec ce qui était déjà tapé.
    */
   onNotepad?: (draft: string) => void;
+  /** Lot 25 : une nouvelle note est en cours de frappe, pas encore ajoutée (la feuille demande confirmation avant de fermer). */
+  onTyping?: (typing: boolean) => void;
 }) {
   const c = useTheme();
   const [draft, setDraft] = useState('');
   const [editing, setEditing] = useState<string | null>(editId ?? null);
   const [editText, setEditText] = useState(() => notes.find((n) => n.id === editId)?.text ?? '');
+  const typing = !!draft.trim();
+  useEffect(() => {
+    onTyping?.(typing);
+  }, [typing, onTyping]);
 
   const add = () => {
     const t = draft.trim();
@@ -126,10 +134,12 @@ export function NotesSheet({
   onClose,
   focusNew,
   ...props
-}: Omit<Parameters<typeof NotesCard>[0], 'autoFocus'> & { visible: boolean; onClose: () => void; focusNew: boolean }) {
+}: Omit<Parameters<typeof NotesCard>[0], 'autoFocus' | 'onTyping'> & { visible: boolean; onClose: () => void; focusNew: boolean }) {
+  const [typing, setTyping] = useState(false);
+  useOnChange(visible, () => setTyping(false));
   return (
-    <Sheet visible={visible} onClose={onClose} title="Notes du jour">
-      <NotesCard {...props} autoFocus={focusNew} />
+    <Sheet visible={visible} onClose={onClose} dirty={typing} title="Notes du jour">
+      <NotesCard {...props} autoFocus={focusNew} onTyping={setTyping} />
     </Sheet>
   );
 }

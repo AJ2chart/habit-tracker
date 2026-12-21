@@ -51,6 +51,7 @@ import {
   type Exercise,
   type Program,
   type Slot,
+  draftChanged,
 } from '@/logic';
 import { hasExactAlarmPermission, requestExactAlarmPermission } from '@/notifications/reminders';
 import { cancelTimerEnd, hasTimerPermission, requestTimerPermission, scheduleTimerEnd } from '@/notifications/timer';
@@ -461,11 +462,19 @@ function DoneSheet({ visible, exercise: ex, value, onClose, onSave }: { visible:
   const [load, setLoad] = useState('');
   const [time, setTime] = useState('');
   const [error, setError] = useState('');
+  /** Valeurs à l'ouverture : retour ou voile sur une saisie modifiée demandent confirmation (lot 25). */
+  const [start, setStart] = useState({ main: '', load: '', time: '' });
   useOnChange(visible, () => {
     if (!visible) return;
-    setMain(ex.kind === 'duree' ? formatClockInput(value.value) : ex.kind === 'distance' ? decimalInput(value.value / 1000) : String(value.value));
-    setLoad(value.load ? decimalInput(value.load) : '');
-    setTime(value.seconds ? formatClockInput(value.seconds) : '');
+    const init = {
+      main: ex.kind === 'duree' ? formatClockInput(value.value) : ex.kind === 'distance' ? decimalInput(value.value / 1000) : String(value.value),
+      load: value.load ? decimalInput(value.load) : '',
+      time: value.seconds ? formatClockInput(value.seconds) : '',
+    };
+    setMain(init.main);
+    setLoad(init.load);
+    setTime(init.time);
+    setStart(init);
     setError('');
   });
   const save = () => {
@@ -484,7 +493,7 @@ function DoneSheet({ visible, exercise: ex, value, onClose, onSave }: { visible:
     onClose();
   };
   return (
-    <Sheet visible={visible} onClose={onClose} title="Réalisé">
+    <Sheet visible={visible} onClose={onClose} dirty={draftChanged(start, { main, load, time })} title="Réalisé">
       <Field
         label={ex.kind === 'duree' ? 'DURÉE' : ex.kind === 'distance' ? 'DISTANCE (KM)' : 'RÉPÉTITIONS'}
         accessibilityLabel={ex.kind === 'duree' ? 'Durée réalisée' : ex.kind === 'distance' ? 'Distance réalisée en km' : 'Répétitions réalisées'}

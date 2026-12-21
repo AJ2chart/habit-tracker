@@ -7,6 +7,7 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   defaultTiles,
+  draftChanged,
   PRESET_MINUTES_MAX,
   PRESET_NAME_MAX,
   presetDraft,
@@ -49,7 +50,7 @@ export function TilePanel({
   const [actions, setActions] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   /** Préréglage en cours d'édition : id null = nouveau */
-  const [editing, setEditing] = useState<{ id: string | null; draft: PresetDraft } | null>(null);
+  const [editing, setEditing] = useState<{ id: string | null; draft: PresetDraft; start: PresetDraft } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const active = habits.filter((h) => !h.archived);
   const suggested = settings.habitId ? undefined : suggestedHabit(habits, tile);
@@ -77,6 +78,7 @@ export function TilePanel({
         visible
         full
         onClose={cancel}
+        dirty={draftChanged(editing.start, d)}
         title={editing.id ? 'Modifier le préréglage' : 'Nouveau préréglage'}
         right={<TextButton label="Enregistrer" accessibilityLabel="Enregistrer le préréglage" onPress={save} />}>
         <Muted>{`Tuile ${TILE_NAMES[tile]}`}</Muted>
@@ -168,7 +170,7 @@ export function TilePanel({
                     accessibilityLabel={`Modifier le préréglage ${p.name}`}
                     variant="small"
                     onPress={() => {
-                      setEditing({ id: p.id, draft: presetDraft(tile, p) });
+                      setEditing({ id: p.id, draft: presetDraft(tile, p), start: presetDraft(tile, p) });
                       setActions(null);
                     }}
                   />
@@ -194,7 +196,7 @@ export function TilePanel({
         accessibilityRole="button"
         accessibilityLabel={`Nouveau préréglage ${TILE_NAMES[tile]}`}
         onPress={() => {
-          setEditing({ id: null, draft: presetDraft(tile) });
+          setEditing({ id: null, draft: presetDraft(tile), start: presetDraft(tile) });
           setActions(null);
         }}
         style={({ pressed }) => [styles.add, { borderColor: c.line }, pressed && styles.pressed]}>

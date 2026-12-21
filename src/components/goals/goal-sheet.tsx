@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Button, Chip, Field, Muted, Row, Sheet } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
-import { LEVEL_LABELS, PARENT_LEVEL, PERIOD_UNIT, challengeEnd, isActiveAt, periodStartFor, type Data, type Goal, type Level } from '@/logic';
+import { LEVEL_LABELS, PARENT_LEVEL, PERIOD_UNIT, challengeEnd, draftChanged, isActiveAt, periodStartFor, type Data, type Goal, type Level } from '@/logic';
 import { useOnChange } from '@/hooks/use-on-change';
 
 const PRESETS: Record<Level, number[]> = { hebdo: [4, 8, 12], mensuel: [1, 3, 6], annuel: [] };
@@ -55,21 +55,38 @@ export function GoalSheet({
 
   // Feuille ouverte (ou autre objectif) : repart des valeurs de l'objectif. Un simple rechargement
   // des données pendant la saisie ne remet rien à zéro.
+  /** Saisie telle qu'ouverte : retour ou voile sur une saisie modifiée demandent confirmation (lot 25). */
+  const [start, setStart] = useState<Record<string, unknown> | null>(null);
   useOnChange(visible ? `${goal?.id ?? 'nouveau'}|${defaultLevel ?? ''}|${defaultParentId ?? ''}` : null, () => {
     if (!visible) return;
-    setLevel(goal?.level ?? defaultLevel ?? 'annuel');
-    setParentId(goal ? goal.parentId : defaultParentId ?? null);
-    setTitle(goal?.title ?? '');
-    setKind(goal?.kind ?? 'manual');
-    setHabitId(goal?.habitId ?? null);
-    setTarget(goal ? String(goal.target) : '');
-    setCurrent(String(goal?.current ?? 0));
-    setUnit(goal?.unit ?? '');
-    setStep(String(goal?.step ?? 1));
+    const init = {
+      level: goal?.level ?? defaultLevel ?? 'annuel',
+      parentId: goal ? goal.parentId : defaultParentId ?? null,
+      title: goal?.title ?? '',
+      kind: goal?.kind ?? 'manual',
+      habitId: goal?.habitId ?? null,
+      target: goal ? String(goal.target) : '',
+      current: String(goal?.current ?? 0),
+      unit: goal?.unit ?? '',
+      step: String(goal?.step ?? 1),
+      duration: 0,
+      customDuration: '',
+    };
+    setLevel(init.level);
+    setParentId(init.parentId);
+    setTitle(init.title);
+    setKind(init.kind);
+    setHabitId(init.habitId);
+    setTarget(init.target);
+    setCurrent(init.current);
+    setUnit(init.unit);
+    setStep(init.step);
     setConfirm(false);
-    setDuration(0);
-    setCustomDuration('');
+    setDuration(init.duration);
+    setCustomDuration(init.customDuration);
+    setStart(init);
   });
+  const dirty = !!start && draftChanged(start, { level, parentId, title, kind, habitId, target, current, unit, step, duration, customDuration });
 
   const habits = data.habits.filter((h) => !h.archived);
   const parentLevel = PARENT_LEVEL[level];
@@ -129,7 +146,7 @@ export function GoalSheet({
   })();
 
   return (
-    <Sheet visible={visible} onClose={onClose} title={editing ? "Modifier l'objectif" : 'Nouvel objectif'}>
+    <Sheet visible={visible} onClose={onClose} dirty={dirty} title={editing ? "Modifier l'objectif" : 'Nouvel objectif'}>
       {!editing ? (
         <>
           <Question n={1} label="Sur quelle période ?" />

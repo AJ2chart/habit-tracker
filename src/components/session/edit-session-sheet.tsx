@@ -5,7 +5,7 @@ import { Button, Field, Muted, Sheet } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { WORKOUT_NOTE_MAX } from '@/db/actions';
 import { useTheme } from '@/hooks/use-theme';
-import { checkWorkoutEdit, newSetDraft, sessionProgram, workoutEditDraft, type Data, type SetDraft, type Slot, type WorkoutEdit } from '@/logic';
+import { checkWorkoutEdit, draftChanged, newSetDraft, sessionProgram, workoutEditDraft, type Data, type SetDraft, type Slot, type WorkoutEdit } from '@/logic';
 
 const UNIT = { reps: 'rép.', duree: 'durée', intervalles: 'durée', distance: 'km' } as const;
 
@@ -27,6 +27,8 @@ export function EditSessionSheet({
 }) {
   const c = useTheme();
   const [draft, setDraft] = useState(() => workoutEditDraft(data, slot));
+  /** Séance telle qu'ouverte : retour ou voile sur une saisie modifiée demandent confirmation (lot 25). */
+  const [start] = useState(draft);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const program = sessionProgram(data, slot);
@@ -72,7 +74,7 @@ export function EditSessionSheet({
   );
 
   return (
-    <Sheet visible onClose={onClose} title="Modifier la séance">
+    <Sheet visible onClose={onClose} dirty={draftChanged(start, draft)} title="Modifier la séance">
       <Text style={[styles.title, { color: c.text }]} numberOfLines={2}>
         {slot.title}
       </Text>

@@ -22,6 +22,7 @@ export * from "./program-import";
 export * from "./days";
 export * from "./widgets";
 export * from "./changes";
+export * from "./sheet-close";
 export * from "./seances";
 export * from "./tiles";
 export * from "./breath";

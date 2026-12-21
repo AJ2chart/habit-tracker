@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type Re
 import {
   Dimensions,
   FlatList,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -22,7 +23,9 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { BottomTabInset, Gradients, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useKeepFocusedInputVisible, useKeyboardHeight } from '@/hooks/use-keyboard';
+import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
+import { sheetCloseAction } from '@/logic';
 
 /** Bouton retour : écran précédent, ou `fallback` si la page a été ouverte directement (lien, notification). */
 export function BackButton({ fallback }: { fallback: Href }) {
@@ -353,6 +356,8 @@ export const SHEET_CLOSE_SPEED = 900;
  * Feuille qui monte du bas de l'écran. Se ferme par un toucher en dehors, ou en la glissant vers le bas
  * depuis sa poignée ou son titre (le contenu, lui, garde son défilement). `full` : presque tout l'écran
  * (éditeur de bloc), une bande reste en haut pour la fermer d'un toucher.
+ * Retour, voile et glisser suivent `sheetCloseAction` : sous-page → page précédente ; saisie modifiée (`dirty`)
+ * → « Abandonner les modifications ? ». `onClose` (bouton « Annuler » de la feuille) ferme sans question.
  */
 export function Sheet({
   visible,
@@ -363,6 +368,7 @@ export function Sheet({
   onBack,
   right,
   light,
+  dirty,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -375,6 +381,8 @@ export function Sheet({
   right?: ReactNode;
   /** Titre plus léger (fiche d'un bloc, maquette du lot 15) */
   light?: boolean;
+  /** Saisie modifiée et pas encore enregistrée : fermer par le retour, le voile ou le glisser demande confirmation. */
+  dirty?: boolean;
 }) {
   const c = useTheme();
   const kb = useKeyboardHeight();
@@ -385,10 +393,23 @@ export function Sheet({
   const offset = useRef(0);
   useKeepFocusedInputVisible(lift, scrollRef as never, offset);
   const drag = useSharedValue(0);
-  // Rouverte : repart de sa place.
+  const [asking, setAsking] = useState(false);
+  // Rouverte : repart de sa place, sans question.
   useEffect(() => {
     if (visible) drag.set(0);
   }, [visible, drag]);
+  useOnChange(visible, () => setAsking(false));
+  const requestClose = () => {
+    const action = sheetCloseAction({ asking, hasBack: !!onBack, dirty: !!dirty });
+    if (action === 'close') return onClose();
+    drag.set(withTiming(0, { duration: 160 }));
+    if (action === 'continue') setAsking(false);
+    else if (action === 'back') onBack?.();
+    else {
+      Keyboard.dismiss();
+      setAsking(true);
+    }
+  };
   const pan = Gesture.Pan()
     .runOnJS(true)
     .activeOffsetY(6)
@@ -396,18 +417,18 @@ export function Sheet({
       drag.set(Math.max(0, e.translationY));
     })
     .onEnd((e) => {
-      if (e.translationY > SHEET_CLOSE_DISTANCE || e.velocityY > SHEET_CLOSE_SPEED) onClose();
+      if (e.translationY > SHEET_CLOSE_DISTANCE || e.velocityY > SHEET_CLOSE_SPEED) requestClose();
       else drag.set(withTiming(0, { duration: 160 }));
     });
   const moved = useAnimatedStyle(() => ({ transform: [{ translateY: drag.get() }] }));
   // Le voile couvre tout l'écran (même la bande libérée sous la feuille qu'on glisse) et s'éclaircit à mesure qu'elle descend.
   const veil = useAnimatedStyle(() => ({ opacity: Math.max(0.2, 1 - drag.get() / 400) }));
   return (
-    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={requestClose}>
       {/* Les gestes d'une fenêtre Modal ont besoin de leur propre racine sur Android. */}
       <GestureHandlerRootView style={styles.sheetRoot}>
         <Animated.View style={[StyleSheet.absoluteFill, veil]}>
-          <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Fermer" />
+          <Pressable style={styles.backdrop} onPress={requestClose} accessibilityLabel="Fermer" />
         </Animated.View>
         {/* La feuille remonte au-dessus du clavier, sur iPhone comme sur Android. */}
         <Animated.View
@@ -443,6 +464,19 @@ export function Sheet({
             {children}
           </ScrollView>
         </Animated.View>
+        {asking ? (
+          <View style={styles.askWrap}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setAsking(false)} accessibilityLabel="Continuer la saisie" />
+            <View accessibilityRole="alert" style={[styles.askCard, { backgroundColor: c.backgroundElement, borderColor: c.line }]}>
+              <Text style={[styles.askTitle, { color: c.text }]}>Abandonner les modifications ?</Text>
+              <Muted>Ce qui a été saisi ne sera pas enregistré.</Muted>
+              <View style={styles.askButtons}>
+                <Button label="Abandonner" variant="ghost" onPress={onClose} style={styles.flex} />
+                <Button label="Continuer" onPress={() => setAsking(false)} style={styles.flex} />
+              </View>
+            </View>
+          </View>
+        ) : null}
       </GestureHandlerRootView>
     </Modal>
   );
@@ -500,6 +534,10 @@ const styles = StyleSheet.create({
   toggleText: { fontSize: 13, fontWeight: '500' },
   input: { minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   sheetRoot: { flex: 1, justifyContent: 'flex-end' },
+  askWrap: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: Spacing.four },
+  askCard: { borderWidth: 1, borderRadius: Radius.card, padding: Spacing.four, gap: Spacing.three, width: '100%', maxWidth: 420, alignSelf: 'center' },
+  askTitle: { fontSize: 17, fontWeight: '500' },
+  askButtons: { flexDirection: 'row', gap: Spacing.two },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
   sheet: { borderTopLeftRadius: 26, borderTopRightRadius: 26, borderTopWidth: 1, maxHeight: '85%', overflow: 'hidden' },
   sheetHead: { paddingHorizontal: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.two, gap: Spacing.three },

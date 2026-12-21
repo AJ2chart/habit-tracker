@@ -12,6 +12,7 @@ import {
   BLOCK_KINDS,
   categoryChoices,
   DEFAULT_REMINDER_BY_KIND,
+  draftChanged,
   fromKey,
   KIND_LABELS,
   isDeload,
@@ -298,6 +299,8 @@ export function BlockEditor({
 }) {
   const c = useTheme();
   const [d, setD] = useState<BlockDraft>(() => (target ? initialDraft(target, data) : initialDraft({ mode: 'new', day: toKey(new Date()) }, data)));
+  /** Fiche telle qu'ouverte : retour ou voile sur une fiche modifiée demandent confirmation (lot 25). */
+  const [start, setStart] = useState(d);
   const [reminderSet, setReminderSet] = useState(false);
   const [page, setPage] = useState<Page>('main');
   /** Choix du modèle : versions deload du programme affichées plutôt que les normales */
@@ -311,7 +314,9 @@ export function BlockEditor({
   const key = target ? (target.mode === 'new' ? `new|${target.day}|${JSON.stringify(target.prefill ?? {})}` : `edit|${target.slot.id}|${target.timed ? 1 : 0}`) : null;
   useOnChange(key, () => {
     if (!target) return;
-    setD(initialDraft(target, data));
+    const first = initialDraft(target, data);
+    setD(first);
+    setStart(first);
     setReminderSet(target.mode === 'edit');
     setPage('main');
     setDescOpen(false);
@@ -779,7 +784,7 @@ export function BlockEditor({
   }
 
   return (
-    <Sheet visible onClose={onClose} title={title} light full onBack={page === 'main' ? undefined : back} right={page === 'main' ? cancel : undefined}>
+    <Sheet visible onClose={onClose} dirty={draftChanged(start, d)} title={title} light full onBack={page === 'main' ? undefined : back} right={page === 'main' ? cancel : undefined}>
       {body}
     </Sheet>
   );

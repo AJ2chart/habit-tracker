@@ -3059,4 +3059,24 @@ t("lot 19d : copie du widget Journée — temps des blocs, bornes, icônes, habi
   d.rules = [];
   assert.deepEqual([L.widgetSnapshot(d, new Date(2026, 11, 20)).days[0].morningEnd, L.widgetSnapshot(d, new Date(2026, 11, 20)).days[0].eveningStart], ["08:00", "18:00"]);
 });
+t("lot 25 : retour dans une feuille — question, sous-page, saisie modifiée", () => {
+  const A = L.sheetCloseAction;
+  // Question posée : le retour vaut « Continuer », quoi qu'il y ait derrière.
+  assert.equal(A({ asking: true, hasBack: true, dirty: true }), "continue");
+  assert.equal(A({ asking: true, hasBack: false, dirty: true }), "continue");
+  // Sous-page (Quand, Répétition…) : page précédente, même modifiée (choix gardé).
+  assert.equal(A({ asking: false, hasBack: true, dirty: true }), "back");
+  assert.equal(A({ asking: false, hasBack: true, dirty: false }), "back");
+  // Page principale : question si modifiée, fermeture sinon.
+  assert.equal(A({ asking: false, hasBack: false, dirty: true }), "ask");
+  assert.equal(A({ asking: false, hasBack: false, dirty: false }), "close");
+  // Saisie comparée sans tenir compte de l'ordre des champs ; listes, champs vides et accents comptent.
+  assert.equal(L.draftChanged({ a: 1, b: "x" }, { b: "x", a: 1 }), false);
+  assert.equal(L.draftChanged({ start: "09:00", days: [1] }, { start: "09:15", days: [1] }), true);
+  assert.equal(L.draftChanged({ days: [1, 3] }, { days: [3, 1] }), true);
+  assert.equal(L.draftChanged({ title: "" }, { title: " " }), true);
+  assert.equal(L.draftChanged({ title: "Mal-de-tête" }, { title: "Mal-de-tête" }), false);
+  assert.equal(L.draftChanged({ title: "ÉTÉ" }, { title: "été" }), true);
+  assert.equal(L.draftChanged({ breath: { cycles: "10" }, id: null }, { id: null, breath: { cycles: "10" } }), false);
+});
 console.log(`${passed} groupes au total (avec lot 22)`);
