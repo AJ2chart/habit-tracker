@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import * as L from "../src/logic";
 import type { Data, NotepadNote, Slot } from "../src/logic";
 
@@ -3186,5 +3186,179 @@ t("P2a : programme en tableau (.xlsx)", () => {
   const xml = strFromU8(unzipSync(named)["xl/worksheets/sheet1.xml"]);
   assert.match(xml, /Push &amp; &lt;Mal-de-tête&gt; &quot;É&quot;<\/t>/);
   assert.match(strFromU8(unzipSync(named)["xl/workbook.xml"]), /name="A B"/);
+});
+
+/** Classeur « comme Excel » : textes en chaînes partagées (avec texte riche), nombres, heures en fraction de jour. */
+const excelLike = (rows: (string | number | null)[][], sheetName = "Programme") => {
+  const shared: string[] = [];
+  const sheet = rows
+    .map((row, r) => `<row r="${r + 1}" spans="1:11">${row
+      .map((v, c) => {
+        const ref = `${L.columnName(c)}${r + 1}`;
+        if (v === null) return `<c r="${ref}" s="2"/>`;
+        if (typeof v === "number") return `<c r="${ref}" s="3"><v>${v}</v></c>`;
+        shared.push(v.replace(/&/g, "&amp;").replace(/</g, "&lt;"));
+        return `<c r="${ref}" t="s"><v>${shared.length - 1}</v></c>`;
+      })
+      .join("")}</row>`)
+    .join("");
+  const enc = (s: string) => strToU8(s);
+  return zipSync({
+    "[Content_Types].xml": enc("<Types/>"),
+    "xl/workbook.xml": enc(`<workbook xmlns:r="x"><sheets><sheet name="Aide" sheetId="2" r:id="rId9"/><sheet name="${sheetName}" sheetId="1" r:id="rId1"/></sheets></workbook>`),
+    "xl/_rels/workbook.xml.rels": enc('<Relationships><Relationship Id="rId1" Type="w" Target="/xl/worksheets/sheet1.xml"/><Relationship Id="rId9" Type="w" Target="worksheets/sheet2.xml"/></Relationships>'),
+    "xl/sharedStrings.xml": enc(`<sst>${shared.map((s, i) => (i === 0 ? `<si><r><rPr><b/></rPr><t>${s.slice(0, 3)}</t></r><r><t xml:space="preserve">${s.slice(3)}</t></r><rPh><t>x</t></rPh></si>` : `<si><t>${s}</t></si>`)).join("")}</sst>`),
+    "xl/worksheets/sheet1.xml": enc(`<worksheet><sheetData>${sheet}</sheetData></worksheet>`),
+    "xl/worksheets/sheet2.xml": enc('<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Aide</t></is></c></row></sheetData></worksheet>'),
+  });
+};
+
+t("P2b : lecture d'un tableau modifié dans Excel", () => {
+  const H = L.PLAN_SHEET_COLUMNS;
+  // Lecture brute : chaînes partagées (texte riche), cellules vides sautées, colonnes repérées par leur lettre.
+  const book = L.readXlsx(excelLike([H, [1, "Lundi", 0.770833333, "Push A", "Squat", null, 4, 8, 42.5, 90, "Dos & <droit>"]]));
+  assert.deepEqual(book.map((s) => s.name), ["Aide", "Programme"]);
+  assert.deepEqual(book[1].rows[1], { line: 2, cells: [1, "Lundi", 0.770833333, "Push A", "Squat", null, 4, 8, 42.5, 90, "Dos & <droit>"] });
+  assert.equal(book[1].rows[0].cells[0], "Semaine");
+  assert.equal(L.columnIndex("AB12"), 27);
+  // Heures et durées qu'Excel a transformées en nombres.
+  assert.equal(L.sheetHour(0.770833333), "18:30");
+  assert.equal(L.sheetHour("18h"), "18:00");
+  assert.equal(L.sheetHour("07:05:00"), "07:05");
+  assert.equal(L.sheetHour(18), "18:00");
+  assert.equal(L.sheetHour(null), null);
+  assert.equal(L.sheetHour("midi"), undefined);
+  assert.deepEqual(L.sheetTarget(0.0625), { kind: "duree", target: 90 }); // « 1:30 » tapé = 1 min 30
+  assert.deepEqual(L.sheetTarget("1 min 30"), { kind: "duree", target: 90 });
+  assert.deepEqual(L.sheetTarget("45 s"), { kind: "duree", target: 45 });
+  assert.deepEqual(L.sheetTarget(12), { kind: "reps", target: 12 });
+  assert.deepEqual(L.sheetTarget("12"), { kind: "reps", target: 12 });
+  assert.deepEqual(L.sheetTarget("5,5 km"), { kind: "distance", target: 5500 });
+  assert.deepEqual(L.sheetTarget("400 m"), { kind: "distance", target: 400 });
+  assert.deepEqual(L.sheetTarget("Intervalles"), { kind: "intervalles", target: 0 });
+  assert.equal(L.sheetTarget(12.5), null);
+  assert.equal(L.sheetTarget("beaucoup"), null);
+
+  // Séances regroupées (mêmes Semaine, Jour, Heure, Séance), colonnes repérées par leur nom dans n'importe quel ordre,
+  // accents, tirets et majuscules dans les noms et les jours.
+  const ok = L.parsePlanSheet(excelLike([
+    ["SÉANCE", "semaine", "JOUR", "Heure", "Exercice", "Type", "Séries", "Reps / durée / distance", "Kg", "Repos (s)", "Note"],
+    ["Push-A Élan", 1, "lundi", 0.770833333, "Pull-ups", "push", 4, 8, 42.5, 0.0625, "Dos droit"],
+    ["Push-A Élan", 1, "Lun", 0.770833333, "Gainage", null, 3, "45 s", null, 30, null],
+    ["Cardio", "2", 3, null, "Footing", "CARDIO", null, "5 km", null, null, null],
+  ]));
+  assert.ok(ok.ok, JSON.stringify(ok));
+  if (!ok.ok) return;
+  assert.deepEqual(ok.sessions.map((s) => [s.line, s.week, s.weekday, s.time, s.title, s.exercises.length]), [
+    [2, 1, 0, "18:30", "Push-A Élan", 2],
+    [4, 2, 2, null, "Cardio", 1],
+  ]);
+  assert.deepEqual(ok.sessions[0].exercises[0], { line: 2, name: "Pull-ups", kind: "reps", sets: 4, target: 8, restSec: 90, load: 42.5, note: "Dos droit" });
+  assert.deepEqual(ok.sessions[1].exercises[0], { line: 4, name: "Footing", kind: "distance", sets: 1, target: 5000, restSec: 0, load: null, note: "" });
+
+  // Erreurs avec le numéro de ligne d'Excel (lignes vides comprises dans la numérotation).
+  const bad = L.parsePlanSheet(excelLike([H, [0, "Lundi", null, "Push", "Squat", null, 4, 8, null, 90, null], [], [1, "Lunedi", "25:00", "", "Squat", "Bras", 30, "beaucoup", 10, "long", null], [1, "Mardi", null, "Course", "Footing", null, 1, "5 km", 10, 0, null]]));
+  assert.ok(!bad.ok);
+  if (bad.ok) return;
+  assert.deepEqual(bad.errors.slice(0, 2), ["Ligne 2 : « Semaine » doit être un nombre entier de 1 à 52.", "Ligne 4 : « Jour » doit être un jour de la semaine (Lundi … Dimanche)."]);
+  assert.ok(bad.errors.some((e) => e.startsWith("Ligne 4 : « Heure »")));
+  assert.ok(bad.errors.some((e) => e.startsWith("Ligne 4 : « Séance » vide")));
+  assert.equal(bad.errors.length, 8); // 8 messages au plus
+  const loadOnRun = L.parsePlanSheet(excelLike([H, [1, "Mardi", null, "Course", "Footing", null, 1, "5 km", 10, 0, null]]));
+  assert.deepEqual(loadOnRun, { ok: false, errors: ["Ligne 2 : « kg » ne va qu’avec des répétitions : laisse la case vide pour une durée, une distance ou des intervalles."] });
+  assert.deepEqual(L.parsePlanSheet(excelLike([["Semaine", "Jour", "Exercice"]])), {
+    ok: false,
+    errors: ["Ligne 1 : colonnes « Séance », « Reps / durée / distance » introuvables dans l’en-tête. Pars du tableau donné par « Exporter en tableau »."],
+  });
+  assert.deepEqual(L.parsePlanSheet(excelLike([H])), { ok: false, errors: ["Ligne 2 : aucune ligne d’exercice sous l’en-tête."] });
+  assert.ok(!L.parsePlanSheet(strToU8("Semaine;Jour")).ok); // CSV ou vieux .xls : pas un .xlsx
+  assert.match((L.parsePlanSheet(strToU8("x")) as { errors: string[] }).errors[0], /n’est pas un tableau \.xlsx/);
+});
+
+t("P2b : réimport — séances à venir remplacées, variantes, historique gardé", () => {
+  const plan = { id: "pl", name: "Prépa", weeks: 2, start: "2026-11-23" };
+  const today = "2026-11-25"; // mercredi de la semaine 1
+  const ex = (o: Partial<L.Exercise>): L.Exercise => ({ id: "e", name: "Squat", kind: "reps", sets: 4, target: 8, restSec: 90, measureTypeId: null, load: 40, note: "", ...o });
+  const hiitPlan = { warmup: 60, cooldown: 0, groups: [{ repeat: 2, steps: [{ name: "Effort", sec: 30 }] }], sound: "bip" as const };
+  const push = { id: "m1", name: "Push A", planId: "pl", exercises: [ex({})] };
+  const hiit = { id: "m2", name: "HIIT", planId: "pl", exercises: [ex({ name: "Fractionné 30/30", kind: "intervalles", sets: 1, target: 120, restSec: 0, load: null, intervals: hiitPlan })] };
+  const slot = (id: string, date: string, start: string, programId: string, extra: Partial<Slot> = {}): Slot =>
+    ({ id, date, start, end: start ? "19:15" : "", title: programId === "m2" ? "HIIT" : "Push A", habitId: null, ruleId: null, done: false, kind: "seance", programId, planId: "pl", ...extra }) as Slot;
+  const data = {
+    ...empty(),
+    programs: [push, hiit],
+    slots: {
+      "2026-11-23": [slot("past", "2026-11-23", "18:30", "m1", { done: true })],
+      "2026-11-25": [slot("started", "2026-11-25", "18:30", "m1")],
+      "2026-11-27": [slot("u1", "2026-11-27", "18:30", "m1")],
+      "2026-11-30": [slot("u2", "2026-11-30", "18:30", "m1"), slot("other", "2026-11-30", "07:00", "m1", { planId: "autre" })],
+      "2026-12-02": [slot("u3", "2026-12-02", "", "m2")],
+    },
+    workouts: [{ id: "w", slotId: "started", date: "2026-11-25", programId: "m1", planId: "pl", durationSec: null, rpe: null }],
+  } as unknown as Data;
+  const s = (line: number, week: number, weekday: number, time: string | null, title: string, exercises: Partial<L.SheetExercise>[]): L.SheetSession => ({
+    line, week, weekday, time, title, exercises: exercises.map((e, i) => ({ line: line + i, name: "Squat", kind: "reps", sets: 4, target: 8, restSec: 90, load: 40, note: "", ...e })),
+  });
+  const r = L.planReimport(data, plan, [
+    s(2, 1, 0, "18:30", "Push A", [{}]), // lundi passé : ignorée
+    s(3, 1, 2, "18:30", "push a", [{}]), // mercredi : séance commencée du même nom, ignorée
+    s(4, 1, 4, "18:30", "Push A", [{}]),
+    s(5, 2, 0, "18:30", "Push A", [{}]),
+    s(6, 2, 2, null, "HIIT", [{ name: "fractionne 30-30", kind: "intervalles", sets: 1, target: 0, restSec: 0, load: null }]),
+    s(7, 3, 0, "18:00", "Push A", [{ target: 10 }, { name: "Dips", sets: 3, target: 12, load: null }]), // progression semaine 3
+    s(9, 3, 4, "18:00", "Push A", [{ target: 10 }, { name: "Dips", sets: 3, target: 12, load: null }]),
+    s(11, 3, 5, "10:00", "Jambes", [{ name: "Fentes", target: 12 }]), // nouvelle séance
+  ], today);
+  assert.ok(r.ok, JSON.stringify(r));
+  if (!r.ok) return;
+  const v = r.value;
+  assert.equal(v.replaced, 3); // u1, u2, u3 ; ni la faite, ni la commencée, ni celle d'un autre programme
+  assert.equal(v.ignored, 2);
+  assert.equal(v.weeks, 3); // une semaine de plus
+  assert.deepEqual(v.models.map((m) => [m.id ?? null, m.name, m.changed]), [
+    ["m1", "Push A", false], // 2 séances identiques au modèle : repris sans réécriture
+    [null, "Push A · S3", true], // variante de la semaine 3 : modèle à part
+    ["m2", "HIIT", false], // intervalles : séquence existante reprise (nom écrit autrement)
+    [null, "Jambes", true],
+  ]);
+  assert.deepEqual(v.models[2].exercises[0].intervals, hiitPlan);
+  assert.deepEqual(v.sessions.map((x) => [x.date, x.start, x.end, x.untimed, v.models[x.model].name]), [
+    ["2026-11-27", "18:30", "19:15", false, "Push A"], // durée reprise de la séance remplacée (45 min)
+    ["2026-11-30", "18:30", "19:15", false, "Push A"],
+    ["2026-12-02", "", "", true, "HIIT"],
+    ["2026-12-07", "18:00", "18:45", false, "Push A · S3"],
+    ["2026-12-11", "18:00", "18:45", false, "Push A · S3"],
+    ["2026-12-12", "10:00", "11:00", false, "Jambes"], // nouvelle séance : 60 min par défaut
+  ]);
+  // La version la plus fréquente garde le nom, même si elle change : le modèle du programme est réécrit.
+  const r2 = L.planReimport(data, plan, [s(4, 1, 4, "18:30", "Push A", [{ target: 6 }]), s(5, 2, 0, "18:30", "Push A", [{ target: 6 }]), s(6, 2, 4, "18:30", "Push A", [{}])], today);
+  assert.ok(r2.ok);
+  if (r2.ok) assert.deepEqual(r2.value.models.map((m) => [m.id ?? null, m.name, m.changed]), [["m1", "Push A", true], [null, "Push A · S2", true]]);
+  // Intervalles inconnus, et séance qui finirait après minuit : erreurs avec la ligne.
+  const r3 = L.planReimport(data, plan, [s(4, 2, 1, null, "Vélo", [{ name: "Tabata", kind: "intervalles", target: 0 }]), s(8, 2, 3, "23:30", "Push A", [{}])], today);
+  assert.deepEqual(r3, {
+    ok: false,
+    errors: [
+      "Ligne 4 : « Tabata » en intervalles n’existe pas encore dans l’appli : crée sa séquence dans l’appli (modèle de séance) ou en JSON, puis réimporte.",
+      "Ligne 8 : la séance « Push A » de 23:30 finirait après minuit : avance l’heure.",
+    ],
+  });
+});
+
+t("P2b : aller-retour — le tableau exporté, relu tel quel, ne change rien", () => {
+  const plan = { id: "pl", name: "Prépa", weeks: 1, start: "2026-11-23" };
+  const ex = (o: Partial<L.Exercise>): L.Exercise => ({ id: "e", name: "Squat", kind: "reps", sets: 4, target: 8, restSec: 90, measureTypeId: null, ...o });
+  const push = { id: "m1", name: "Push A", planId: "pl", exercises: [ex({ load: 42.5, note: "Dos droit" }), ex({ name: "Gainage", kind: "duree", sets: 3, target: 75, restSec: 30 }), ex({ name: "Footing", kind: "distance", sets: 1, target: 5500, restSec: 0 })] };
+  const slot = { id: "u", date: "2026-11-26", start: "18:30", end: "19:30", title: "Push A", habitId: null, ruleId: null, done: false, kind: "seance", programId: "m1", planId: "pl" } as Slot;
+  const data = { ...empty(), programs: [push], slots: { "2026-11-26": [slot] } };
+  const sheet = L.parsePlanSheet(L.buildXlsx(L.planWorkbook(data, plan)));
+  assert.ok(sheet.ok, JSON.stringify(sheet));
+  if (!sheet.ok) return;
+  const r = L.planReimport(data, plan, sheet.sessions, "2026-11-24");
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(r.value.models.map((m) => [m.id, m.changed]), [["m1", false]]);
+  assert.deepEqual(r.value.sessions, [{ date: "2026-11-26", start: "18:30", end: "19:30", untimed: false, model: 0 }]);
+  assert.equal(r.value.replaced, 1);
 });
 console.log(`${passed} groupes au total (avec lot 22)`);

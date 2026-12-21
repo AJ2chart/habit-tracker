@@ -2,12 +2,37 @@
 // Lance : BASE=http://localhost:8081 node tests/e2e/visual.mjs
 // Sortie : rapport complet (jamais tronqué) + captures dans e2e-out/. Code de sortie 1 s'il reste une alerte.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { chromium } from 'playwright';
 
 const BASE = process.env.BASE ?? 'http://localhost:8081';
 const OUT = 'e2e-out';
 mkdirSync(OUT, { recursive: true });
+
+/** P2b : classeur .xlsx « comme Excel » (textes en chaînes partagées, heures et durées en fractions de jour). */
+function excelLikeXlsx(rows) {
+  const col = (i) => String.fromCharCode(65 + i);
+  const shared = [];
+  const xmlText = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const data = rows
+    .map((row, r) => `<row r="${r + 1}">${row
+      .map((v, c) => {
+        const ref = `${col(c)}${r + 1}`;
+        if (v === null) return '';
+        if (typeof v === 'number') return `<c r="${ref}" s="1"><v>${v}</v></c>`;
+        shared.push(xmlText(v));
+        return `<c r="${ref}" t="s"><v>${shared.length - 1}</v></c>`;
+      })
+      .join('')}</row>`)
+    .join('');
+  return zipSync({
+    '[Content_Types].xml': strToU8('<Types/>'),
+    'xl/workbook.xml': strToU8('<workbook xmlns:r="r"><sheets><sheet name="Programme" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+    'xl/_rels/workbook.xml.rels': strToU8('<Relationships><Relationship Id="rId1" Type="w" Target="worksheets/sheet1.xml"/></Relationships>'),
+    'xl/sharedStrings.xml': strToU8(`<sst>${shared.map((t) => `<si><t>${t}</t></si>`).join('')}</sst>`),
+    'xl/worksheets/sheet1.xml': strToU8(`<worksheet><sheetData>${data}</sheetData></worksheet>`),
+  });
+}
 
 const VIEWPORTS = { petit: { width: 360, height: 740 }, maquette: { width: 390, height: 844 }, telephone: { width: 393, height: 851 }, tablette: { width: 820, height: 1180 } };
 const SCHEMES = ['light', 'dark'];
@@ -1329,6 +1354,9 @@ async function sessionPass(browser) {
   await page.evaluate(() => localStorage.setItem('aube-alarmes-refusees', '1'));
   await tap();
   await page.getByText('ϟ RECHARGE').waitFor({ timeout: 30_000 });
+  // « Prochaine série » suit la relecture de la série enregistrée, un peu après l'affichage du repos : on l'attend
+  // (alerte instable vue au lot P2b quand le texte était cherché aussitôt).
+  await page.getByText('Prochaine série : 2 sur 4', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).catch(() => {});
   for (const t of ['1:30', 'Prochaine série : 2 sur 4', '+15 s', 'Passer']) await has(t, 'en repos');
   const alarmLink = page.getByText('Bip à l’heure même en veille : autoriser les alarmes', { exact: true }).filter({ visible: true });
   await alarmLink.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', 'lien « autoriser les alarmes » absent, autorisation refusée'));
@@ -1806,6 +1834,65 @@ async function sessionPass(browser) {
     if (rows !== 4) report(where.current, 'tableau incomplet', `${rows - 1} ligne(s) d’exercice au lieu de 3 (une par séance de Prépa 10 km)`);
   }
   if (await page.getByText('Le tableau n’a pas pu être créé ou partagé.').filter({ visible: true }).count()) report(where.current, 'erreur affichée', 'message d’erreur après « Exporter en tableau »');
+  // P2b : « Importer un tableau » sur le programme de test (semaine 1 : lundi 30 nov. 18:30, mardi coché ; semaine 2 :
+  // jeudi sans heure). Fichier « comme Excel » (chaînes partagées, heures et durées changées en nombres). D'abord un
+  // tableau faux (erreur avec la ligne), puis le bon : aperçu (modèle modifié, variante « · S3 », nouveau modèle,
+  // séance cochée ignorée, semaine en plus), remplacement, séance ajoutée visible dans le planning.
+  where.current = 'Programmes · importer un tableau';
+  await page.goto(`${BASE}/import-tableau?plan=inconnu`);
+  await page.getByText('Ce programme n’existe plus.').filter({ visible: true }).first().waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'texte absent', '« Ce programme n’existe plus. » absent pour un programme inconnu'));
+  await page.goto(`${BASE}/programmes`);
+  const importSheet = page.getByRole('button', { name: /^Importer un tableau pour le programme Programme importé / }).filter({ visible: true }).first();
+  await importSheet.waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'bouton absent', '« Importer un tableau » absent du programme de test'));
+  await importSheet.click();
+  const chooseBtn = page.getByRole('button', { name: 'Choisir le fichier' }).filter({ visible: true }).first();
+  await chooseBtn.waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', '« Importer un tableau » n’ouvre pas son écran'));
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/import-tableau.png`, fullPage: true });
+  const H = ['Semaine', 'Jour', 'Heure', 'Séance', 'Exercice', 'Type', 'Séries', 'Reps / durée / distance', 'kg', 'Repos (s)', 'Note'];
+  const pick = async (button, rows) => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 30_000 }), button.click()]);
+    await chooser.setFiles({ name: 'Programme modifié.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(excelLikeXlsx(rows)) });
+  };
+  where.current = 'Programmes · tableau faux';
+  await pick(chooseBtn, [H, [1, 'Lundi', 0.770833333, 'Séance A importée', 'Fentes', null, 3, 10, null, 60, null], [2, 'Jeudo', null, 'Séance A importée', 'Fentes', null, 3, 10, null, 60, null]]);
+  await page.getByText('À corriger').filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'erreur absente', '« À corriger » absent pour un tableau faux'));
+  await shown('Ligne 3 : « Jour » doit être un jour de la semaine (Lundi … Dimanche).', 'pour un jour mal écrit');
+  await shown('Corrige le tableau dans Excel, enregistre-le, puis choisis-le de nouveau.', 'sous les erreurs');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/import-tableau-erreurs.png`, fullPage: true });
+  where.current = 'Programmes · tableau aperçu';
+  await pick(page.getByRole('button', { name: 'Choisir un autre fichier' }).filter({ visible: true }).first(), [
+    H,
+    [1, 'Lundi', 0.770833333, 'Séance A importée', 'Fentes', null, 4, 12, null, 60, null],
+    [1, 'Mardi', null, 'Séance A importée', 'Fentes', null, 4, 12, null, 60, null],
+    [2, 'Jeudi', null, 'Séance A importée', 'Fentes', null, 4, 12, null, 60, null],
+    [3, 'Lundi', 0.770833333, 'Séance A importée', 'Fentes', null, 3, 10, null, 60, null],
+    [3, 'Samedi', 0.416666667, 'Gainage du samedi', 'Planche', 'Gainage', 3, 0.03125, null, 30, 'Bassin neutre'],
+  ]);
+  const replaceBtn = page.getByRole('button', { name: 'Remplacer par 4 séances' }).filter({ visible: true }).first();
+  await replaceBtn.waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'aperçu absent', 'pas d’aperçu « Remplacer par 4 séances » pour le bon tableau'));
+  await shown('Programme modifié.xlsx', 'sous « Choisir un autre fichier »');
+  await shown('4 séances à venir (au lieu de 2)', 'dans l’aperçu');
+  await shown('Nouveaux modèles', 'dans l’aperçu');
+  await shown('Séance A importée · S3\nGainage du samedi', 'dans l’aperçu (variante et nouvelle séance, un par ligne)');
+  await shown('Modèle modifié', 'dans l’aperçu');
+  await shown('Séance A importée', 'dans l’aperçu (modèle modifié)');
+  await shown('1 séance du tableau ignorée : passée, faite ou commencée.', 'dans l’aperçu (séance cochée)');
+  await shown('Le programme passe de 2 à 3 semaines.', 'dans l’aperçu');
+  if (await page.getByText('À corriger').filter({ visible: true }).count()) report(where.current, 'erreur restée', '« À corriger » reste affiché avec le bon tableau');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/import-tableau-apercu.png`, fullPage: true });
+  where.current = 'Programmes · tableau importé';
+  await replaceBtn.click();
+  await page.getByText(/^3 semaines · du 30 nov\. au 20 déc\.$/).filter({ visible: true }).first().waitFor({ timeout: 30_000 })
+    .catch(() => report(where.current, 'programme non mis à jour', 'après « Remplacer », le programme de test ne dure pas 3 semaines (30 nov. au 20 déc.)'));
+  await page.goto(`${BASE}/?w=1&day=2026-12-19`);
+  await page.getByRole('button', { name: 'Écrire une note' }).first().waitFor({ timeout: 120_000 });
+  await page.waitForTimeout(600);
+  const saturday = await page.getByText('Gainage du samedi', { exact: true }).filter({ visible: true }).first().locator('xpath=..').innerText().catch(() => '');
+  if (!/\b10:00\b/.test(saturday)) report(where.current, 'séance absente', `la séance « Gainage du samedi » n’est pas le samedi 19 déc. à 10:00 (lu : « ${saturday.replace(/\s+/g, ' ')} »)`);
+  await page.screenshot({ path: `${OUT}/import-tableau-planning.png`, fullPage: true });
   await page.goto(`${BASE}/programmes`);
   await page.getByRole('button', { name: 'Retirer ce programme' }).nth(1).waitFor({ timeout: 60_000 }).catch(() => {});
   where.current = 'Import · retirer';

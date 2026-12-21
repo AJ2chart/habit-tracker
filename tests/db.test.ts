@@ -45,6 +45,7 @@ import {
   mergeExercises,
   removePlan,
   setPlanTimes,
+  replacePlanSessions,
   saveProgramForSlot,
   saveWorkoutEdit,
   deleteSessionRecords,
@@ -58,7 +59,7 @@ import {
   setNotepadPinned,
   deleteNotepadNote,
 } from "../src/db/actions";
-import { INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress, lastSets, doneExercises, setsDoneForSlot } from "../src/logic";
+import { buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress, lastSets, doneExercises, setsDoneForSlot } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -1780,6 +1781,64 @@ async function main() {
     assert.equal(await setPlanTimes(db as never, planId, today, back.changes), 1);
     data = await loadData(db as never);
     assert.deepEqual([data.slots["2026-12-14"][0].untimed, data.slots["2026-12-14"][0].start, data.slots["2026-12-14"][0].reminderMin], [true, "", null]);
+  });
+
+  // P2b : réimport d'un tableau. Les séances à venir non commencées sont remplacées ; la séance commencée, la séance
+  // faite, leurs modèles et l'historique des exercices restent ; un exercice garde son type de mesure (historique continu).
+  await t("P2b : réimport d'un tableau (remplacement, modèles, historique)", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const r = parseProgram(`{
+      "version": 1, "nom": "Prépa", "semaines": 2,
+      "modeles": [ { "id": "c", "nom": "Force", "exercices": [ { "nom": "Squat", "mode": "reps", "series": 4, "reps": 8, "charge": 40, "repos": 90 } ] } ],
+      "seances": [
+        { "semaine": 1, "jour": "lundi", "modele": "c", "heure": "18:00" },
+        { "semaine": 1, "jour": "mercredi", "modele": "c", "heure": "18:00" },
+        { "semaine": 2, "jour": "lundi", "modele": "c", "heure": "18:00" },
+        { "semaine": 2, "jour": "mercredi", "modele": "c", "heure": "18:00" }
+      ]
+    }`);
+    assert.ok(r.ok, JSON.stringify(r));
+    if (!r.ok) return;
+    const planId = await importPlan(db as never, r.program, "2026-12-07");
+    let data = await loadData(db as never);
+    const today = "2026-12-09";
+    const wed = data.slots["2026-12-09"][0];
+    await startWorkout(db as never, { id: wed.id, date: wed.date, programId: wed.programId }, Date.now());
+    data = await loadData(db as never);
+    const plan = data.imports.find((p) => p.id === planId)!;
+    const squatType = data.programs.find((p) => p.name === "Force")!.exercises[0].measureTypeId;
+    const sheet = parsePlanSheet(buildXlsx([{ name: "Programme", rows: [
+      [...PLAN_SHEET_COLUMNS],
+      [1, "Mercredi", "18:00", "Force", "Squat", null, 4, 8, 40, 90, null], // commencée : ignorée
+      [2, "Lundi", "18:00", "Force", "squat", null, 5, 5, 60, 120, null],
+      [2, "Mercredi", "18:00", "Force", "Squat", null, 5, 5, 60, 120, null],
+      [3, "Vendredi", "07:00", "Mobilité", "Gainage", null, 3, "45 s", null, 30, null],
+    ] }]));
+    assert.ok(sheet.ok, JSON.stringify(sheet));
+    if (!sheet.ok) return;
+    const re = planReimport(data, plan, sheet.sessions, today);
+    assert.ok(re.ok, JSON.stringify(re));
+    if (!re.ok) return;
+    assert.equal(re.value.replaced, 2);
+    assert.equal(await replacePlanSessions(db as never, planId, today, re.value), 3);
+    data = await loadData(db as never);
+    const all = Object.values(data.slots).flat().sort((a, b) => a.date.localeCompare(b.date));
+    assert.deepEqual(all.map((s) => [s.date, s.start, s.end, s.title, s.reminderMin, s.planId === planId]), [
+      ["2026-12-07", "18:00", "19:00", "Force", 15, true], // passée : gardée
+      ["2026-12-09", "18:00", "19:00", "Force", 15, true], // commencée : gardée
+      ["2026-12-14", "18:00", "19:00", "Force", 15, true],
+      ["2026-12-16", "18:00", "19:00", "Force", 15, true],
+      ["2026-12-25", "07:00", "08:00", "Mobilité", 15, true],
+    ]);
+    assert.equal(data.slots["2026-12-09"][0].id, wed.id);
+    const force = data.programs.find((p) => p.name === "Force")!;
+    assert.deepEqual(force.exercises.map((e) => [e.name, e.sets, e.target, e.load, e.restSec, e.measureTypeId]), [["squat", 5, 5, 60, 120, squatType]]);
+    assert.equal(data.slots["2026-12-14"][0].programId, force.id); // même modèle, réécrit
+    const mob = data.programs.find((p) => p.name === "Mobilité")!;
+    assert.equal(mob.planId, planId);
+    assert.equal(data.slots["2026-12-25"][0].programId, mob.id);
+    assert.equal(data.imports.find((p) => p.id === planId)!.weeks, 3);
   });
 
   // Lot 7 : une séance importée sans heure apparaissait deux fois (dans « À faire », puis dans la frise

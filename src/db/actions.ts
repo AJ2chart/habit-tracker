@@ -29,6 +29,7 @@ import {
   type WorkoutEdit,
   type ExerciseValue,
   type ImportedProgram,
+  type Reimport,
   type SlotTime,
   CATEGORY_NAME_MAX,
 } from '@/logic';
@@ -1124,6 +1125,47 @@ export async function removePlan(db: SQLiteDatabase, planId: string, today: DayK
     await db.runAsync("UPDATE programs SET archived = 1, updated_at = datetime('now') WHERE plan_id = ?", planId);
   });
   return removed;
+}
+
+/**
+ * P2b : réimport d'un tableau (calculé par `planReimport`). Modèles créés ou réécrits, séances à venir non commencées
+ * du programme supprimées (même règle que « Retirer ce programme »), puis séances du tableau ajoutées (rappel 15 min
+ * si l'heure est donnée, comme à l'import). Les séances faites ou commencées restent. Tout ou rien ; renvoie le nombre
+ * de séances ajoutées.
+ */
+export async function replacePlanSessions(db: SQLiteDatabase, planId: string, today: DayKey, r: Reimport): Promise<number> {
+  const models = r.models.map((m) => ({ ...m, id: m.id ?? newId(), isNew: !m.id, exercises: checkExercises(m.exercises) }));
+  if (r.sessions.some((s) => !models[s.model])) throw new Error('Séance liée à un modèle inconnu.');
+  await inTransaction(db, async () => {
+    for (const m of models) if (m.changed) await writeProgram(db, { id: m.id, isNew: m.isNew, name: m.name.trim(), exercises: m.exercises, planId });
+    await db.runAsync(
+      `DELETE FROM slots WHERE plan_id = ? AND date >= ? AND done = 0
+         AND id NOT IN (SELECT slot_id FROM measures WHERE slot_id IS NOT NULL)
+         AND id NOT IN (SELECT slot_id FROM workouts)`,
+      planId,
+      today,
+    );
+    const sport = await db.getFirstAsync<{ id: string }>("SELECT id FROM categories WHERE id = 'cat-sport' AND archived = 0");
+    for (const s of r.sessions) {
+      const m = models[s.model];
+      await db.runAsync(
+        `INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, program_id, category_id, plan_id)
+         VALUES (?, ?, ?, ?, ?, NULL, NULL, 0, 'seance', ?, ?, ?, ?, ?)`,
+        newId(),
+        s.date,
+        s.start,
+        s.end,
+        m.name.trim(),
+        s.untimed ? 1 : 0,
+        s.untimed ? null : 15,
+        m.id,
+        sport?.id ?? null,
+        planId,
+      );
+    }
+    await db.runAsync('UPDATE program_plans SET weeks = MAX(weeks, ?) WHERE id = ?', r.weeks, planId);
+  });
+  return r.sessions.length;
 }
 
 /**

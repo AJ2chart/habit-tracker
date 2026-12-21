@@ -90,6 +90,14 @@ export function PlansList({
               onPress={() => void onExport(p.id).then((text) => setExportError(text ? { id: p.id, text } : null))}
             />
           ) : null}
+          {onExport ? (
+            <Button
+              label="Importer un tableau"
+              variant="small"
+              accessibilityLabel={`Importer un tableau pour le programme ${p.name}`}
+              onPress={() => router.push({ pathname: '/import-tableau', params: { plan: p.id } })}
+            />
+          ) : null}
           {exportError?.id === p.id ? (
             <Text style={[styles.error, { color: c.warn }]} accessibilityRole="alert">
               {exportError.text}

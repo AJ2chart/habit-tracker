@@ -2,6 +2,10 @@
 
 Ce document décrit le texte JSON que l'appli Carnet d'aube sait importer (Réglages → Sport → « Importer un programme », puis coller le texte). Il sert à demander un programme à Claude : transmets-lui ce document, puis décris ce que tu veux (objectif, niveau, nombre de semaines, jours disponibles).
 
+## Retravailler un programme dans un tableur
+
+Un programme déjà importé peut aussi s'ajuster dans Excel : Séances › Programmes › « Exporter en tableau » donne un fichier .xlsx (une ligne par exercice, feuille « Aide » pour les colonnes), et « Importer un tableau » le relit pour remplacer les séances à venir pas encore commencées. Ce document-ci (JSON) reste le moyen de créer un nouveau programme.
+
 ## Ce que fait l'import
 
 - Il crée les **modèles de séance** du programme (visibles dans Réglages → Sport).

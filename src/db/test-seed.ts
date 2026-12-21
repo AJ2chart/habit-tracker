@@ -238,11 +238,17 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
       ],
       seances: [
         { semaine: 1, jour: 'lundi', modele: 'a', heure: '18:30' },
+        // P2b : séance déjà cochée (gardée au réimport d'un tableau : « 1 séance du tableau ignorée »).
+        { semaine: 1, jour: 'mardi', modele: 'a' },
         { semaine: 2, jour: 'jeudi', modele: 'a' },
       ],
     }),
   );
-  if (plan.ok) await importPlan(db, plan.program, defaultPlanStart(addDays(today, 1)));
+  if (plan.ok) {
+    const start = defaultPlanStart(addDays(today, 1));
+    const planId = await importPlan(db, plan.program, start);
+    await db.runAsync('UPDATE slots SET done = 1 WHERE plan_id = ? AND date = ?', planId, addDays(start, 1));
+  }
 
   // Bloc répété avec des mesures à noter (résumé « à noter : km · répétitions » dans sa feuille),
   // et bloc répété retiré « juste aujourd'hui » : il ne doit jamais apparaître aujourd'hui.

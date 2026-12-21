@@ -1,4 +1,4 @@
-import { strToU8, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 // ——— Fichier .xlsx minimal (lot P2a) : feuilles de texte et de nombres, en-tête en gras et figé ———
 
@@ -93,3 +93,93 @@ export function buildXlsx(sheets: SheetSpec[]): Uint8Array {
 }
 
 export const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+// ——— Lecture d'un .xlsx (lot P2b) : valeurs des cellules de chaque feuille, avec le numéro de ligne d'Excel ———
+
+export interface ReadRow {
+  /** Numéro de la ligne dans Excel (1 = première ligne) */
+  line: number;
+  cells: Cell[];
+}
+
+export interface ReadSheet {
+  name: string;
+  rows: ReadRow[];
+}
+
+const unesc = (s: string) =>
+  s.replace(/&(amp|lt|gt|quot|apos|#x[0-9a-fA-F]+|#\d+);/g, (_, e: string) =>
+    e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : e === "apos" ? "'" : String.fromCodePoint(e[1] === "x" ? parseInt(e.slice(2), 16) : Number(e.slice(1))),
+  );
+
+/** Texte d'un élément riche (<si>, <is>) : tous ses <t> mis bout à bout, hors annotations phonétiques. */
+const richText = (xml: string) =>
+  [...xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, "").matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>|<t(?:\s[^>]*)?\/>/g)].map((m) => unesc(m[1] ?? "")).join("");
+
+const attr = (attrs: string, name: string) => new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attrs)?.[1];
+
+/** Numéro de colonne (0 = A) d'une référence « BC12 ». */
+export function columnIndex(ref: string): number {
+  const letters = /^[A-Z]+/.exec(ref.toUpperCase())?.[0] ?? "";
+  let n = 0;
+  for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n - 1;
+}
+
+/**
+ * Feuilles d'un classeur .xlsx (Excel, LibreOffice, Google Sheets), dans l'ordre. Une heure ou une durée qu'Excel
+ * a reconnue reste un nombre (fraction de jour) : c'est à l'appelant de la relire. Lève une erreur si ce n'est pas un .xlsx.
+ */
+export function readXlsx(bytes: Uint8Array): ReadSheet[] {
+  let files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(bytes, { filter: (f) => f.name.endsWith(".xml") || f.name.endsWith(".rels") });
+  } catch {
+    throw new Error("not-xlsx");
+  }
+  const text = (path: string) => (files[path] ? strFromU8(files[path]) : null);
+  const workbook = text("xl/workbook.xml");
+  if (!workbook) throw new Error("not-xlsx");
+  const rels = new Map<string, string>();
+  for (const m of (text("xl/_rels/workbook.xml.rels") ?? "").matchAll(/<Relationship\b([^>]*)\/?>/g)) {
+    const id = attr(m[1], "Id");
+    const target = attr(m[1], "Target");
+    if (id && target) rels.set(id, target.startsWith("/") ? target.slice(1) : `xl/${target}`);
+  }
+  const shared = [...(text("xl/sharedStrings.xml") ?? "").matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>|<si\b[^>]*\/>/g)].map((m) => richText(m[1] ?? ""));
+  const out: ReadSheet[] = [];
+  for (const m of workbook.matchAll(/<sheet\b([^>]*)\/?>/g)) {
+    const name = unesc(attr(m[1], "name") ?? "");
+    const path = rels.get(attr(m[1], "r:id") ?? "");
+    const xml = path ? text(path.replace(/\/\.\//g, "/")) : null;
+    if (!xml) continue;
+    const rows: ReadRow[] = [];
+    let nextLine = 1;
+    for (const r of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+      const line = Number(attr(r[1], "r")) || nextLine;
+      nextLine = line + 1;
+      const cells: Cell[] = [];
+      let nextCol = 0;
+      for (const c of (r[2] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const ref = attr(c[1], "r");
+        const col = ref ? columnIndex(ref) : nextCol;
+        nextCol = col + 1;
+        const type = attr(c[1], "t");
+        const inner = c[2] ?? "";
+        const v = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1];
+        let value: Cell = null;
+        if (type === "s") value = v != null ? (shared[Number(v)] ?? null) : null;
+        else if (type === "inlineStr") value = richText(/<is>([\s\S]*?)<\/is>/.exec(inner)?.[1] ?? "");
+        else if (type === "str" || type === "e") value = v != null ? unesc(v) : null;
+        else if (type === "b") value = v === "1" ? "VRAI" : "FAUX";
+        else if (v != null && v.trim() !== "" && Number.isFinite(Number(v))) value = Number(v);
+        if (typeof value === "string" && !value.trim()) value = null;
+        cells[col] = value;
+      }
+      for (let i = 0; i < cells.length; i++) if (cells[i] === undefined) cells[i] = null;
+      if (cells.some((x) => x !== null)) rows.push({ line, cells });
+    }
+    out.push({ name, rows });
+  }
+  return out;
+}
