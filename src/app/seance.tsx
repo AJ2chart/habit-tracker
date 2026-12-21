@@ -6,7 +6,7 @@ import { BigButton, FocusScreen, RoundButton, useNow } from '@/components/sessio
 import { ExerciseList } from '@/components/session/session-sheet';
 import { Button, Field, Row, Screen, Sheet } from '@/components/ui';
 import { Display, Spacing } from '@/constants/theme';
-import { addMeasure, finishWorkout, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, WORKOUT_NOTE_MAX } from '@/db/actions';
+import { addMeasure, finishWorkout, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, undoLastSet, WORKOUT_NOTE_MAX } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -115,8 +115,15 @@ export default function SessionScreen() {
   const ex = program && pos ? program.exercises[pos.ex] : undefined;
   /** Séries du même exercice à la dernière séance du même nom (lot 20) : charge préremplie et ligne grise. */
   const last = data && slot && ex ? lastSets(data, slot, ex.measureTypeId) : [];
+  /** « Annuler la série » (lot 26) : réalisé retiré de la base, remis à l'écran au retour sur cette série. */
+  const restored = useRef<Done | null>(null);
   useOnChange(pos ? `${program?.id}-${pos.ex}-${pos.set}` : '', () => {
     if (!ex || !pos) return;
+    if (restored.current) {
+      setVal(restored.current);
+      restored.current = null;
+      return;
+    }
     // Charge de la série d'avant : celle qu'on vient de valider (l'écran n'attend pas la relecture des données) ; à la
     // reprise d'une séance, la dernière série notée.
     const today = data && slot ? (data.measures[slot.date] ?? []).filter((m) => m.slotId === slot.id && m.typeId === ex.measureTypeId) : [];
@@ -300,6 +307,36 @@ export default function SessionScreen() {
     void cancelTimerEnd();
   };
 
+  /** Série qu'« Annuler la série » retirerait : la dernière validée (le repos suit toujours une validation). */
+  const prev = done ? positionAfter(program, done - 1) : null;
+  const prevEx = prev ? program.exercises[prev.ex] : undefined;
+  const undo = async () => {
+    if (busy || !done || !prevEx?.measureTypeId) return;
+    setBusy(true);
+    setError('');
+    try {
+      const back = await undoLastSet(db, slot.id, prevEx.measureTypeId);
+      setRest(null);
+      setRestOver(false);
+      setAskDouble(false);
+      lastValid.current = 0; // revalider tout de suite n'est pas un double toucher
+      void cancelTimerEnd();
+      if (back) restored.current = { value: back.value, load: back.load ?? 0, seconds: back.seconds };
+      setDone(done - 1);
+      await reload();
+    } catch {
+      setError('La série n’a pas pu être annulée. Réessaie.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const undoLink =
+    (resting || restOver) && prev && prevEx?.measureTypeId ? (
+      <Pressable onPress={() => void undo()} disabled={busy} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Annuler la série ${prev.set + 1} de ${prevEx.name}`} style={styles.undo}>
+        <Text style={[styles.undoText, { color: c.textSecondary }]}>{`↶ Annuler la série ${prev.set + 1}`}</Text>
+      </Pressable>
+    ) : null;
+
   const step = valueStep(ex.kind);
   const shown = ex.kind === 'duree' ? formatClock(val.value) : ex.kind === 'distance' ? formatDistance(val.value) : String(val.value);
   const unit = ex.kind === 'duree' ? 'durée' : ex.kind === 'distance' ? 'distance' : 'répétitions';
@@ -441,6 +478,7 @@ export default function SessionScreen() {
         ) : (
           <BigButton label="Valider la série" onPress={() => void validate()} disabled={busy} />
         )}
+        {undoLink}
         <Text style={[styles.next, { color: c.textSecondary }]} numberOfLines={1}>
           {upNextLabel(program, pos)}
         </Text>
@@ -640,6 +678,8 @@ const styles = StyleSheet.create({
   pair: { flexDirection: 'row', gap: 10 },
   ask: { gap: 10 },
   next: { fontSize: 13, textAlign: 'center' },
+  undo: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: Spacing.two },
+  undoText: { fontSize: 14 },
   recap: { gap: 6, marginTop: Spacing.two },
   empty: { fontSize: 18, fontWeight: '600', textAlign: 'center' },
   rpe: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6, maxWidth: 320 },

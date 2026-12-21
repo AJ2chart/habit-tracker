@@ -51,12 +51,13 @@ import {
   setWorkoutRest,
   setWorkoutRpe,
   startWorkout,
+  undoLastSet,
   addNotepadNote,
   updateNotepadNote,
   setNotepadPinned,
   deleteNotepadNote,
 } from "../src/db/actions";
-import { INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress, lastSets, doneExercises } from "../src/logic";
+import { INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress, lastSets, doneExercises, setsDoneForSlot } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -1513,6 +1514,49 @@ async function main() {
     data = await loadData(db as never);
     const s2 = data.slots["2026-12-10"].find((x) => x.id === next)!;
     assert.deepEqual(lastSets(data, s2, dc.measureTypeId).map((m) => [m.value, m.load]), [[8, 60], [7, 62.5], [6, 62.5]]);
+  });
+
+  await t("lot 26 : « Annuler la série » retire la dernière série ; plus rien de noté, la séance redevient prévue", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const pid = await saveProgram(db as never, {
+      name: "Push B",
+      exercises: [
+        { name: "Développé-couché", kind: "reps", sets: 2, target: 8, restSec: 90, load: 60 },
+        { name: "Pompes", kind: "reps", sets: 2, target: 15, restSec: 60 },
+      ],
+    });
+    let data = await loadData(db as never);
+    const sid = await addSlot(db as never, { date: "2026-12-07", start: "18:00", end: "19:00", title: "Push B", habitId: null, kind: "seance", programId: pid }, data);
+    const [dc, pompes] = data.programs[0].exercises;
+    const t0 = Date.UTC(2026, 11, 7, 17, 0, 0);
+    // Rien de noté : rien à annuler, rien ne change.
+    assert.equal(await undoLastSet(db as never, sid, dc.measureTypeId!), null);
+    // Comme l'écran Séance : début, deux séries notées dans la même seconde, repos en cours.
+    await startWorkout(db as never, { id: sid, date: "2026-12-07", programId: pid }, t0);
+    await addMeasure(db as never, { date: "2026-12-07", typeId: dc.measureTypeId!, value: 8, time: "18:00", slotId: sid, load: 60 });
+    await addMeasure(db as never, { date: "2026-12-07", typeId: dc.measureTypeId!, value: 7, time: "18:00", slotId: sid, load: 62.5 });
+    await setWorkoutRest(db as never, sid, { endAt: t0 + 90_000, totalMs: 90_000 });
+    // La dernière série (7 × 62,5 kg) est retirée et rendue ; le repos est arrêté ; la séance reste commencée.
+    assert.deepEqual(await undoLastSet(db as never, sid, dc.measureTypeId!), { value: 7, load: 62.5, seconds: null });
+    data = await loadData(db as never);
+    let program = data.programs.find((p) => p.id === pid)!;
+    assert.equal(setsDoneForSlot(program, Object.values(data.measures).flat(), sid), 1);
+    assert.deepEqual(data.workouts.map((w) => [w.slotId, w.rest]), [[sid, null]]);
+    // Une série d'un autre exercice n'est pas touchée par l'annulation de celui-ci.
+    assert.equal(await undoLastSet(db as never, sid, pompes.measureTypeId!), null);
+    // Dernière série annulée : plus de ligne de séance (ni durée, ni Analyse, ni Historique), bloc non coché.
+    assert.deepEqual(await undoLastSet(db as never, sid, dc.measureTypeId!), { value: 8, load: 60, seconds: null });
+    data = await loadData(db as never);
+    program = data.programs.find((p) => p.id === pid)!;
+    assert.equal(setsDoneForSlot(program, Object.values(data.measures).flat(), sid), 0);
+    assert.deepEqual(data.workouts, []);
+    assert.equal(data.slots["2026-12-07"].find((x) => x.id === sid)!.done, false);
+    // Recommencée ensuite : nouveau début, compté normalement.
+    await startWorkout(db as never, { id: sid, date: "2026-12-07", programId: pid }, t0 + 600_000);
+    await finishWorkout(db as never, sid, t0 + 1_200_000);
+    data = await loadData(db as never);
+    assert.deepEqual(data.workouts.map((w) => w.durationSec), [600]);
   });
 
   await t("lot 4 : séance réalisée (début, fin, durée, ressenti), séries avec charge et temps, lectures sport", async () => {

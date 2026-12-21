@@ -953,6 +953,28 @@ export async function setWorkoutRest(db: SQLiteDatabase, slotId: string, rest: {
   );
 }
 
+/**
+ * « Annuler la série » (lot 26) : retire la dernière série notée de cet exercice dans la séance et arrête le repos.
+ * Plus aucune série notée : la séance redevient « prévue » (ligne de séance retirée : ni durée, ni trace dans
+ * l'Analyse ou l'Historique). Rend le réalisé retiré, pour le remettre à l'écran ; null si rien à retirer.
+ */
+export async function undoLastSet(db: SQLiteDatabase, slotId: string, typeId: string): Promise<{ value: number; load: number | null; seconds: number | null } | null> {
+  let undone: { value: number; load: number | null; seconds: number | null } | null = null;
+  await inTransaction(db, async () => {
+    const last = await db.getFirstAsync<{ id: string; value: number; load: number | null; seconds: number | null }>(
+      'SELECT id, value, load, seconds FROM measures WHERE slot_id = ? AND type_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
+      slotId,
+      typeId,
+    );
+    if (!last) return;
+    await db.runAsync('DELETE FROM measures WHERE id = ?', last.id);
+    if (await db.getFirstAsync('SELECT 1 FROM measures WHERE slot_id = ?', slotId)) await db.runAsync('UPDATE workouts SET rest_end_ms = NULL, rest_total_ms = NULL WHERE slot_id = ?', slotId);
+    else await db.runAsync('DELETE FROM workouts WHERE slot_id = ?', slotId);
+    undone = { value: last.value, load: last.load, seconds: last.seconds };
+  });
+  return undone;
+}
+
 /** Ressenti de l'effort (1 à 10), ou null pour l'effacer. */
 export async function setWorkoutRpe(db: SQLiteDatabase, slotId: string, rpe: number | null) {
   if (rpe != null && (!Number.isInteger(rpe) || rpe < 1 || rpe > 10)) throw new Error('Ressenti invalide (1 à 10).');

@@ -1299,6 +1299,29 @@ async function sessionPass(browser) {
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-serie.png` });
 
+  // Lot 26 : « Annuler la série » pendant le repos retire la série, arrête le repos et ramène la série avec ses
+  // valeurs (14) ; plus rien de noté, la séance redevient « prévue » (« Commencer », plus « Reprendre »).
+  where.current = 'Séance · annuler la série';
+  const seen26 = (text) => page.getByText(text, { exact: true }).filter({ visible: true });
+  const undoLink = page.getByRole('button', { name: 'Annuler la série 1 de Pompes' }).filter({ visible: true });
+  if (await undoLink.count()) report(where.current, 'lien en trop', '« Annuler la série » affiché hors du repos');
+  await tap();
+  await page.getByText('ϟ RECHARGE').waitFor({ timeout: 30_000 });
+  await page.getByText('↶ Annuler la série 1', { exact: true }).filter({ visible: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', '« ↶ Annuler la série 1 » absent pendant le repos'));
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/seance-annuler-serie.png` });
+  await undoLink.click();
+  await validate.waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'série absente', '« Valider la série » ne revient pas après « Annuler la série »'));
+  if (await seen26('ϟ RECHARGE').count()) report(where.current, 'repos resté', 'le repos reste affiché après « Annuler la série »');
+  for (const t of ['Série 1 sur 4', '14']) if (!(await seen26(t).count())) report(where.current, 'texte absent', `« ${t} » absent après « Annuler la série » (série et valeur notée)`);
+  if (await undoLink.count()) report(where.current, 'lien resté', '« Annuler la série » encore affiché hors du repos');
+  await page.getByRole('button', { name: 'Retour' }).click();
+  await openBlock('Séance haut du corps', 'Commencer la séance').catch(() => report(where.current, 'séance commencée', 'après « Annuler la série » de la seule série notée, la séance n’est pas revenue à « Commencer la séance »'));
+  await page.getByRole('button', { name: 'Commencer la séance' }).click();
+  await validate.waitFor({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Une répétition de moins' }).click();
+  await has('14', 'après « Commencer » de nouveau');
+
   // b) Repos : chrono qui décompte depuis l'heure de fin, reprise après arrière-plan, +15 s, Passer.
   where.current = 'Séance · repos';
   // « Alarmes et rappels » refusée (simulée sur le web) : le lien qui la demande s'affiche pendant le repos.
