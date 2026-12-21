@@ -1,19 +1,42 @@
+import { useState } from 'react';
+
+import { PlanHoursSheet } from '@/components/session/plan-hours';
 import { PlansList } from '@/components/session/programs';
 import { Screen } from '@/components/ui';
-import { removePlan } from '@/db/actions';
+import { removePlan, setPlanTimes } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
+import { planDays, planHoursSummary, planUpcoming } from '@/logic';
 
-/** Programmes importés (S1b : déplacés de Réglages vers l'onglet Séances). */
+/** Programmes importés (S1b : déplacés de Réglages vers l'onglet Séances) ; P1 : « Heures » de chaque programme. */
 export default function PlansScreen() {
   const { db, data, today, reload } = useAppData();
+  const [editing, setEditing] = useState<string | null>(null);
+  const plans = data ? data.imports.filter((p) => !p.removed) : [];
+  const upcoming = Object.fromEntries(plans.map((p) => [p.id, data ? planUpcoming(data, p.id, today) : []]));
+  const hours = Object.fromEntries(plans.filter((p) => upcoming[p.id].length).map((p) => [p.id, planHoursSummary(planDays(upcoming[p.id]))]));
+  const plan = plans.find((p) => p.id === editing);
   return (
     <Screen title="Programmes" back="/seances">
       {data ? (
         <PlansList
           imports={data.imports}
+          hours={hours}
+          onHours={setEditing}
           onRemovePlan={async (id) => {
             await removePlan(db, id, today);
             await reload();
+          }}
+        />
+      ) : null}
+      {plan ? (
+        <PlanHoursSheet
+          key={plan.id}
+          name={plan.name}
+          upcoming={upcoming[plan.id]}
+          onClose={() => setEditing(null)}
+          onApply={async (changes) => {
+            // Écriture par le db de useAppData : séances, rappels et widgets sont relus d'eux-mêmes.
+            await setPlanTimes(db, plan.id, today, changes);
           }}
         />
       ) : null}

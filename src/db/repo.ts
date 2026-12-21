@@ -73,6 +73,7 @@ type SlotRow = {
   category_id: string | null;
   practice: string | null;
   carried: number;
+  plan_id: string | null;
 };
 type NotepadRow = { id: string; icon: string | null; title: string; body: string; pinned: number; created_at: string; updated_at: string };
 type JournalRow = { date: string; mood: number | null; energy: number | null; text: string };
@@ -204,6 +205,7 @@ const PARTS: Part[] = [
           categoryId: s.category_id,
           practice: s.practice ?? null,
           carried: s.carried,
+          ...(s.plan_id ? { planId: s.plan_id } : {}),
           ...(s.skipped === 1 ? { skipped: true } : {}),
         } satisfies Slot);
       return { slots, skipped };

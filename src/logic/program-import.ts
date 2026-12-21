@@ -324,8 +324,8 @@ export function parseProgram(text: string): ImportCheck {
   return { ok: true, program: { name: name!, weeks: weeks!, models, sessions } };
 }
 
-const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
-const toHM = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+export const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+export const toHM = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 /** Date de début proposée : ce lundi si c'est aujourd'hui, sinon lundi prochain. */
 export const defaultPlanStart = (today: DayKey) => (mondayOf(today) === today ? today : addDays(mondayOf(today), 7));
@@ -350,6 +350,12 @@ export function planPreview(p: ImportedProgram, start: DayKey) {
 }
 
 // ——— S4 : une heure par jour de la semaine, choisie à l'import ———
+
+/** Heure tapée (« 18:30 », « 18h », « 7H05 ») → "HH:MM" ; null si illisible. */
+export function parseHour(raw: string): string | null {
+  const t = /^([01]?\d|2[0-3])\s*[:hH]\s*([0-5]\d)?$/.exec(raw.trim());
+  return t ? `${t[1].padStart(2, "0")}:${t[2] ?? "00"}` : null;
+}
 
 export interface DayTime {
   /** 0 = lundi … 6 = dimanche */
@@ -393,9 +399,8 @@ export function applyDayTimes(p: ImportedProgram, times: Record<number, string>)
       parsed.set(d.weekday, null);
       continue;
     }
-    const t = /^([01]?\d|2[0-3])\s*[:hH]\s*([0-5]\d)?$/.exec(raw);
-    if (!t) return { ok: false, error: `Heure du ${day} invalide : écris-la comme 18:30 (ou laisse vide).` };
-    const time = `${t[1].padStart(2, "0")}:${t[2] ?? "00"}`;
+    const time = parseHour(raw);
+    if (!time) return { ok: false, error: `Heure du ${day} invalide : écris-la comme 18:30 (ou laisse vide).` };
     const longest = Math.max(...p.sessions.filter((s) => s.weekday === d.weekday).map((s) => s.durationMin));
     if (toMin(time) + longest > 24 * 60) return { ok: false, error: `Le ${day}, la séance finirait après minuit : choisis une heure plus tôt.` };
     parsed.set(d.weekday, time);

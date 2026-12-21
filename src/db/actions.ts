@@ -29,6 +29,7 @@ import {
   type WorkoutEdit,
   type ExerciseValue,
   type ImportedProgram,
+  type SlotTime,
   CATEGORY_NAME_MAX,
 } from '@/logic';
 
@@ -1072,6 +1073,35 @@ export async function importPlan(db: SQLiteDatabase, p: ImportedProgram, start: 
     }
   });
   return planId;
+}
+
+/**
+ * P1 : nouvelles heures des séances à venir d'un programme (calculées par `planTimeChanges`). Une séance cochée ou
+ * commencée entre-temps n'est pas touchée. Une séance qui prend une heure reçoit le rappel de l'import (15 min) si
+ * elle n'en avait pas ; une séance qui perd son heure perd son rappel. Tout ou rien ; renvoie le nombre de séances changées.
+ */
+export async function setPlanTimes(db: SQLiteDatabase, planId: string, today: DayKey, changes: SlotTime[]): Promise<number> {
+  let changed = 0;
+  await inTransaction(db, async () => {
+    for (const s of changes) {
+      const r = await db.runAsync(
+        `UPDATE slots SET start_time = ?, end_time = ?, untimed = ?,
+           reminder_min = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(reminder_min, 15) END, updated_at = datetime('now')
+         WHERE id = ? AND plan_id = ? AND date >= ? AND done = 0
+           AND id NOT IN (SELECT slot_id FROM measures WHERE slot_id IS NOT NULL)
+           AND id NOT IN (SELECT slot_id FROM workouts)`,
+        s.start,
+        s.end,
+        s.untimed ? 1 : 0,
+        s.untimed ? 1 : 0,
+        s.id,
+        planId,
+        today,
+      );
+      changed += r.changes;
+    }
+  });
+  return changed;
 }
 
 /**

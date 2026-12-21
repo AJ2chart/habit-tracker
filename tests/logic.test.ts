@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import * as L from "../src/logic";
-import type { Data, NotepadNote } from "../src/logic";
+import type { Data, NotepadNote, Slot } from "../src/logic";
 
 let passed = 0;
 const t = (name: string, fn: () => void) => {
@@ -2704,6 +2704,60 @@ t("S4 : import, une heure par jour de la semaine (proposée d'après le fichier,
   const dated = L.datedSessions(r.program, "2026-12-14");
   assert.deepEqual(dated.find((s) => s.date === "2026-12-14"), { ...r.program.sessions[0], date: "2026-12-14", start: "18:00", end: "19:00" });
   assert.equal(dated.find((s) => s.date === "2026-12-16")!.start, "");
+});
+
+t("P1 : heures d'un programme importé (jours, résumé, changements, erreurs)", () => {
+  const d = empty();
+  const slot = (id: string, date: string, start: string, end: string, extra: Partial<Slot> = {}): Slot => ({
+    id, date, start, end, title: "Push", habitId: null, ruleId: null, done: false, kind: "seance", untimed: !start, planId: "p1", ...extra,
+  });
+  // 14 déc. 2026 = lundi.
+  d.slots = {
+    "2026-12-07": [slot("passe", "2026-12-07", "", "")],
+    "2026-12-14": [slot("a", "2026-12-14", "18:00", "19:00"), slot("autre", "2026-12-14", "09:00", "10:00", { planId: null })],
+    "2026-12-15": [slot("fait", "2026-12-15", "", "", { done: true }), slot("mesure", "2026-12-15", "", "")],
+    "2026-12-16": [slot("b", "2026-12-16", "", "", { title: " Jambes " })],
+    "2026-12-19": [slot("c1", "2026-12-19", "10:00", "11:00"), slot("c2", "2026-12-19", "17:00", "18:30", { title: "Pull" })],
+    "2026-12-21": [slot("d", "2026-12-21", "18:00", "19:00")],
+    "2026-12-27": [slot("e", "2026-12-27", "", "")],
+  };
+  d.workouts = [{ id: "w", slotId: "commencee", date: "2026-12-14", programId: null, planId: "p1", durationSec: null, rpe: null }];
+  d.measures = { "2026-12-15": [{ id: "m", date: "2026-12-15", typeId: "t", value: 1, time: "08:00", slotId: "mesure" } as never] };
+  d.slots["2026-12-14"].push(slot("commencee", "2026-12-14", "", ""));
+  const up = L.planUpcoming(d, "p1", "2026-12-14");
+  // Passée, faite, commencée, avec une mesure ou d'un autre programme : écartées ; ordre du planning.
+  assert.deepEqual(up.map((s) => s.id), ["a", "b", "c1", "c2", "d", "e"]);
+  assert.deepEqual(L.planDays(up), [
+    { weekday: 0, models: ["Push"], time: "18:00", several: false },
+    { weekday: 2, models: ["Jambes"], time: "", several: false },
+    { weekday: 5, models: ["Push", "Pull"], time: "10:00", several: true },
+    { weekday: 6, models: ["Push"], time: "", several: false },
+  ]);
+  assert.equal(L.planHoursSummary(L.planDays(up)), "Lun 18:00 · Mer, Dim sans heure · Sam heures variées");
+  assert.equal(L.planHoursSummary([]), "");
+  // Lundi inchangé (rien à écrire), mercredi à 7 h (durée par défaut 1 h), samedi gardé même si une heure est donnée.
+  const r = L.planTimeChanges(up, { 0: "18:00", 2: " 7h05 ", 5: "12:00", 6: "" });
+  assert.deepEqual(r, { ok: true, changes: [{ id: "b", start: "07:05", end: "08:05", untimed: false }] });
+  // Lundi à 9 h : la durée de chaque séance est gardée.
+  assert.deepEqual(L.planTimeChanges(up, { 0: "9H" }), {
+    ok: true,
+    changes: [
+      { id: "a", start: "09:00", end: "10:00", untimed: false },
+      { id: "d", start: "09:00", end: "10:00", untimed: false },
+    ],
+  });
+  assert.deepEqual(L.planTimeChanges(up, { 0: "" }), {
+    ok: true,
+    changes: [
+      { id: "a", start: "", end: "", untimed: true },
+      { id: "d", start: "", end: "", untimed: true },
+    ],
+  });
+  assert.deepEqual(L.planTimeChanges(up, { 2: "18-30" }), { ok: false, error: "Heure du mercredi invalide : écris-la comme 18:30 (ou laisse vide)." });
+  assert.deepEqual(L.planTimeChanges(up, { 0: "23:30" }), { ok: false, error: "Le lundi, la séance finirait après minuit : choisis une heure plus tôt." });
+  assert.ok(L.planTimeChanges(up, { 0: "23:00" }).ok);
+  // Les séances reçues ne sont pas modifiées sur place.
+  assert.equal(d.slots["2026-12-16"][0].start, "");
 });
 
 t("S5 : garde-fous séances (séance au bloc retiré dans l'Historique, ce qui est noté, séance sans heure à planifier)", () => {

@@ -84,6 +84,8 @@ export interface Slot extends BlockFields {
   skipped?: boolean;
   /** Tâche sans heure reportée : nombre de jours de report (absent ou 0 = jamais reportée) */
   carried?: number;
+  /** Programme importé qui a créé ce bloc Séance ; null ou absent = aucun */
+  planId?: string | null;
 }
 
 export interface JournalEntry {

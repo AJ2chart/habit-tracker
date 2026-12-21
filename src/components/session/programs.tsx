@@ -39,7 +39,18 @@ export function ModelsList({ programs }: { programs: Program[] }) {
  * Programmes importés (écran Programmes, ouvert depuis l'onglet Séances), avec « Retirer ce programme »
  * (ses blocs à venir partent, les séances faites restent), et « Importer un programme ».
  */
-export function PlansList({ imports, onRemovePlan }: { imports: Plan[]; onRemovePlan: (id: string) => Promise<void> }) {
+export function PlansList({
+  imports,
+  onRemovePlan,
+  hours,
+  onHours,
+}: {
+  imports: Plan[];
+  onRemovePlan: (id: string) => Promise<void>;
+  /** P1 : résumé des heures des séances à venir (« Lun, Mer 18:00 ») ; absent = plus de séance à venir */
+  hours?: Record<string, string>;
+  onHours?: (id: string) => void;
+}) {
   const c = useTheme();
   const [confirm, setConfirm] = useState<string | null>(null);
   const plans = imports.filter((p) => !p.removed);
@@ -52,6 +63,21 @@ export function PlansList({ imports, onRemovePlan }: { imports: Plan[]; onRemove
           <Text style={[styles.itemMeta, { color: c.textSecondary }]}>
             {`${p.weeks} semaine${p.weeks > 1 ? 's' : ''} · du ${formatDayShort(p.start)} au ${formatDayShort(addDays(p.start, p.weeks * 7 - 1))}`}
           </Text>
+          {hours?.[p.id] && onHours ? (
+            <Pressable
+              onPress={() => onHours(p.id)}
+              accessibilityRole="button"
+              accessibilityLabel={`Heures du programme ${p.name}`}
+              style={({ pressed }) => [styles.item, { borderTopColor: c.line }, pressed && { opacity: 0.6 }]}>
+              <View style={styles.flex}>
+                <Text style={[styles.rowLabel, { color: c.text }]}>Heures</Text>
+                <Text style={[styles.itemMeta, { color: c.textSecondary }]} numberOfLines={2}>
+                  {hours[p.id]}
+                </Text>
+              </View>
+              <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
+            </Pressable>
+          ) : null}
           {confirm === p.id ? (
             <View style={styles.confirm}>
               <Muted>Ses séances à venir quittent le planning. Les séances déjà faites restent.</Muted>
@@ -74,6 +100,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   item: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 56, borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: Spacing.one },
   itemName: { fontSize: 16, fontWeight: '600' },
+  rowLabel: { fontSize: 15 },
   itemMeta: { fontSize: 13, fontFamily: Display.regular },
   chevron: { fontSize: 22 },
   plan: { gap: Spacing.one, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.two },

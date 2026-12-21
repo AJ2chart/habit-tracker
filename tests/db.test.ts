@@ -44,6 +44,7 @@ import {
   importPlan,
   mergeExercises,
   removePlan,
+  setPlanTimes,
   saveProgramForSlot,
   saveWorkoutEdit,
   deleteSessionRecords,
@@ -57,7 +58,7 @@ import {
   setNotepadPinned,
   deleteNotepadNote,
 } from "../src/db/actions";
-import { INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress, lastSets, doneExercises, setsDoneForSlot } from "../src/logic";
+import { INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress, lastSets, doneExercises, setsDoneForSlot } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -1726,6 +1727,59 @@ async function main() {
     await restoreDatabase(dst as never, JSON.parse(JSON.stringify(dump)));
     const back = await loadData(dst as never);
     assert.deepEqual([back.imports.length, back.workouts.length, back.programs[1].exercises[0].intervals?.groups[0].repeat], [1, 1, 8]);
+  });
+
+  // P1 : heures d'un programme déjà importé (sans heures) : seules les séances à venir, ni faites ni commencées,
+  // changent ; durée gardée, rappel ajouté ; rien ne bouge pour une séance cochée entre-temps.
+  await t("P1 : heures appliquées aux séances à venir non commencées d'un programme", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const r = parseProgram(`{
+      "version": 1, "nom": "Prépa 10 km", "semaines": 2,
+      "modeles": [ { "id": "c", "nom": "Cardio", "exercices": [ { "nom": "Course", "mode": "duree", "series": 1, "duree": "30:00" } ] } ],
+      "seances": [
+        { "semaine": 1, "jour": "lundi", "modele": "c" },
+        { "semaine": 1, "jour": "mercredi", "modele": "c", "duree": 45 },
+        { "semaine": 2, "jour": "lundi", "modele": "c" },
+        { "semaine": 2, "jour": "mercredi", "modele": "c", "heure": "06:00", "duree": 45 },
+        { "semaine": 2, "jour": "samedi", "modele": "c" }
+      ]
+    }`);
+    assert.ok(r.ok, JSON.stringify(r));
+    if (!r.ok) return;
+    const planId = await importPlan(db as never, r.program, "2026-12-07");
+    let data = await loadData(db as never);
+    const today = "2026-12-08";
+    // Le lundi 7 est passé ; le mercredi 9 est commencé : restent le 14, le 16 et le 19.
+    const wed = data.slots["2026-12-09"][0];
+    await startWorkout(db as never, { id: wed.id, date: wed.date, programId: wed.programId }, Date.now());
+    data = await loadData(db as never);
+    const up = planUpcoming(data, planId, today);
+    assert.deepEqual(up.map((s) => s.date), ["2026-12-14", "2026-12-16", "2026-12-19"]);
+    assert.equal(planHoursSummary(planDays(up)), "Lun, Sam sans heure · Mer 06:00");
+    const ch = planTimeChanges(up, { 0: "18:00", 2: "18:00", 5: "10h" });
+    assert.ok(ch.ok);
+    if (!ch.ok) return;
+    // Le samedi est coché entre l'ouverture de la feuille et « Appliquer » : il ne change pas.
+    await setSlotDone(db as never, data.slots["2026-12-19"][0], true);
+    assert.equal(await setPlanTimes(db as never, planId, today, ch.changes), 2);
+    data = await loadData(db as never);
+    const all = Object.values(data.slots).flat();
+    assert.deepEqual(all.map((s) => [s.date, s.start, s.end, s.untimed, s.reminderMin]), [
+      ["2026-12-07", "", "", true, null],
+      ["2026-12-09", "", "", true, null],
+      ["2026-12-14", "18:00", "19:00", false, 15],
+      ["2026-12-16", "18:00", "18:45", false, 15],
+      ["2026-12-19", "", "", true, null],
+    ]);
+    assert.equal(planHoursSummary(planDays(planUpcoming(data, planId, today))), "Lun, Mer 18:00");
+    // Retour à « sans heure » : le rappel part avec l'heure.
+    const back = planTimeChanges(planUpcoming(data, planId, today), { 0: "" });
+    assert.ok(back.ok);
+    if (!back.ok) return;
+    assert.equal(await setPlanTimes(db as never, planId, today, back.changes), 1);
+    data = await loadData(db as never);
+    assert.deepEqual([data.slots["2026-12-14"][0].untimed, data.slots["2026-12-14"][0].start, data.slots["2026-12-14"][0].reminderMin], [true, "", null]);
   });
 
   // Lot 7 : une séance importée sans heure apparaissait deux fois (dans « À faire », puis dans la frise
