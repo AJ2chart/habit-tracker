@@ -351,10 +351,19 @@ export function planPreview(p: ImportedProgram, start: DayKey) {
 
 // ——— S4 : une heure par jour de la semaine, choisie à l'import ———
 
-/** Heure tapée (« 18:30 », « 18h », « 7H05 ») → "HH:MM" ; null si illisible. */
+/** Heure tapée (« 18:30 », « 18h », « 7H05 », « 18 ») → "HH:MM" ; null si illisible. */
 export function parseHour(raw: string): string | null {
-  const t = /^([01]?\d|2[0-3])\s*[:hH]\s*([0-5]\d)?$/.exec(raw.trim());
+  const t = /^([01]?\d|2[0-3])(?:\s*[:hH]\s*([0-5]\d)?)?$/.exec(raw.trim());
   return t ? `${t[1].padStart(2, "0")}:${t[2] ?? "00"}` : null;
+}
+
+/**
+ * Saisie d'une heure au clavier des chiffres : seuls les chiffres comptent (4 au plus) et les deux-points se placent
+ * d'eux-mêmes après l'heure (« 1830 » → « 18:30 »). Une heure déjà écrite (« 18:30 ») reste telle quelle.
+ */
+export function formatHourInput(raw: string): string {
+  const d = raw.replace(/\D/g, "").slice(0, 4);
+  return d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d;
 }
 
 export interface DayTime {

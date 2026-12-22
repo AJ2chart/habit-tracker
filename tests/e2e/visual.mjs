@@ -1746,11 +1746,11 @@ async function sessionPass(browser) {
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/import-apercu.png`, fullPage: true });
   where.current = 'Import · heure fausse';
-  await tuesday.fill('25:00');
+  await tuesday.fill('2500');
   await page.getByRole('button', { name: 'Importer 3 séances' }).click();
   await has('Heure du mardi invalide : écris-la comme 18:30 (ou laisse vide).', 'pour une heure fausse');
   await check(page, where.current);
-  await tuesday.fill('7h15');
+  await tuesday.fill('0715');
   await page.getByRole('button', { name: 'Importer 3 séances' }).click();
   // La page d'import reste en mémoire derrière Programmes : on attend le 2e « Retirer ce programme » (seed + import).
   await page.getByRole('button', { name: 'Retirer ce programme' }).nth(1).waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'programme absent', '« Prépa 10 km » non listé dans Programmes après import'));
@@ -1791,12 +1791,20 @@ async function sessionPass(browser) {
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/programmes-heures-feuille.png`, fullPage: true });
   where.current = 'Programmes · heure fausse';
-  await tueHours.fill('25:00');
+  // Lot 27 : champ vide affiché « --:-- » (plus « sans », lu comme un texte), clavier des chiffres, deux-points ajoutés.
+  if ((await tueHours.getAttribute('placeholder')) !== '--:--') report(where.current, 'indication', `champ d’heure vide indiqué « ${await tueHours.getAttribute('placeholder')} » au lieu de « --:-- »`);
+  if ((await tueHours.getAttribute('inputmode')) !== 'numeric') report(where.current, 'clavier', `le champ d’heure n’ouvre pas le clavier des chiffres (inputmode « ${await tueHours.getAttribute('inputmode')} »)`);
+  await tueHours.fill('1830');
+  if ((await tueHours.inputValue()) !== '18:30') report(where.current, 'deux-points', `« 1830 » tapé s’affiche « ${await tueHours.inputValue()} » au lieu de « 18:30 »`);
+  const helpBox = await page.getByText('Laisse vide pour un jour sans heure fixe. Un jour à plusieurs séances garde ses heures.').filter({ visible: true }).first().boundingBox();
+  const fieldBox = await tueHours.boundingBox();
+  if (!helpBox || !fieldBox || helpBox.y > fieldBox.y) report(where.current, 'explication cachée', '« Laisse vide pour un jour sans heure fixe » n’est pas au-dessus des heures (cachée par le clavier sur le téléphone)');
+  await tueHours.fill('2500');
   await applyHours.click();
   await shown('Heure du mardi invalide : écris-la comme 18:30 (ou laisse vide).', 'pour une heure fausse');
   await check(page, where.current);
   where.current = 'Programmes · heures appliquées';
-  await tueHours.fill('18h');
+  await tueHours.fill('18');
   await applyHours.click();
   await page.getByText('Mar 18:00 · Sam heures variées', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 30_000 })
     .catch(() => report(where.current, 'heure non appliquée', 'après « Appliquer », la ligne « Heures » ne montre pas le mardi à 18:00'));

@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { HourInput } from '@/components/session/hour-input';
 
 import { Muted, Sheet, TextButton } from '@/components/ui';
-import { Display, Radius, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { planDays, planTimeChanges, WEEKDAYS_FR, type Slot, type SlotTime } from '@/logic';
 
@@ -61,6 +63,11 @@ export function PlanHoursSheet({
         {name}
       </Text>
       <Muted>{`S’applique aux ${n} séance${n > 1 ? 's' : ''} à venir non commencée${n > 1 ? 's' : ''}. Les séances faites ou commencées ne changent pas.`}</Muted>
+      <Muted>
+        {days.some((d) => d.several)
+          ? 'Laisse vide pour un jour sans heure fixe. Un jour à plusieurs séances garde ses heures.'
+          : 'Laisse vide pour un jour sans heure fixe.'}
+      </Muted>
       {days.map((d) => {
         const day = WEEKDAYS_FR[d.weekday];
         return (
@@ -71,28 +78,18 @@ export function PlanHoursSheet({
             {d.several ? (
               <Text style={[styles.several, { color: c.textSecondary }]}>heures gardées</Text>
             ) : (
-              <TextInput
-                accessibilityLabel={`Heure des séances du ${day}`}
+              <HourInput
+                label={`Heure des séances du ${day}`}
                 value={times[d.weekday] ?? ''}
-                onChangeText={(t) => {
+                onChange={(t) => {
                   setTimes({ ...times, [d.weekday]: t });
                   setError('');
                 }}
-                placeholder="sans"
-                placeholderTextColor={c.textSecondary}
-                keyboardType="numbers-and-punctuation"
-                maxLength={5}
-                style={[styles.time, { color: c.text, borderColor: c.line }]}
               />
             )}
           </View>
         );
       })}
-      <Muted>
-        {days.some((d) => d.several)
-          ? 'Laisse vide pour un jour sans heure fixe. Un jour à plusieurs séances garde ses heures.'
-          : 'Laisse vide pour un jour sans heure fixe.'}
-      </Muted>
     </Sheet>
   );
 }
@@ -102,6 +99,5 @@ const styles = StyleSheet.create({
   error: { fontSize: 14, lineHeight: 20 },
   day: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 52, borderTopWidth: StyleSheet.hairlineWidth },
   dayName: { flex: 1, minWidth: 0, fontSize: 15 },
-  time: { width: 76, minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 8, fontSize: 16, textAlign: 'center', fontFamily: Display.medium },
   several: { fontSize: 13 },
 });

@@ -3361,4 +3361,18 @@ t("P2b : aller-retour — le tableau exporté, relu tel quel, ne change rien", (
   assert.deepEqual(r.value.sessions, [{ date: "2026-11-26", start: "18:30", end: "19:30", untimed: false, model: 0 }]);
   assert.equal(r.value.replaced, 1);
 });
+
+t("heure tapée au clavier des chiffres : deux-points placés d'eux-mêmes", () => {
+  assert.equal(L.formatHourInput(""), "");
+  assert.equal(L.formatHourInput("1"), "1");
+  assert.equal(L.formatHourInput("18"), "18");
+  assert.equal(L.formatHourInput("183"), "18:3");
+  assert.equal(L.formatHourInput("1830"), "18:30");
+  assert.equal(L.formatHourInput("18300"), "18:30"); // 4 chiffres au plus
+  assert.equal(L.formatHourInput("18:30"), "18:30"); // heure déjà écrite (proposée d'après le fichier)
+  assert.equal(L.formatHourInput("18:"), "18"); // effacer après les deux-points
+  assert.equal(L.formatHourInput("7h15"), "71:5");
+  assert.equal(L.parseHour(L.formatHourInput("0715")), "07:15");
+  assert.equal(L.parseHour(L.formatHourInput("18")), "18:00");
+});
 console.log(`${passed} groupes au total (avec lot 22)`);
