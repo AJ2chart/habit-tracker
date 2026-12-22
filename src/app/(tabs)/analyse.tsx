@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { FactorsCard, GlanceCard, HardDaysCard, SportCard } from '@/components/analysis/analysis-cards';
-import { DayShiftCard, PriorityCard } from '@/components/analysis/compact-cards';
+import { FactorsCard } from '@/components/analysis/analysis-cards';
+import { SummaryTile } from '@/components/analysis/summary-tile';
 import { DayDetailSheet, useQuestionLabels } from '@/components/day/day-detail';
 import { Chip, Row, Screen } from '@/components/ui';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { glance, hardDays, moodDays, moodFactors, periodStart, plural, sportStats, PERIOD_LABELS, RELIABLE_DAYS, type Period } from '@/logic';
+import { hardDays, moodDays, moodFactors, moodTile, periodStart, plural, sportStats, sportTile, PERIOD_LABELS, RELIABLE_DAYS, type Period } from '@/logic';
 
 const PERIODS: Period[] = ['30', '90', 'all'];
 
-/** Onglet Analyse : qu'est-ce qui fait mes bons et mes mauvais jours ? */
+/** Onglet Analyse (lot 30) : ce qui pèse sur les journées, puis une tuile par composante (Sport, Humeur). */
 export default function AnalyseScreen() {
   const c = useTheme();
   const { db, data, today } = useAppData();
@@ -38,11 +38,11 @@ export default function AnalyseScreen() {
       ) : null}
 
       <FactorsCard factors={moodFactors(data, from, today)} moodOf={(k) => data.journal[k]?.mood ?? null} onOpen={setDetail} />
-      <HardDaysCard days={hardDays(data, from, today, today)} onOpen={setDetail} />
-      <GlanceCard points={glance(data, today)} onOpen={setDetail} />
-      <SportCard stats={sportStats(data, from, today)} />
-      <DayShiftCard data={data} today={today} />
-      <PriorityCard data={data} today={today} />
+      {/* Une tuile par composante ; chacune ouvre son écran sur la même période. */}
+      <Row style={styles.tiles}>
+        <SummaryTile icon="exercise" name="Sport" tile={sportTile(sportStats(data, from, today), period)} href={{ pathname: '/analyse-sport', params: { periode: period } }} />
+        <SummaryTile icon="mood" name="Humeur" tile={moodTile(hardDays(data, from, today, today), today)} href={{ pathname: '/analyse-humeur', params: { periode: period } }} />
+      </Row>
 
       <DayDetailSheet data={data} day={detail} questions={questions} onClose={() => setDetail(null)} />
     </Screen>
@@ -50,6 +50,7 @@ export default function AnalyseScreen() {
 }
 
 const styles = StyleSheet.create({
+  tiles: { alignItems: 'stretch' },
   banner: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, gap: 2 },
   bannerText: { fontSize: 14, fontWeight: '600' },
   bannerSub: { fontSize: 13 },

@@ -2,7 +2,7 @@
 // Résumé d'un jour (partagé par Semaine, Analyse et Journal), grille et constats de la semaine,
 // facteurs qui pèsent sur l'humeur du soir, jours difficiles, 30 jours, sport, filtres du Journal.
 // Humeur et énergie sont notées de 0 à 4 (affichées de 1 à 5).
-import { addDays, mondayOf, range, weekday } from "./dates";
+import { addDays, fromKey, mondayOf, range, weekday } from "./dates";
 import { goalProgress, isActiveAt } from "./goals";
 import { plannedOccurrences } from "./recurring";
 import { fold, search, tagsOf } from "./search";
@@ -390,6 +390,44 @@ export function sportStats(data: Data, from: DayKey, to: DayKey): SportStats {
     nextDayEnergy: after.length >= 2 && other.length >= 2 ? { after: mean(after), other: mean(other), afterDays: after.length, otherDays: other.length } : null,
     practices: practicesBetween(data, from, to),
   };
+}
+
+// ——— Analyse : tuiles de l'accueil (lot 30) ———
+
+/** Ce que montre une tuile : un chiffre clé, son nom, une ligne. */
+export interface AnalysisTile {
+  value: number;
+  unit: string;
+  line: string;
+}
+
+/** Période reçue d'une adresse (écrans Sport et Humeur) ; 30 jours si elle manque ou n'existe pas. */
+export const parsePeriod = (v: unknown): Period => (v === "90" || v === "all" ? v : "30");
+
+/** Période en toutes lettres (sous-titre des écrans Sport et Humeur). */
+export const PERIOD_TITLES: Record<Period, string> = { "30": "30 derniers jours", "90": "90 derniers jours", all: "Depuis le début" };
+
+/** « 12 séances · 2 de plus qu'avant » ; sur « Tout », il n'y a pas d'avant à comparer. */
+export function sportTile(stats: Pick<SportStats, "sessions" | "previous">, period: Period): AnalysisTile {
+  const diff = stats.sessions - stats.previous;
+  const line =
+    period === "all"
+      ? "depuis le début"
+      : !stats.sessions && !stats.previous
+        ? "aucune sur la période"
+        : diff === 0
+          ? "autant qu’avant"
+          : `${Math.abs(diff)} de ${diff > 0 ? "plus" : "moins"} qu’avant`;
+  return { value: stats.sessions, unit: stats.sessions > 1 ? "séances" : "séance", line };
+}
+
+/** « 3 jours difficiles · dernier : jeu. 17 » ; le mois est ajouté s'il n'est pas celui d'aujourd'hui (« lun. 30 nov. »). */
+export function moodTile(days: Pick<HardDay, "day">[], today: DayKey): AnalysisTile {
+  const n = days.length;
+  const last = days[0]?.day;
+  const sameMonth = last?.slice(0, 7) === today.slice(0, 7);
+  const when = last && fromKey(last).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", ...(sameMonth ? {} : { month: "short" as const }) });
+  return { value: n, unit: n > 1 ? "jours difficiles" : "jour difficile", line: when ? `dernier : ${when}` : "aucun sur la période" };
 }
 
 // ——— Journal ———

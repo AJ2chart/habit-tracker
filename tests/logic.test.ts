@@ -162,43 +162,6 @@ t("réponses du matin : lecture robuste", () => {
   for (const bad of [null, undefined, "", "abîmé", "[1,2]", "null", "7"]) assert.deepEqual(L.parseAnswers(bad as string), {}, String(bad));
 });
 
-t("taux de priorités tenues et humeur du soir", () => {
-  const d = empty();
-  const today = "2026-11-30";
-  assert.deepEqual(L.priorityStats(d, today), { set: 0, answered: 0, kept: 0, partial: 0, missed: 0, rate: 0, mood: null });
-  const day = (i: number) => L.addDays(today, -i);
-  // kept : 2 = tenue, 1 = en partie, 0 = non, null = pas de bilan
-  const plan: [string, 0 | 1 | 2 | null, number | null][] = [
-    ["Finir le rapport", 2, 4],
-    ["Sport", 2, 3],
-    ["Appeler maman", 0, 1],
-    ["Ranger", 0, 2],
-    ["Lire", 1, 4],
-    ["Courses", null, 3],
-    ["", 2, 4], // pas de priorité écrite : ignoré même avec un bilan
-    ["   ", null, null], // espaces seulement : pas une priorité
-  ];
-  plan.forEach(([note, kept, mood], i) => {
-    d.morning[day(i)] = { date: day(i), mood: 2, energy: null, note, answers: {}, priorityKept: kept };
-    if (mood != null) d.journal[day(i)] = { date: day(i), mood: mood as 0, energy: null, text: "" };
-  });
-  d.morning[day(40)] = { date: day(40), mood: 2, energy: null, note: "Hors période", answers: {}, priorityKept: 0 };
-  const s = L.priorityStats(d, today);
-  assert.equal(s.set, 6);
-  assert.equal(s.answered, 5);
-  assert.deepEqual([s.kept, s.partial, s.missed], [2, 1, 2]);
-  assert.equal(s.rate, 40);
-  assert.deepEqual(s.mood, { kept: 3.5, missed: 1.5 });
-  // Moins de 2 jours d'un côté : pas de croisement avec l'humeur.
-  delete d.journal[day(3)];
-  assert.equal(L.priorityStats(d, today).mood, null);
-  // Ancienne entrée sans les nouveaux champs (lue avant v6) : pas de plantage.
-  const old = empty();
-  old.morning[today] = { date: today, mood: 2, energy: null, note: "Intention" } as never;
-  assert.equal(L.priorityStats(old, today).set, 1);
-  assert.equal(L.priorityStats(old, today).answered, 0);
-});
-
 t("recherche dans les réponses du matin", () => {
   const d = empty();
   d.morning["2026-11-20"] = { date: "2026-11-20", mood: null, energy: null, note: "Dossier urgent", answers: { obstacle: "Les réunions", ancienne: "Réunion supprimée" }, priorityKept: null };
@@ -354,27 +317,6 @@ t("routine du matin configurable", () => {
   assert.equal(L.plannedMorning(d, { ...m, time: "08:00" }, new Date(2026, 10, 24, 6, 0), 1).length, 0);
 });
 
-t("humeur matin → soir", () => {
-  const d = empty();
-  d.habits = [{ id: "s", name: "Sport", perWeek: 3 }];
-  const days = L.range("2026-11-10", "2026-11-23");
-  days.forEach((k, i) => {
-    const dropDay = i % 2 === 0;
-    d.morning[k] = { date: k, mood: 3, energy: dropDay ? 1 : 3, note: "" };
-    d.journal[k] = { date: k, mood: dropDay ? 1 : 3, energy: null, text: dropDay ? "#réunions" : "" };
-    if (!dropDay) d.checks[k] = ["s"];
-  });
-  assert.equal(L.moodShift(d, days[0]), -2);
-  const s = L.computeDayShift(d, "2026-11-23")!;
-  assert.equal(s.days, 14);
-  assert.equal(s.drops, 7);
-  assert.equal(s.stable, 7);
-  assert.ok(s.average < 0);
-  assert.ok(s.causes.some((c) => c.text.includes("#réunions")));
-  assert.ok(s.causes.some((c) => c.text.includes("Sport")));
-  assert.ok(s.causes.some((c) => c.text.includes("énergie du matin")));
-  assert.equal(L.computeDayShift(empty(), "2026-11-23"), null);
-});
 console.log(`${passed} groupes au total (avec matin)`);
 
 t("étiquettes suggérées", () => {
@@ -452,8 +394,6 @@ t("données extrêmes", () => {
   const tags = L.suggestTags(d);
   assert.ok(tags.length >= 40);
   assert.equal(new Set(tags.map(L.fold)).size, tags.length);
-  const s = L.computeDayShift(d, "2026-11-25");
-  assert.ok(s && s.causes.length <= 4);
   assert.ok(L.morningChecklist(d, "2026-11-25", { ...L.DEFAULT_MORNING, habits: d.habits.map((h) => h.id) }).length === 61);
   assert.ok(L.search(d, "tag1").length > 0);
   assert.equal(L.toggleTag(long, "fatigue").endsWith("#fatigue"), true);
@@ -601,27 +541,6 @@ t("routine du matin configurable", () => {
   assert.equal(L.plannedMorning(d, { ...m, time: "08:00" }, new Date(2026, 10, 24, 6, 0), 1).length, 0);
 });
 
-t("humeur matin → soir", () => {
-  const d = empty();
-  d.habits = [{ id: "s", name: "Sport", perWeek: 3 }];
-  const days = L.range("2026-11-10", "2026-11-23");
-  days.forEach((k, i) => {
-    const dropDay = i % 2 === 0;
-    d.morning[k] = { date: k, mood: 3, energy: dropDay ? 1 : 3, note: "" };
-    d.journal[k] = { date: k, mood: dropDay ? 1 : 3, energy: null, text: dropDay ? "#réunions" : "" };
-    if (!dropDay) d.checks[k] = ["s"];
-  });
-  assert.equal(L.moodShift(d, days[0]), -2);
-  const s = L.computeDayShift(d, "2026-11-23")!;
-  assert.equal(s.days, 14);
-  assert.equal(s.drops, 7);
-  assert.equal(s.stable, 7);
-  assert.ok(s.average < 0);
-  assert.ok(s.causes.some((c) => c.text.includes("#réunions")));
-  assert.ok(s.causes.some((c) => c.text.includes("Sport")));
-  assert.ok(s.causes.some((c) => c.text.includes("énergie du matin")));
-  assert.equal(L.computeDayShift(empty(), "2026-11-23"), null);
-});
 console.log(`${passed} groupes au total (avec matin)`);
 
 t("étiquettes suggérées", () => {
@@ -699,8 +618,6 @@ t("données extrêmes", () => {
   const tags = L.suggestTags(d);
   assert.ok(tags.length >= 40);
   assert.equal(new Set(tags.map(L.fold)).size, tags.length);
-  const s = L.computeDayShift(d, "2026-11-25");
-  assert.ok(s && s.causes.length <= 4);
   assert.ok(L.morningChecklist(d, "2026-11-25", { ...L.DEFAULT_MORNING, habits: d.habits.map((h) => h.id) }).length === 61);
   assert.ok(L.search(d, "tag1").length > 0);
   assert.equal(L.toggleTag(long, "fatigue").endsWith("#fatigue"), true);
@@ -1183,7 +1100,6 @@ t("priorité épinglée : bloc du planning, sinon ancienne priorité écrite", (
   d.morning[k] = { date: k, mood: null, energy: 3, note: "", answers: {}, priorityKept: null, prioritySlot: "s1" };
   assert.equal(L.priorityText(d, k), "Dossier Martin");
   assert.equal(L.priorityId(d, k), "s1");
-  assert.equal(L.priorityStats(d, k).set, 1);
   // Bloc retiré ce jour-là : plus de priorité.
   d.slots[k] = [{ ...(slot as object), skipped: true } as never];
   assert.equal(L.priorityText(d, k), "");
@@ -1933,6 +1849,28 @@ t("lot 5 : sport sur la période (séances, période précédente, progression, 
   assert.deepEqual(s.nextDayEnergy, { after: 4, other: 1, afterDays: 2, otherDays: 3 });
   const none = L.sportStats(empty(), "2026-12-01", "2026-12-14");
   assert.deepEqual([none.sessions, none.previous, none.exercises.length, none.nextDayEnergy], [0, 0, 0, null]);
+});
+
+t("lot 30 : tuiles de l'accueil Analyse (accords, avant, dernier jour difficile, période)", () => {
+  const sport = (sessions: number, previous: number, p: "30" | "90" | "all" = "30") => {
+    const x = L.sportTile({ sessions, previous }, p);
+    return `${x.value} ${x.unit} · ${x.line}`;
+  };
+  assert.equal(sport(12, 10), "12 séances · 2 de plus qu’avant");
+  assert.equal(sport(1, 4, "90"), "1 séance · 3 de moins qu’avant");
+  assert.equal(sport(5, 5), "5 séances · autant qu’avant");
+  assert.equal(sport(0, 0), "0 séance · aucune sur la période");
+  assert.equal(sport(0, 2), "0 séance · 2 de moins qu’avant");
+  assert.equal(sport(40, 0, "all"), "40 séances · depuis le début"); // rien avant : pas de comparaison trompeuse
+  const mood = (days: string[]) => {
+    const x = L.moodTile(days.map((day) => ({ day })), "2026-12-22");
+    return `${x.value} ${x.unit} · ${x.line}`;
+  };
+  assert.equal(mood(["2026-12-17", "2026-12-08", "2026-12-02"]), "3 jours difficiles · dernier : jeu. 17");
+  assert.equal(mood(["2026-11-30"]), "1 jour difficile · dernier : lun. 30 nov.");
+  assert.equal(mood(["2025-12-17"]), "1 jour difficile · dernier : mer. 17 déc.");
+  assert.equal(mood([]), "0 jour difficile · aucun sur la période");
+  assert.deepEqual(["30", "90", "all", undefined, "7", ["90"]].map(L.parsePeriod), ["30", "90", "all", "30", "30", "30"]);
 });
 
 t("Journal : regroupement par mois et résumé (jours, difficiles, avec sport)", () => {

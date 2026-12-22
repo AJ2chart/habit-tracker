@@ -1,5 +1,4 @@
-import { addDays } from "./dates";
-import type { Data, DayKey, Mood, PriorityKept } from "./types";
+import type { Data, DayKey, PriorityKept } from "./types";
 
 /**
  * Questions guidées du matin. Elles restent les mêmes d'un jour à l'autre (pas de rotation)
@@ -131,50 +130,4 @@ export function priorityText(data: Data, k: DayKey): string {
 export function priorityId(data: Data, k: DayKey): string | null {
   const id = data.morning[k]?.prioritySlot;
   return id && (data.slots[k] ?? []).some((x) => x.id === id && !x.skipped) ? id : null;
-}
-
-export interface PriorityStats {
-  /** Jours avec une priorité écrite le matin */
-  set: number;
-  /** Dont le bilan du soir est noté */
-  answered: number;
-  kept: number;
-  partial: number;
-  missed: number;
-  /** Part des priorités tenues (entièrement), en % des bilans notés */
-  rate: number;
-  /** Humeur du soir moyenne selon le bilan, quand il y a au moins 2 jours de chaque côté */
-  mood: { kept: number; missed: number } | null;
-}
-
-/** Priorités du matin tenues ou non sur les `windowDays` derniers jours (aujourd'hui compris). */
-export function priorityStats(data: Data, today: DayKey, windowDays = 30): PriorityStats {
-  let set = 0;
-  let kept = 0;
-  let partial = 0;
-  let missed = 0;
-  const moods: Record<"kept" | "missed", Mood[]> = { kept: [], missed: [] };
-  for (let i = 0; i < windowDays; i++) {
-    const k = addDays(today, -i);
-    const m = data.morning[k];
-    if (!m || !priorityText(data, k)) continue;
-    set++;
-    if (m.priorityKept == null) continue;
-    if (m.priorityKept === 2) kept++;
-    else if (m.priorityKept === 1) partial++;
-    else missed++;
-    const evening = data.journal[k]?.mood;
-    if (evening != null && m.priorityKept !== 1) moods[m.priorityKept === 2 ? "kept" : "missed"].push(evening);
-  }
-  const answered = kept + partial + missed;
-  const avg = (l: Mood[]) => l.reduce<number>((a, b) => a + b, 0) / l.length;
-  return {
-    set,
-    answered,
-    kept,
-    partial,
-    missed,
-    rate: answered ? Math.round((kept / answered) * 100) : 0,
-    mood: moods.kept.length >= 2 && moods.missed.length >= 2 ? { kept: avg(moods.kept), missed: avg(moods.missed) } : null,
-  };
 }

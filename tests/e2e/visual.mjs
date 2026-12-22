@@ -36,7 +36,7 @@ function excelLikeXlsx(rows) {
 
 const VIEWPORTS = { petit: { width: 360, height: 740 }, maquette: { width: 390, height: 844 }, telephone: { width: 393, height: 851 }, tablette: { width: 820, height: 1180 } };
 const SCHEMES = ['light', 'dark'];
-const ROUTES = { aujourdhui: '/', semaine: '/semaine', objectifs: '/objectifs', seances: '/seances', modeles: '/modeles', programmes: '/programmes', historique: '/historique', analyse: '/analyse', journal: '/journal', reglages: '/reglages', reglagesMatin: '/reglages/matin', reglagesSoir: '/reglages/soir', reglagesCategories: '/reglages/categories', reglagesRepetitions: '/reglages/repetitions', reglagesSauvegarde: '/reglages/sauvegarde', seance: '/seance', meditation: '/meditation', modele: '/modele', seanceLibre: '/seance-libre', importer: '/import-programme', intervalles: '/intervalles', blocNotes: '/bloc-notes' };
+const ROUTES = { aujourdhui: '/', semaine: '/semaine', objectifs: '/objectifs', seances: '/seances', modeles: '/modeles', programmes: '/programmes', historique: '/historique', analyse: '/analyse', analyseSport: '/analyse-sport', analyseHumeur: '/analyse-humeur', journal: '/journal', reglages: '/reglages', reglagesMatin: '/reglages/matin', reglagesSoir: '/reglages/soir', reglagesCategories: '/reglages/categories', reglagesRepetitions: '/reglages/repetitions', reglagesSauvegarde: '/reglages/sauvegarde', seance: '/seance', meditation: '/meditation', modele: '/modele', seanceLibre: '/seance-libre', importer: '/import-programme', intervalles: '/intervalles', blocNotes: '/bloc-notes' };
 const MORNING = '2026-11-25T08:00:00';
 const EVENING = '2026-11-25T19:30:00';
 const NIGHT = '2026-11-25T21:30:00';
@@ -2291,6 +2291,18 @@ async function checkDaySheet(page, where, what, texts = []) {
   if (await page.getByText('CHECK-IN DU MATIN', { exact: true }).count()) report(where.current, 'fenêtre restée ouverte', `${what} : le détail du jour ne se ferme pas en touchant le voile`);
 }
 
+/** Lot 30 : touche une tuile de l'accueil Analyse et attend son écran, sur la même période (sous-titre). Renvoie le nom lu de la tuile. */
+async function openAnalysisTile(page, where, name, subtitle) {
+  const tile = page.getByRole('button', { name: new RegExp(`^${name} : .+\\. Ouvrir$`) }).filter({ visible: true });
+  await tile.waitFor({ timeout: 60_000 });
+  const label = (await tile.getAttribute('aria-label')) ?? '';
+  await tile.click();
+  await page.waitForURL(/\/analyse-(sport|humeur)/, { timeout: 15_000 }).catch(() => report(where.current, 'tuile sans effet', `toucher la tuile ${name} n’ouvre pas son écran`));
+  await page.getByText(subtitle, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'période perdue', `l’écran ${name} n’affiche pas « ${subtitle} »`));
+  await page.waitForTimeout(500);
+  return label;
+}
+
 async function lot5Pass(browser) {
   const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
   const page = await context.newPage();
@@ -2306,8 +2318,15 @@ async function lot5Pass(browser) {
   for (const t of [/^Rien de marquant pour l’instant/, /^Aucun objectif pour cette semaine/]) await expectText(page, where, t, 'de la Semaine vide');
   await page.goto(`${BASE}/analyse`);
   await page.getByText('Ce qui pèse sur tes journées', { exact: true }).waitFor({ timeout: 60_000 });
-  for (const t of ['Les tendances se fiabilisent après 3–4 semaines', /^Pas encore assez de jours notés/, /^Aucun jour difficile/, /^Rien de noté ces 30 derniers jours/, 'Aucune séance enregistrée sur la période.'])
+  for (const t of ['Les tendances se fiabilisent après 3–4 semaines', /^Pas encore assez de jours notés/, 'aucune sur la période', 'aucun sur la période'])
     await expectText(page, where, t, 'de l’Analyse vide');
+  await openAnalysisTile(page, where, 'Humeur', '30 derniers jours');
+  for (const t of [/^Aucun jour difficile/, /^Rien de noté ces 30 derniers jours/]) await expectText(page, where, t, 'de l’écran Humeur vide');
+  await check(page, `${where.current} · Humeur`);
+  await page.goto(`${BASE}/analyse`);
+  await openAnalysisTile(page, where, 'Sport', '30 derniers jours');
+  await expectText(page, where, 'Aucune séance enregistrée sur la période.', 'de l’écran Sport vide');
+  await check(page, `${where.current} · Sport`);
   await page.goto(`${BASE}/journal`);
   await page.getByLabel(JOURNAL_SEARCH).waitFor({ timeout: 60_000 });
   await expectText(page, where, /^Remplis le check-in du matin/, 'du Journal vide');
@@ -2352,7 +2371,7 @@ async function lot5Pass(browser) {
   await page.waitForTimeout(1200);
   if ((await page.getByLabel(JOURNAL_SEARCH).inputValue().catch(() => '')) !== '#travail') report(where.current, 'étiquette sans effet', 'toucher #travail dans le détail du jour n’ouvre pas le Journal sur « #travail »');
 
-  // c) Analyse : facteurs et leurs jours, jours difficiles, périodes, curseur glissé (sans toucher au relâcher), sport.
+  // c) Analyse : facteurs et leurs jours, périodes, tuiles (lot 30), jours difficiles, curseur glissé (sans toucher au relâcher), sport.
   where.current = 'lot 5 · Analyse';
   await page.goto(`${BASE}/analyse`);
   await page.getByText('Ce qui pèse sur tes journées', { exact: true }).waitFor({ timeout: 60_000 });
@@ -2369,8 +2388,49 @@ async function lot5Pass(browser) {
     await chips.first().click();
     await checkDaySheet(page, where, 'jour d’un facteur');
   }
-  for (const t of [/séance sautée la veille/, /séance sautée ce jour/, 'Nuit non notée, aucune séance sautée', /^Veille : #/, /^Ce jour : #/, /^Et \d+ autres jours/, 'SÉANCES PAR SEMAINE', 'PROGRESSION', /^Énergie du matin le lendemain d’une séance/, /la période précédente/, /% de priorités tenues · \d+ bilans sur \d+ priorités choisies$/])
-    await expectText(page, where, t, 'de l’Analyse');
+  await page.getByRole('button', { name: /sur l'humeur du soir, .*Masquer les jours$/ }).click(); // facteur replié
+  for (const p of ['90 j', 'Tout', '30 j']) {
+    await page.getByRole('button', { name: `Période : ${p}` }).click();
+    await page.waitForTimeout(600);
+    await check(page, `${where.current} · période ${p}`);
+  }
+  // Lot 30 : l'accueil ne garde que les facteurs et les tuiles ; en largeur de téléphone, il tient presque sur un écran.
+  for (const t of ['Matin → soir', 'Priorité du jour', 'Jours difficiles', '30 jours en un coup d’œil', 'PROGRESSION'])
+    if (await page.getByText(t, { exact: true }).filter({ visible: true }).count()) report(where.current, 'carte en trop', `« ${t} » encore sur l’accueil Analyse`);
+  for (const [size, vp] of [['390', VIEWPORTS.maquette], ['360', VIEWPORTS.petit]]) {
+    await page.setViewportSize(vp);
+    await page.waitForTimeout(400);
+    const boxes = await Promise.all(['Sport', 'Humeur'].map((n) => page.getByRole('button', { name: new RegExp(`^${n} : `) }).filter({ visible: true }).boundingBox()));
+    const [a, b] = boxes;
+    if (!a || !b || Math.abs(a.y - b.y) > 1 || Math.abs(a.height - b.height) > 1 || Math.abs(a.width - b.width) > 1) report(where.current, 'tuiles', `tuiles mal alignées en ${size} px : ${JSON.stringify(boxes)}`);
+    else if (b.y + b.height > vp.height * 1.2) report(where.current, 'accueil trop long', `bas des tuiles à ${Math.round(b.y + b.height)} px pour un écran de ${vp.height} px`);
+    await check(page, `${where.current} · accueil ${size} px`);
+    await page.screenshot({ path: `${OUT}/analyse-accueil-${size}.png`, fullPage: true });
+  }
+  // Même période dans l'écran ouvert, même nombre que sur la tuile ; retour à l'accueil par la flèche.
+  await page.getByRole('button', { name: 'Période : 90 j' }).click();
+  await page.waitForTimeout(400);
+  const sportLabel = await openAnalysisTile(page, where, 'Sport', '90 derniers jours');
+  const sessions = sportLabel.match(/^Sport : (\d+) /)?.[1];
+  if (!(await page.getByText(sessions ?? '?', { exact: true }).filter({ visible: true }).count())) report(where.current, 'nombre différent', `« ${sportLabel} » : ce nombre n’est pas sur l’écran Sport`);
+  await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
+  await page.waitForURL(/\/analyse$/, { timeout: 15_000 }).catch(() => report(where.current, 'retour', 'la flèche de l’écran Sport ne revient pas à l’Analyse'));
+  await page.getByRole('button', { name: 'Période : 30 j' }).click();
+  await page.waitForTimeout(400);
+  await openAnalysisTile(page, where, 'Sport', '30 derniers jours');
+  where.current = 'lot 30 · Sport';
+  for (const t of ['SÉANCES PAR SEMAINE', 'PROGRESSION', /^Énergie du matin le lendemain d’une séance/, /la période précédente/]) await expectText(page, where, t, 'de l’écran Sport');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/analyse-sport.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
+  const moodLabel = await openAnalysisTile(page, where, 'Humeur', '30 derniers jours');
+  where.current = 'lot 30 · Humeur';
+  const hard = moodLabel.match(/^Humeur : (\d+ jours?) /)?.[1];
+  await expectText(page, where, hard ?? '?', 'de l’écran Humeur (même nombre que la tuile)');
+  if (!/, dernier : /.test(moodLabel)) report(where.current, 'dernier absent', `la tuile ne dit pas le dernier jour difficile (« ${moodLabel} »)`);
+  for (const t of [/séance sautée la veille/, /séance sautée ce jour/, 'Nuit non notée, aucune séance sautée', /^Veille : #/, /^Ce jour : #/, /^Et \d+ autres jours/]) await expectText(page, where, t, 'de l’écran Humeur');
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/analyse-humeur.png`, fullPage: true });
   await page.getByRole('button', { name: /^Jour difficile, / }).first().click();
   await checkDaySheet(page, where, 'jour difficile');
   // Curseur : glisser de droite à gauche change le jour lu, sans ouvrir le détail au relâcher.
@@ -2396,11 +2456,6 @@ async function lot5Pass(browser) {
   await check(page, `${where.current} · curseur déplacé`);
   await readout.click();
   await checkDaySheet(page, where, 'jour du curseur');
-  for (const p of ['90 j', 'Tout', '30 j']) {
-    await page.getByRole('button', { name: `Période : ${p}` }).click();
-    await page.waitForTimeout(600);
-    await check(page, `${where.current} · période ${p}`);
-  }
 
   // d) Journal : pastilles, afficher plus, ligne dépliée, étiquette, recherche (tirets, accents, majuscules).
   where.current = 'lot 5 · Journal';
@@ -2944,7 +2999,7 @@ async function seancesPass(browser) {
   await page.getByRole('button', { name: 'Terminer', exact: true }).click();
   await page.waitForURL(/\/seances/, { timeout: 30_000 }).catch(() => report(where.current, 'retour absent', '« Terminer » ne revient pas à l’onglet Séances'));
   await page.clock.setFixedTime(new Date(MORNING));
-  await page.goto(`${BASE}/analyse`);
+  await page.goto(`${BASE}/analyse-sport`);
   await visible('PRATIQUES CHRONOMÉTRÉES').first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'pratique absente', '« PRATIQUES CHRONOMÉTRÉES » absent de l’Analyse après une pratique lancée par une tuile'));
   await expect('Méditation', 'des pratiques de l’Analyse (nom de l’habitude liée)');
   await check(page, `${where.current} · Analyse`);
@@ -3242,7 +3297,7 @@ async function pratiquePass(browser) {
   await tomorrow();
   if (!/, fait\. Ouvrir$/.test((await ring().getAttribute('aria-label')) ?? '')) report(where.current, 'bloc non coché', '« Terminer » n’a pas coché le bloc « Méditation guidée »');
   await check(page, where.current);
-  await page.goto(`${BASE}/analyse`);
+  await page.goto(`${BASE}/analyse-sport`);
   await page.getByText('Pratiques chronométrées', { exact: false }).filter({ visible: true }).first().waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'pratique absente', '« Pratiques chronométrées » absent de l’Analyse après la pratique'));
 
   // Préréglage supprimé : le bloc prend le préréglage par défaut de sa tuile.
