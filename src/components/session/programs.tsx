@@ -67,6 +67,19 @@ export function PlansList({
           <Text style={[styles.itemMeta, { color: c.textSecondary }]}>
             {`${p.weeks} semaine${p.weeks > 1 ? 's' : ''} · du ${formatDayShort(p.start)} au ${formatDayShort(addDays(p.start, p.weeks * 7 - 1))}`}
           </Text>
+          <Pressable
+            onPress={() => router.push({ pathname: '/programme', params: { plan: p.id } })}
+            accessibilityRole="button"
+            accessibilityLabel={`Semaines du programme ${p.name}`}
+            style={({ pressed }) => [styles.item, { borderTopColor: c.line }, pressed && { opacity: 0.6 }]}>
+            <View style={styles.flex}>
+              <Text style={[styles.rowLabel, { color: c.text }]}>Semaines</Text>
+              <Text style={[styles.itemMeta, { color: c.textSecondary }]} numberOfLines={2}>
+                {p.deloadWeeks?.length ? `Deload : ${p.deloadWeeks.map((w) => `S${w}`).join(', ')}` : 'Séances et deload'}
+              </Text>
+            </View>
+            <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
+          </Pressable>
           {hours?.[p.id] && onHours ? (
             <Pressable
               onPress={() => onHours(p.id)}

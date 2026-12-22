@@ -1,6 +1,8 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { parseAnswers, readPlan } from '@/logic';
+
+import { parseWeeks } from './deload';
 import type {
   BlockKind,
   Category,
@@ -74,6 +76,7 @@ type SlotRow = {
   practice: string | null;
   carried: number;
   plan_id: string | null;
+  deload: number;
 };
 type NotepadRow = { id: string; icon: string | null; title: string; body: string; pinned: number; created_at: string; updated_at: string };
 type JournalRow = { date: string; mood: number | null; energy: number | null; text: string };
@@ -118,7 +121,7 @@ type ExerciseRow = {
 };
 type MeasureRow = { id: string; date: string; type_id: string; value: number; time: string; slot_id: string | null; load: number | null; seconds: number | null };
 type WorkoutRow = { id: string; slot_id: string; date: string; program_id: string | null; plan_id: string | null; duration_sec: number | null; rpe: number | null; note: string | null; rest_end_ms: number | null; rest_total_ms: number | null };
-type PlanImportRow = { id: string; name: string; weeks: number; start_date: string; removed: number };
+type PlanImportRow = { id: string; name: string; weeks: number; start_date: string; removed: number; deload_weeks: string };
 
 /** Liste d'identifiants enregistrée en JSON ; un contenu abîmé donne une liste vide. */
 export function parseIds(raw: string | null | undefined): string[] {
@@ -206,6 +209,7 @@ const PARTS: Part[] = [
           practice: s.practice ?? null,
           carried: s.carried,
           ...(s.plan_id ? { planId: s.plan_id } : {}),
+          ...(s.deload === 1 ? { deload: true } : {}),
           ...(s.skipped === 1 ? { skipped: true } : {}),
         } satisfies Slot);
       return { slots, skipped };
@@ -380,8 +384,8 @@ const PARTS: Part[] = [
   {
     tables: ['program_plans'],
     load: async (db) => ({
-      imports: (await db.getAllAsync<PlanImportRow>('SELECT id, name, weeks, start_date, removed FROM program_plans ORDER BY created_at, rowid')).map(
-        (p): Plan => ({ id: p.id, name: p.name, weeks: p.weeks, start: p.start_date, removed: p.removed === 1 }),
+      imports: (await db.getAllAsync<PlanImportRow>('SELECT id, name, weeks, start_date, removed, deload_weeks FROM program_plans ORDER BY created_at, rowid')).map(
+        (p): Plan => ({ id: p.id, name: p.name, weeks: p.weeks, start: p.start_date, removed: p.removed === 1, deloadWeeks: parseWeeks(p.deload_weeks) }),
       ),
     }),
   },

@@ -1,12 +1,15 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { toKey } from '@/logic';
+
+import { foldDeloadModels } from './deload';
 import { inTransaction } from './serial';
 
 /**
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 18;
+export const DB_VERSION = 19;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -441,6 +444,22 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
         CREATE INDEX IF NOT EXISTS notepad_notes_updated ON notepad_notes (updated_at);
         PRAGMA user_version = 18;
       `);
+    });
+  }
+
+  if (version < 19) {
+    // Lot P3a : semaines deload d'un programme (numéros en JSON), recopiées sur ses séances non commencées ; les
+    // modèles « deload » en double d'un modèle normal sont archivés, leurs séances à venir passent sur le normal.
+    await inTransaction(db, async () => {
+      for (const [table, col, def] of [
+        ['program_plans', 'deload_weeks', "TEXT NOT NULL DEFAULT '[]'"],
+        ['slots', 'deload', 'INTEGER NOT NULL DEFAULT 0'],
+      ]) {
+        const cols = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`);
+        if (!cols.some((c) => c.name === col)) await db.execAsync(`ALTER TABLE ${table} ADD COLUMN ${col} ${def};`);
+      }
+      await foldDeloadModels(db, toKey(new Date()));
+      await db.execAsync('PRAGMA user_version = 19;');
     });
   }
 

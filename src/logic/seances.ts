@@ -68,8 +68,17 @@ export function doneSummary(e: Pick<Exercise, "kind">, sets: (Pick<Measure, "val
   return load ? `${base} · ${formatLoad(load)}` : base;
 }
 
-/** Programme d'un bloc Séance (copie « juste aujourd'hui » comprise). */
-export const sessionProgram = (data: Data, s: Slot): Program | undefined => (s.programId ? data.programs.find((p) => p.id === s.programId) : undefined);
+/** Deload (P3a) : une série de moins par exercice (au moins 1), mêmes répétitions et mêmes charges. */
+export const deloadProgram = (p: Program): Program => ({ ...p, exercises: p.exercises.map((e) => ({ ...e, sets: Math.max(1, e.sets - 1) })) });
+
+/** La séance est allégée par sa semaine deload ; un modèle déjà « deload » (sans version normale) ne l'est pas deux fois. */
+export const isDeloadSession = (s: Slot, p: Program | undefined) => !!s.deload && !!p && !isDeload(p.name);
+
+/** Programme d'un bloc Séance tel qu'il se fait ce jour-là (copie « juste aujourd'hui » comprise, séries réduites en semaine deload). */
+export const sessionProgram = (data: Data, s: Slot): Program | undefined => {
+  const p = s.programId ? data.programs.find((x) => x.id === s.programId) : undefined;
+  return p && isDeloadSession(s, p) ? deloadProgram(p) : p;
+};
 
 /** Séries notées pour ce bloc, groupées par exercice du modèle (dans l'ordre du modèle). */
 export function doneExercises(data: Data, s: Slot): { name: string; summary: string }[] {
@@ -79,7 +88,7 @@ export function doneExercises(data: Data, s: Slot): { name: string; summary: str
   return program.exercises.map((e) => ({ name: e.name, summary: doneSummary(e, measures.filter((m) => m.typeId === e.measureTypeId)) }));
 }
 
-/** « 6 exercices · 18 séries · semaine 3/8 » (semaine seulement pour un programme importé encore suivi). */
+/** « 6 exercices · 18 séries · semaine 3/8 · deload » (semaine seulement pour un programme importé encore suivi). */
 export function sessionMeta(data: Data, s: Slot): string {
   const program = sessionProgram(data, s);
   if (!program) return "";
@@ -91,6 +100,7 @@ export function sessionMeta(data: Data, s: Slot): string {
     `${n} exercice${n > 1 ? "s" : ""}`,
     `${sets} série${sets > 1 ? "s" : ""}`,
     plan && week >= 1 && week <= plan.weeks ? `semaine ${week}/${plan.weeks}` : "",
+    isDeloadSession(s, program) ? "deload" : "",
   ]
     .filter(Boolean)
     .join(" · ");

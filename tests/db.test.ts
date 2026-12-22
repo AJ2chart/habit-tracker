@@ -45,6 +45,8 @@ import {
   mergeExercises,
   removePlan,
   setPlanTimes,
+  savePlanSession,
+  setPlanDeload,
   replacePlanSessions,
   saveProgramForSlot,
   saveWorkoutEdit,
@@ -59,7 +61,7 @@ import {
   setNotepadPinned,
   deleteNotepadNote,
 } from "../src/db/actions";
-import { buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress, lastSets, doneExercises, setsDoneForSlot } from "../src/logic";
+import { buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -2074,6 +2076,104 @@ async function main() {
     delete (old.tables as Record<string, unknown>).notepad_notes;
     await restoreDatabase(db as never, old);
     assert.equal((await loadData(db as never)).notes["2026-12-20"].length, 1);
+  });
+
+  await t("P3a : migration v18 → v19 (modèles deload rangés), semaine deload, séance ajoutée ou modifiée", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const r = parseProgram(`{
+      "version": 1, "nom": "PPL", "semaines": 3,
+      "modeles": [ { "id": "a", "nom": "Push A", "exercices": [ { "nom": "Dips", "mode": "reps", "series": 4, "reps": 8, "charge": 10, "repos": 90 } ] },
+                   { "id": "f", "nom": "Footing", "exercices": [ { "nom": "Course", "mode": "distance", "distance": 5 } ] } ],
+      "seances": [
+        { "semaine": 1, "jour": "lundi", "modele": "a", "heure": "18:00" }, { "semaine": 1, "jour": "mardi", "modele": "a" },
+        { "semaine": 2, "jour": "lundi", "modele": "a", "heure": "18:00" }, { "semaine": 2, "jour": "mardi", "modele": "f" },
+        { "semaine": 3, "jour": "lundi", "modele": "a", "heure": "18:00" }
+      ] }`);
+    assert.ok(r.ok, JSON.stringify(r));
+    if (!r.ok) return;
+    // Programme en cours : la semaine 1 est la semaine d'aujourd'hui (la migration lit la date du téléphone).
+    const now = toKey(new Date());
+    const monday = mondayOf(now);
+    const planId = await importPlan(db as never, r.program, addDays(monday, -7));
+    // Base v18 telle que publiée : les séances du programme sont liées à un modèle « deload » à part.
+    const dId = await saveProgram(db as never, { name: "Push A – Déload", exercises: [{ name: "Dips", kind: "reps", sets: 2, target: 6, restSec: 60 }] });
+    const solo = await saveProgram(db as never, { name: "Jambes deload", exercises: [{ name: "Squat", kind: "reps", sets: 2, target: 6, restSec: 60 }] });
+    db.raw.prepare("UPDATE programs SET plan_id = ? WHERE id = ?").run(planId, dId);
+    db.raw.prepare("UPDATE slots SET program_id = ?, title = 'Push A – Déload' WHERE plan_id = ? AND title = 'Push A'").run(dId, planId);
+    db.raw.prepare("UPDATE slots SET title = 'Push du soir' WHERE date = ?").run(addDays(monday, 7));
+    // Semaine 1 (passée) : faite et notée. Son historique ne doit pas bouger.
+    const past = (await loadData(db as never)).slots[addDays(monday, -7)][0];
+    await startWorkout(db as never, { id: past.id, date: past.date, programId: dId }, Date.now());
+    await setSlotDone(db as never, past, true);
+    db.raw.exec("ALTER TABLE slots DROP COLUMN deload; ALTER TABLE program_plans DROP COLUMN deload_weeks; PRAGMA user_version = 18;");
+    const dump18 = await dumpDatabase(db as never);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+
+    const verify = async () => {
+      const d = await loadData(db as never);
+      const normal = d.programs.find((p) => p.name === "Push A" && !p.archived)!;
+      assert.deepEqual(d.programs.filter((p) => p.archived).map((p) => p.id), [dId]);
+      assert.ok(d.programs.some((p) => p.id === solo && !p.archived)); // sans version normale : gardé
+      const at = (n: number) => d.slots[addDays(monday, n)][0];
+      assert.deepEqual([at(-7).programId, at(-7).title, at(-7).done, !!at(-7).deload], [dId, "Push A – Déload", true, false]);
+      assert.equal(d.workouts[0].programId, dId);
+      assert.deepEqual([at(7).programId, at(7).title, !!at(7).deload], [normal.id, "Push du soir", true]); // titre à la main gardé
+      const weeks = d.imports[0].deloadWeeks!;
+      assert.ok(weeks.includes(3) && !weeks.includes(1), JSON.stringify(weeks));
+      return { d, normal };
+    };
+    await verify();
+    // Une sauvegarde d'avant le lot, restaurée, est rangée de la même façon.
+    await restoreDatabase(db as never, dump18);
+    const { normal } = await verify();
+
+    // Semaine deload d'un geste, puis retirée ; une séance commencée garde ce qu'elle était.
+    const s3 = async () => (await loadData(db as never)).slots[addDays(monday, 7)][0];
+    await setPlanDeload(db as never, planId, 3, false);
+    assert.equal((await s3()).deload, undefined);
+    await setPlanDeload(db as never, planId, 3, true);
+    let d = await loadData(db as never);
+    assert.equal(sessionProgram(d, await s3())!.exercises[0].sets, 3);
+    assert.equal(d.programs.find((p) => p.id === normal.id)!.exercises[0].sets, 4);
+
+    // Ajouter dans la semaine deload : allégée ; la déplacer dans une semaine normale (ou par la fiche du bloc) : normale.
+    await setPlanDeload(db as never, planId, 2, false);
+    const day = addDays(monday, 9);
+    await savePlanSession(db as never, planId, now, { date: day, start: "18:00", end: "19:00", untimed: false, model: { id: normal.id, name: normal.name } });
+    d = await loadData(db as never);
+    let s = d.slots[day][0];
+    assert.deepEqual([s.title, s.kind, s.reminderMin, s.categoryId, s.planId, s.deload], ["Push A", "seance", 15, "cat-sport", planId, true]);
+    const sunday = addDays(monday, 6);
+    await savePlanSession(db as never, planId, now, { id: s.id, date: sunday, start: "", end: "", untimed: true });
+    s = Object.values((await loadData(db as never)).slots).flat().find((x) => x.id === s.id)!;
+    assert.deepEqual([s.date, s.untimed, s.reminderMin, s.programId, s.deload], [sunday, true, null, normal.id, undefined]);
+    await updateSlotBlock(db as never, s.id, { date: day });
+    s = (await loadData(db as never)).slots[day][0];
+    assert.equal(s.deload, true);
+    await startWorkout(db as never, { id: s.id, date: s.date, programId: s.programId }, Date.now());
+    await setPlanDeload(db as never, planId, 3, false);
+    d = await loadData(db as never);
+    assert.equal(d.slots[day][0].deload, true);
+    assert.equal((await s3()).deload, undefined);
+    await assert.rejects(savePlanSession(db as never, planId, now, { id: s.id, date: day, start: "", end: "", untimed: true }));
+    await assert.rejects(savePlanSession(db as never, planId, now, { date: addDays(now, -1), start: "", end: "", untimed: true, model: { id: normal.id, name: normal.name } }));
+
+    // Import d'un programme qui contient une version deload : semaine en deload, pas de modèle en double.
+    const i = parseProgram(`{ "version": 1, "nom": "B", "semaines": 2,
+      "modeles": [ { "id": "a", "nom": "Pull", "exercices": [ { "nom": "Row", "mode": "reps", "series": 3, "reps": 8 } ] },
+                   { "id": "ad", "nom": "Pull deload", "exercices": [ { "nom": "Row", "mode": "reps", "series": 2, "reps": 8 } ] } ],
+      "seances": [ { "semaine": 1, "jour": "lundi", "modele": "a" }, { "semaine": 2, "jour": "lundi", "modele": "ad" } ] }`);
+    assert.ok(i.ok);
+    if (!i.ok) return;
+    const b = await importPlan(db as never, i.program, addDays(monday, 28));
+    d = await loadData(db as never);
+    assert.deepEqual(d.imports.find((p) => p.id === b)!.deloadWeeks, [2]);
+    const pull = d.slots[addDays(monday, 35)][0];
+    assert.deepEqual([pull.title, sessionProgram(d, pull)!.exercises[0].sets], ["Pull", 2]);
+    // « Pull » allégé en semaine 2 compte comme la même séance que la semaine 1 (une série de moins : 3 → 2).
+    assert.equal(pull.programId, d.slots[addDays(monday, 28)][0].programId);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

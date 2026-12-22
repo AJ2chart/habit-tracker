@@ -31,9 +31,11 @@ import {
   type ImportedProgram,
   type Reimport,
   type SlotTime,
+  type PlanSessionInput,
   CATEGORY_NAME_MAX,
 } from '@/logic';
 
+import { foldDeloadModels, refreshDeload, writeDeloadWeeks } from './deload';
 import { newId } from './repo';
 import { inTransaction, serial } from './serial';
 
@@ -198,6 +200,7 @@ export async function updateSlotBlock(
          category_id = CASE WHEN ? THEN ? ELSE category_id END,
          practice = CASE WHEN ? THEN ? ELSE practice END,
          habit_id = CASE WHEN ? THEN ? ELSE habit_id END,
+         deload = CASE WHEN ? AND plan_id IS NULL AND program_id IS NOT ? THEN 0 ELSE deload END,
          title = COALESCE(?, title), date = COALESCE(?, date), note = COALESCE(?, note),
          updated_at = datetime('now') WHERE id = ?`,
       patch.kind ?? null,
@@ -217,11 +220,19 @@ export async function updateSlotBlock(
       patch.practice ?? null,
       has('habitId') ? 1 : 0,
       patch.habitId ?? null,
+      // Séance hors programme marquée deload (ancien modèle « deload ») : un autre modèle la remet à la normale.
+      has('programId') ? 1 : 0,
+      patch.programId ?? null,
       patch.title?.trim() ?? null,
       patch.date ?? null,
       patch.note ?? null,
       id,
     );
+    // P3a : une séance de programme déplacée suit la semaine où elle arrive (deload ou non).
+    if (patch.date) {
+      const cur = await db.getFirstAsync<{ plan_id: string | null }>('SELECT plan_id FROM slots WHERE id = ?', id);
+      if (cur?.plan_id) await refreshDeload(db, cur.plan_id);
+    }
   });
 }
 
@@ -1041,6 +1052,26 @@ export async function saveWorkoutEdit(
 
 // ——— Programmes importés ———
 
+/** Ajoute une séance d'un programme : bloc Séance, catégorie Sport, rappel 15 min avant si elle a une heure. */
+async function insertPlanSlot(
+  db: SQLiteDatabase,
+  s: { date: DayKey; start: string; end: string; untimed: boolean; title: string; programId: string; planId: string },
+) {
+  await db.runAsync(
+    `INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, program_id, category_id, plan_id)
+     VALUES (?, ?, ?, ?, ?, NULL, NULL, 0, 'seance', ?, ?, ?, (SELECT id FROM categories WHERE id = 'cat-sport' AND archived = 0), ?)`,
+    newId(),
+    s.date,
+    s.start,
+    s.end,
+    s.title,
+    s.untimed ? 1 : 0,
+    s.untimed ? null : 15,
+    s.programId,
+    s.planId,
+  );
+}
+
 /**
  * Importe un programme : ses modèles de séance, puis un bloc Séance (catégorie Sport, rappel 15 min si
  * l'heure est donnée) par séance, aux dates calculées depuis le lundi de la semaine 1. Tout ou rien.
@@ -1054,24 +1085,12 @@ export async function importPlan(db: SQLiteDatabase, p: ImportedProgram, start: 
   await inTransaction(db, async () => {
     await db.runAsync('INSERT INTO program_plans (id, name, weeks, start_date) VALUES (?, ?, ?, ?)', planId, p.name.trim(), p.weeks, monday);
     for (const m of models) await writeProgram(db, { id: m.id, isNew: true, name: m.name, exercises: m.exercises, planId });
-    const sport = await db.getFirstAsync<{ id: string }>("SELECT id FROM categories WHERE id = 'cat-sport' AND archived = 0");
     for (const s of sessions) {
       const m = models.find((x) => x.key === s.model)!;
-      await db.runAsync(
-        `INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, program_id, category_id, plan_id)
-         VALUES (?, ?, ?, ?, ?, NULL, NULL, 0, 'seance', ?, ?, ?, ?, ?)`,
-        newId(),
-        s.date,
-        s.start,
-        s.end,
-        m.name,
-        s.time ? 0 : 1,
-        s.time ? 15 : null,
-        m.id,
-        sport?.id ?? null,
-        planId,
-      );
+      await insertPlanSlot(db, { ...s, untimed: !s.time, title: m.name, programId: m.id, planId });
     }
+    // P3a : un modèle « Push A deload » du fichier devient Push A, sa semaine en deload (pas de modèle en double).
+    await foldDeloadModels(db, monday, planId);
   });
   return planId;
 }
@@ -1103,6 +1122,47 @@ export async function setPlanTimes(db: SQLiteDatabase, planId: string, today: Da
     }
   });
   return changed;
+}
+
+/**
+ * P3a : ajoute une séance au programme, ou change le modèle, le jour ou l'heure d'une séance à venir. Refusé si elle
+ * a été cochée ou commencée entre-temps. Elle suit la semaine où elle tombe (deload ou non). Rappel : comme `setPlanTimes`.
+ */
+export async function savePlanSession(db: SQLiteDatabase, planId: string, today: DayKey, s: PlanSessionInput) {
+  if (s.date < today) throw new Error('Jour passé.');
+  await inTransaction(db, async () => {
+    if (!s.id) {
+      if (!s.model) throw new Error('Modèle de séance attendu.');
+      await insertPlanSlot(db, { ...s, title: s.model.name.trim(), programId: s.model.id, planId });
+    } else {
+      const r = await db.runAsync(
+        `UPDATE slots SET date = ?, start_time = ?, end_time = ?, untimed = ?,
+           reminder_min = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(reminder_min, 15) END,
+           program_id = COALESCE(?, program_id), title = COALESCE(?, title), updated_at = datetime('now')
+         WHERE id = ? AND plan_id = ? AND date >= ? AND done = 0
+           AND id NOT IN (SELECT slot_id FROM measures WHERE slot_id IS NOT NULL)
+           AND id NOT IN (SELECT slot_id FROM workouts)`,
+        s.date,
+        s.start,
+        s.end,
+        s.untimed ? 1 : 0,
+        s.untimed ? 1 : 0,
+        s.model?.id ?? null,
+        s.model?.name.trim() ?? null,
+        s.id,
+        planId,
+        today,
+      );
+      if (!r.changes) throw new Error('Séance déjà faite ou commencée.');
+    }
+    await refreshDeload(db, planId);
+  });
+}
+
+/** P3a : interrupteur « Semaine deload ». Les séances faites ou commencées de la semaine ne changent pas. */
+export async function setPlanDeload(db: SQLiteDatabase, planId: string, week: number, on: boolean) {
+  if (!Number.isInteger(week) || week < 1) throw new Error('Semaine invalide.');
+  await inTransaction(db, () => writeDeloadWeeks(db, planId, (weeks) => (on ? [...weeks, week] : weeks.filter((w) => w !== week))));
 }
 
 /**
@@ -1145,25 +1205,13 @@ export async function replacePlanSessions(db: SQLiteDatabase, planId: string, to
       planId,
       today,
     );
-    const sport = await db.getFirstAsync<{ id: string }>("SELECT id FROM categories WHERE id = 'cat-sport' AND archived = 0");
     for (const s of r.sessions) {
       const m = models[s.model];
-      await db.runAsync(
-        `INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, program_id, category_id, plan_id)
-         VALUES (?, ?, ?, ?, ?, NULL, NULL, 0, 'seance', ?, ?, ?, ?, ?)`,
-        newId(),
-        s.date,
-        s.start,
-        s.end,
-        m.name.trim(),
-        s.untimed ? 1 : 0,
-        s.untimed ? null : 15,
-        m.id,
-        sport?.id ?? null,
-        planId,
-      );
+      await insertPlanSlot(db, { ...s, title: m.name.trim(), programId: m.id, planId });
     }
     await db.runAsync('UPDATE program_plans SET weeks = MAX(weeks, ?) WHERE id = ?', r.weeks, planId);
+    await refreshDeload(db, planId);
+    await foldDeloadModels(db, today, planId);
   });
   return r.sessions.length;
 }

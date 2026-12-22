@@ -3375,4 +3375,59 @@ t("heure tapée au clavier des chiffres : deux-points placés d'eux-mêmes", () 
   assert.equal(L.parseHour(L.formatHourInput("0715")), "07:15");
   assert.equal(L.parseHour(L.formatHourInput("18")), "18:00");
 });
-console.log(`${passed} groupes au total (avec lot 22)`);
+t("P3a : semaines d'un programme — deload, états, saisie d'une séance, doubles deload", () => {
+  const e = (name: string, sets: number) => ({ id: name, name, kind: "reps" as const, sets, target: 10, restSec: 60, load: 40, measureTypeId: name });
+  const programs = [
+    { id: "a", name: "Push A", planId: "pl", exercises: [e("Développé", 4), e("Dips", 1)] },
+    { id: "c", name: "Push A", planId: "pl", sourceId: "a", exercises: [e("Développé", 2)] },
+    { id: "o", name: "Légère – Déload", planId: "pl", exercises: [e("Dips", 3)] },
+  ];
+  const slot = (id: string, date: string, start: string, x = {}) => ({ id, date, start, end: start ? "19:15" : "", title: "Push A", habitId: null, ruleId: null, done: false, kind: "seance" as const, untimed: !start, programId: "a", planId: "pl", ...x });
+  const plan = { id: "pl", name: "PPL", weeks: 3, start: "2026-12-07", deloadWeeks: [2] };
+  const slots = [
+    slot("s1", "2026-12-07", "18:00", { done: true }),
+    slot("s2", "2026-12-14", "18:00"),
+    slot("s3", "2026-12-15", "18:00", { deload: true }),
+    slot("s4", "2026-12-17", "18:30", { deload: true }),
+    slot("s5", "2026-12-17", "", { deload: true, programId: "c" }),
+    slot("s6", "2027-01-01", "18:00"),
+    slot("x", "2026-12-17", "10:00", { planId: undefined }),
+  ];
+  const by: Record<string, unknown[]> = {};
+  for (const s of slots) (by[s.date] ??= []).push(s);
+  const data = { programs, slots: by, imports: [plan], workouts: [], measures: { "2026-12-15": [{ id: "m", date: "2026-12-15", typeId: "Dips", value: 8, time: "18:05", slotId: "s3" }] } } as never;
+  const weeks = L.planWeeks(data, plan, "2026-12-16");
+  assert.deepEqual(weeks.map((w) => [w.week, w.monday, w.deload, w.past, w.sessions.map((x) => `${x.slot.id} ${x.state}`)]), [
+    [1, "2026-12-07", false, true, ["s1 faite"]],
+    [2, "2026-12-14", true, false, ["s2 passée", "s3 commencée", "s4 à venir", "s5 à venir"]],
+    [3, "2026-12-21", false, false, []],
+    [4, "2026-12-28", false, false, ["s6 à venir"]], // déplacée après la fin prévue : toujours visible
+  ]);
+  assert.deepEqual(["2026-12-01", "2026-12-16", "2027-03-01"].map((d) => L.currentPlanWeek(plan, 4, d)), [1, 2, 4]);
+
+  // Une série de moins, au moins 1, mêmes répétitions et charges ; le modèle lui-même ne change pas.
+  const s4 = slots[3] as never;
+  assert.deepEqual(L.sessionProgram(data, s4)!.exercises.map((x) => [x.sets, x.target, x.load]), [[3, 10, 40], [1, 10, 40]]);
+  assert.equal(programs[0].exercises[0].sets, 4);
+  assert.equal(L.planSessionSummary(data, s4), "2 exercices · 4 séries");
+  assert.equal(L.sessionMeta(data, s4), "2 exercices · 4 séries · semaine 2/3 · deload");
+  // Modèle déjà « deload » : jamais allégé deux fois.
+  assert.equal(L.sessionProgram(data, { ...slots[3], programId: "o" } as never)!.exercises[0].sets, 3);
+
+  // Saisie : durée gardée, copie du jour gardée si le modèle ne change pas, durée du modèle sinon.
+  const check = (d: object, s: unknown) => L.checkPlanSession(data, d as never, s as never);
+  assert.deepEqual(L.planSessionDraft(data, slots[4] as never), { date: "2026-12-17", time: "", model: "a" });
+  assert.deepEqual(check({ date: "2026-12-18", time: "7:30", model: "a" }, s4), { ok: true, value: { id: "s4", date: "2026-12-18", start: "07:30", end: "08:15", untimed: false } });
+  assert.deepEqual(check({ date: "2026-12-18", time: "", model: "a" }, slots[4]), { ok: true, value: { id: "s5", date: "2026-12-18", start: "", end: "", untimed: true } });
+  const added = check({ date: "2026-12-18", time: "18", model: "a" }, null);
+  assert.ok(added.ok && !added.value.id && added.value.model?.name === "Push A" && added.value.end > "18:00");
+  assert.deepEqual(check({ date: "2026-12-18", time: "18", model: null }, null), { ok: false, error: "Choisis un modèle de séance." });
+  assert.ok(!check({ date: "2026-12-18", time: "25:00", model: "a" }, s4).ok);
+  assert.ok(!check({ date: "2026-12-18", time: "23:30", model: "a" }, s4).ok);
+
+  // Doubles : tirets, accents, majuscules, variante d'un tableau ; jamais d'un programme à l'autre ni sans version normale.
+  const m = (id: string, name: string, planId: string | null = "p") => ({ id, name, planId });
+  const pairs = L.deloadPairs([m("a", "Push A"), m("b", "Pull-B"), m("1", "PUSH A – Déload"), m("2", "pull b (deload)"), m("3", "Push A deload · S8"), m("4", "Deload"), m("5", "Jambes deload"), m("6", "Push A deload", null)]);
+  assert.deepEqual(pairs.map((x) => [x.deload.id, x.normal.id]), [["1", "a"], ["2", "b"], ["3", "a"]]);
+});
+console.log(`${passed} groupes au total (avec P3a)`);

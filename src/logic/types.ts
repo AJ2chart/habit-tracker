@@ -84,6 +84,8 @@ export interface Slot extends BlockFields {
   skipped?: boolean;
   /** Tâche sans heure reportée : nombre de jours de report (absent ou 0 = jamais reportée) */
   carried?: number;
+  /** Séance en semaine deload : une série de moins par exercice (P3a) */
+  deload?: boolean;
   /** Programme importé qui a créé ce bloc Séance ; null ou absent = aucun */
   planId?: string | null;
 }
@@ -289,6 +291,8 @@ export interface Plan {
   weeks: number;
   /** Lundi de la semaine 1 */
   start: DayKey;
+  /** Semaines deload (1 = première semaine) : une série de moins par exercice (P3a) */
+  deloadWeeks?: number[];
   /** Retiré : ses blocs à venir ont été supprimés */
   removed?: boolean;
 }

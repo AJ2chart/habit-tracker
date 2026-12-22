@@ -11,7 +11,7 @@ import { newId } from '@/db/repo';
 import { useAppData } from '@/hooks/use-app-data';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
-import { checkProgramDraft, exerciseSummary, moveItem, NEW_EXERCISE, programToDraft, type ExerciseDraft, type Program } from '@/logic';
+import { checkProgramDraft, exerciseSummary, isDeloadSession, moveItem, NEW_EXERCISE, programToDraft, type ExerciseDraft, type Program } from '@/logic';
 
 type RowDraft = { key: string; d: ExerciseDraft };
 const GAP = 8;
@@ -95,6 +95,9 @@ export default function ModelScreen() {
     <Screen title={slot ? 'Séance du bloc' : current ? 'Modèle' : 'Nouveau modèle'} back="/modeles" scrollEnabled={!dragging}>
       <Field label="NOM DU MODÈLE" accessibilityLabel="Nom du modèle" value={name} onChangeText={setName} placeholder="Haut du corps" maxLength={60} />
 
+      {slot && isDeloadSession(slot, current) ? (
+        <Muted>Semaine deload : garde ici les séries normales, la séance en retire une par exercice.</Muted>
+      ) : null}
       <Muted>Touche un exercice pour le modifier. Appui long sur ≡ puis glisse pour changer l’ordre.</Muted>
       <SortableList
         items={rows}

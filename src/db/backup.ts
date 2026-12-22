@@ -1,5 +1,8 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { toKey } from '@/logic';
+
+import { foldDeloadModels } from './deload';
 import { KINDS_TO_TASKS } from './schema';
 import { inTransaction } from './serial';
 
@@ -85,5 +88,7 @@ export async function restoreDatabase(db: SQLiteDatabase, dump: Dump) {
     // Sauvegarde d'avant le lot 15 : blocs TSSR et Routine passés en Tâche, comme à la migration v14
     // (une base plus ancienne les rangera elle-même en passant à la v14).
     if ((current?.user_version ?? 0) >= 14) await db.execAsync(KINDS_TO_TASKS);
+    // Sauvegarde d'avant le lot P3a : modèles « deload » en double rangés, comme à la migration v19.
+    if (dump.schemaVersion < 19 && (current?.user_version ?? 0) >= 19) await foldDeloadModels(db, toKey(new Date()));
   });
 }

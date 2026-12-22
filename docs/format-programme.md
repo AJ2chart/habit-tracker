@@ -37,7 +37,7 @@ Un programme déjà importé peut aussi s'ajuster dans Excel : Séances › Prog
 | Champ | Obligatoire | Valeur |
 |---|---|---|
 | `id` | oui | mot court et unique, repris par les séances (ex. `"force-a"`) |
-| `nom` | oui | nom affiché (ex. `"Force A"`). Une version allégée (semaine de récupération) contient le mot « deload » (ex. `"Force A deload"`) : dans la fiche d'une séance, un bouton Normal / Deload la range à part. |
+| `nom` | oui | nom affiché (ex. `"Force A"`). Pas besoin de version allégée : une semaine de récupération se règle dans l'appli (Programmes › Semaines › « Semaine deload », une série de moins par exercice). Un modèle dont le nom contient « deload » (ex. `"Force A deload"`) à côté du modèle normal (`"Force A"`) n'est pas gardé en double : ses séances passent sur le modèle normal et leur semaine est mise en deload. |
 | `exercices` | oui | liste des exercices, dans l'ordre (au moins un) |
 
 ## Un exercice (`exercices`)

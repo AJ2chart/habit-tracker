@@ -41,6 +41,7 @@ import {
   remainingSec,
   restEndSeenLive,
   restAfter,
+  sessionProgram,
   setsDoneForSlot,
   startCountdown,
   startLoad,
@@ -85,7 +86,7 @@ export default function SessionScreen() {
   const c = useTheme();
 
   const slot: Slot | undefined = data && slotId ? Object.values(data.slots).flat().find((s) => s.id === slotId) : undefined;
-  const program: Program | undefined = slot?.programId ? data?.programs.find((p) => p.id === slot.programId) : undefined;
+  const program: Program | undefined = data && slot ? sessionProgram(data, slot) : undefined;
 
   /** Séries validées ; null tant que les données ne sont pas chargées (reprise d'après les mesures déjà notées). */
   const [done, setDone] = useState<number | null>(null);

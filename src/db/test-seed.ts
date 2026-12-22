@@ -233,8 +233,10 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
       semaines: 2,
       modeles: [
         { id: 'a', nom: 'Séance A importée', exercices: [{ nom: 'Fentes', mode: 'reps', series: 3, reps: 10, repos: 60 }] },
-        // Version deload (lot 15b) : bouton Normal / Deload dans le choix du modèle d'une séance.
+        // Double deload du modèle A (P3a) : archivé dès l'import, jamais listé dans Modèles.
         { id: 'ad', nom: 'Séance A importée – Déload', exercices: [{ nom: 'Fentes', mode: 'reps', series: 2, reps: 8, repos: 60 }] },
+        // Modèle deload sans version normale : gardé ; bouton Normal / Deload du choix d'un modèle (lot 15b).
+        { id: 'sl', nom: 'Semaine légère – Déload', exercices: [{ nom: 'Fentes', mode: 'reps', series: 2, reps: 8, repos: 60 }] },
       ],
       seances: [
         { semaine: 1, jour: 'lundi', modele: 'a', heure: '18:30' },

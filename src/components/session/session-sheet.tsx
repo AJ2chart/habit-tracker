@@ -8,6 +8,8 @@ import {
   formatDayShort,
   formatSeconds,
   restLabel,
+  isDeloadSession,
+  sessionProgram,
   sessionProgress,
   setsDoneForSlot,
   slotNote,
@@ -87,7 +89,7 @@ export function SessionSheet({
   onPlan?: () => void;
 }) {
   const c = useTheme();
-  const program = slot?.programId ? data.programs.find((p) => p.id === slot.programId) : undefined;
+  const program = slot ? sessionProgram(data, slot) : undefined;
   if (!slot || !program) return null;
 
   const total = totalSets(program);
@@ -115,6 +117,7 @@ export function SessionSheet({
           {slot.untimed && !slot.done && onPlan ? <Button label="Choisir l’heure" variant="small" onPress={onPlan} /> : null}
         </Row>
         <Muted>{plan ? `Modèle : ${program.name} · programme ${plan.name}` : `Modèle : ${program.name}`}</Muted>
+        {isDeloadSession(slot, program) ? <Muted>Semaine deload : une série de moins par exercice.</Muted> : null}
         {note ? (
           <Text style={[styles.blockNote, { color: c.text }]} numberOfLines={4}>
             {note}
