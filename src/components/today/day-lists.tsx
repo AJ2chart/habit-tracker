@@ -29,8 +29,8 @@ function Head({ title, extra, right }: { title: string; extra?: string; right?: 
 
 /**
  * Habitudes sans heure (lot 16b) : un rond à cocher par habitude, sans compteur. Appui long → Planifier
- * (lui donner une heure : elle passe dans son temps) ou Gérer. Lot 24 : un petit « + » gris en fin de rangée
- * (même retour à la ligne) ouvre directement « Nouvelle habitude », avec ou sans habitudes.
+ * (lui donner une heure : elle passe dans son temps) ou Gérer. Lot 28 : un petit « + » gris à droite du titre
+ * ouvre directement « Nouvelle habitude » ; il ne bouge pas, quel que soit le nombre d'habitudes.
  */
 export function HabitsSection({
   habits,
@@ -49,7 +49,19 @@ export function HabitsSection({
   const [menu, setMenu] = useState<Habit | null>(null);
   return (
     <View style={styles.section}>
-      <Head title="Habitudes" />
+      <Head
+        title="Habitudes"
+        right={
+          // Gris et petit (pas jaune : un seul bouton jaune par écran).
+          <Pressable
+            onPress={onAdd}
+            accessibilityRole="button"
+            accessibilityLabel="Nouvelle habitude"
+            style={({ pressed }) => [styles.habitAdd, pressed && { opacity: 0.6 }]}>
+            <Text style={[styles.habitAddGlyph, { color: c.textSecondary }]}>+</Text>
+          </Pressable>
+        }
+      />
       <View style={styles.habits}>
         {habits.length ? (
           habits.map(({ habit: h, done }) => (
@@ -70,16 +82,8 @@ export function HabitsSection({
             </Pressable>
           ))
         ) : (
-          <Text style={[styles.hint, styles.habitsEmpty, { color: c.textSecondary }]}>Aucune habitude pour l’instant.</Text>
+          <Text style={[styles.hint, { color: c.textSecondary }]}>Aucune habitude pour l’instant.</Text>
         )}
-        {/* Gris, petit et en bout de ligne (pas jaune : un seul bouton jaune par écran), zone de toucher de 44 px. */}
-        <Pressable
-          onPress={onAdd}
-          accessibilityRole="button"
-          accessibilityLabel="Nouvelle habitude"
-          style={({ pressed }) => [styles.habitAdd, pressed && { opacity: 0.6 }]}>
-          <Text style={[styles.habitAddGlyph, { color: c.textSecondary }]}>+</Text>
-        </Pressable>
       </View>
       {menu ? (
         <GhostMenu
@@ -346,10 +350,10 @@ const styles = StyleSheet.create({
   hint: { fontSize: 12, paddingVertical: 4 },
   habits: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, rowGap: 2 },
   habit: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, maxWidth: '100%' },
-  habitsEmpty: { alignSelf: 'center' },
-  // Poussé en bout de ligne (à droite) pour ne pas ressembler à une habitude de plus ; le « + » est centré sur le
-  // même axe que celui du rond des notes (36 px, collé à droite) : 44 px de toucher dont 8 à gauche.
-  habitAdd: { width: 44, minHeight: 44, paddingLeft: 8, marginLeft: 'auto', alignItems: 'center', justifyContent: 'center' },
+  // Zone de toucher de 44 px posée sur l'en-tête sans l'agrandir : elle finit où commencent les habitudes (20 px
+  // d'en-tête + 6 de marge) et dépasse de 18 px au-dessus, dans l'espace vide entre les sections. Le « + » est à la
+  // hauteur du titre (paddingTop) et sur l'axe de celui des notes (rond de 36 px collé à droite : 8 px à gauche).
+  habitAdd: { position: 'absolute', top: -18, right: 0, width: 44, height: 44, paddingLeft: 8, paddingTop: 6, alignItems: 'center', justifyContent: 'center' },
   habitAddGlyph: { fontSize: 18, lineHeight: 22, fontWeight: '300' },
   hring: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   hmark: { fontSize: 10, fontWeight: '700', lineHeight: 12 },

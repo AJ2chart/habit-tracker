@@ -240,6 +240,105 @@ async function gotoToday(page) {
   await page.waitForTimeout(400);
 }
 
+/**
+ * Lot 28 : « + » gris des habitudes dans l'en-tête « HABITUDES », à droite, avec ou sans habitude : un seul, jamais jaune,
+ * 44 px de toucher sans agrandir l'en-tête ni recouvrir une habitude, aligné sur le titre et sur le « + » des notes.
+ * Renvoie sa place par rapport au titre (elle ne doit pas changer avec le nombre d'habitudes).
+ */
+async function habitPlusChecks(page, where) {
+  const plus = page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true });
+  if ((await plus.count()) !== 1) {
+    report(where, 'bouton « + » des habitudes', `${await plus.count()} bouton(s) « Nouvelle habitude » sur Aujourd’hui (attendu : 1)`);
+    return null;
+  }
+  await plus.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  const m = await plus.evaluate((e) => {
+    const box = (x) => {
+      const r = x.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+    };
+    const seen = (x) => x.checkVisibility() && x.getClientRects().length > 0;
+    const title = [...document.querySelectorAll('div, span')].find((x) => !x.children.length && x.textContent === 'HABITUDES' && seen(x));
+    const notes = [...document.querySelectorAll('[aria-label="Écrire une note"]')].find(seen);
+    const glyph = e.lastElementChild;
+    const p = box(e);
+    // Chaque coin de la zone de 44 px répond bien au « + » (rien par-dessus).
+    const dead = [[p.left + 2, p.top + 2], [p.right - 2, p.top + 2], [p.left + 2, p.bottom - 2], [p.right - 2, p.bottom - 2]].filter(([x, y]) => !e.contains(document.elementFromPoint(x, y))).length;
+    // Ni l'inverse : le « + » ne prend la place d'aucun autre élément à toucher.
+    const covered = [...document.querySelectorAll('[role=checkbox], [role=button], input')]
+      .filter((x) => x !== e && !x.contains(e) && !e.contains(x) && seen(x) && !x.closest('[role=tablist], nav'))
+      .filter((x) => { const r = box(x); return r.left < p.right - 0.5 && r.right > p.left + 0.5 && r.top < p.bottom - 0.5 && r.bottom > p.top + 0.5; })
+      .map((x) => x.getAttribute('aria-label') ?? x.textContent);
+    const head = title?.parentElement;
+    return { p, text: glyph.textContent, color: getComputedStyle(glyph).color, size: getComputedStyle(glyph).fontSize, g: box(glyph), t: title && box(title), head: head && box(head), inHead: !!head?.contains(e), notes: notes && box(notes), titleColor: title && getComputedStyle(title).color, dead, covered };
+  });
+  if (!m.t || !m.inHead) {
+    report(where, 'place du « + »', '« + » des habitudes pas dans l’en-tête « HABITUDES »');
+    return null;
+  }
+  if (m.p.w < 44 || m.p.h < 44) report(where, 'zone de toucher', `« + » des habitudes trop petit : ${Math.round(m.p.w)}×${Math.round(m.p.h)} (44 px attendus)`);
+  if (m.dead) report(where, 'zone de toucher', `« + » des habitudes recouvert sur ${m.dead} coin(s)`);
+  for (const l of m.covered) report(where, 'zone de toucher', `« + » des habitudes recouvre « ${l} »`);
+  if (m.text !== '+' || m.size !== '18px') report(where, 'bouton « + » des habitudes', `« ${m.text} » en ${m.size} (« + » en 18px attendu)`);
+  if (m.color !== m.titleColor) report(where, 'couleur du « + »', `« + » des habitudes ${m.color}, pas du gris du titre (${m.titleColor})`);
+  if (m.head.h > 20.5) report(where, 'en-tête agrandi', `en-tête « HABITUDES » de ${Math.round(m.head.h)} px (20 attendus)`);
+  if (Math.abs(m.head.right - m.p.right) > 1) report(where, 'place du « + »', `« + » des habitudes pas collé à droite (${Math.round(m.head.right - m.p.right)} px du bord)`);
+  if (Math.abs(m.g.cy - m.t.cy) > 2) report(where, 'alignement des « + »', `« + » des habitudes décalé de ${Math.round(m.g.cy - m.t.cy)} px en hauteur par rapport au titre`);
+  if (!m.notes || Math.abs(m.g.cx - m.notes.cx) > 1) report(where, 'alignement des « + »', `« + » des habitudes pas sur l’axe du « + » des notes (${m.notes ? Math.round(m.g.cx - m.notes.cx) : '« + » des notes absent'})`);
+  return { x: Math.round(m.p.left - m.t.left), y: Math.round(m.p.top - m.t.top) };
+}
+
+/** Lot 28 : le « + » des habitudes ne prend pas de ligne et ne bouge pas, avec 0, 3 et 6 habitudes, en 390 et 360 px. */
+async function habitudesPass(browser) {
+  // Les trois premières remplissent la première rangée (vu sur le téléphone : le « + » passait seul à la ligne).
+  const names = ['Lecture', 'Training', 'Méditation', 'Marche', 'Boire de l’eau', 'Étirements'];
+  await Promise.all(
+    ['maquette', 'petit'].map(async (vp) => {
+      const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+      const page = await context.newPage();
+      const where = { current: `habitudes · ${VIEWPORTS[vp].width} px` };
+      watchConsole(page, where);
+      await page.clock.setFixedTime(new Date('2026-11-25T10:42:00'));
+      await page.goto(`${BASE}/?seed=empty`);
+      await waitReady(page);
+      await gotoToday(page);
+      const plus = page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true });
+      const boxes = page.getByRole('checkbox', { name: new RegExp(`^(${names.join('|')})$`) }).filter({ visible: true });
+      let first = null;
+      for (let n = 0; n <= names.length; n++) {
+        if (n) {
+          await plus.click();
+          await page.getByPlaceholder('Ex. Lecture 20 pages').filter({ visible: true }).fill(names[n - 1]);
+          await page.getByRole('button', { name: 'Ajouter', exact: true }).filter({ visible: true }).click();
+          await page.getByRole('checkbox', { name: names[n - 1], exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 });
+          await page.getByPlaceholder('Ex. Lecture 20 pages').waitFor({ state: 'detached', timeout: 15_000 });
+        }
+        if (n % 3) continue;
+        where.current = `habitudes · ${VIEWPORTS[vp].width} px · ${n} habitude(s)`;
+        const place = await habitPlusChecks(page, where.current);
+        first ??= place;
+        if (place && (place.x !== first.x || place.y !== first.y)) report(where.current, 'place du « + »', `« + » des habitudes déplacé : ${JSON.stringify(place)} au lieu de ${JSON.stringify(first)}`);
+        const empty = page.getByText('Aucune habitude pour l’instant.', { exact: true }).filter({ visible: true });
+        if ((await empty.count()) !== (n ? 0 : 1)) report(where.current, 'texte vide', `« Aucune habitude pour l’instant. » affiché ${await empty.count()} fois`);
+        // Pas de vide sous la dernière habitude : la section s'arrête 10 px après elle.
+        if (n) {
+          const gap = await boxes.last().evaluate((e) => e.parentElement.parentElement.getBoundingClientRect().bottom - e.getBoundingClientRect().bottom);
+          if (gap > 11) report(where.current, 'ligne vide', `${Math.round(gap)} px sous la dernière habitude (10 attendus)`);
+        }
+        await check(page, where.current);
+        await page.screenshot({ path: `${OUT}/habitudes-${VIEWPORTS[vp].width}-${n}.png` });
+      }
+      // Appui long inchangé : « Planifier » et « Gérer les habitudes ».
+      where.current = `habitudes · ${VIEWPORTS[vp].width} px · appui long`;
+      await boxes.first().click({ delay: 800 });
+      for (const t of ['Planifier', 'Gérer les habitudes'])
+        if (!(await page.getByText(t, { exact: true }).filter({ visible: true }).count())) report(where.current, 'menu absent', `« ${t} » absent après un appui long sur une habitude`);
+      if ((await boxes.first().getAttribute('aria-checked')) === 'true') report(where.current, 'toucher en trop', 'l’appui long coche aussi l’habitude');
+      await context.close();
+    }),
+  );
+}
+
 /** Ouvre toutes les sections repliées d'Aujourd'hui (« Ma journée ») : leur contenu est alors vérifié aussi. */
 async function openFolds(page) {
   for (let i = 0; i < 12; i++) {
@@ -350,29 +449,7 @@ async function visualPass(browser, data) {
   await page.emulateMedia({ colorScheme: 'dark' });
   await gotoToday(page);
   await openFolds(page);
-  // Lot 24 : « + » gris en fin de rangée des habitudes, avec ou sans habitude ; zone de toucher de 44 px ; jamais jaune.
-  {
-    const plus = page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true });
-    if ((await plus.count()) !== 1) report(`${data} · petit · dark`, 'bouton « + » des habitudes', `${await plus.count()} bouton(s) « Nouvelle habitude » sur Aujourd’hui (attendu : 1)`);
-    else {
-      const box = await plus.boundingBox();
-      if (!box || box.width < 44 || box.height < 44) report(`${data} · petit · dark`, 'zone de toucher', `« + » des habitudes trop petit : ${box ? `${Math.round(box.width)}×${Math.round(box.height)}` : 'invisible'} (44 px attendus)`);
-      if ((await plus.textContent())?.trim() !== '+') report(`${data} · petit · dark`, 'bouton « + » des habitudes', `texte « ${await plus.textContent()} » au lieu de « + »`);
-      const color = await plus.locator('div').last().evaluate((e) => getComputedStyle(e).color);
-      if (color === 'rgb(255, 210, 63)') report(`${data} · petit · dark`, 'couleur du « + »', '« + » des habitudes jaune (attendu gris)');
-      // Fin de rangée : rien d'autre dans la rangée ne se trouve après lui.
-      const last = await plus.evaluate((e) => e.parentElement?.lastElementChild === e);
-      if (!last) report(`${data} · petit · dark`, 'place du « + »', '« + » des habitudes pas en fin de rangée');
-      // En bout de ligne, à droite (retour du 21 déc. : au milieu, il ressemblait à une habitude de plus).
-      const right = await plus.evaluate((e) => e.parentElement.getBoundingClientRect().right - e.getBoundingClientRect().right);
-      if (Math.abs(right) > 1) report(`${data} · petit · dark`, 'place du « + »', `« + » des habitudes pas collé à droite (${Math.round(right)} px du bord)`);
-      // Même axe que le « + » des notes (retour du 21 déc. : les deux « + » n'étaient pas alignés sur le téléphone).
-      const glyph = await plus.locator('div').last().boundingBox();
-      const notes = await page.getByRole('button', { name: 'Écrire une note', exact: true }).filter({ visible: true }).first().boundingBox().catch(() => null);
-      if (glyph && notes && Math.abs(glyph.x + glyph.width / 2 - (notes.x + notes.width / 2)) > 1)
-        report(`${data} · petit · dark`, 'alignement des « + »', `« + » des habitudes décalé de ${Math.round(glyph.x + glyph.width / 2 - (notes.x + notes.width / 2))} px par rapport au « + » des notes`);
-    }
-  }
+  await habitPlusChecks(page, `${data} · petit · dark`);
   for (const name of ['Ajouter un bloc', 'Écrire une note', 'Nouvelle habitude']) {
     const btn = page.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
     if (!(await btn.count())) {
@@ -412,7 +489,7 @@ async function visualPass(browser, data) {
     // Base vide : textes des listes vides.
     for (const text of ['+ Rien de prévu · Planifier un bloc', 'HABITUDES', 'Aucune habitude pour l’instant.', 'Pas encore de note aujourd’hui.'])
       if (!(await page.getByText(text, { exact: true }).count())) report(`${data} · petit · dark · Aujourd'hui`, 'texte absent', `« ${text} » absent de la base vide`);
-    // Lot 24 : sans habitude, le « + » remplace le lien « Gérer » de l'en-tête.
+    // Lot 24 : le « + » remplace le lien « Gérer » de l'en-tête.
     if (await page.getByRole('button', { name: 'Gérer les habitudes' }).count()) report(`${data} · petit · dark · Aujourd'hui`, 'Gérer en trop', '« Gérer » encore dans l’en-tête des habitudes (remplacé par « + »)');
     // Création en 2 touchers depuis la base vide : « + », nom, « Ajouter ».
     where.current = `${data} · petit · dark · habitude créée par « + »`;
@@ -4292,6 +4369,7 @@ try {
   if (run('liste')) await listePass(browser);
   if (run('widget')) await widgetPass(browser);
   if (run('aujourdhui')) await aujourdhuiPass(browser);
+  if (run('aujourdhui') || run('habitudes')) await habitudesPass(browser);
   if (run('aujourdhui') || run('clavier')) await clavierPass(browser);
   if (run('volt') || run('routine')) await voltPass(browser);
   if (run('session')) await sessionPass(browser);

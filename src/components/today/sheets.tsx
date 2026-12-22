@@ -64,7 +64,7 @@ export function ManageHabitsSheet({
   onClose: () => void;
   onUpdate: (id: string, name: string, perWeek: number) => void;
   onArchive: (id: string) => void;
-  /** Ouvre « Nouvelle habitude » (aussi ouverte par le « + » de la rangée des habitudes, lot 24) */
+  /** Ouvre « Nouvelle habitude » (aussi ouverte par le « + » de l’en-tête des habitudes, lot 28) */
   onAdd: () => void;
 }) {
   const c = useTheme();
