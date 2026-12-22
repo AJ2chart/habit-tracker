@@ -49,6 +49,9 @@ import {
   setPlanDeload,
   replacePlanSessions,
   saveProgramForSlot,
+  createFreeSession,
+  keepFreeSession,
+  setExerciseType,
   saveWorkoutEdit,
   deleteSessionRecords,
   setWorkoutNote,
@@ -61,7 +64,7 @@ import {
   setNotepadPinned,
   deleteNotepadNote,
 } from "../src/db/actions";
-import { buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { isFreeSession, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -2174,6 +2177,90 @@ async function main() {
     assert.deepEqual([pull.title, sessionProgram(d, pull)!.exercises[0].sets], ["Pull", 2]);
     // « Pull » allégé en semaine 2 compte comme la même séance que la semaine 1 (une série de moins : 3 → 2).
     assert.equal(pull.programId, d.slots[addDays(monday, 28)][0].programId);
+  });
+
+  await t("P3b : migration v19 → v20 (type d'exercice), séance libre, « Garder comme modèle », colonne Type", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const reps = (name: string, o = {}) => ({ name, kind: "reps" as const, sets: 4, target: 8, restSec: 90, ...o });
+    const push = await saveProgram(db as never, { name: "Push A", exercises: [reps("Dips", { load: 10 })] });
+    db.raw.exec("ALTER TABLE measure_types DROP COLUMN exercise_type; PRAGMA user_version = 19;");
+    const dump19 = await dumpDatabase(db as never);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    const load = () => loadData(db as never);
+    const typeOf = async (name: string) => (await load()).measureTypes.find((x) => x.name === name && !x.archived)?.exerciseType ?? null;
+    assert.equal(await typeOf("Dips"), null); // pas choisi : deviné à la lecture
+
+    // Type choisi dans Exercices, dans la fiche d'un modèle, gardé quand un modèle est réécrit sans le préciser.
+    const dips = (await load()).measureTypes.find((x) => x.name === "Dips")!;
+    await setExerciseType(db as never, dips.id, "Pull");
+    await assert.rejects(setExerciseType(db as never, dips.id, "Bras" as never));
+    await saveProgram(db as never, { id: push, name: "Push A", exercises: [reps("Dips"), reps("Mal-de-tête", { type: "Cardio" })] });
+    assert.deepEqual([await typeOf("Dips"), await typeOf("Mal-de-tête")], ["Pull", "Cardio"]);
+    // Fusion : l'exercice gardé sans type choisi prend celui de l'autre.
+    await saveProgram(db as never, { name: "Autre", exercises: [reps("Dips lestés")] });
+    const kept = (await load()).measureTypes.find((x) => x.name === "Dips lestés")!;
+    await mergeExercises(db as never, dips.id, kept.id);
+    assert.equal(await typeOf("Dips lestés"), "Pull");
+    // Sauvegardes : le type revient ; celle d'avant le lot reste lisible.
+    const dump20 = await dumpDatabase(db as never);
+    await restoreDatabase(db as never, dump19);
+    assert.equal(await typeOf("Dips"), null);
+    await restoreDatabase(db as never, dump20);
+    assert.equal(await typeOf("Dips lestés"), "Pull");
+
+    // Séance libre : faite et notée comme une autre, sans modèle de plus.
+    const day = "2026-12-10";
+    const free = await createFreeSession(db as never, [reps("Squat", { load: 60 })]);
+    await assert.rejects(createFreeSession(db as never, []));
+    const block = { start: "", end: "", untimed: true, habitId: null, kind: "seance" as const, title: "Séance libre", programId: free };
+    const id = await addSlot(db as never, { date: day, ...block }, await load());
+    let d = await load();
+    assert.ok(isFreeSession(d.programs.find((p) => p.id === free)));
+    const models = sessionModels(d).map((p) => p.name);
+    assert.ok(!models.includes("Séance libre"));
+    await startWorkout(db as never, { id, date: day, programId: free }, 0);
+    await addMeasure(db as never, { date: day, typeId: d.programs.find((p) => p.id === free)!.exercises[0].measureTypeId!, value: 8, time: "18:00", slotId: id, load: 65 });
+    await finishWorkout(db as never, id, 60_000);
+    await setSlotDone(db as never, (await load()).slots[day][0], true);
+    assert.deepEqual(sessionHistory(await load()).map((x) => x.title), ["Séance libre"]);
+
+    // Bloc dupliqué puis modifié : la séance déjà faite garde ses exercices ; modifiée seule, elle est réécrite sur place.
+    const copy = await duplicateSlot(db as never, (await load()).slots[day][0], await load());
+    const mine = await saveProgramForSlot(db as never, copy, { name: "Séance libre", exercises: [reps("Fentes")] });
+    d = await load();
+    assert.notEqual(mine, free);
+    assert.ok(isFreeSession(d.programs.find((p) => p.id === mine)));
+    assert.deepEqual(d.programs.find((p) => p.id === free)!.exercises.map((e) => e.name), ["Squat"]);
+    assert.equal(await saveProgramForSlot(db as never, copy, { name: "Séance libre", exercises: [reps("Fentes", { sets: 2 })] }), mine);
+
+    // « Garder comme modèle » : un modèle de plus, le bloc prend son nom, l'historique suit ; une seule fois.
+    await assert.rejects(keepFreeSession(db as never, free, "  "));
+    await assert.rejects(keepFreeSession(db as never, push, "Volé")); // pas une séance libre
+    await keepFreeSession(db as never, free, " Jambes-été ");
+    d = await load();
+    assert.deepEqual(sessionModels(d).map((p) => p.name).sort(), [...models, "Jambes-été"].sort());
+    assert.deepEqual(d.slots[day].map((s) => s.title).sort(), ["Jambes-été", "Séance libre"]);
+    assert.equal(d.workouts[0].programId, free);
+    await assert.rejects(keepFreeSession(db as never, free, "Encore"));
+
+    // Tableau : la colonne Type change l'exercice, même si son modèle ne change pas.
+    const r = parseProgram(`{ "version": 1, "nom": "P", "semaines": 1, "modeles": [ { "id": "a", "nom": "Bas", "exercices": [ { "nom": "Squat", "mode": "reps", "series": 3, "reps": 8 } ] } ], "seances": [ { "semaine": 1, "jour": "lundi", "modele": "a" } ] }`);
+    assert.ok(r.ok);
+    if (!r.ok) return;
+    const planId = await importPlan(db as never, r.program, "2026-12-14");
+    d = await load();
+    const plan = d.imports.find((p) => p.id === planId)!;
+    const sheet = parsePlanSheet(buildXlsx([{ name: "Programme", rows: [[...PLAN_SHEET_COLUMNS], [1, "Lundi", null, "Bas", "Squat", "Gainage", 3, 8, null, 0, null]] }]));
+    assert.ok(sheet.ok);
+    if (!sheet.ok) return;
+    const re = planReimport(d, plan, sheet.sessions, day);
+    assert.ok(re.ok);
+    if (!re.ok) return;
+    assert.deepEqual(re.value.models.map((x) => x.changed), [false]);
+    await replacePlanSessions(db as never, planId, day, re.value);
+    assert.equal(await typeOf("Squat"), "Gainage");
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

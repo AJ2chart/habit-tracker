@@ -6,7 +6,7 @@ import { BigButton, FocusScreen, RoundButton, useNow } from '@/components/sessio
 import { ExerciseList } from '@/components/session/session-sheet';
 import { Button, Field, Row, Screen, Sheet } from '@/components/ui';
 import { Display, Spacing } from '@/constants/theme';
-import { addMeasure, finishWorkout, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, undoLastSet, WORKOUT_NOTE_MAX } from '@/db/actions';
+import { addMeasure, finishWorkout, keepFreeSession, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, undoLastSet, WORKOUT_NOTE_MAX } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -24,6 +24,7 @@ import {
   formatSeconds,
   DOUBLE_TAP_MS,
   isFinished,
+  isFreeSession,
   lastSetLabel,
   lastSets,
   SIGNAL_CHANNELS,
@@ -243,6 +244,10 @@ export default function SessionScreen() {
         onRpe={(n) => void setWorkoutRpe(db, slot.id, n).then(reload)}
         onNote={async (note) => {
           await setWorkoutNote(db, slot.id, note);
+          await reload();
+        }}
+        onKeep={async (name) => {
+          await keepFreeSession(db, program.id, name);
           await reload();
         }}
       />
@@ -570,12 +575,15 @@ function Finished({
   data,
   onRpe,
   onNote,
+  onKeep,
 }: {
   program: Program;
   slot: Slot;
   data: NonNullable<ReturnType<typeof useAppData>['data']>;
   onRpe: (n: number | null) => void;
   onNote: (note: string) => Promise<void>;
+  /** Séance libre : « Garder comme modèle » (lot P3b) */
+  onKeep: (name: string) => Promise<void>;
 }) {
   const c = useTheme();
   const workout = data.workouts.find((w) => w.slotId === slot.id);
@@ -590,7 +598,28 @@ function Finished({
     setRpe(next);
     onRpe(next);
   };
+  /** Nom du modèle en cours de saisie ; null tant que « + Garder comme modèle » n'est pas touché */
+  const [modelName, setModelName] = useState<string | null>(null);
+  const [kept, setKept] = useState(false);
+  const [keepError, setKeepError] = useState('');
+  const keep = async () => {
+    if (!modelName?.trim()) {
+      setKeepError('Donne un nom au modèle.');
+      return false;
+    }
+    try {
+      await onKeep(modelName);
+      setKept(true);
+      setKeepError('');
+      return true;
+    } catch {
+      setKeepError('Le modèle n’a pas pu être enregistré. Réessaie.');
+      return false;
+    }
+  };
   const finish = async () => {
+    // Nom tapé sans avoir touché « Garder » : c'est bien pour le garder.
+    if (!kept && modelName?.trim() && !(await keep())) return;
     await onNote(note);
     if (router.canGoBack()) router.back();
     else router.navigate('/seances');
@@ -638,6 +667,21 @@ function Finished({
         style={styles.noteField}
       />
       {prefill.fromLast && !edited ? <Text style={[styles.noteHint, { color: c.textSecondary }]}>Reprise de la dernière fois. Modifie ou efface.</Text> : null}
+      {kept ? (
+        <Text style={[styles.hint, { color: c.textSecondary }]}>{`Gardé dans Modèles : ${program.name}`}</Text>
+      ) : isFreeSession(program) ? (
+        modelName === null ? (
+          <Pressable onPress={() => setModelName('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Garder comme modèle" style={styles.undo}>
+            <Text style={[styles.undoText, { color: c.textSecondary }]}>+ Garder comme modèle</Text>
+          </Pressable>
+        ) : (
+          <View style={styles.keep}>
+            <Field label="NOM DU MODÈLE" accessibilityLabel="Nom du modèle à garder" value={modelName} onChangeText={setModelName} placeholder="Haut du corps" maxLength={60} autoFocus />
+            {keepError ? <Text style={[styles.hint, { color: c.warn, textAlign: 'left' }]} accessibilityRole="alert">{keepError}</Text> : null}
+            <Button label="Garder" accessibilityLabel="Garder ce modèle" variant="ghost" onPress={() => void keep()} />
+          </View>
+        )
+      ) : null}
       <Button label="Terminer" onPress={() => void finish()} style={styles.finish} />
     </Screen>
   );
@@ -664,6 +708,7 @@ const styles = StyleSheet.create({
   doneLine: { fontFamily: Display.medium, fontSize: 20, fontVariant: ['tabular-nums'] },
   noteField: { minHeight: 88, textAlignVertical: 'top' },
   noteHint: { fontSize: 13, marginTop: -Spacing.one },
+  keep: { gap: Spacing.two },
   finish: { marginTop: Spacing.four },
   huge: { fontFamily: Display.regular, fontSize: 96, lineHeight: 104, letterSpacing: -2.5, fontVariant: ['tabular-nums'] },
   value: { flex: 1, textAlign: 'center' },

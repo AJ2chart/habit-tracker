@@ -3155,10 +3155,10 @@ t("P2a : programme en tableau (.xlsx)", () => {
   const rows = L.planSheetRows(data, plan);
   // Séance faite comprise, séance d'un autre programme et séance retirée exclues ; ordre des dates.
   assert.deepEqual(rows, [
-    [1, "Lundi", "18:30", "Push A", "Squat", null, 4, 8, 40, 90, "Dos droit"],
-    [1, "Lundi", "18:30", "Push A", "Gainage", null, 3, "45 s", null, 30, null],
-    [1, "Lundi", "18:30", "Push A", "Footing", null, 1, "5 km", null, 0, null],
-    [2, "Mercredi", null, "HIIT", "Fractionné 30/30", null, 1, "intervalles", null, null, null],
+    [1, "Lundi", "18:30", "Push A", "Squat", "Jambes", 4, 8, 40, 90, "Dos droit"],
+    [1, "Lundi", "18:30", "Push A", "Gainage", "Gainage", 3, "45 s", null, 30, null],
+    [1, "Lundi", "18:30", "Push A", "Footing", "Cardio", 1, "5 km", null, 0, null],
+    [2, "Mercredi", null, "HIIT", "Fractionné 30/30", "Cardio", 1, "intervalles", null, null, null],
     [2, "Dimanche", "10:00", "Push A"],
   ]);
   assert.equal(L.exerciseTargetCell({ kind: "duree", target: 90 }), "1 min 30");
@@ -3181,7 +3181,7 @@ t("P2a : programme en tableau (.xlsx)", () => {
   assert.match(sheet, /<c r="A1" t="inlineStr" s="1"><is><t xml:space="preserve">Semaine<\/t>/);
   assert.match(sheet, /<c r="I2"><v>40<\/v><\/c>/);
   assert.match(sheet, /<c r="H5" t="inlineStr"><is><t xml:space="preserve">intervalles<\/t>/);
-  assert.ok(!/<c r="F2"/.test(sheet), "cellule vide non écrite");
+  assert.ok(!/<c r="I4"/.test(sheet), "cellule vide non écrite");
   const named = L.buildXlsx([{ name: "A/B", rows: [["Push & <Mal-de-tête> \"É\"\u0001"]] }]);
   const xml = strFromU8(unzipSync(named)["xl/worksheets/sheet1.xml"]);
   assert.match(xml, /Push &amp; &lt;Mal-de-tête&gt; &quot;É&quot;<\/t>/);
@@ -3253,8 +3253,8 @@ t("P2b : lecture d'un tableau modifié dans Excel", () => {
     [2, 1, 0, "18:30", "Push-A Élan", 2],
     [4, 2, 2, null, "Cardio", 1],
   ]);
-  assert.deepEqual(ok.sessions[0].exercises[0], { line: 2, name: "Pull-ups", kind: "reps", sets: 4, target: 8, restSec: 90, load: 42.5, note: "Dos droit" });
-  assert.deepEqual(ok.sessions[1].exercises[0], { line: 4, name: "Footing", kind: "distance", sets: 1, target: 5000, restSec: 0, load: null, note: "" });
+  assert.deepEqual(ok.sessions[0].exercises[0], { line: 2, name: "Pull-ups", kind: "reps", sets: 4, target: 8, restSec: 90, load: 42.5, note: "Dos droit", type: "Push" });
+  assert.deepEqual(ok.sessions[1].exercises[0], { line: 4, name: "Footing", kind: "distance", sets: 1, target: 5000, restSec: 0, load: null, note: "", type: "Cardio" });
 
   // Erreurs avec le numéro de ligne d'Excel (lignes vides comprises dans la numérotation).
   const bad = L.parsePlanSheet(excelLike([H, [0, "Lundi", null, "Push", "Squat", null, 4, 8, null, 90, null], [], [1, "Lunedi", "25:00", "", "Squat", "Bras", 30, "beaucoup", 10, "long", null], [1, "Mardi", null, "Course", "Footing", null, 1, "5 km", 10, 0, null]]));
@@ -3358,6 +3358,7 @@ t("P2b : aller-retour — le tableau exporté, relu tel quel, ne change rien", (
   assert.ok(r.ok);
   if (!r.ok) return;
   assert.deepEqual(r.value.models.map((m) => [m.id, m.changed]), [["m1", false]]);
+  assert.deepEqual(r.value.types, []); // P3b : types exportés, relus tels quels
   assert.deepEqual(r.value.sessions, [{ date: "2026-11-26", start: "18:30", end: "19:30", untimed: false, model: 0 }]);
   assert.equal(r.value.replaced, 1);
 });
@@ -3430,4 +3431,76 @@ t("P3a : semaines d'un programme — deload, états, saisie d'une séance, doubl
   const pairs = L.deloadPairs([m("a", "Push A"), m("b", "Pull-B"), m("1", "PUSH A – Déload"), m("2", "pull b (deload)"), m("3", "Push A deload · S8"), m("4", "Deload"), m("5", "Jambes deload"), m("6", "Push A deload", null)]);
   assert.deepEqual(pairs.map((x) => [x.deload.id, x.normal.id]), [["1", "a"], ["2", "b"], ["3", "a"]]);
 });
-console.log(`${passed} groupes au total (avec P3a)`);
+t("P3b : type d'un exercice deviné d'après son nom (accents, tirets, majuscules, pluriels)", () => {
+  const cases: [string, string | null][] = [
+    ["Développé couché", "Push"], ["DEVELOPPE-MILITAIRE", "Push"], ["Pompes", "Push"], ["Dips", "Push"], ["Extension triceps à la poulie", "Push"], ["Élévations latérales", "Push"], ["Bench press", "Push"], ["Push-ups", "Push"],
+    ["Pull-ups", "Pull"], ["Tractions", "Pull"], ["Tirage vertical", "Pull"], ["Rowing barre", "Pull"], ["Face pull poulie", "Pull"], ["Curl biceps", "Pull"], ["Reverse fly", "Pull"],
+    ["Squat", "Jambes"], ["Fentes marchées", "Jambes"], ["Leg curl", "Jambes"], ["Presse à cuisses", "Jambes"], ["Soulevé de terre roumain", "Jambes"], ["Mollets debout", "Jambes"], ["Hip-thrust", "Jambes"],
+    ["Planche", "Gainage"], ["Relevé de jambes", "Gainage"], ["Pallof press", "Gainage"], ["Crunchs", "Gainage"],
+    ["Course à pied", "Cardio"], ["Rameur", "Cardio"], ["Corde à sauter", "Cardio"], ["Fractionné 45/15 ×12", "Cardio"],
+    ["Mal-de-tête", null], ["", null], ["Crow pose", null], // « row » dans un mot : pas un tirage
+  ];
+  assert.deepEqual(cases.map(([n]) => [n, L.guessExerciseType(n)]), cases);
+  assert.equal(L.guessExerciseType("Sortie longue", "m"), "Cardio");
+  assert.equal(L.asExerciseType("PUSH"), "Push");
+  assert.equal(L.asExerciseType("Bras"), null);
+  assert.equal(L.asExerciseType(null), null);
+  // Le type choisi passe avant celui deviné ; un exercice fusionné mène à celui qui l'a repris.
+  const mt = (id: string, name: string, o = {}) => ({ id, name, unit: "répétitions", kind: "nombre" as const, ...o });
+  const types = [mt("d", "Dips", { exerciseType: "Pull" }), mt("v", "Vertical Pull", { archived: true, mergedInto: "t" }), mt("t", "Tirage vertical", { exerciseType: "Cardio" }), mt("z", "Zercher", { archived: true })];
+  assert.equal(L.draftExerciseType(types, { name: "dips", kind: "reps" }), "Pull");
+  assert.equal(L.draftExerciseType(types, { name: "dips", kind: "reps", type: "Jambes" }), "Jambes");
+  assert.equal(L.draftExerciseType(types, { name: "Dips", kind: "duree" }), "Push"); // autre façon de noter : autre exercice
+  assert.equal(L.draftExerciseType(types, { name: "vertical-pull", kind: "reps" }), "Cardio");
+  assert.equal(L.findExercise(types, "Zercher", "reps"), undefined);
+});
+
+t("P3b : tuiles (derniers réglages), séance libre, colonne Type du tableau", () => {
+  const e = (name: string, o = {}) => ({ id: name, name, kind: "reps" as const, sets: 3, target: 10, restSec: 60, load: 40, measureTypeId: name, ...o });
+  const slot = (id: string, date: string, programId: string) => ({ id, date, start: "", end: "", title: id, habitId: null, ruleId: null, done: true, kind: "seance" as const, untimed: true, programId });
+  const m = (slotId: string, date: string, typeId: string, load: number | null) => ({ id: slotId + typeId + load, date, typeId, value: 8, time: "18:00", slotId, load });
+  const w = (slotId: string, date: string, programId: string) => ({ id: slotId, slotId, date, programId, planId: null, durationSec: 1800, rpe: null });
+  const data = {
+    ...empty(),
+    measureTypes: ["Dips", "Squat", "Zercher", "Poids"].map((n) => ({ id: n, name: n, unit: "répétitions", kind: "nombre" as const })),
+    programs: [
+      { id: "a", name: "Push A", exercises: [e("Dips", { sets: 4, target: 8 }), e("Squat")] },
+      { id: "f1", name: L.FREE_SESSION, sourceId: "f1", exercises: [e("Dips", { sets: 5, target: 5, load: null })] },
+      { id: "b", name: "Push B", exercises: [e("Dips", { sets: 2, target: 20 }), e("Zercher", { sets: 6 })] },
+      { id: "f2", name: L.FREE_SESSION, sourceId: "f2", exercises: [e("Squat"), e("Dips")] },
+    ],
+    slots: { "2026-12-01": [slot("s1", "2026-12-01", "a")], "2026-12-03": [slot("s2", "2026-12-03", "f1")], "2026-12-05": [slot("s3", "2026-12-05", "f2")] },
+    workouts: [w("s1", "2026-12-01", "a"), w("s2", "2026-12-03", "f1")],
+    measures: { "2026-12-01": [m("s1", "2026-12-01", "Dips", 10), m("s1", "2026-12-01", "Squat", 60), m("s1", "2026-12-01", "Squat", 70)], "2026-12-03": [m("s2", "2026-12-03", "Dips", 15)] },
+  } as unknown as Data;
+  // Dernière fois faite (charge la plus lourde), sinon dernier modèle créé ; « Poids » n'est pas un exercice.
+  assert.deepEqual(L.exerciseTiles(data).map((x) => [x.name, x.type, x.summary, x.draft.load]), [
+    ["Dips", "Push", "5 × 5 · 15 kg", "15"],
+    ["Squat", "Jambes", "3 × 10 · 70 kg", "70"],
+    ["Zercher", null, "6 × 10 · 40 kg", "40"],
+  ]);
+  // Une tuile s'ajoute telle quelle : aucune saisie à compléter.
+  assert.ok(L.checkProgramDraft({ name: "x", exercises: L.exerciseTiles(data).map((x) => x.draft) }).ok);
+
+  // Séance libre : jamais listée ni proposée, même liée au bloc ; « dernière fois » par exercice, d'où qu'il vienne.
+  assert.deepEqual(data.programs.map((p) => L.isFreeSession(p)), [false, true, false, true]);
+  assert.equal(L.isFreeSession({ id: "c", sourceId: "a" }), false); // copie « juste aujourd'hui »
+  assert.deepEqual(L.sessionModels(data).map((p) => p.id), ["a", "b"]);
+  assert.deepEqual(L.modelChoices(data, "2026-12-05", "f2").others.map((p) => p.id), ["a", "b"]);
+  const s3 = data.slots["2026-12-05"][0];
+  assert.deepEqual(L.lastSets(data, s3, "Dips").map((x) => x.load), [15]);
+  assert.deepEqual(L.lastSets(data, s3, "Squat").map((x) => x.load), [60, 70]);
+  assert.equal(L.previousNote({ ...data, workouts: data.workouts.map((x) => ({ ...x, note: "n" })) }, s3), ""); // pas la note d'une autre séance libre
+  assert.equal(L.isDeloadSession({ ...s3, deload: true }, data.programs[3]), false);
+  assert.deepEqual(L.sessionHistory(data).map((x) => x.id), ["s3", "s2", "s1"]);
+
+  // Colonne Type : seuls les changements sont repris, même corrigés sur une seule ligne ; case vide = inchangé.
+  const plan = { id: "pl", name: "P", weeks: 1, start: "2026-12-07" };
+  const rows = [L.PLAN_SHEET_COLUMNS, [1, "Lundi", null, "Push A", "Dips", "Push", 3, 10, null, 60, null], [1, "Mardi", null, "Push A", "Dips", "gainage", 3, 10, null, 60, null], [1, "Mardi", null, "Push A", "Squat", null, 3, 10, null, 60, null], [1, "Mardi", null, "Push A", "Zercher", "JAMBES", 3, 10, null, 60, null]];
+  const sheet = L.parsePlanSheet(L.buildXlsx([{ name: "Programme", rows } as never]));
+  assert.ok(sheet.ok);
+  const r = sheet.ok && L.planReimport(data, plan, sheet.sessions, "2026-12-06");
+  assert.ok(r && r.ok);
+  if (r && r.ok) assert.deepEqual(r.value.types, [{ name: "Dips", kind: "reps", type: "Gainage" }, { name: "Zercher", kind: "reps", type: "Jambes" }]);
+});
+console.log(`${passed} groupes au total (avec P3b)`);

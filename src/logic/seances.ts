@@ -72,7 +72,13 @@ export function doneSummary(e: Pick<Exercise, "kind">, sets: (Pick<Measure, "val
 export const deloadProgram = (p: Program): Program => ({ ...p, exercises: p.exercises.map((e) => ({ ...e, sets: Math.max(1, e.sets - 1) })) });
 
 /** La séance est allégée par sa semaine deload ; un modèle déjà « deload » (sans version normale) ne l'est pas deux fois. */
-export const isDeloadSession = (s: Slot, p: Program | undefined) => !!s.deload && !!p && !isDeload(p.name);
+export const isDeloadSession = (s: Slot, p: Program | undefined) => !!s.deload && !!p && !isDeload(p.name) && !isFreeSession(p);
+
+/** Nom d'une séance libre (lot P3b), tant qu'elle n'est pas gardée comme modèle. */
+export const FREE_SESSION = "Séance libre";
+
+/** Séance libre : composée avec les tuiles, sans modèle. Elle est sa propre origine (`sourceId`), donc absente des listes. */
+export const isFreeSession = (p: Pick<Program, "id" | "sourceId"> | undefined) => !!p && p.sourceId === p.id;
 
 /** Programme d'un bloc Séance tel qu'il se fait ce jour-là (copie « juste aujourd'hui » comprise, séries réduites en semaine deload). */
 export const sessionProgram = (data: Data, s: Slot): Program | undefined => {
@@ -207,13 +213,15 @@ const sessionKey = (data: Pick<Data, "programs">, programId: string | null | und
 /**
  * Séries notées pour un exercice à la dernière séance du même nom (« Push A ») ou du même modèle, sans ce bloc :
  * la plus récente où cet exercice a des séries (séance finie ou non), dans l'ordre où elles ont été faites. [] si aucune.
+ * Une séance libre (lot P3b) n'a pas de « même séance » : c'est la dernière fois que l'exercice a été fait, où que ce soit.
  */
 export function lastSets(data: Data, s: Slot, typeId: string | null | undefined): Measure[] {
   if (!typeId) return [];
   const model = modelId(data, s.programId);
   const key = sessionKey(data, s.programId);
   if (!model && !key) return [];
-  const same = (w: Workout) => (!!model && modelId(data, w.programId) === model) || (!!key && sessionKey(data, w.programId) === key);
+  const free = isFreeSession(data.programs.find((p) => p.id === s.programId));
+  const same = (w: Workout) => free || (!!model && modelId(data, w.programId) === model) || (!!key && sessionKey(data, w.programId) === key);
   const past = data.workouts.filter((w) => w.slotId !== s.id && w.date <= s.date && same(w));
   for (let i = past.length - 1; i >= 0; i--) {
     const w = past[i];
@@ -436,8 +444,8 @@ export interface ModelChoices {
 }
 
 export function modelChoices(data: Pick<Data, "programs" | "imports">, day: DayKey, current?: string | null): ModelChoices {
-  // Ni archivés ni copies « juste aujourd'hui », sauf le modèle déjà lié au bloc.
-  const models = data.programs.filter((p) => (!p.archived && !p.sourceId) || p.id === current);
+  // Ni archivés ni copies « juste aujourd'hui », sauf le modèle déjà lié au bloc ; jamais une séance libre (elle a sa ligne à elle).
+  const models = data.programs.filter((p) => !isFreeSession(p) && ((!p.archived && !p.sourceId) || p.id === current));
   const plans = data.imports.filter((p) => !p.removed).sort((a, b) => a.start.localeCompare(b.start));
   const end = (p: Plan) => addDays(p.start, p.weeks * 7);
   const running = plans.find((p) => p.start <= day && day < end(p) && models.some((m) => m.planId === p.id));

@@ -1,5 +1,6 @@
 // Lot 15c : exercices (types de mesure où les séances notent leurs séries), doublons nés des imports et fusion.
-import type { Data, MeasureType } from "./types";
+import { EXERCISE_TYPES, type Data, type Exercise, type ExerciseKind, type ExerciseType, type MeasureType } from "./types";
+import { exerciseSummary, programToDraft, type ExerciseDraft } from "./workout";
 
 const plain = (name: string) =>
   name
@@ -74,4 +75,89 @@ export function exercisesLabel(data: Pick<Data, "programs" | "measureTypes" | "m
   const list = exerciseList(data);
   const n = duplicateSuggestions(list).length;
   return n ? `${list.length} · ${n} doublon${n > 1 ? "s" : ""}` : String(list.length);
+}
+
+// ——— Lot P3b : type d'un exercice et tuiles « Ajouter un exercice » ———
+
+/** Type reconnu dans un texte (base, colonne Type d'un tableau), accents et majuscules ignorés ; null sinon. */
+export const asExerciseType = (raw: string | null | undefined): ExerciseType | null =>
+  EXERCISE_TYPES.find((t) => exerciseKey(t) === exerciseKey(raw ?? "")) ?? null;
+
+/** Mots d'un nom, sans accents ni pluriel, séparés par des espaces : « Pull-ups », « pull up » → « pull up ». */
+const singular = (name: string) =>
+  plain(name)
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => (w.length > 2 ? w.replace(/s+$/, "") : w))
+    .join(" ");
+
+/** Mots-clés de chaque type, essayés dans cet ordre (« Leg curl » : Jambes avant Pull ; « Pallof press » : Gainage avant Push). */
+const GUESSES: [ExerciseType, string[]][] = [
+  ["Gainage", ["gainage", "planche", "plank", "crunch", "abdo", "abdominaux", "hollow", "russian twist", "sit up", "releve de jambe", "leg raise", "knee raise", "dead bug", "bird dog", "ab wheel", "roue abdominale", "pallof", "core", "l sit", "lombaire", "superman"]],
+  ["Cardio", ["cardio", "course", "footing", "run", "running", "velo", "bike", "rameur", "rowing machine", "corde a sauter", "jump rope", "hiit", "tabata", "fractionne", "elliptique", "natation", "marche", "sprint", "burpee", "jumping jack", "mountain climber", "tapis", "endurance", "vma", "ski erg"]],
+  ["Jambes", ["jambe", "squat", "fente", "lunge", "presse", "leg", "cuisse", "mollet", "calf", "calve", "hip thrust", "pont fessier", "glute", "fessier", "souleve de terre", "deadlift", "rdl", "ischio", "quadriceps", "step up", "adducteur", "abducteur", "good morning", "nordic", "chaise"]],
+  ["Pull", ["pull", "tirage", "traction", "chin up", "pulldown", "row", "rowing", "curl", "biceps", "face pull", "shrug", "oiseau", "rear delt", "reverse fly", "dos", "dorsaux", "hammer", "marteau", "trapeze"]],
+  ["Push", ["push", "pompe", "developpe", "bench", "press", "dips", "triceps", "ecarte", "fly", "pec", "pectoraux", "poitrine", "chest", "elevation laterale", "elevation frontale", "lateral raise", "front raise", "epaule", "shoulder", "militaire", "overhead", "ohp", "skull crusher", "barre au front", "kickback"]],
+];
+const GUESS_KEYS = GUESSES.map(([type, list]) => [type, list.map((k) => ` ${singular(k)} `)] as const);
+
+/** Type deviné d'après le nom ; une distance est du Cardio ; null si rien ne correspond. */
+export function guessExerciseType(name: string, unit = ""): ExerciseType | null {
+  const text = ` ${singular(name)} `;
+  return GUESS_KEYS.find(([, keys]) => keys.some((k) => text.includes(k)))?.[0] ?? (unit === "m" ? "Cardio" : null);
+}
+
+/** Type d'un exercice : celui choisi, sinon deviné. */
+export const exerciseTypeOf = (t: Pick<MeasureType, "name" | "unit" | "exerciseType">): ExerciseType | null => t.exerciseType ?? guessExerciseType(t.name, t.unit);
+
+/** Exercice déjà connu portant ce nom et noté de la même façon (celui qui l'a repris après une fusion). */
+export function findExercise(types: MeasureType[], name: string, kind: ExerciseKind): MeasureType | undefined {
+  const key = exerciseKey(name);
+  const measure = kind === "reps" || kind === "distance" ? "nombre" : "duree";
+  const same = types.filter((t) => t.kind === measure && (t.unit === "m") === (kind === "distance") && exerciseKey(t.name) === key);
+  let found = same.find((t) => !t.archived) ?? same.find((t) => t.mergedInto);
+  for (let n = 0; found?.mergedInto && n < 20; n++) found = types.find((t) => t.id === found!.mergedInto);
+  return found && !found.archived ? found : undefined;
+}
+
+/** Type d'un exercice en cours de saisie : choisi dans sa fiche, sinon celui de l'exercice du même nom, sinon deviné. */
+export function draftExerciseType(types: MeasureType[], d: Pick<ExerciseDraft, "name" | "kind" | "type">): ExerciseType | null {
+  if (d.type) return d.type;
+  const known = findExercise(types, d.name, d.kind);
+  return known ? exerciseTypeOf(known) : guessExerciseType(d.name, d.kind === "distance" ? "m" : "");
+}
+
+/** Tuile d'un exercice : son type et ses derniers réglages, prêts à ajouter à une séance. */
+export interface ExerciseTile {
+  id: string;
+  name: string;
+  type: ExerciseType | null;
+  /** « 4 × 8 · 70 kg » */
+  summary: string;
+  draft: ExerciseDraft;
+}
+
+/**
+ * Tuiles de « Ajouter un exercice », par ordre alphabétique. Derniers réglages : ceux de la dernière séance où
+ * l'exercice a été noté, avec la charge la plus lourde de ce jour-là ; jamais noté : ceux du dernier modèle créé qui l'utilise.
+ */
+export function exerciseTiles(data: Pick<Data, "programs" | "measureTypes" | "measures" | "workouts">): ExerciseTile[] {
+  const last = new Map<string, Exercise>();
+  const byId = new Map(data.programs.map((p) => [p.id, p]));
+  for (const w of [...data.workouts].reverse().sort((a, b) => b.date.localeCompare(a.date))) {
+    const done = (data.measures[w.date] ?? []).filter((m) => m.slotId === w.slotId);
+    for (const e of (done.length && w.programId && byId.get(w.programId)?.exercises) || []) {
+      if (!e.measureTypeId || last.has(e.measureTypeId)) continue;
+      const sets = done.filter((m) => m.typeId === e.measureTypeId);
+      if (sets.length) last.set(e.measureTypeId, { ...e, load: e.kind === "reps" ? Math.max(0, ...sets.map((m) => m.load ?? 0)) || null : null });
+    }
+  }
+  const planned = new Map<string, Exercise>();
+  for (const p of data.programs) for (const e of p.exercises) if (e.measureTypeId) planned.set(e.measureTypeId, e);
+  return exerciseList(data).flatMap(({ type }) => {
+    const e = last.get(type.id) ?? planned.get(type.id);
+    if (!e) return [];
+    const exercise = { ...e, name: type.name };
+    return [{ id: type.id, name: type.name, type: exerciseTypeOf(type), summary: exerciseSummary(exercise), draft: programToDraft({ id: "", name: "", exercises: [exercise] }).exercises[0] }];
+  });
 }

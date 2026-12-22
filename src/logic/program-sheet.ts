@@ -1,9 +1,9 @@
 import { addDays, fromKey, weekday } from "./dates";
-import { exerciseKey } from "./exercises";
+import { asExerciseType, exerciseKey, exerciseTypeOf, findExercise, guessExerciseType } from "./exercises";
 import { DEFAULT_SESSION_MIN, MAX_PLAN_WEEKS, parseHour, toHM, toMin, WEEKDAYS_FR } from "./program-import";
 import { formatSeconds } from "./timer";
 import { readXlsx, type Cell, type ReadRow, type SheetSpec } from "./xlsx";
-import type { Data, DayKey, Exercise, IntervalPlan, Plan, Slot } from "./types";
+import { EXERCISE_TYPES, type Data, type DayKey, type Exercise, type ExerciseKind, type ExerciseType, type IntervalPlan, type MeasureType, type Plan, type Slot } from "./types";
 import { formatDistance, MAX_DISTANCE_KM, MAX_LOAD_KG, MAX_SETS, NOTE_MAX, parseDuration, type ExerciseValue } from "./workout";
 
 // ——— Lot P2a : un programme en tableau (une ligne par exercice), modèle à remplir pour le réimport (P2b) ———
@@ -24,6 +24,12 @@ export function exerciseTargetCell(e: Pick<Exercise, "kind" | "target">): Cell {
   return "intervalles";
 }
 
+/** Type d'un exercice nommé dans un tableau : celui de l'appli, sinon deviné. */
+function sheetType(types: MeasureType[], name: string, kind: ExerciseKind): ExerciseType | null {
+  const known = findExercise(types, name, kind);
+  return known ? exerciseTypeOf(known) : guessExerciseType(name, kind === "distance" ? "m" : "");
+}
+
 /** Numéro de semaine (1 = semaine du lundi de départ) d'une date du programme. */
 export const planWeekOf = (plan: Pick<Plan, "start">, date: string) =>
   Math.floor(Math.round((fromKey(date).getTime() - fromKey(plan.start).getTime()) / 86400000) / 7) + 1;
@@ -32,7 +38,7 @@ export const planWeekOf = (plan: Pick<Plan, "start">, date: string) =>
  * Lignes du tableau d'un programme : toutes ses séances (faites ou à venir), dans l'ordre des dates,
  * une ligne par exercice de leur modèle. Une séance sans modèle connu garde une ligne sans exercice.
  */
-export function planSheetRows(data: Pick<Data, "slots" | "programs">, plan: Plan): Cell[][] {
+export function planSheetRows(data: Pick<Data, "slots" | "programs" | "measureTypes">, plan: Plan): Cell[][] {
   const sessions = Object.values(data.slots)
     .flat()
     .filter((s) => s.planId === plan.id && !s.skipped)
@@ -46,7 +52,7 @@ export function planSheetRows(data: Pick<Data, "slots" | "programs">, plan: Plan
       continue;
     }
     for (const e of model.exercises)
-      rows.push([...base, e.name, null, e.kind === "intervalles" ? 1 : e.sets, exerciseTargetCell(e), e.kind === "reps" && e.load ? e.load : null, e.kind === "intervalles" ? null : e.restSec, e.note?.trim() || null]);
+      rows.push([...base, e.name, sheetType(data.measureTypes, e.name, e.kind), e.kind === "intervalles" ? 1 : e.sets, exerciseTargetCell(e), e.kind === "reps" && e.load ? e.load : null, e.kind === "intervalles" ? null : e.restSec, e.note?.trim() || null]);
   }
   return rows;
 }
@@ -63,7 +69,7 @@ const HELP: string[] = [
   "Heure : 18:30, ou vide pour une séance sans heure fixe.",
   "Séance : nom du modèle de séance (ex. Push A). Un nom qui contient « deload » (Push A deload) met sa semaine en deload, avec le modèle Push A.",
   "Semaine deload : le tableau garde les séries normales ; l'appli en retire une par exercice pendant cette semaine.",
-  "Type : Push, Pull, Jambes, Gainage ou Cardio (facultatif).",
+  "Type : Push, Pull, Jambes, Gainage ou Cardio. Un seul par exercice : le changer ici le change dans toute l'appli ; vide = inchangé.",
   "Séries : nombre de séries.",
   "Reps / durée / distance : 12 (répétitions), 45 s ou 1 min 30 (durée), 5 km ou 400 m (distance), intervalles (séquence gardée dans l'appli).",
   "kg : charge en kilos, vide = sans charge.",
@@ -72,7 +78,7 @@ const HELP: string[] = [
 ];
 
 /** Classeur d'un programme : feuille « Programme » puis feuille « Aide ». */
-export function planWorkbook(data: Pick<Data, "slots" | "programs">, plan: Plan): SheetSpec[] {
+export function planWorkbook(data: Pick<Data, "slots" | "programs" | "measureTypes">, plan: Plan): SheetSpec[] {
   return [
     { name: "Programme", rows: [PLAN_SHEET_COLUMNS, ...planSheetRows(data, plan)], widths: WIDTHS, header: true },
     { name: "Aide", rows: HELP.map((l) => [l]), widths: [110] },
@@ -81,8 +87,6 @@ export function planWorkbook(data: Pick<Data, "slots" | "programs">, plan: Plan)
 
 // ——— Lot P2b : relire un tableau modifié (Excel, LibreOffice…) et remplacer les séances à venir ———
 
-/** Types d'exercice acceptés dans la colonne Type (gardés à partir du lot P3b). */
-export const EXERCISE_TYPES = ["Push", "Pull", "Jambes", "Gainage", "Cardio"];
 const MAX_ROWS_SESSIONS = 400;
 const MAX_ERRORS = 8;
 
@@ -127,6 +131,8 @@ export interface SheetExercise {
   restSec: number;
   load: number | null;
   note: string;
+  /** Colonne Type (lot P3b) ; absent = case vide */
+  type?: ExerciseType;
 }
 
 export interface SheetSession {
@@ -248,8 +254,9 @@ export function parsePlanSheet(bytes: Uint8Array): SheetCheck {
     if (!title) err(r, "« Séance » vide : le nom du modèle de séance (ex. Push A).");
     const name = asText(get(r, "name"));
     if (!name) err(r, "« Exercice » vide.");
-    const type = asText(get(r, "type"));
-    if (type && !EXERCISE_TYPES.some((t) => flat(t) === flat(type))) err(r, `« Type » doit valoir ${EXERCISE_TYPES.join(", ")}, ou rester vide.`);
+    const typeText = asText(get(r, "type"));
+    const type = asExerciseType(typeText);
+    if (typeText && !type) err(r, `« Type » doit valoir ${EXERCISE_TYPES.join(", ")}, ou rester vide.`);
     const target = sheetTarget(get(r, "target"));
     if (!target) err(r, "« Reps / durée / distance » : un nombre de répétitions (12), une durée (45 s, 1 min 30), une distance (5 km, 400 m) ou « intervalles ».");
     const setsCell = get(r, "sets");
@@ -274,7 +281,7 @@ export function parsePlanSheet(bytes: Uint8Array): SheetCheck {
       byKey.set(key, session);
       sessions.push(session);
     }
-    session.exercises.push({ line: r.line, name, kind: target.kind, sets: sets!, target: target.target, restSec: rest, load, note: asText(get(r, "note")).slice(0, NOTE_MAX) });
+    session.exercises.push({ line: r.line, name, kind: target.kind, sets: sets!, target: target.target, restSec: rest, load, note: asText(get(r, "note")).slice(0, NOTE_MAX), ...(type ? { type } : {}) });
   }
   if (!errors.length && !sessions.length) errors.push(`Ligne ${head.line + 1} : aucune ligne d’exercice sous l’en-tête.`);
   if (!errors.length && sessions.length > MAX_ROWS_SESSIONS) errors.push(`Ligne ${head.line} : trop de séances (${MAX_ROWS_SESSIONS} au plus).`);
@@ -308,6 +315,8 @@ export interface Reimport {
   /** Lignes de séances passées, faites ou commencées : ignorées */
   ignored: number;
   weeks: number;
+  /** Types d'exercice changés par la colonne Type (lot P3b) */
+  types: { name: string; kind: ExerciseKind; type: ExerciseType }[];
 }
 
 export type ReimportCheck = { ok: true; value: Reimport } | { ok: false; errors: string[] };
@@ -324,7 +333,7 @@ const listSig = (list: Pick<ExerciseValue, "name" | "kind" | "sets" | "target" |
  * (réécrit si ses exercices changent). Un exercice « intervalles » reprend la séquence de l'exercice du même nom.
  */
 export function planReimport(
-  data: Pick<Data, "slots" | "programs" | "workouts" | "measures">,
+  data: Pick<Data, "slots" | "programs" | "workouts" | "measures" | "measureTypes">,
   plan: Plan,
   sessions: SheetSession[],
   today: DayKey,
@@ -425,12 +434,18 @@ export function planReimport(
   if (errors.length) return { ok: false, errors };
   dated.sort((a, b) => (a.date + (a.start || "99")).localeCompare(b.date + (b.start || "99")));
   const weeks = Math.max(plan.weeks, ...sessions.map((s) => s.week));
+  // Colonne Type : seulement ce qui diffère du type actuel. Un exercice répété sur dix lignes et corrigé sur une seule change.
+  const types = new Map<string, Reimport["types"][number]>();
+  for (const e of sessions.flatMap((s) => s.exercises)) {
+    const key = `${exerciseKey(e.name)}|${e.kind}`;
+    if (e.type && !types.has(key) && e.type !== sheetType(data.measureTypes, e.name, e.kind)) types.set(key, { name: e.name, kind: e.kind, type: e.type });
+  }
   // Modèles d'aucune séance (variantes toutes ignorées) : rien à écrire.
   const usedModels = new Set(dated.map((d) => d.model));
   const keptModels = out.filter((_, i) => usedModels.has(i));
   const remap = new Map(out.map((m, i) => [i, keptModels.indexOf(m)]));
   return {
     ok: true,
-    value: { models: keptModels, sessions: dated.map((d) => ({ ...d, model: remap.get(d.model)! })), replaced: upcoming.length, ignored, weeks },
+    value: { models: keptModels, sessions: dated.map((d) => ({ ...d, model: remap.get(d.model)! })), replaced: upcoming.length, ignored, weeks, types: [...types.values()] },
   };
 }

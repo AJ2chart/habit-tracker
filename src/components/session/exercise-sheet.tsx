@@ -5,12 +5,14 @@ import { Display, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   DEFAULT_TARGET,
+  EXERCISE_TYPES,
   INTERVAL_PRESETS,
   NEW_INTERVALS,
   NOTE_MAX,
   planToDraft,
   type ExerciseDraft,
   type ExerciseKind,
+  type ExerciseType,
   type IntervalDraft,
 } from '@/logic';
 
@@ -25,6 +27,7 @@ const MODES: { kind: ExerciseKind; label: string }[] = [
 export function ExerciseSheet({
   index,
   draft,
+  type,
   onChange,
   onClose,
   onDuplicate,
@@ -33,6 +36,8 @@ export function ExerciseSheet({
 }: {
   index: number | null;
   draft: ExerciseDraft | null;
+  /** Type montré : choisi ici, sinon celui de l'exercice du même nom, sinon deviné (lot P3b) */
+  type: ExerciseType | null;
   onChange: (d: ExerciseDraft) => void;
   onClose: () => void;
   onDuplicate: () => void;
@@ -56,6 +61,10 @@ export function ExerciseSheet({
             placeholder="Pompes"
             maxLength={60}
           />
+          <View style={styles.typeBox}>
+            <Text style={[styles.label, { color: c.textSecondary }]}>TYPE</Text>
+            <TypeChips value={type} onPick={(t) => set({ type: t })} />
+          </View>
           <View style={styles.modes}>
             {MODES.map((m) => (
               <Chip
@@ -126,6 +135,17 @@ export function ExerciseSheet({
         </>
       ) : null}
     </Sheet>
+  );
+}
+
+/** Choix du type d'un exercice (Push, Pull, Jambes, Gainage, Cardio) : un seul. */
+export function TypeChips({ value, onPick }: { value: ExerciseType | null; onPick: (t: ExerciseType) => void }) {
+  return (
+    <View style={styles.types}>
+      {EXERCISE_TYPES.map((t) => (
+        <Chip key={t} label={t} accessibilityLabel={`Type de l’exercice : ${t}`} selected={value === t} onPress={() => onPick(t)} style={styles.type} />
+      ))}
+    </View>
   );
 }
 
@@ -213,6 +233,9 @@ const styles = StyleSheet.create({
   wide: { flex: 1.4 },
   num: { fontFamily: Display.medium, fontVariant: ['tabular-nums'] },
   modes: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  typeBox: { gap: 4 },
+  types: { flexDirection: 'row', gap: 6 },
+  type: { flex: 1, minWidth: 0 },
   mode: { flexBasis: '45%', flexGrow: 1 },
   intervals: { gap: Spacing.three },
   label: { fontSize: 13 },

@@ -9,7 +9,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 19;
+export const DB_VERSION = 20;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -460,6 +460,15 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       }
       await foldDeloadModels(db, toKey(new Date()));
       await db.execAsync('PRAGMA user_version = 19;');
+    });
+  }
+
+  if (version < 20) {
+    // Lot P3b : type d'un exercice (Push, Pull, Jambes, Gainage, Cardio). NULL = pas choisi, deviné d'après le nom.
+    await inTransaction(db, async () => {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(measure_types)');
+      if (!cols.some((c) => c.name === 'exercise_type')) await db.execAsync('ALTER TABLE measure_types ADD COLUMN exercise_type TEXT;');
+      await db.execAsync('PRAGMA user_version = 20;');
     });
   }
 

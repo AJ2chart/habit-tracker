@@ -1,20 +1,22 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { TypeChips } from '@/components/session/exercise-sheet';
 import { Button, Card, ListScreen, Muted, Sheet } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { mergeExercises } from '@/db/actions';
+import { mergeExercises, setExerciseType } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { canMerge, duplicateSuggestions, exerciseList, plural, type ExerciseItem } from '@/logic';
+import { canMerge, duplicateSuggestions, exerciseList, exerciseTypeOf, plural, type ExerciseItem, type ExerciseType } from '@/logic';
 
-/** « 12 séries · Pull A, Pull B » ; « aucune série » si rien n'est encore noté. */
-const itemMeta = (x: ExerciseItem) => [x.sets ? plural(x.sets, 'série') : 'aucune série', x.models.join(', ')].filter(Boolean).join(' · ');
+/** « Pull · 12 séries · Pull A, Pull B » ; « type à choisir » s'il n'a pas pu être deviné, « aucune série » si rien n'est encore noté. */
+const itemMeta = (x: ExerciseItem) => [exerciseTypeOf(x.type) ?? 'type à choisir', x.sets ? plural(x.sets, 'série') : 'aucune série', x.models.join(', ')].filter(Boolean).join(' · ');
 
 /**
  * Exercices des séances (lot 15c) : un exercice est l'endroit où ses séries sont notées. Les imports ont pu créer
  * le même exercice sous deux noms (« Pull ups » / « Pull-ups ») : la carte « Doublons possibles » propose de les
  * fusionner, et toucher un exercice permet de le fusionner avec un autre (« Tirage vertical » / « Vertical Pull »).
+ * Le type (Push, Pull…, lot P3b) est deviné d'après le nom ; il se corrige ici, dans la feuille de l'exercice.
  * Une fusion réunit tout l'historique sous le nom gardé ; les prochains imports reconnaissent l'autre nom.
  */
 export default function ExercisesScreen() {
@@ -34,6 +36,16 @@ export default function ExercisesScreen() {
       await reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Fusion impossible.');
+    }
+  };
+  const pickType = async (item: ExerciseItem, type: ExerciseType) => {
+    setSel({ item: { ...item, type: { ...item.type, exerciseType: type } } });
+    try {
+      await setExerciseType(db, item.type.id, type);
+      await reload();
+    } catch {
+      setSel({ item });
+      setError('Le type n’a pas pu être enregistré. Réessaie.');
     }
   };
   const close = () => {
@@ -114,6 +126,11 @@ export default function ExercisesScreen() {
           ) : (
             <>
               <Muted>{itemMeta(sel.item)}</Muted>
+              <View style={styles.typeBox}>
+                <Text style={[styles.kicker, { color: c.textSecondary }]}>TYPE</Text>
+                <TypeChips value={exerciseTypeOf(sel.item.type)} onPick={(t) => void pickType(sel.item, t)} />
+              </View>
+              {error ? <Text style={{ color: c.warn }}>{error}</Text> : null}
               <Text style={[styles.kicker, { color: c.textSecondary }]}>FUSIONNER AVEC…</Text>
               {partners.length ? (
                 <View>
@@ -156,5 +173,6 @@ const styles = StyleSheet.create({
   meta: { fontSize: 13 },
   action: { fontSize: 14, fontWeight: '600' },
   chevron: { fontSize: 22 },
+  typeBox: { gap: Spacing.two },
   kicker: { fontSize: 11, fontWeight: '500', letterSpacing: 1.2 },
 });

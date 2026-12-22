@@ -86,6 +86,7 @@ export default function ImportSheetScreen() {
           <Text style={[styles.big, { color: c.text }]}>{`${plural(r.sessions.length, 'séance à venir', 'séances à venir')} (au lieu de ${r.replaced})`}</Text>
           {created.length ? <Line label={created.length > 1 ? 'Nouveaux modèles' : 'Nouveau modèle'} text={created.join('\n')} /> : null}
           {changed.length ? <Line label={changed.length > 1 ? 'Modèles modifiés' : 'Modèle modifié'} text={changed.join('\n')} /> : null}
+          {r.types.length ? <Line label={r.types.length > 1 ? 'Types d’exercice modifiés' : 'Type d’exercice modifié'} text={r.types.map((t) => `${t.name} : ${t.type}`).join('\n')} /> : null}
           {r.ignored ? <Muted>{`${plural(r.ignored, 'séance du tableau ignorée', 'séances du tableau ignorées')} : passée, faite ou commencée.`}</Muted> : null}
           {r.weeks > plan.weeks ? <Muted>{`Le programme passe de ${plan.weeks} à ${r.weeks} semaines.`}</Muted> : null}
           {error ? <Text style={[styles.error, { color: c.warn }]} accessibilityRole="alert">{error}</Text> : null}

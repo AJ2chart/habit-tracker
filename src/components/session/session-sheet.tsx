@@ -9,6 +9,7 @@ import {
   formatSeconds,
   restLabel,
   isDeloadSession,
+  isFreeSession,
   sessionProgram,
   sessionProgress,
   setsDoneForSlot,
@@ -116,7 +117,7 @@ export function SessionSheet({
           <Text style={[styles.when, { color: c.textSecondary }]}>{`${formatDayShort(slot.date, true)} · ${slotTimeLabel(slot)}`}</Text>
           {slot.untimed && !slot.done && onPlan ? <Button label="Choisir l’heure" variant="small" onPress={onPlan} /> : null}
         </Row>
-        <Muted>{plan ? `Modèle : ${program.name} · programme ${plan.name}` : `Modèle : ${program.name}`}</Muted>
+        <Muted>{isFreeSession(program) ? 'Séance libre, sans modèle' : plan ? `Modèle : ${program.name} · programme ${plan.name}` : `Modèle : ${program.name}`}</Muted>
         {isDeloadSession(slot, program) ? <Muted>Semaine deload : une série de moins par exercice.</Muted> : null}
         {note ? (
           <Text style={[styles.blockNote, { color: c.text }]} numberOfLines={4}>

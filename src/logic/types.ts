@@ -180,6 +180,10 @@ export type DayOffKind = "off" | "vacances";
 /** Genre de mesure : nombre (répétitions, km…), durée (en secondes) ou échelle (note). */
 export type MeasureKind = "nombre" | "duree" | "echelle";
 
+/** Type d'un exercice (lot P3b) : un seul, choisi ou deviné d'après son nom. */
+export const EXERCISE_TYPES = ["Push", "Pull", "Jambes", "Gainage", "Cardio"] as const;
+export type ExerciseType = (typeof EXERCISE_TYPES)[number];
+
 export interface MeasureType {
   id: string;
   name: string;
@@ -188,6 +192,8 @@ export interface MeasureType {
   archived?: boolean;
   /** Lot 15c : exercice fusionné dans un autre (archivé, son nom reste reconnu à l'import) */
   mergedInto?: string | null;
+  /** Lot P3b : type choisi pour un exercice ; null ou absent = deviné d'après son nom (`exerciseTypeOf`) */
+  exerciseType?: ExerciseType | null;
 }
 
 /** Saisie chiffrée datée (table commune à tous les modules). */
@@ -261,7 +267,10 @@ export interface Program {
   name: string;
   exercises: Exercise[];
   archived?: boolean;
-  /** Copie « juste aujourd'hui » d'un modèle : identifiant du modèle d'origine (copie cachée des listes) */
+  /**
+   * Copie « juste aujourd'hui » d'un modèle : identifiant du modèle d'origine (copie cachée des listes).
+   * Séance libre (lot P3b) : son propre identifiant — cachée des listes elle aussi, et modèle d'elle-même (`isFreeSession`).
+   */
   sourceId?: string | null;
   /** Programme importé qui a créé ce modèle */
   planId?: string | null;

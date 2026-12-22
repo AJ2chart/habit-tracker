@@ -1,3 +1,5 @@
+import { router } from 'expo-router';
+import type { SQLiteDatabase } from 'expo-sqlite';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -23,7 +25,51 @@ import { useAppData } from '@/hooks/use-app-data';
 import { useSettings } from '@/hooks/use-settings';
 import { requestReminderPermission } from '@/notifications/reminders';
 import { useTheme } from '@/hooks/use-theme';
-import { addDays, parseTiles, recordsLabel, ruleShape, slotRecords, untimedSession, type Data, type Slot } from '@/logic';
+import { addDays, parseTiles, recordsLabel, ruleShape, slotRecords, untimedSession, type Data, type DayKey, type Slot } from '@/logic';
+
+/**
+ * Écrit un bloc saisi dans la fiche. Nouveau bloc (`s` null) : ponctuel ou répété à partir de sa date. Bloc existant :
+ * « cette occurrence » ne change que lui (une date changée le détache de sa répétition) ; « toutes » change la
+ * répétition à partir de ce jour (ou l'arrête après ce jour si « Aucune » est choisie). Renvoie l'id du bloc, ou null
+ * si ce jour n'en a pas (répétition qui ne tombe pas ce jour-là).
+ */
+export async function writeBlock(db: SQLiteDatabase, data: Data, today: DayKey, b: BlockDraft, scope: EditScope, s: Slot | null): Promise<string | null> {
+  const fields = {
+    title: b.title,
+    start: b.start,
+    end: b.end,
+    habitId: b.habitId,
+    kind: b.kind,
+    untimed: b.untimed,
+    reminderMin: b.reminderMin,
+    measureIds: b.measureIds,
+    programId: b.programId,
+    categoryId: b.categoryId,
+    practice: b.practice,
+  };
+  const shape = ruleShape(b.repeat, b.days, b.date);
+  if (!s) {
+    if (!shape) return addSlot(db, { date: b.date, ...fields, note: b.note }, data);
+    const ruleId = await addRule(db, { ...fields, ...shape, from: b.date, work: b.work, note: b.note });
+    await ensureOccurrences(db, await loadData(db), b.date);
+    return (await db.getFirstAsync<{ id: string }>('SELECT id FROM slots WHERE rule_id = ? AND date = ?', ruleId, b.date))?.id ?? null;
+  }
+  const rule = s.ruleId ? data.rules.find((r) => r.id === s.ruleId && !r.until) : undefined;
+  if (!rule) {
+    await updateSlotBlock(db, s.id, { ...fields, date: b.date, note: b.note });
+    if (shape) await makeSlotRepeat(db, s.id, { ...fields, ...shape, from: b.date, work: b.work, note: b.note });
+    return s.id;
+  }
+  if (scope === 'one') {
+    await updateSlotBlock(db, s.id, { ...fields, date: b.date, note: b.note });
+    return s.id;
+  }
+  // « Toutes » : la description va sur la répétition ; une description propre à ce jour est gardée si elle existait.
+  await updateSlotBlock(db, s.id, { ...fields, ...(s.note ? { note: b.note } : {}) });
+  if (!shape) await endRuleAfter(db, rule.id, s.date);
+  else await updateRule(db, rule.id, { ...fields, ...shape, work: b.work, note: b.note }, s.date >= today ? addDays(s.date, 1) : today);
+  return s.id;
+}
 
 /**
  * Éditeur de bloc partagé (Aujourd'hui, onglet Séances) : état de la feuille, enregistrement (ponctuel ou
@@ -71,55 +117,29 @@ export function useBlockEditor() {
     setTimeout(() => setAskRemove({ slot: s, mode, label: recordsLabel(r) }), open ? 350 : 0);
   };
 
-  /**
-   * Enregistre l'éditeur. Nouveau bloc : ponctuel ou répété à partir de sa date. Bloc existant : « cette
-   * occurrence » ne change que lui (une date changée le détache de sa répétition) ; « toutes » change la
-   * répétition à partir de ce jour (ou l'arrête après ce jour si « Aucune » est choisie).
-   */
+  /** Enregistre l'éditeur (`writeBlock`). */
   const saveBlock = (b: BlockDraft, scope: EditScope, force = false) =>
     run(async () => {
       // Un rappel demandé : l'autorisation d'envoyer des notifications est demandée si besoin (une seule fois).
       if (b.reminderMin != null && !b.untimed) await requestReminderPermission();
-      const fields = {
-        title: b.title,
-        start: b.start,
-        end: b.end,
-        habitId: b.habitId,
-        kind: b.kind,
-        untimed: b.untimed,
-        reminderMin: b.reminderMin,
-        measureIds: b.measureIds,
-        programId: b.programId,
-        categoryId: b.categoryId,
-        practice: b.practice,
-      };
-      const shape = ruleShape(b.repeat, b.days, b.date);
       const s = editingSlot;
       setEditor(null);
-      if (!s && !shape && !force && b.kind === 'seance' && !b.untimed) {
+      if (!s && !ruleShape(b.repeat, b.days, b.date) && !force && b.kind === 'seance' && !b.untimed) {
         // Une séance sans heure est déjà prévue ce jour-là : proposer de la planifier plutôt qu'en ajouter une 2ᵉ.
         await ensureOccurrences(db, data, b.date);
         const existing = untimedSession(await loadData(db), b.date);
         if (existing) return void setTimeout(() => setAskPlan({ draft: b, existing }), 350);
       }
-      if (!s) {
-        if (!shape) await addSlot(db, { date: b.date, ...fields, note: b.note }, data);
-        else await addRule(db, { ...fields, ...shape, from: b.date, work: b.work, note: b.note });
-        return;
-      }
-      const rule = s.ruleId ? data.rules.find((r) => r.id === s.ruleId && !r.until) : undefined;
-      if (!rule) {
-        await updateSlotBlock(db, s.id, { ...fields, date: b.date, note: b.note });
-        if (shape) await makeSlotRepeat(db, s.id, { ...fields, ...shape, from: b.date, work: b.work, note: b.note });
-        return;
-      }
-      if (scope === 'one') return void (await updateSlotBlock(db, s.id, { ...fields, date: b.date, note: b.note }));
-      // « Toutes » : la description va sur la répétition ; une description propre à ce jour est gardée si elle existait.
-      await updateSlotBlock(db, s.id, { ...fields, ...(s.note ? { note: b.note } : {}) });
-      if (!shape) return void (await endRuleAfter(db, rule.id, s.date));
-      const from = s.date >= today ? addDays(s.date, 1) : today;
-      await updateRule(db, rule.id, { ...fields, ...shape, work: b.work, note: b.note }, from);
+      await writeBlock(db, data, today, b, scope, s);
     });
+
+  /** « Séance libre » choisie dans la fiche (lot P3b) : les tuiles s'ouvrent, le bloc est écrit à « Commencer ». */
+  const composeFree = (b: BlockDraft) => {
+    const s = editingSlot;
+    setEditor(null);
+    if (b.reminderMin != null && !b.untimed) void requestReminderPermission();
+    router.push({ pathname: '/seance-libre', params: { bloc: JSON.stringify(b), ...(s ? { slot: s.id } : {}) } });
+  };
 
   const deleteBlock = (scope: EditScope) => {
     const s = editingSlot;
@@ -208,6 +228,7 @@ export function useBlockEditor() {
       tiles={parseTiles(settings)}
       onClose={() => setEditor(null)}
       onSave={saveBlock}
+      onFree={composeFree}
       onDuplicate={duplicateBlock}
       onDelete={deleteBlock}
     />

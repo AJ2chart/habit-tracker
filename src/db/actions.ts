@@ -6,6 +6,8 @@ import {
   exerciseKey,
   datedSessions,
   EXERCISE_KINDS,
+  EXERCISE_TYPES,
+  FREE_SESSION,
   mondayOf,
   NOTE_MAX,
   noteStampOf,
@@ -21,6 +23,7 @@ import {
   type Energy,
   type Goal,
   type ExerciseKind,
+  type ExerciseType,
   type MeasureKind,
   type Mood,
   type PriorityKept,
@@ -764,7 +767,7 @@ export async function deleteMeasure(db: SQLiteDatabase, id: string) {
 
 // ——— Modèles de séance ———
 
-export type ExerciseInput = Pick<ExerciseValue, 'name' | 'kind' | 'sets' | 'target' | 'restSec'> & Partial<Pick<ExerciseValue, 'load' | 'note' | 'intervals'>>;
+export type ExerciseInput = Pick<ExerciseValue, 'name' | 'kind' | 'sets' | 'target' | 'restSec'> & Partial<Pick<ExerciseValue, 'load' | 'note' | 'intervals' | 'type'>>;
 
 const whole = (v: number, min: number, what: string) => {
   if (!Number.isInteger(v) || v < min) throw new Error(`${what} invalide.`);
@@ -789,6 +792,7 @@ function checkExercises(list: ExerciseInput[]) {
       load: e.kind === 'reps' && e.load ? optional(e.load) : null,
       note: (e.note ?? '').trim().slice(0, NOTE_MAX),
       intervals,
+      type: e.type && EXERCISE_TYPES.includes(e.type) ? e.type : null,
     };
   });
   if (out.some((e) => !e.name)) throw new Error("Nom d'exercice attendu.");
@@ -832,6 +836,8 @@ export async function mergeExercises(db: SQLiteDatabase, fromId: string, intoId:
     const into = await db.getFirstAsync<TypeRow>('SELECT * FROM measure_types WHERE id = ?', intoId);
     if (!from || !into || from.merged_into || into.merged_into || into.archived) throw new Error('Exercice introuvable.');
     if (!canMerge(from, into)) throw new Error('Ces deux exercices ne se notent pas de la même façon.');
+    // P3b : le type choisi pour l'exercice gardé reste ; sinon il reprend celui de l'autre.
+    await db.runAsync('UPDATE measure_types SET exercise_type = COALESCE(exercise_type, (SELECT exercise_type FROM measure_types WHERE id = ?)) WHERE id = ?', fromId, intoId);
     await db.runAsync('UPDATE measures SET type_id = ? WHERE type_id = ?', intoId, fromId);
     await db.runAsync('UPDATE program_exercises SET measure_type_id = ?, name = ? WHERE measure_type_id = ?', intoId, into.name, fromId);
     for (const table of ['slots', 'recurring_rules'] as const) {
@@ -870,6 +876,7 @@ async function writeProgram(
       await db.runAsync('INSERT INTO measure_types (id, name, unit, kind) VALUES (?, ?, ?, ?)', typeId, raw.name, m.unit, m.kind);
       types.push({ id: typeId, name: raw.name, unit: m.unit, kind: m.kind, archived: 0, merged_into: null });
     }
+    if (raw.type) await db.runAsync('UPDATE measure_types SET exercise_type = ? WHERE id = ?', raw.type, typeId);
     // Nom d'un exercice fusionné (lot 15c) : l'exercice prend le nom de celui qui l'a repris.
     const e = found?.merged ? { ...raw, name: found.type.name } : raw;
     await db.runAsync(
@@ -903,7 +910,8 @@ export async function saveProgram(db: SQLiteDatabase, p: { id?: string; name: st
 /**
  * « Juste aujourd'hui » : la séance de ce bloc seulement est modifiée. Le bloc reçoit une copie cachée du
  * modèle (source_id = modèle d'origine), réécrite si elle existe déjà ; le modèle et les autres blocs ne
- * changent pas. Renvoie l'id de la copie.
+ * changent pas. Renvoie l'id de la copie. Une séance libre (lot P3b) est modifiée de même. Si un autre bloc utilise la
+ * même copie (bloc dupliqué), celui-ci reçoit la sienne : l'autre séance, peut-être déjà faite, ne change pas.
  */
 export async function saveProgramForSlot(db: SQLiteDatabase, slotId: string, p: { name: string; exercises: ExerciseInput[] }): Promise<string> {
   const name = p.name.trim();
@@ -916,16 +924,48 @@ export async function saveProgramForSlot(db: SQLiteDatabase, slotId: string, p: 
       slotId,
     );
     if (!cur) throw new Error('Bloc sans modèle de séance.');
-    if (cur.source_id) {
+    const shared = cur.source_id && (await db.getFirstAsync('SELECT 1 FROM slots WHERE program_id = ? AND id <> ?', cur.id, slotId));
+    if (cur.source_id && !shared) {
       id = cur.id;
       await writeProgram(db, { id, isNew: false, name, exercises });
     } else {
       id = newId();
-      await writeProgram(db, { id, isNew: true, name, exercises, sourceId: cur.id, planId: cur.plan_id });
+      const sourceId = cur.source_id === cur.id ? id : (cur.source_id ?? cur.id);
+      await writeProgram(db, { id, isNew: true, name, exercises, sourceId, planId: cur.plan_id });
       await db.runAsync("UPDATE slots SET program_id = ?, updated_at = datetime('now') WHERE id = ?", id, slotId);
     }
   });
   return id;
+}
+
+/** Type d'un exercice (lot P3b), choisi dans Séances › Exercices. */
+export async function setExerciseType(db: SQLiteDatabase, id: string, type: ExerciseType) {
+  if (!EXERCISE_TYPES.includes(type)) throw new Error("Type d'exercice inconnu.");
+  await db.runAsync("UPDATE measure_types SET exercise_type = ?, updated_at = datetime('now') WHERE id = ?", type, id);
+}
+
+/**
+ * Séance libre (lot P3b) : exercices composés avec les tuiles, sans modèle. Rangée comme un programme caché dont
+ * l'origine est lui-même (`isFreeSession`). À lier ensuite à son bloc ; renvoie son id.
+ */
+export async function createFreeSession(db: SQLiteDatabase, list: ExerciseInput[]): Promise<string> {
+  const exercises = checkExercises(list);
+  if (!exercises.length) throw new Error('Au moins un exercice attendu.');
+  const id = newId();
+  await inTransaction(db, () => writeProgram(db, { id, isNew: true, name: FREE_SESSION, exercises, sourceId: id }));
+  return id;
+}
+
+/** « Garder comme modèle » : la séance libre devient un modèle de ce nom (listé, son historique avec lui). */
+export async function keepFreeSession(db: SQLiteDatabase, programId: string, rawName: string) {
+  const name = rawName.trim();
+  if (!name) throw new Error('Nom du modèle attendu.');
+  await inTransaction(db, async () => {
+    const r = await db.runAsync("UPDATE programs SET name = ?, source_id = NULL, updated_at = datetime('now') WHERE id = ? AND source_id = id", name, programId);
+    if (!r.changes) throw new Error('Séance libre introuvable.');
+    // La séance prend le nom du modèle (sauf titre écrit à la main) ; faite en semaine deload, elle garde toutes ses séries.
+    await db.runAsync("UPDATE slots SET title = CASE WHEN title = ? THEN ? ELSE title END, deload = 0, updated_at = datetime('now') WHERE program_id = ?", FREE_SESSION, name, programId);
+  });
 }
 
 /** Archive un modèle : il n'est plus proposé ; les blocs liés et les mesures restent. */
@@ -1208,6 +1248,12 @@ export async function replacePlanSessions(db: SQLiteDatabase, planId: string, to
     for (const s of r.sessions) {
       const m = models[s.model];
       await insertPlanSlot(db, { ...s, title: m.name.trim(), programId: m.id, planId });
+    }
+    // P3b : types changés dans la colonne Type, y compris ceux d'exercices dont le modèle ne change pas.
+    const types = r.types.length ? await db.getAllAsync<TypeRow>('SELECT id, name, unit, kind, archived, merged_into FROM measure_types ORDER BY created_at, rowid') : [];
+    for (const t of r.types) {
+      const found = findExerciseType(types, t.name, measureOf(t.kind));
+      if (found) await db.runAsync('UPDATE measure_types SET exercise_type = ? WHERE id = ?', t.type, found.type.id);
     }
     await db.runAsync('UPDATE program_plans SET weeks = MAX(weeks, ?) WHERE id = ?', r.weeks, planId);
     await refreshDeload(db, planId);

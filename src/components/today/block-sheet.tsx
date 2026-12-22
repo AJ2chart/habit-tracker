@@ -16,6 +16,8 @@ import {
   fromKey,
   KIND_LABELS,
   isDeload,
+  FREE_SESSION,
+  isFreeSession,
   modelChoices,
   modelMinutes,
   modelSummary,
@@ -285,6 +287,7 @@ export function BlockEditor({
   tiles,
   onClose,
   onSave,
+  onFree,
   onDuplicate,
   onDelete,
 }: {
@@ -294,6 +297,8 @@ export function BlockEditor({
   tiles: Record<TileId, TileSettings>;
   onClose: () => void;
   onSave: (d: BlockDraft, scope: EditScope) => void;
+  /** « Séance libre » (lot P3b) : le bloc tel que saisi, à écrire une fois la séance composée */
+  onFree: (d: BlockDraft) => void;
   onDuplicate: () => void;
   onDelete: (scope: EditScope) => void;
 }) {
@@ -340,7 +345,6 @@ export function BlockEditor({
   const ok = d.title.trim().length > 0 && timesOk && (d.repeat !== 'custom' || d.days.length > 0);
   const habits = data.habits.filter((h) => !h.archived || h.id === d.habitId);
   // Copies « juste aujourd'hui » et modèles archivés : proposés seulement s'ils sont déjà liés au bloc.
-  const programs = data.programs.filter((p) => (!p.archived && !p.sourceId) || p.id === d.programId);
   const program = d.programId ? data.programs.find((p) => p.id === d.programId) : undefined;
   const categories = categoryChoices(data, d.categoryId);
   const category = categories.find((x) => x.id === d.categoryId);
@@ -374,6 +378,14 @@ export function BlockEditor({
       ...(min && !d.untimed ? { end: shiftTime(d.start, min) } : {}),
     });
     setPage('main');
+  };
+
+  const pickFree = () => {
+    if (isFreeSession(program)) return setPage('main'); // déjà choisie : ses exercices se changent dans la fiche de la séance
+    const sport = sportCategory(data);
+    // Titre d'un modèle : remplacé ; titre écrit à la main (séance sans modèle) : gardé.
+    const title = (d.programId ? '' : d.title.trim()) || FREE_SESSION;
+    onFree({ ...finalDraft(), title, programId: null, ...(sport ? { categoryId: sport.id } : {}) });
   };
 
   const finalDraft = (): BlockDraft => ({
@@ -518,8 +530,11 @@ export function BlockEditor({
     const option = (p: (typeof planModels)[number]) => (
       <Option key={p.id} label={p.name} a11y={`Modèle : ${p.name}`} sub={modelSummary(data, p.id)} selected={d.programId === p.id} onPress={() => pickModel(p.id)} />
     );
-    body = programs.length ? (
+    body = (
       <>
+        <Group>
+          <Option label={FREE_SESSION} a11y="Séance libre" sub="Sans modèle : touche les exercices à faire" selected={isFreeSession(program)} onPress={pickFree} />
+        </Group>
         {ch.plan ? (
           <View style={styles.modelGroup}>
             <View style={styles.sectionHead}>
@@ -555,9 +570,8 @@ export function BlockEditor({
             <Group>{ch.others.map(option)}</Group>
           </View>
         ) : null}
+        {planModels.length || ch.others.length ? null : <Muted>Aucun modèle de séance pour l’instant : crée-le dans Séances › Modèles, puis choisis-le ici.</Muted>}
       </>
-    ) : (
-      <Muted>Aucun modèle de séance pour l’instant : crée-le dans Séances › Modèles, puis choisis-le ici.</Muted>
     );
   } else if (page === 'plus') {
     body = (

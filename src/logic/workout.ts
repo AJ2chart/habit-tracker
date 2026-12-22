@@ -1,6 +1,6 @@
 import { flattenPlan, MAX_FLAT, MAX_INTERVAL_SEC, MAX_REPEAT, MAX_STEPS, planSummary, planTotalSec } from "./intervals";
 import { formatSeconds } from "./timer";
-import type { Exercise, ExerciseKind, IntervalPlan, Measure, Program, Slot } from "./types";
+import type { Exercise, ExerciseKind, ExerciseType, IntervalPlan, Measure, Program, Slot } from "./types";
 
 // ——— Séance : où en est-on dans le programme ———
 
@@ -210,6 +210,8 @@ export interface ExerciseDraft {
   load: string;
   note: string;
   intervals: IntervalDraft;
+  /** Type choisi dans la fiche (lot P3b) ; absent = celui de l'exercice, inchangé */
+  type?: ExerciseType;
 }
 
 export interface ProgramDraft {
@@ -250,6 +252,8 @@ export interface ExerciseValue {
   load: number | null;
   note: string;
   intervals: IntervalPlan | null;
+  /** Type à garder pour cet exercice (lot P3b) ; absent = inchangé */
+  type?: ExerciseType;
 }
 
 export type ProgramCheck = { ok: true; value: { name: string; exercises: ExerciseValue[] } } | { ok: false; error: string };
@@ -264,10 +268,11 @@ export function checkProgramDraft(d: ProgramDraft): ProgramCheck {
     const n = `Exercice ${i + 1}`;
     if (!e.name.trim()) return { ok: false, error: `${n} : donne-lui un nom.` };
     const note = e.note.trim().slice(0, NOTE_MAX);
+    const type = e.type ? { type: e.type } : {};
     if (e.kind === "intervalles") {
       const r = checkIntervalDraft(e.intervals, n);
       if (!r.ok) return r;
-      exercises.push({ name: e.name.trim(), kind: e.kind, sets: 1, target: planTotalSec(r.value), restSec: 0, load: null, note, intervals: r.value });
+      exercises.push({ name: e.name.trim(), kind: e.kind, sets: 1, target: planTotalSec(r.value), restSec: 0, load: null, note, intervals: r.value, ...type });
       continue;
     }
     const sets = parseCount(e.sets, 1, MAX_SETS);
@@ -296,7 +301,7 @@ export function checkProgramDraft(d: ProgramDraft): ProgramCheck {
     }
     const restSec = parseDuration(e.rest || "0");
     if (restSec == null) return { ok: false, error: `${n} : temps de repos invalide (ex. 1:30 ou 90).` };
-    exercises.push({ name: e.name.trim(), kind: e.kind, sets, target, restSec, load, note, intervals: null });
+    exercises.push({ name: e.name.trim(), kind: e.kind, sets, target, restSec, load, note, intervals: null, ...type });
   }
   return { ok: true, value: { name, exercises } };
 }

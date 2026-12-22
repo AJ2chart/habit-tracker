@@ -1,0 +1,114 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { StyleSheet, Text } from 'react-native';
+
+import type { BlockDraft } from '@/components/today/block-sheet';
+import { Button, Muted, Screen } from '@/components/ui';
+import { createFreeSession } from '@/db/actions';
+import { useAppData } from '@/hooks/use-app-data';
+import { writeBlock } from '@/hooks/use-block-editor';
+import { useExerciseComposer } from '@/hooks/use-exercise-composer';
+import { useTheme } from '@/hooks/use-theme';
+import { checkProgramDraft, FREE_SESSION, plural, type DayKey } from '@/logic';
+
+/** Bloc préparé dans la fiche d'une Séance (jour, heure, rappel…), passé en paramètre ; null s'il est illisible ou absent. */
+function readBlock(raw: string | undefined): BlockDraft | null {
+  try {
+    const b = raw ? (JSON.parse(raw) as BlockDraft) : null;
+    return b && typeof b.date === 'string' ? b : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Séance libre lancée depuis l'onglet Séances : un bloc d'aujourd'hui, sans heure. */
+const todayBlock = (date: DayKey, categoryId: string | null): BlockDraft => ({
+  title: FREE_SESSION,
+  date,
+  untimed: true,
+  start: '',
+  end: '',
+  repeat: 'once',
+  days: [],
+  note: '',
+  categoryId,
+  reminderMin: null,
+  kind: 'seance',
+  work: false,
+  measureIds: [],
+  habitId: null,
+  programId: null,
+  practice: null,
+});
+
+/**
+ * Séance libre (lot P3b) : composée avec les tuiles, sans modèle, puis « Commencer · N exercices » (ou
+ * « Enregistrer · N exercices » pour un autre jour). Rien n'est écrit avant ce bouton : quitter l'écran ne laisse
+ * aucun bloc vide. Ouverte depuis l'onglet Séances, ou depuis la fiche d'une Séance (`bloc`, et `slot` s'il existe déjà).
+ */
+export default function FreeSessionScreen() {
+  const { bloc, slot: slotId } = useLocalSearchParams<{ bloc?: string; slot?: string }>();
+  const { db, data, today, reload } = useAppData();
+  const c = useTheme();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const composer = useExerciseComposer(data, error, setError);
+
+  const block = readBlock(bloc);
+  const now = !block || block.date === today;
+  const n = composer.exercises.length;
+
+  const save = async () => {
+    if (!data || busy) return;
+    const r = checkProgramDraft({ name: FREE_SESSION, exercises: composer.exercises });
+    if (!r.ok) {
+      setError(r.error);
+      return composer.showError(r.error);
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const sport = data.categories.find((x) => !x.archived && x.id === 'cat-sport');
+      const slot = slotId ? (Object.values(data.slots).flat().find((s) => s.id === slotId) ?? null) : null;
+      if (slotId && !slot) throw new Error('Bloc introuvable.'); // jamais une deuxième séance à la place
+      const programId = await createFreeSession(db, r.value.exercises);
+      const id = await writeBlock(db, data, today, { ...(block ?? todayBlock(today, sport?.id ?? null)), programId }, 'one', slot);
+      await reload();
+      if (now && id) router.replace({ pathname: '/seance', params: { slot: id } });
+      else if (router.canGoBack()) router.back();
+      else router.navigate('/seances');
+    } catch {
+      setError('La séance n’a pas pu être enregistrée. Réessaie.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Screen
+        title={FREE_SESSION}
+        back="/seances"
+        scrollEnabled={!composer.dragging}
+        tail={composer.picker}
+        footer={
+          <>
+            {error ? (
+              <Text style={[styles.error, { color: c.warn }]} accessibilityRole="alert">
+                {error}
+              </Text>
+            ) : null}
+            <Button label={`${now ? 'Commencer' : 'Enregistrer'}${n ? ` · ${plural(n, 'exercice')}` : ''}`} onPress={() => void save()} disabled={!n || busy} style={styles.big} />
+          </>
+        }>
+        <Muted>{n ? 'Touche un exercice pour le modifier. Appui long sur ≡ puis glisse pour changer l’ordre.' : 'Touche les exercices à faire : ils s’ajoutent ici avec leurs derniers réglages.'}</Muted>
+        {composer.list}
+      </Screen>
+      {composer.sheet}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  big: { minHeight: 52 },
+  error: { fontSize: 14, lineHeight: 20 },
+});

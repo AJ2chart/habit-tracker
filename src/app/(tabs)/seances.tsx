@@ -176,6 +176,8 @@ export default function SessionsScreen() {
 
       <View style={[styles.links, { borderColor: c.cardBorder, backgroundColor: c.backgroundElement }]}>
         {[
+          // Lot P3b : composer une séance du jour sans modèle, en touchant des tuiles.
+          { label: 'Séance libre', value: 'Composer', href: '/seance-libre' as const },
           { label: 'Programme', value: planLabel(data, today), href: '/programmes' as const },
           { label: 'Modèles', value: String(sessionModels(data).length), href: '/modeles' as const },
           { label: 'Historique', value: String(sessionHistory(data).length), href: '/historique' as const },
