@@ -126,6 +126,22 @@ export function planLabel(data: Data, today: DayKey): string {
 /** Modèles de séance listés (ni archivés, ni copies « juste aujourd'hui »). */
 export const sessionModels = (data: Pick<Data, "programs">): Program[] => data.programs.filter((p) => !p.archived && !p.sourceId);
 
+/**
+ * Écran Modèles rangé par programme (lot 29) : un groupe par programme non retiré qui a des modèles (en cours, puis
+ * à venir, puis terminés, chacun par date de début), puis les modèles sans programme (`plan` null, toujours présent).
+ */
+export function modelGroups(data: Pick<Data, "programs" | "imports">, today: DayKey): { plan: Plan | null; models: Program[] }[] {
+  const models = sessionModels(data);
+  const rank = (p: Plan) => (p.start > today ? 1 : today < addDays(p.start, p.weeks * 7) ? 0 : 2);
+  const groups = data.imports
+    .filter((p) => !p.removed)
+    .sort((a, b) => rank(a) - rank(b) || a.start.localeCompare(b.start))
+    .map((plan) => ({ plan, models: models.filter((m) => m.planId === plan.id) }))
+    .filter((g) => g.models.length);
+  const grouped = new Set(groups.flatMap((g) => g.models));
+  return [...groups, { plan: null, models: models.filter((m) => !grouped.has(m)) }];
+}
+
 /** Historique : les séances faites, la plus récente d'abord. */
 export function sessionHistory(data: Data): HistoryItem[] {
   const slots = Object.values(data.slots).flat();

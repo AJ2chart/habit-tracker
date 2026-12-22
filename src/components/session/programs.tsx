@@ -2,37 +2,44 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { SettingsGroup } from '@/components/settings/settings-list';
 import { Button, Card, Muted, Row } from '@/components/ui';
 import { Display, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { addDays, exerciseSummary, formatDayShort, sessionModels, type Plan, type Program } from '@/logic';
+import { addDays, formatDayShort, modelGroups, type Data, type DayKey, type Plan, type Program } from '@/logic';
 
-/** Modèles de séance (écran Modèles, ouvert depuis l'onglet Séances) : toucher = éditeur plein écran. */
-export function ModelsList({ programs }: { programs: Program[] }) {
+/**
+ * Modèles de séance (écran Modèles, ouvert depuis l'onglet Séances), rangés par programme puis « Mes modèles » (lot 29) :
+ * toucher = éditeur plein écran. Exercices sur une seule ligne, sans séries ni charges.
+ */
+export function ModelsList({ data, today }: { data: Pick<Data, 'programs' | 'imports'>; today: DayKey }) {
   const c = useTheme();
-  const models = sessionModels({ programs });
-  return (
-    <Card>
-      <Muted>Un modèle se lie à un bloc Séance : l’écran Séance enchaîne ses séries et ses repos.</Muted>
-      {models.map((p) => (
-        <Pressable
-          key={p.id}
-          onPress={() => router.push({ pathname: '/modele', params: { id: p.id } })}
-          accessibilityRole="button"
-          accessibilityLabel={`Modifier le modèle ${p.name}`}
-          style={({ pressed }) => [styles.item, { borderTopColor: c.line }, pressed && { opacity: 0.6 }]}>
-          <View style={styles.flex}>
-            <Text style={[styles.itemName, { color: c.text }]}>{p.name}</Text>
-            <Text style={[styles.itemMeta, { color: c.textSecondary }]} numberOfLines={2}>
-              {p.exercises.map((e) => `${e.name} ${exerciseSummary(e)}`).join(' · ')}
-            </Text>
-          </View>
-          <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
-        </Pressable>
-      ))}
-      <Button label="+ Nouveau modèle" variant="small" onPress={() => router.push('/modele')} />
-    </Card>
+  const row = (p: Program) => (
+    <Pressable
+      key={p.id}
+      onPress={() => router.push({ pathname: '/modele', params: { id: p.id } })}
+      accessibilityRole="button"
+      accessibilityLabel={`Modifier le modèle ${p.name}`}
+      style={({ pressed }) => [styles.model, pressed && { opacity: 0.6 }]}>
+      <View style={styles.flex}>
+        <Text style={[styles.itemName, { color: c.text }]}>{p.name}</Text>
+        <Text style={[styles.itemMeta, { color: c.textSecondary }]} numberOfLines={1}>
+          {p.exercises.map((e) => e.name).join(' · ')}
+        </Text>
+      </View>
+      <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
+    </Pressable>
   );
+  const add = (
+    <Pressable key="nouveau" onPress={() => router.push('/modele')} accessibilityRole="button" style={({ pressed }) => [styles.model, pressed && { opacity: 0.6 }]}>
+      <Text style={[styles.rowLabel, { color: c.text }]}>+ Nouveau modèle</Text>
+    </Pressable>
+  );
+  return modelGroups(data, today).map(({ plan, models }) => (
+    <SettingsGroup key={plan?.id ?? 'miens'} title={plan ? plan.name.toUpperCase() : 'MES MODÈLES'}>
+      {plan ? models.map(row) : [...models.map(row), add]}
+    </SettingsGroup>
+  ));
 }
 
 /**
@@ -137,6 +144,7 @@ export function PlansList({
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   item: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 56, borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: Spacing.one },
+  model: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 52, paddingVertical: Spacing.one },
   itemName: { fontSize: 16, fontWeight: '600' },
   rowLabel: { fontSize: 15 },
   itemMeta: { fontSize: 13, fontFamily: Display.regular },

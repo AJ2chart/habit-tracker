@@ -12,7 +12,7 @@ export function SettingsGroup({ title, children }: { title?: string; children: R
   const rows = (Array.isArray(children) ? children : [children]).filter(Boolean);
   return (
     <View style={styles.group}>
-      {title ? <Text style={[styles.groupTitle, { color: c.textSecondary }]}>{title}</Text> : null}
+      {title ? <Text style={[styles.groupTitle, { color: c.textSecondary }]} numberOfLines={1}>{title}</Text> : null}
       <View style={[styles.box, { backgroundColor: c.backgroundElement, backgroundImage: Gradients.card, borderColor: c.cardBorder, borderTopColor: c.cardHighlight }]}>
         {rows.map((row, i) => (
           <View key={i} style={i > 0 && { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }}>

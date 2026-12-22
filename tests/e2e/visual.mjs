@@ -1722,7 +1722,10 @@ async function sessionPass(browser) {
   const extremeModel = page.getByRole('button', { name: /^Modifier le modèle Programme / });
   await extremeModel.first().waitFor({ timeout: 60_000 });
   if ((await extremeModel.count()) !== 1) report(where.current, 'copie listée', 'la copie « juste aujourd’hui » apparaît dans la liste des modèles');
-  await has(/^Exercice .+ 20 × 9999/, 'dans Modèles : le modèle reste à 9999 (modifié juste aujourd’hui)');
+  // Lot 29 : la liste ne montre plus les séries ; on les lit en ouvrant le modèle.
+  await extremeModel.first().click();
+  await page.getByLabel('Nom du modèle').filter({ visible: true }).waitFor({ timeout: 30_000 });
+  await has(/^20 × 9999/, 'dans le modèle : il reste à 9999 (modifié juste aujourd’hui)');
 
   // h) Éditeur de modèle (Séances › Modèles) : erreurs de saisie, modes, intervalles, glisser-déposer, archivage.
   where.current = 'Modèle · erreurs';
@@ -1787,7 +1790,11 @@ async function sessionPass(browser) {
   await check(page, where.current);
   await page.getByRole('button', { name: 'Enregistrer le modèle' }).click();
   await page.waitForTimeout(1000);
-  await has('Pompes 4 × 15 · Gainage 3 × 45 s · Dips 3 × 30 s · Tractions 3 × 8', 'dans la carte après modification (Dips monté d’un cran)');
+  await has('Pompes · Gainage · Dips · Tractions', 'dans la carte après modification (Dips monté d’un cran)');
+  await page.getByRole('button', { name: 'Modifier le modèle Haut du corps' }).filter({ visible: true }).click();
+  await page.getByLabel('Déplacer l’exercice 3, Dips', { exact: true }).filter({ visible: true }).waitFor({ timeout: 30_000 });
+  await has(/^3 × 30 s/, 'dans le modèle rouvert (durée de Dips gardée)');
+  await page.goto(`${BASE}/modeles`);
 
   where.current = 'Modèle · archivage';
   await page.getByRole('button', { name: /^Modifier le modèle Programme / }).click();
@@ -3508,6 +3515,85 @@ async function exercicesPass(browser) {
 }
 
 /**
+ * Lot 29 : écran Modèles rangé par programme, en 390 et 360 px. Sans programme : « Mes modèles » et « + Nouveau modèle » ;
+ * puis 9 modèles (6 du programme en cours, 3 à soi) qui tiennent sur un écran ; puis un programme à venir, rangé entre les deux.
+ */
+async function modelesPass(browser) {
+  const exercises = ['Développé couché', 'Développé incliné haltères', 'Élévations latérales', 'Extensions triceps'].map((nom) => ({ nom, mode: 'reps', series: 3, reps: 10, repos: 60 }));
+  const program = (nom, names) =>
+    JSON.stringify({ version: 1, nom, semaines: 2, modeles: names.map((n, i) => ({ id: `m${i}`, nom: n, exercices: exercises })), seances: names.map((_, i) => ({ semaine: 1, jour: ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'][i], modele: `m${i}` })) });
+  const ppl = ['Push A', 'Pull A', 'Legs A', 'Push B', 'Pull B', 'Legs B'];
+  const own = ['Full body', 'Mobilité', 'Gainage court'];
+  await Promise.all(
+    ['maquette', 'petit'].map(async (vp) => {
+      const size = VIEWPORTS[vp];
+      const context = await browser.newContext({ viewport: size, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+      const page = await context.newPage();
+      const where = { current: `Modèles · ${size.width} px` };
+      watchConsole(page, where);
+      const add = btn(page, '+ Nouveau modèle');
+      const text = (t) => page.getByText(t, { exact: true }).filter({ visible: true });
+      /** Titres des groupes et modèles, de haut en bas ; la liste entière doit correspondre. */
+      const expectList = async (want) => {
+        await page.goto(`${BASE}/modeles`);
+        await add.waitFor({ timeout: 60_000 });
+        const got = [];
+        for (const t of ['PPL HIVER', 'FORCE', 'MES MODÈLES']) for (const l of await text(t).all()) got.push([t, (await l.boundingBox()).y]);
+        for (const l of await page.getByRole('button', { name: /^Modifier le modèle |^\+ Nouveau modèle$/ }).filter({ visible: true }).all())
+          got.push([((await l.getAttribute('aria-label')) ?? '+').replace('Modifier le modèle ', ''), (await l.boundingBox()).y]);
+        const names = got.sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+        if (names.join(' | ') !== want.join(' | ')) report(where.current, 'ordre', `« ${names.join(' | ')} » au lieu de « ${want.join(' | ')} »`);
+        if (await page.getByText(/^Un modèle se lie/).count()) report(where.current, 'texte en trop', '« Un modèle se lie à un bloc Séance… » encore affiché');
+        await check(page, where.current);
+      };
+      const importPlan = async (json, back) => {
+        await page.goto(`${BASE}/import-programme`);
+        await page.getByLabel('Texte du programme').fill(json, { timeout: 60_000 });
+        await btn(page, 'Vérifier').click();
+        if (back) await btn(page, 'Semaine précédente').click(); // commencé lundi : programme en cours
+        await btn(page, /^Importer \d+ séances?$/, false).click();
+        await btn(page, 'Retirer ce programme').waitFor({ timeout: 60_000 });
+      };
+
+      await page.clock.setFixedTime(new Date(MORNING));
+      await page.goto(`${BASE}/?seed=empty`);
+      await waitReady(page);
+      where.current = `Modèles · ${size.width} px · sans programme`;
+      await expectList(['MES MODÈLES', '+']);
+      await page.screenshot({ path: `${OUT}/modeles-${size.width}-vide.png` });
+
+      where.current = `Modèles · ${size.width} px · 9 modèles`;
+      await importPlan(program('PPL hiver', ppl), true);
+      for (const name of own) {
+        await page.goto(`${BASE}/modeles`);
+        await add.click();
+        await page.getByLabel('Nom du modèle').filter({ visible: true }).fill(name);
+        await page.getByRole('button', { name: /^Ajouter Développé couché, / }).filter({ visible: true }).last().click();
+        await btn(page, 'Enregistrer le modèle').click();
+        await btn(page, `Modifier le modèle ${name}`).waitFor({ timeout: 30_000 });
+      }
+      await expectList(['PPL HIVER', ...ppl, 'MES MODÈLES', ...own, '+']);
+      // 9 modèles sur un écran, sans défiler ; 48 px gardés pour la barre d'état et la barre du bas du téléphone.
+      const last = await btn(page, `Modifier le modèle ${own.at(-1)}`).boundingBox();
+      if (last.y + last.height > size.height - 48) report(where.current, 'écran trop long', `le 9e modèle finit à ${Math.round(last.y + last.height)} px (écran de ${size.height} px)`);
+      // Exercices sur une seule ligne, sans séries ni charges.
+      const line = text('Développé couché · Développé incliné haltères · Élévations latérales · Extensions triceps').first();
+      const h = (await line.boundingBox().catch(() => null))?.height;
+      if (!h || h > 22) report(where.current, 'ligne d’exercices', `exercices absents ou sur plusieurs lignes (${h} px)`);
+      await page.screenshot({ path: `${OUT}/modeles-${size.width}-9.png` });
+
+      where.current = `Modèles · ${size.width} px · programme à venir`;
+      await importPlan(program('Force', ['Force A']), false);
+      await expectList(['PPL HIVER', ...ppl, 'FORCE', 'Force A', 'MES MODÈLES', ...own, '+']);
+      await btn(page, 'Modifier le modèle Pull A').click();
+      await page.getByLabel('Nom du modèle').filter({ visible: true }).waitFor({ timeout: 30_000 });
+      if ((await page.getByLabel('Nom du modèle').filter({ visible: true }).inputValue()) !== 'Pull A') report(where.current, 'mauvais modèle', 'toucher « Pull A » n’ouvre pas ce modèle');
+      await context.close();
+    }),
+  );
+}
+
+/**
  * P3a : écran « Semaines » d'un programme. Semaine passée en deload d'un geste (une série de moins), séance modifiée
  * (heure fausse, jour, heure) et ajoutée, modèle « deload » en double absent de Modèles ; puis, une fois la semaine
  * venue : séance allégée à l'écran Séance, séances commencée, faite et passée non modifiables.
@@ -3710,7 +3796,7 @@ async function librePass(browser) {
   await check(page, `${where.current} · Push`);
   await shot('p3b-push');
   await btn(page, 'Enregistrer le modèle').click();
-  await has(/^Pompes 4 × 15 · Gainage 3 × 45 s · Tractions 3 × 8 · Pompes 4 × 15$/, 'dans la carte du modèle après l’ajout par tuile');
+  await has('Pompes · Gainage · Tractions · Pompes', 'dans la carte du modèle après l’ajout par tuile');
 
   // c) Séance libre depuis l'onglet Séances.
   where.current = 'P3b · séance libre';
@@ -4380,6 +4466,7 @@ try {
   if (run('retour')) await retourPass(browser);
   if (run('pratique')) await pratiquePass(browser);
   if (run('exercices')) await exercicesPass(browser);
+  if (run('modeles')) await modelesPass(browser);
   if (run('semaines')) await semainesPass(browser);
   if (run('libre')) await librePass(browser);
   if (run('blocnotes')) await blocNotesPass(browser);

@@ -1352,6 +1352,25 @@ t("lot 15b : choix du modèle — programme en cours, versions deload (tirets, a
   assert.deepEqual([none.plan, ids(none.others)], [null, ["pa", "pad", "fb", "nx"]]);
 });
 
+t("lot 29 : modèles rangés par programme — en cours, à venir, terminés, puis « Mes modèles »", () => {
+  const p = (id: string, more: object = {}) => ({ id, name: id, exercises: [], ...more });
+  const programs = [
+    p("mien1"), p("fini1", { planId: "fini" }), p("push", { planId: "cours" }), p("futur1", { planId: "futur" }), p("pull", { planId: "cours" }),
+    p("mien2"), p("archive", { planId: "cours", archived: true }), p("copie", { planId: "cours", sourceId: "push" }), p("libre", { sourceId: "libre" }),
+    p("orphelin", { planId: "retire" }),
+  ];
+  const plan = (id: string, start: string, more: object = {}) => ({ id, name: id, weeks: 2, start, ...more });
+  const imports = [plan("vide", "2026-12-07"), plan("fini", "2026-11-02"), plan("futur", "2027-01-04"), plan("retire", "2026-12-07", { removed: true }), plan("cours", "2026-12-07")];
+  const groups = (day: string, i = imports) => L.modelGroups({ programs, imports: i }, day).map((g) => [g.plan?.id ?? null, g.models.map((m) => m.id)]);
+  // Programme sans modèle non affiché ; modèle d'un programme retiré rangé dans « Mes modèles », jamais perdu.
+  const mine = [null, ["mien1", "mien2", "orphelin"]];
+  assert.deepEqual(groups("2026-12-20"), [["cours", ["push", "pull"]], ["futur", ["futur1"]], ["fini", ["fini1"]], mine]);
+  // Le lendemain du dernier jour, le programme est terminé.
+  assert.deepEqual(groups("2026-12-21"), [["futur", ["futur1"]], ["fini", ["fini1"]], ["cours", ["push", "pull"]], mine]);
+  assert.deepEqual(imports.map((x) => x.id), ["vide", "fini", "futur", "retire", "cours"]); // données partagées non triées sur place
+  assert.deepEqual(L.modelGroups({ programs: [], imports: [] }, "2026-12-20"), [{ plan: null, models: [] }]);
+});
+
 t("lot 3 : répétition choisie dans l'éditeur (chaque semaine = jour du bloc)", () => {
   assert.deepEqual(L.REPEAT_CHOICES.map((r) => r.label), ["Jamais", "Chaque jour", "Jours de semaine", "Chaque semaine", "Jours au choix"]);
   assert.equal(L.ruleShape("once", [], "2026-12-07"), null);
