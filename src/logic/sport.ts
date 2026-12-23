@@ -1,5 +1,6 @@
 import { addDays, mondayOf } from "./dates";
-import { paceSecPerKm } from "./workout";
+import { formatSeconds } from "./timer";
+import { formatDistance, formatLoad, paceSecPerKm } from "./workout";
 import type { Data, DayKey, ExerciseKind, Measure, Workout } from "./types";
 
 // ——— Données sport pour l'Analyse (lecture seule, pas encore d'écran) ———
@@ -29,11 +30,13 @@ export interface ExerciseDone {
   meters: number;
   /** Allure moyenne (s/km) des séries en distance avec un temps ; null sinon */
   pace: number | null;
+  /** Valeur (répétitions, secondes ou mètres) et charge (kg, 0 sans charge) de chaque série */
+  each: { value: number; load: number }[];
 }
 
 /** Totaux d'un exercice d'après ses séries. */
 function summarize(typeId: string, name: string, kind: ExerciseKind, sets: Measure[]): ExerciseDone {
-  const d: ExerciseDone = { typeId, name, kind, sets: sets.length, reps: 0, maxLoad: 0, volumeKg: 0, seconds: 0, meters: 0, pace: null };
+  const d: ExerciseDone = { typeId, name, kind, sets: sets.length, reps: 0, maxLoad: 0, volumeKg: 0, seconds: 0, meters: 0, pace: null, each: sets.map((m) => ({ value: m.value, load: m.load ?? 0 })) };
   let timedMeters = 0;
   let timedSec = 0;
   for (const m of sets) {
@@ -103,6 +106,60 @@ export function exerciseProgress(data: Data, typeId: string): ({ date: DayKey; b
       const best = Math.max(...sets.map((m) => (kind === "reps" && m.load ? m.load : m.value)));
       return [{ date, best, ...summarize(typeId, name, kind, sets) }];
     });
+}
+
+// ——— Progression d'une séance à l'autre (lot 32) ———
+
+/** Valeur d'une série dans son unité ; les répétitions restent un simple nombre (« 4 × 8 »). */
+const setValue = (kind: ExerciseKind, v: number) => (kind === "reps" ? String(v) : kind === "distance" ? formatDistance(v) : formatSeconds(v));
+
+/** « 8 » si toutes les séries se valent, sinon « 6–8 ». */
+function spread(values: number[], show: (v: number) => string): string {
+  const [a, b] = [show(Math.min(...values)), show(Math.max(...values))];
+  return a === b ? a : `${a}–${b}`;
+}
+
+/** Ce qui a été fait (« 4 × 8 », « 5 km ») et sa charge (« 39 kg », « 35–39 kg », vide sans charge). */
+function doneParts(e: ExerciseDone): { work: string; load: string } {
+  const one = spread(e.each.map((s) => s.value), (v) => setValue(e.kind, v));
+  return {
+    work: e.sets === 1 && e.kind !== "reps" ? one : `${e.sets} × ${one}`,
+    load: e.maxLoad ? spread(e.each.map((s) => s.load), (v) => formatLoad(v).replace(" kg", "")) + " kg" : "",
+  };
+}
+
+const withLoad = (work: string, load: string) => (load ? `${work} à ${load}` : work);
+
+/** « 4 × 8 → 4 × 10 à 39 kg » ; la charge n'est dite qu'une fois si elle n'a pas changé. */
+export function trendLine(first: ExerciseDone, last: ExerciseDone): string {
+  const a = doneParts(first);
+  const b = doneParts(last);
+  if (a.load !== b.load) return `${withLoad(a.work, a.load)} → ${withLoad(b.work, b.load)}`;
+  return withLoad(a.work === b.work ? a.work : `${a.work} → ${b.work}`, a.load);
+}
+
+/**
+ * Écart en clair entre deux séances d'un exercice : « +2 rép. », « +5 kg · −2 rép. », « stable ».
+ * Par série quand toutes les séries d'une séance se valent, sinon sur le total de la séance.
+ * `trend` : 1 progrès, −1 baisse, 0 stable ou écarts de sens contraires (on montre, sans conclure).
+ */
+export function trendDelta(first: ExerciseDone, last: ExerciseDone): { text: string; trend: -1 | 0 | 1 } {
+  const { kind } = last;
+  const parts: { diff: number; text: string }[] = [];
+  const add = (diff: number, text: (abs: number) => string) => {
+    if (Math.abs(diff) > 1e-6) parts.push({ diff, text: `${diff > 0 ? "+" : "−"}${text(Math.abs(diff))}` });
+  };
+  add(last.maxLoad - first.maxLoad, formatLoad);
+  add(last.sets - first.sets, (n) => `${n} ${n > 1 ? "séries" : "série"}`);
+  const even = [first, last].every((e) => e.each.every((s) => s.value === e.each[0].value));
+  const total = (e: ExerciseDone) => e.each.reduce((n, s) => n + s.value, 0);
+  const diff = even ? last.each[0].value - first.each[0].value : total(last) - total(first);
+  add(diff, (n) => `${setValue(kind, n)}${kind === "reps" ? " rép." : ""}${even ? "" : " au total"}`);
+  // Même charge maximale, mêmes répétitions, mais des séries plus (ou moins) lourdes : 35–39 kg → 39 kg.
+  if (!parts.length) add(last.volumeKg - first.volumeKg, (n) => `${formatLoad(n)} soulevés au total`);
+  const up = parts.some((p) => p.diff > 0);
+  const down = parts.some((p) => p.diff < 0);
+  return { text: parts.map((p) => p.text).join(" · ") || "stable", trend: up === down ? 0 : up ? 1 : -1 };
 }
 
 export interface WeekVolume {

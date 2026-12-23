@@ -8,7 +8,7 @@ import { plannedOccurrences } from "./recurring";
 import { fold, search, tagsOf } from "./search";
 import { isDayNoted } from "./reminders";
 import { sleepMinutes } from "./sleep";
-import { exerciseProgress, sessionsBetween, weeklyVolume } from "./sport";
+import { sessionsBetween, trendDelta, trendLine, weeklyVolume, type ExerciseDone } from "./sport";
 import type { Data, DayKey, Slot } from "./types";
 
 // ——— Résumé d'un jour ———
@@ -359,10 +359,11 @@ export const glanceIndex = (count: number, ratio: number) => Math.max(0, Math.mi
 export interface ExerciseTrend {
   typeId: string;
   name: string;
-  /** Meilleure série au début et à la fin de la période (charge, répétitions, secondes ou mètres) */
-  first: number;
-  last: number;
-  unit: string;
+  /** Première puis dernière séance de la période : « 4 × 8 → 4 × 10 à 39 kg » */
+  line: string;
+  /** Écart en clair (« +2 rép. », « stable ») ; null avec une seule séance */
+  delta: { text: string; trend: -1 | 0 | 1 } | null;
+  /** Nombre de séances avec cet exercice */
   times: number;
 }
 
@@ -370,6 +371,7 @@ export interface SportStats {
   sessions: number;
   previous: number;
   totalMin: number;
+  /** Tous les exercices faits sur la période, les plus fréquents d'abord */
   exercises: ExerciseTrend[];
   weeks: { week: DayKey; sessions: number; minutes: number }[];
   /** Énergie du matin (0 à 4) le lendemain d'une séance, et les autres jours ; null sans 2 valeurs de chaque */
@@ -395,22 +397,18 @@ export function practicesBetween(data: Data, from: DayKey, to: DayKey): SportSta
     .sort((a, b) => b.times - a.times || a.name.localeCompare(b.name));
 }
 
-const UNITS: Record<string, string> = { reps: "rép.", duree: "s", distance: "m", intervalles: "s" };
-
 /** Sport sur la période : séances (et écart avec la période d'avant), progression par exercice, volume par semaine, énergie du lendemain. */
 export function sportStats(data: Data, from: DayKey, to: DayKey): SportStats {
   const length = range(from, to).length;
   const sessions = sessionsBetween(data, from, to);
   const previous = sessionsBetween(data, addDays(from, -length), addDays(from, -1)).length;
-  const types = new Map<string, string>();
-  for (const s of sessions) for (const e of s.exercises) types.set(e.typeId, e.kind);
-  const exercises: ExerciseTrend[] = [];
-  for (const [typeId, kind] of types) {
-    const pts = exerciseProgress(data, typeId).filter((p) => p.date >= from && p.date <= to);
-    if (!pts.length) continue;
-    const loaded = kind === "reps" && pts.some((p) => p.maxLoad > 0);
-    exercises.push({ typeId, name: pts[0].name, first: pts[0].best, last: pts[pts.length - 1].best, unit: loaded ? "kg" : UNITS[kind], times: pts.length });
-  }
+  // Séances finies seulement : une séance en cours, à moitié notée, passerait pour une baisse.
+  const done = new Map<string, ExerciseDone[]>();
+  for (const s of sessions) for (const e of s.exercises) done.set(e.typeId, [...(done.get(e.typeId) ?? []), e]);
+  const exercises: ExerciseTrend[] = [...done.entries()].map(([typeId, list]) => {
+    const last = list[list.length - 1];
+    return { typeId, name: last.name, line: trendLine(list[0], last), delta: list.length > 1 ? trendDelta(list[0], last) : null, times: list.length };
+  });
   exercises.sort((a, b) => b.times - a.times || a.name.localeCompare(b.name));
   const weeks = weeklyVolume(data, mondayOf(from), to).map((w) => ({ week: w.week, sessions: w.sessions, minutes: Math.round(w.durationSec / 60) }));
   const after: number[] = [];
@@ -425,7 +423,7 @@ export function sportStats(data: Data, from: DayKey, to: DayKey): SportStats {
     sessions: sessions.length,
     previous,
     totalMin: Math.round(sessions.reduce((a, s) => a + (s.workout.durationSec ?? 0), 0) / 60),
-    exercises: exercises.slice(0, 5),
+    exercises,
     weeks,
     nextDayEnergy: after.length >= 2 && other.length >= 2 ? { after: mean(after), other: mean(other), afterDays: after.length, otherDays: other.length } : null,
     practices: practicesBetween(data, from, to),

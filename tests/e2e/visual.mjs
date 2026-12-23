@@ -2341,6 +2341,57 @@ async function humeurPass(browser) {
   await context.close();
 }
 
+/** Lot 32 : progression par exercice (séries × reps, charge, écart en clair), 5 puis « Tous les exercices ». */
+async function sportPass(browser) {
+  const context = await browser.newContext({ viewport: VIEWPORTS.maquette, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+  const page = await context.newPage();
+  const where = { current: 'lot 32 · Sport' };
+  watchConsole(page, where);
+  await page.clock.setFixedTime(new Date(MORNING));
+  await page.goto(`${BASE}/?seed=sport`);
+  await waitReady(page);
+  await page.goto(`${BASE}/analyse`);
+  await openAnalysisTile(page, where, 'Sport', '30 derniers jours');
+  const visible = (text) => page.getByText(text, { exact: true }).filter({ visible: true });
+  const button = (name) => page.getByRole('button', { name, exact: true }).filter({ visible: true });
+  // « Dips », fait 2 fois sur 3, est le moins fréquent ; « Tractions » est le 6ᵉ par ordre alphabétique à égalité.
+  const top = [
+    ['Tirage vertical', '4 × 8 → 4 × 10 à 39 kg', '+2 rép.'],
+    ['Développé incliné avec haltères, prise neutre et tempo très lent', '4 × 10 à 37,5 kg → 4 × 8 à 44 kg', '+6,5 kg · −2 rép.'],
+    ['Pompes', '3 × 15', 'stable'],
+    ['Gainage', '3 × 45 s → 3 × 1 min', '+15 s'],
+    ['Course', '5 km → 6 km', '+1 km'],
+  ];
+  const rest = [['Tractions', '4 × 5–8 → 4 × 8–10', '+9 rép. au total'], ['Dips', '3 × 10 → 3 × 8', '−2 rép.']];
+  const rows = async (list, size) => {
+    for (const [name, line, delta] of list) {
+      const row = visible(name).locator('../..');
+      const text = (await row.count()) === 1 ? await row.innerText() : 'absent';
+      if (!text.includes(line) || !text.includes(delta)) report(where.current, 'progression', `« ${name} » : « ${line} » et « ${delta} » attendus en ${size} px, trouvé « ${text} »`);
+    }
+  };
+  const color = (text) => visible(text).evaluate((el) => getComputedStyle(el).color);
+  for (const [size, vp] of [['390', VIEWPORTS.maquette], ['360', VIEWPORTS.petit]]) {
+    await page.setViewportSize(vp);
+    await page.waitForTimeout(400);
+    await rows(top, size);
+    for (const [name] of rest) if (await visible(name).count()) report(where.current, 'exercice en trop', `« ${name} » affiché avant « Tous les exercices » en ${size} px`);
+    await check(page, `${where.current} · ${size} px`);
+    await button('Tous les exercices (7)').click();
+    await visible('Dips').waitFor({ timeout: 5000 }).catch(() => report(where.current, 'sans effet', '« Tous les exercices » ne montre pas la suite'));
+    await rows([...top, ...rest], size);
+    await check(page, `${where.current} · tous · ${size} px`);
+    await page.screenshot({ path: `${OUT}/sport-progression-${size}.png`, fullPage: true });
+    // Progrès, baisse et « on ne conclut pas » se distinguent par la couleur.
+    const [up, down, mixed, stable] = await Promise.all(['+2 rép.', '−2 rép.', '+6,5 kg · −2 rép.', 'stable'].map(color));
+    if (up === down || up === stable || down === stable || mixed !== stable) report(where.current, 'couleurs', `progrès ${up}, baisse ${down}, mitigé ${mixed}, stable ${stable}`);
+    await button('Les plus fréquents').click();
+    await page.waitForTimeout(300);
+    if (await visible('Dips').count()) report(where.current, 'sans effet', '« Les plus fréquents » ne replie pas la liste');
+  }
+  await context.close();
+}
+
 async function lot5Pass(browser) {
   const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
   const page = await context.newPage();
@@ -4585,6 +4636,7 @@ try {
   for (const data of ['empty', 'extreme']) if (run(data)) await visualPass(browser, data);
   if (run('lot5')) await lot5Pass(browser);
   if (run('lot5') || run('humeur')) await humeurPass(browser);
+  if (run('lot5') || run('sport')) await sportPass(browser);
   if (run('partage')) await partagePass(browser);
   if (run('liste')) await listePass(browser);
   if (run('widget')) await widgetPass(browser);

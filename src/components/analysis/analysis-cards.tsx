@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { LevelDot, longDay } from '@/components/day/day-detail';
-import { Card, Muted } from '@/components/ui';
+import { Card, Muted, TextButton } from '@/components/ui';
 import { MoodColors, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -308,9 +308,14 @@ export function GlanceCard({ points, onOpen }: { points: GlancePoint[]; onOpen: 
 
 // ——— Sport ———
 
+/** Exercices montrés avant « Tous les exercices ». */
+const TOP_EXERCISES = 5;
+
 /** Séances (et écart avec la période d'avant), progression par exercice, volume par semaine, énergie du lendemain. */
 export function SportCard({ stats }: { stats: SportStats }) {
   const c = useTheme();
+  const [all, setAll] = useState(false);
+  const shown = all ? stats.exercises : stats.exercises.slice(0, TOP_EXERCISES);
   const diff = stats.sessions - stats.previous;
   const maxWeek = Math.max(1, ...stats.weeks.map((w) => w.sessions));
   return (
@@ -345,20 +350,25 @@ export function SportCard({ stats }: { stats: SportStats }) {
       {stats.exercises.length ? (
         <>
           <Text style={[styles.kicker, { color: c.textSecondary }]}>PROGRESSION</Text>
-          {stats.exercises.map((e) => {
-            const delta = e.last - e.first;
-            return (
-              <View key={e.typeId} style={styles.exo}>
+          {shown.map((e) => (
+            <View key={e.typeId} style={styles.trend}>
+              <View style={styles.exo}>
                 <Text style={[styles.exoName, { color: c.text }]} numberOfLines={1}>
                   {e.name}
                 </Text>
-                <Text style={[styles.exoNums, { color: delta > 0 ? UP : delta < 0 ? DOWN : c.textSecondary }]}>
-                  {e.times > 1 ? `${e.first} → ${e.last} ${e.unit}` : `${e.last} ${e.unit}`}
-                </Text>
                 <Text style={[styles.exoTimes, { color: c.textSecondary }]}>{`×${e.times}`}</Text>
               </View>
-            );
-          })}
+              <View style={styles.trendFacts}>
+                <Text style={[styles.trendLine, { color: c.textSecondary }]}>{e.line}</Text>
+                {e.delta ? (
+                  <Text style={[styles.exoNums, { color: e.delta.trend > 0 ? UP : e.delta.trend < 0 ? DOWN : c.textSecondary }]}>{e.delta.text}</Text>
+                ) : null}
+              </View>
+            </View>
+          ))}
+          {stats.exercises.length > TOP_EXERCISES ? (
+            <TextButton label={all ? 'Les plus fréquents' : `Tous les exercices (${stats.exercises.length})`} onPress={() => setAll(!all)} />
+          ) : null}
         </>
       ) : null}
 
@@ -426,6 +436,9 @@ const styles = StyleSheet.create({
   weekNum: { fontSize: 10, fontVariant: ['tabular-nums'] },
   weekTrack: { flex: 1, width: '100%', borderRadius: 3, justifyContent: 'flex-end', overflow: 'hidden' },
   exo: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.two },
+  trend: { gap: 2 },
+  trendFacts: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: Spacing.two },
+  trendLine: { fontSize: 13, fontVariant: ['tabular-nums'] },
   exoName: { flex: 1, fontSize: 14 },
   exoNums: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
   exoTimes: { fontSize: 12, fontVariant: ['tabular-nums'], minWidth: 26, textAlign: 'right' },

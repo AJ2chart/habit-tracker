@@ -38,6 +38,7 @@ import { saveSettings } from './settings';
  * ouvrir l'appli avec `?seed=extreme` (textes très longs, beaucoup d'éléments)
  * ou `?seed=empty` (base vide), ou `?seed=annees` (3 ans de données ordinaires, pour mesurer la fluidité).
  * `?seed=humeur` : jours difficiles choisis, pour les points communs de l'écran Humeur (lot 31).
+ * `?seed=sport` : un exercice par sorte de progression, pour l'écran Sport (lot 32).
  * Sans paramètre, rien ne se passe.
  * N'est jamais appelé dans l'appli installée sur le téléphone.
  */
@@ -51,6 +52,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     ('cat-travail', 'Travail', '#4F8EF7', 0), ('cat-sport', 'Sport', '#3DDC84', 1), ('cat-perso', 'Perso', '#B57BFF', 2), ('cat-tssr', 'TSSR', '#FF8A3D', 3)`);
   if (kind === 'annees') return seedYears(db);
   if (kind === 'humeur') return seedHumeur(db);
+  if (kind === 'sport') return seedSport(db);
   if (kind !== 'extreme') return;
 
   const today = toKey(new Date());
@@ -330,6 +332,44 @@ async function seedHumeur(db: SQLiteDatabase) {
 }
 
 /** Nombre pseudo-aléatoire répétable (mêmes données à chaque mesure). */
+/**
+ * `?seed=sport` (lot 32) : 3 séances finies de 7 exercices (reps en hausse à charge égale, charge en hausse et reps
+ * en baisse, stable, séries inégales, durée, distance, baisse), puis une séance d'aujourd'hui à moitié faite.
+ */
+async function seedSport(db: SQLiteDatabase) {
+  const today = toKey(new Date());
+  const ex = (name: string, kind: 'reps' | 'duree' | 'distance', sets: number, target: number, load?: number) => ({ name, kind, sets, target, restSec: 60, load });
+  const programId = await saveProgram(db, {
+    name: 'Séance complète',
+    exercises: [
+      ex('Tirage vertical', 'reps', 4, 10, 39),
+      ex('Développé incliné avec haltères, prise neutre et tempo très lent', 'reps', 4, 8, 44),
+      ex('Pompes', 'reps', 3, 15),
+      ex('Tractions', 'reps', 4, 8),
+      ex('Gainage', 'duree', 3, 60),
+      ex('Course', 'distance', 1, 6000),
+      ex('Dips', 'reps', 3, 8),
+    ],
+  });
+  const data = await loadData(db);
+  const types = data.programs.find((p) => p.id === programId)!.exercises.map((e) => e.measureTypeId!);
+  const same = (n: number, value: number, load?: number) => Array.from({ length: n }, () => ({ value, load }));
+  const days: [number, { value: number; load?: number }[][]][] = [
+    [20, [same(4, 8, 39), same(4, 10, 37.5), same(3, 15), [8, 7, 6, 5].map((value) => ({ value })), same(3, 45), same(1, 5000), same(3, 10)]],
+    [10, [same(4, 9, 39), same(4, 9, 40), same(3, 15), same(4, 7), same(3, 50), same(1, 5500)]],
+    [3, [same(4, 10, 39), same(4, 8, 44), same(3, 15), [10, 9, 8, 8].map((value) => ({ value })), same(3, 60), same(1, 6000), same(3, 8)]],
+    [0, [same(1, 10, 39)]],
+  ];
+  for (const [i, done] of days) {
+    const k = addDays(today, -i);
+    const id = await addSlot(db, { date: k, start: '07:00', end: '08:00', habitId: null, kind: 'seance', title: 'Séance complète', programId }, data);
+    const t0 = fromKey(k).getTime() + 7 * 3600_000;
+    await startWorkout(db, { id, date: k, programId }, t0);
+    await addMeasures(db, done.flatMap((sets, n) => sets.map((s) => ({ date: k, typeId: types[n], time: '07:10', slotId: id, ...s }))));
+    if (i) await finishWorkout(db, id, t0 + 50 * 60_000);
+  }
+}
+
 function seeded(start: number) {
   let n = start;
   return () => {

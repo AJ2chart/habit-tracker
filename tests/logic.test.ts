@@ -1876,13 +1876,50 @@ t("lot 5 : sport sur la période (séances, période précédente, progression, 
   assert.equal(s.sessions, 2);
   assert.equal(s.previous, 1);
   assert.equal(s.totalMin, 80);
-  assert.deepEqual(s.exercises.map((e) => [e.name, e.first, e.last, e.unit, e.times]), [["Squat", 40, 45, "kg", 2]]);
+  assert.deepEqual(s.exercises, [{ typeId: "mt", name: "Squat", line: "1 × 10 à 40 kg → 1 × 10 à 45 kg", delta: { text: "+5 kg", trend: 1 }, times: 2 }]);
   assert.equal(s.weeks.length, 3); // 30 nov., 7 déc., 14 déc.
   assert.equal(s.weeks[0].sessions, 2);
   assert.equal(s.weeks[0].minutes, 80);
   assert.deepEqual(s.nextDayEnergy, { after: 4, other: 1, afterDays: 2, otherDays: 3 });
   const none = L.sportStats(empty(), "2026-12-01", "2026-12-14");
   assert.deepEqual([none.sessions, none.previous, none.exercises.length, none.nextDayEnergy], [0, 0, 0, null]);
+});
+
+t("lot 32 : progression d'un exercice (séries × reps, charge, durée, distance, écart en clair)", () => {
+  type Sets = [value: number, load?: number][];
+  /** Une séance finie par jour, puis la ligne de l'exercice sur la période. */
+  const trend = (kind: "reps" | "duree" | "distance" | "intervalles", days: Sets[], unfinished?: Sets) => {
+    const d = empty();
+    d.measureTypes = [{ id: "mt", name: "Exo", unit: "", kind: "nombre" }];
+    d.programs = [{ id: "p", name: "P", exercises: [{ id: "e", name: "Exo", kind, sets: 4, target: 8, restSec: 60, measureTypeId: "mt" }] }];
+    [...days, ...(unfinished ? [unfinished] : [])].forEach((sets, i) => {
+      const k = `2026-12-0${i + 1}`;
+      d.workouts.push({ id: `w${i}`, slotId: `s${i}`, date: k, programId: "p", planId: null, durationSec: i < days.length ? 1800 : null, rpe: null });
+      d.measures[k] = sets.map(([value, load], n) => ({ id: `m${i}-${n}`, date: k, typeId: "mt", value, time: "18:10", slotId: `s${i}`, load: load ?? null }));
+    });
+    const [e] = L.sportStats(d, "2026-12-01", "2026-12-14").exercises;
+    return [e.line, e.delta?.text ?? null, e.delta?.trend ?? null, e.times];
+  };
+  const x = (n: number, value: number, load?: number): Sets => Array.from({ length: n }, () => [value, load]);
+  // Fin du lot : une hausse de reps à charge égale est un progrès.
+  assert.deepEqual(trend("reps", [x(4, 8, 39), x(4, 9, 39), x(4, 10, 39)]), ["4 × 8 → 4 × 10 à 39 kg", "+2 rép.", 1, 3]);
+  assert.deepEqual(trend("reps", [x(4, 8, 39), x(4, 8, 39)]), ["4 × 8 à 39 kg", "stable", 0, 2]);
+  assert.deepEqual(trend("reps", [x(4, 8, 39)]), ["4 × 8 à 39 kg", null, null, 1]);
+  assert.deepEqual(trend("reps", [x(4, 8, 40), x(4, 8, 42.5)]), ["4 × 8 à 40 kg → 4 × 8 à 42,5 kg", "+2,5 kg", 1, 2]);
+  // Charge en hausse, reps en baisse : les deux, sans conclure.
+  assert.deepEqual(trend("reps", [x(4, 10, 39), x(4, 8, 44)]), ["4 × 10 à 39 kg → 4 × 8 à 44 kg", "+5 kg · −2 rép.", 0, 2]);
+  assert.deepEqual(trend("reps", [x(4, 10, 39), x(3, 8, 39)]), ["4 × 10 → 3 × 8 à 39 kg", "−1 série · −2 rép.", -1, 2]);
+  assert.deepEqual(trend("reps", [x(3, 10), x(5, 10)]), ["3 × 10 → 5 × 10", "+2 séries", 1, 2]);
+  assert.deepEqual(trend("reps", [x(3, 10), x(3, 10, 5)]), ["3 × 10 → 3 × 10 à 5 kg", "+5 kg", 1, 2]);
+  // Séries inégales : étendue, et écart sur le total.
+  assert.deepEqual(trend("reps", [[[8, 39], [8, 39], [6, 39]], x(3, 8, 39)]), ["3 × 6–8 → 3 × 8 à 39 kg", "+2 rép. au total", 1, 2]);
+  assert.deepEqual(trend("reps", [[[8, 35], [8, 39]], x(2, 8, 39)]), ["2 × 8 à 35–39 kg → 2 × 8 à 39 kg", "+32 kg soulevés au total", 1, 2]);
+  // Durée, intervalles et distance dans leur unité.
+  assert.deepEqual(trend("duree", [x(3, 45), x(3, 75)]), ["3 × 45 s → 3 × 1 min 15", "+30 s", 1, 2]);
+  assert.deepEqual(trend("intervalles", [x(1, 600), x(1, 480)]), ["10 min → 8 min", "−2 min", -1, 2]);
+  assert.deepEqual(trend("distance", [x(1, 5000), x(1, 6500)]), ["5 km → 6,5 km", "+1,5 km", 1, 2]);
+  // Une séance en cours (1 série notée sur 4) ne compte pas.
+  assert.deepEqual(trend("reps", [x(4, 8, 39), x(4, 10, 39)], x(1, 10, 39)), ["4 × 8 → 4 × 10 à 39 kg", "+2 rép.", 1, 2]);
 });
 
 t("lot 30 : tuiles de l'accueil Analyse (accords, avant, dernier jour difficile, période)", () => {
