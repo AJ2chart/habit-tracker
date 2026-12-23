@@ -1978,6 +1978,79 @@ t("lot 30 : tuiles de l'accueil Analyse (accords, avant, dernier jour difficile,
   assert.deepEqual(["30", "90", "all", undefined, "7", ["90"]].map(L.parsePeriod), ["30", "90", "all", "30", "30", "30"]);
 });
 
+t("lot 34 : habitudes dans le temps (semaines, tendance, semaine en cours, humeur, tuile)", () => {
+  const today = "2026-11-25"; // mercredi ; lundi 23
+  const d = empty();
+  const habit = (id: string, weeks: number[], extra: Partial<L.Habit> = {}) => {
+    const first = L.addDays("2026-11-23", -7 * (weeks.length - 1));
+    const h: L.Habit = { id, name: id, perWeek: 5, createdOn: first, ...extra };
+    d.habits.push(h);
+    weeks.forEach((n, w) => {
+      for (let i = 0; i < n; i++) (d.checks[L.addDays(first, 7 * w + i)] ??= []).push(id);
+    });
+    return h;
+  };
+  const trend = (h: L.Habit, p: L.Period = "30", day = today) => L.habitTrend(L.habitStats(d, h, p, day));
+
+  // Semaine à peine commencée (0 jour) : montrée, mais jamais une baisse.
+  const lecture = habit("Lecture", [4, 4, 4, 4, 0]);
+  assert.equal(trend(lecture), "stable");
+  const s = L.habitStats(d, lecture, "30", today); // période : mar. 27 oct. → mer. 25 nov.
+  assert.deepEqual(s.weeks.map((w) => [w.week, w.count, w.reached, w.current]), [
+    ["2026-10-26", 4, false, false], ["2026-11-02", 4, false, false], ["2026-11-09", 4, false, false], ["2026-11-16", 4, false, false], ["2026-11-23", 0, false, true],
+  ]);
+  assert.deepEqual([s.held, s.total], [15, 30]); // le lundi 26 oct. est hors période
+  // Du lundi au dimanche de la semaine en cours, la tendance ne bouge pas, même le dernier jour.
+  for (let i = 0; i < 7; i++) assert.equal(trend(lecture, "90", L.addDays("2026-11-23", i)), "stable");
+
+  // Hausse ou baisse dès un jour par semaine d'écart, pas en dessous.
+  assert.equal(trend(habit("un de plus", [4, 4, 5, 5, 0])), "en hausse");
+  assert.equal(trend(habit("un de moins", [4, 4, 3, 3, 7])), "en baisse");
+  assert.equal(trend(habit("un demi", [4, 4, 4, 5, 0])), "stable");
+  // Une semaine coupée par le début de la période ne compte pas dans la tendance (0 la semaine du 26 oct.).
+  assert.equal(L.habitStats(d, habit("coupée", [0, 5, 5, 5, 0]), "30", today).delta, 0);
+  assert.equal(trend(d.habits.at(-1)!, "90"), "en hausse");
+
+  // Rien sous 3 semaines complètes ; une habitude créée en milieu de semaine n'a pas de première semaine complète.
+  assert.equal(trend(habit("deux", [2, 7, 0])), null);
+  assert.equal(trend(habit("trois", [2, 7, 7, 0])), "en hausse");
+  const mid = habit("milieu", [0, 7, 7, 0], { createdOn: "2026-11-05" });
+  assert.equal(trend(mid), null);
+  assert.deepEqual([L.habitStats(d, mid, "30", today).held, L.habitStats(d, mid, "30", today).total], [14, 21]); // depuis sa création
+  // Un jour coché avant la création (jour passé coché après coup) avance le début ; créée aujourd'hui : 0 sur 1.
+  assert.equal(L.habitStart(d, { ...lecture, createdOn: "2026-11-20" }, today), "2026-10-26");
+  const fresh = L.habitStats(d, habit("neuve", [0], { createdOn: today }), "all", today);
+  assert.deepEqual([fresh.held, fresh.total, fresh.weeks.length, fresh.delta], [0, 1, 1, null]);
+
+  // « Tout » part du début de l'habitude, même sans journal ; 12 barres au plus ; objectif atteint = barre pleine.
+  const long = L.habitStats(d, habit("longue", Array(20).fill(5)), "all", today);
+  assert.deepEqual([long.weeks.length, long.weeks.every((w) => w.reached), long.total], [12, true, 19 * 7 + 3]);
+
+  // Humeur : 4 jours avec et 2 sans au moins, seulement depuis le début de l'habitude.
+  const mood = habit("humeur", [0, 0, 4, 0], { createdOn: "2026-11-09" }); // cochée du 16 au 19
+  const evenings = (days: [string, number][]) => days.forEach(([k, m]) => (d.journal[k] = { date: k, mood: m as never, energy: null as never, text: "" }));
+  evenings([["2026-11-01", 0], ["2026-11-16", 3], ["2026-11-17", 3], ["2026-11-18", 4], ["2026-11-20", 2]]);
+  assert.equal(L.habitStats(d, mood, "30", today).mood, null); // 3 avec, 1 sans
+  evenings([["2026-11-19", 4]]);
+  assert.equal(L.habitStats(d, mood, "30", today).mood, null); // 4 avec, 1 sans (le 1er nov. est avant l'habitude)
+  evenings([["2026-11-21", 1]]);
+  assert.deepEqual(L.habitStats(d, mood, "30", today).mood, { withAvg: 4.5, withDays: 4, withoutAvg: 2.5, withoutDays: 2 });
+
+  // Tuile : l'habitude qui bouge le plus, archivées exclues.
+  const tile = (list: [string, number | null][]) => {
+    const x = L.habitTile(list.map(([name, delta]) => ({ habit: { id: name, name, perWeek: 7 }, delta })));
+    return `${x.value} ${x.unit} · ${x.line}`;
+  };
+  assert.equal(tile([["Lecture", 1.5], ["Méditation", -2.5], ["Eau", null]]), "3 habitudes suivies · Méditation en baisse");
+  assert.equal(tile([["Lecture", 0.5], ["Eau", null]]), "2 habitudes suivies · pas de grand changement");
+  assert.equal(tile([["Eau", null]]), "1 habitude suivie · tendance après 3 semaines complètes");
+  assert.equal(tile([]), "0 habitude suivie · aucune pour l’instant");
+  assert.equal(tile([["Lecture d’au moins vingt pages le soir", 2]]), "1 habitude suivie · Lecture d’au moins vingt… en hausse");
+  const active = L.allHabitStats(d, "30", today).length;
+  habit("archivée", [7, 7, 7, 0], { archived: true });
+  assert.equal(L.allHabitStats(d, "30", today).length, active);
+});
+
 t("Journal : regroupement par mois et résumé (jours, difficiles, avec sport)", () => {
   const d = empty();
   d.journal["2026-12-02"] = evening("2026-12-02", 0, null, "dure");

@@ -39,6 +39,7 @@ import { saveSettings } from './settings';
  * ou `?seed=empty` (base vide), ou `?seed=annees` (3 ans de données ordinaires, pour mesurer la fluidité).
  * `?seed=humeur` : jours difficiles choisis, pour les points communs de l'écran Humeur (lot 31).
  * `?seed=sport` : un exercice par sorte de progression, pour l'écran Sport (lot 32).
+ * `?seed=habitudes` : habitudes en hausse, stable, en baisse et toute récente, pour l'écran Habitudes (lot 34).
  * Sans paramètre, rien ne se passe.
  * N'est jamais appelé dans l'appli installée sur le téléphone.
  */
@@ -53,6 +54,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'annees') return seedYears(db);
   if (kind === 'humeur') return seedHumeur(db);
   if (kind === 'sport') return seedSport(db);
+  if (kind === 'habitudes') return seedHabitudes(db);
   if (kind !== 'extreme') return;
 
   const today = toKey(new Date());
@@ -372,6 +374,37 @@ async function seedSport(db: SQLiteDatabase) {
     if (i === 20) await db.runAsync('UPDATE workouts SET planned = NULL WHERE slot_id = ?', id);
   }
   await saveProgram(db, { ...model, id: programId, exercises: model.exercises.map((e, n) => (n ? e : { ...e, sets: 5, target: 12 })) });
+}
+
+/**
+ * `?seed=habitudes` (lot 34) : jours cochés à partir du lundi, semaine par semaine (la semaine en cours en dernier,
+ * à peine commencée). Méditation en hausse (14 semaines, humeur meilleure ces jours-là), lecture stable malgré une
+ * semaine en cours vide, étirements en baisse, une habitude de 5 jours sans tendance, une archivée.
+ */
+async function seedHabitudes(db: SQLiteDatabase) {
+  const today = toKey(new Date());
+  const monday = mondayOf(today);
+  const list: { name: string; perWeek: number; weeks: number[]; created?: DayKey; archived?: boolean }[] = [
+    { name: 'Méditation', perWeek: 5, weeks: [3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 5, 6, 1] },
+    { name: 'Lecture d’au moins vingt pages le soir, sans écran et sans musique', perWeek: 7, weeks: [4, 4, 4, 4, 0] },
+    { name: 'Étirements', perWeek: 3, weeks: [4, 4, 2, 1, 0] },
+    { name: 'Boire de l’eau', perWeek: 7, weeks: [1], created: addDays(today, -4) },
+    { name: 'Ancienne habitude', perWeek: 7, weeks: [7, 7, 7, 0, 0], archived: true },
+  ];
+  for (const h of list) await addHabit(db, h.name, h.perWeek);
+  const ids = new Map((await loadData(db)).habits.map((h) => [h.name, h.id]));
+  for (const h of list) {
+    const id = ids.get(h.name)!;
+    const first = addDays(monday, -7 * (h.weeks.length - 1));
+    await db.runAsync('UPDATE habits SET created_at = ?, archived = ? WHERE id = ?', `${h.created ?? first} 12:00:00`, h.archived ? 1 : 0, id);
+    for (const [w, n] of h.weeks.entries())
+      for (let d = 0; d < n; d++) {
+        const k = addDays(first, 7 * w + d);
+        if (k <= today) await setHabitChecked(db, k, id, true);
+      }
+  }
+  // Les 2 dernières semaines complètes : humeur 4/5 les jours de méditation (5 puis 6 jours), 3/5 les autres.
+  for (let i = 0; i < 14; i++) await saveJournal(db, addDays(monday, i - 14), { mood: i < 5 || (i >= 7 && i < 13) ? 3 : 2, energy: 2, text: '' });
 }
 
 function seeded(start: number) {

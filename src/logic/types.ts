@@ -50,6 +50,8 @@ export interface Habit {
   name: string;
   perWeek: number;
   archived?: boolean;
+  /** Jour de création, à l'heure du téléphone */
+  createdOn?: DayKey;
 }
 
 export interface RecurringRule extends BlockFields {

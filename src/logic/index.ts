@@ -20,6 +20,7 @@ export * from "./sport";
 export * from "./program-import";
 export * from "./plan-times";
 export * from "./days";
+export * from "./habit-stats";
 export * from "./widgets";
 export * from "./changes";
 export * from "./sheet-close";

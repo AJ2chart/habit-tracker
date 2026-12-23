@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { asExerciseType, parseAnswers, readPlan } from '@/logic';
+import { asExerciseType, parseAnswers, readPlan, toKey } from '@/logic';
 
 import { parseWeeks } from './deload';
 import type {
@@ -35,7 +35,7 @@ import type {
 export const newId = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
 
-type HabitRow = { id: string; name: string; per_week: number; archived: number };
+type HabitRow = { id: string; name: string; per_week: number; archived: number; created_at: string };
 type CheckRow = { habit_id: string; date: string };
 type RuleRow = {
   id: string;
@@ -155,8 +155,9 @@ const PARTS: Part[] = [
   {
     tables: ['habits'],
     load: async (db) => ({
-      habits: (await db.getAllAsync<HabitRow>('SELECT id, name, per_week, archived FROM habits ORDER BY created_at')).map(
-        (h): Habit => ({ id: h.id, name: h.name, perWeek: h.per_week, archived: h.archived === 1 }),
+      habits: (await db.getAllAsync<HabitRow>('SELECT id, name, per_week, archived, created_at FROM habits ORDER BY created_at')).map(
+        // created_at est écrit par SQLite en temps universel (« 2026-12-23 22:30:00 ») : ramené au jour du téléphone.
+        (h): Habit => ({ id: h.id, name: h.name, perWeek: h.per_week, archived: h.archived === 1, createdOn: toKey(new Date(`${h.created_at.replace(' ', 'T')}Z`)) }),
       ),
     }),
   },

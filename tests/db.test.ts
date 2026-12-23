@@ -778,6 +778,15 @@ async function main() {
     assert.deepEqual(data.measures[day].map((m) => m.slotId), [null, null]);
   });
 
+  await t("lot 34 : jour de création d'une habitude, à l'heure du téléphone", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    await addHabit(db as never, "Lire", 7);
+    const local = new Date(2026, 10, 5, 0, 30); // 5 nov. à 0 h 30, encore le 4 en temps universel à Paris
+    db.raw.exec(`UPDATE habits SET created_at = '${local.toISOString().slice(0, 19).replace("T", " ")}'`);
+    assert.equal((await loadData(db as never)).habits[0].createdOn, "2026-11-05");
+  });
+
   await t("écritures simultanées (jour off, mesures, habitude, bloc supprimé) : aucune ne se perd", async () => {
     const db = fakeDb();
     await migrate(db as never);
