@@ -37,6 +37,7 @@ import { saveSettings } from './settings';
  * Données de test pour le contrôle visuel (Contrôle béton), version web uniquement :
  * ouvrir l'appli avec `?seed=extreme` (textes très longs, beaucoup d'éléments)
  * ou `?seed=empty` (base vide), ou `?seed=annees` (3 ans de données ordinaires, pour mesurer la fluidité).
+ * `?seed=humeur` : jours difficiles choisis, pour les points communs de l'écran Humeur (lot 31).
  * Sans paramètre, rien ne se passe.
  * N'est jamais appelé dans l'appli installée sur le téléphone.
  */
@@ -49,6 +50,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   await db.runAsync(`INSERT INTO categories (id, name, color, position) VALUES
     ('cat-travail', 'Travail', '#4F8EF7', 0), ('cat-sport', 'Sport', '#3DDC84', 1), ('cat-perso', 'Perso', '#B57BFF', 2), ('cat-tssr', 'TSSR', '#FF8A3D', 3)`);
   if (kind === 'annees') return seedYears(db);
+  if (kind === 'humeur') return seedHumeur(db);
   if (kind !== 'extreme') return;
 
   const today = toKey(new Date());
@@ -300,6 +302,29 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
       { id: 'q6', label: 'Comment je veux me sentir ce soir' },
     ]),
   });
+}
+
+/**
+ * `?seed=humeur` (lot 31) : 4 jours difficiles sur 30 jours (3 nuits courtes sur 3 notées, #mal-de-tête 3 fois dont
+ * une la veille, séance sautée 2 fois), puis 12 autres sans rien en commun sur 90 jours.
+ */
+async function seedHumeur(db: SQLiteDatabase) {
+  const today = toKey(new Date());
+  const day = (i: number) => addDays(today, -i);
+  const evening = (i: number, mood: Mood, text: string) => saveJournal(db, day(i), { mood, energy: 2, text });
+  await evening(2, 0, 'Réunion interminable, puis dispute au téléphone. #Mal-de-tête');
+  await evening(3, 3, 'Bonne journée.');
+  await evening(6, 1, 'Rien avancé de la journée.\n\nJe me suis couché trop tard hier, et la séance de ce matin a encore sauté : à refaire autrement la semaine prochaine.');
+  await evening(7, 2, '#mal-de-tête');
+  await evening(10, 1, '#mal-de-tête #été');
+  await evening(14, 0, '');
+  for (const [i, wake] of [[2, '05:00'], [6, '05:30'], [14, '05:59'], [3, '07:30']] as const) await saveSleep(db, { date: day(i), bed: '00:00', wake, quality: 2, awakenings: 0 });
+  const data = await loadData(db);
+  for (const i of [2, 7]) await addSlot(db, { date: day(i), start: '07:00', end: '07:30', habitId: null, kind: 'seance', title: 'Séance sautée' }, data);
+  for (let i = 40; i < 88; i += 4) {
+    await evening(i, 1, 'Journée sans relief.');
+    await saveSleep(db, { date: day(i), bed: '23:00', wake: '07:00', quality: 2, awakenings: 0 });
+  }
 }
 
 /** Nombre pseudo-aléatoire répétable (mêmes données à chaque mesure). */

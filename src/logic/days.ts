@@ -266,6 +266,14 @@ export interface HardDay {
   skipped: number;
   tagsBefore: string[];
   tags: string[];
+  /** Note du soir sur une seule ligne (l'écran la coupe à deux) ; null si elle est vide ou ne contient que des étiquettes */
+  note: string | null;
+}
+
+/** Extrait de la note du soir : espaces et retours à la ligne réduits. Des étiquettes seules sont déjà affichées à part. */
+export function noteExcerpt(text?: string | null): string | null {
+  const flat = (text ?? "").replace(/\s+/g, " ").trim();
+  return flat.split(" ").some((w) => /[\p{L}\p{N}]/u.test(w) && !w.startsWith("#")) ? flat : null;
 }
 
 const skippedOn = (data: Data, k: DayKey, today: DayKey) => {
@@ -289,8 +297,40 @@ export function hardDays(data: Data, from: DayKey, to: DayKey, today: DayKey): H
         skipped: skippedOn(data, k, today),
         tagsBefore: dayTags(data, before),
         tags: dayTags(data, k),
+        note: noteExcerpt(data.journal[k].text),
       };
     });
+}
+
+/** Les points communs n'ont de sens qu'à partir de 4 jours difficiles sur la période. */
+export const COMMON_MIN_DAYS = 4;
+
+export interface CommonPoint {
+  label: string;
+  /** Jours difficiles concernés, sur `total` jours où la donnée existe : « 3 sur 4 » */
+  count: number;
+  total: number;
+}
+
+/**
+ * Points communs des jours difficiles : nuit de moins de 6 h (sur les nuits notées seulement), séance sautée et
+ * étiquettes (la veille ou le jour même, comptées une fois). Seulement ce qui revient au moins 2 fois et au moins
+ * un jour sur deux ; les `top` plus fréquents. Null s'il y a moins de 4 jours difficiles.
+ */
+export function commonPoints(days: HardDay[], top = 5): CommonPoint[] | null {
+  if (days.length < COMMON_MIN_DAYS) return null;
+  const nights = days.filter((d) => d.sleepMin != null);
+  const tagDays = days.map((d) => new Set([...d.tagsBefore, ...d.tags]));
+  const points: CommonPoint[] = [
+    { label: "Nuit de moins de 6 h", count: nights.filter((d) => d.sleepMin! < SHORT_NIGHT_MIN).length, total: nights.length },
+    { label: "Séance sautée la veille ou le jour même", count: days.filter((d) => d.skippedBefore + d.skipped > 0).length, total: days.length },
+    ...[...new Set(tagDays.flatMap((s) => [...s]))].sort((a, b) => a.localeCompare(b)).map((t) => ({ label: `#${t}`, count: tagDays.filter((s) => s.has(t)).length, total: days.length })),
+  ];
+  // Tri stable : à égalité, la nuit et la séance passent avant les étiquettes (alphabétiques).
+  return points
+    .filter((p) => p.count >= 2 && p.count * 2 >= p.total)
+    .sort((a, b) => b.count / b.total - a.count / a.total)
+    .slice(0, top);
 }
 
 // ——— Analyse : 30 jours en un coup d'œil ———

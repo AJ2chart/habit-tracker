@@ -15,6 +15,7 @@ import {
   signed,
   sleepLevel,
   FACTOR_MIN_DAYS,
+  type CommonPoint,
   type GlancePoint,
   type HardDay,
   type MoodFactor,
@@ -119,7 +120,27 @@ export function FactorsCard({ factors, moodOf, onOpen }: { factors: MoodFactor[]
 
 // ——— Jours difficiles ———
 
-/** Jours d'humeur ≤ 2, avec la nuit, les séances sautées et les étiquettes de la veille et du jour. */
+/** Ce qui revient au moins un jour difficile sur deux : « Nuit de moins de 6 h · 3 sur 4 ». */
+export function CommonPointsCard({ points }: { points: CommonPoint[] }) {
+  const c = useTheme();
+  return (
+    <Card title="Points communs de tes jours difficiles">
+      {points.map((p) => (
+        <View key={p.label} style={styles.common}>
+          <Text style={[styles.commonLabel, { color: c.text }]}>{p.label}</Text>
+          <Text style={[styles.commonCount, { color: c.text }]}>{`${p.count} sur ${p.total}`}</Text>
+        </View>
+      ))}
+      <Muted>
+        {points.length
+          ? 'Ce qui revient au moins un jour sur deux, veille comprise pour les étiquettes. Une nuit non notée ne compte pas.'
+          : 'Rien ne revient au moins un jour sur deux sur la période.'}
+      </Muted>
+    </Card>
+  );
+}
+
+/** Jours d'humeur ≤ 2, avec la nuit, les séances sautées, les étiquettes de la veille et du jour, et un extrait de la note du soir. */
 export function HardDaysCard({ days, onOpen }: { days: HardDay[]; onOpen: (k: string) => void }) {
   const c = useTheme();
   return (
@@ -146,6 +167,11 @@ export function HardDaysCard({ days, onOpen }: { days: HardDay[]; onOpen: (k: st
             {facts.length ? <Muted>{facts.join(' · ')}</Muted> : <Muted>Nuit non notée, aucune séance sautée</Muted>}
             {d.tagsBefore.length ? <Muted>{`Veille : ${d.tagsBefore.map((t) => `#${t}`).join(' ')}`}</Muted> : null}
             {d.tags.length ? <Muted>{`Ce jour : ${d.tags.map((t) => `#${t}`).join(' ')}`}</Muted> : null}
+            {d.note ? (
+              <Text style={[styles.hardNote, { color: c.text }]} numberOfLines={2}>
+                {d.note}
+              </Text>
+            ) : null}
           </Pressable>
         );
       })}
@@ -373,6 +399,10 @@ const styles = StyleSheet.create({
   divLegend: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.two },
   legendText: { fontSize: 11, fontWeight: '500' },
   hard: { gap: 2, paddingTop: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth },
+  hardNote: { fontSize: 14, lineHeight: 20, marginTop: 2 },
+  common: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.two },
+  commonLabel: { flex: 1, fontSize: 14, fontWeight: '500' },
+  commonCount: { fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] },
   hardHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   hardDate: { fontSize: 15, fontWeight: '600' },
   hardMood: { fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },

@@ -1824,6 +1824,40 @@ t("lot 5 : jours difficiles, 30 jours, période et bandeau", () => {
   assert.ok(L.moodDays(d, "2026-11-11", today).length < L.RELIABLE_DAYS); // bandeau affiché
 });
 
+t("lot 31 : extrait de la note du soir et points communs des jours difficiles", () => {
+  assert.equal(L.noteExcerpt("  Journée\n\nlongue  #stress "), "Journée longue #stress");
+  assert.equal(L.noteExcerpt("Trop de #stress"), "Trop de #stress");
+  for (const x of [undefined, null, "", " \n ", "#mal-de-tête #Été", "#stress, #été."]) assert.equal(L.noteExcerpt(x), null);
+  const d = empty();
+  const today = "2026-12-20";
+  const hard = ["2026-12-02", "2026-12-06", "2026-12-10", "2026-12-14"];
+  for (const k of hard) d.journal[k] = evening(k, 1, null);
+  const points = () => L.commonPoints(L.hardDays(d, "2026-12-01", today, today));
+  const lines = () => points()!.map((p) => `${p.label} ${p.count} sur ${p.total}`);
+  assert.deepEqual(points(), []); // rien en commun
+  // Nuits : la 4e n'est pas notée, elle ne compte pas dans le total ; 6 h pile n'est pas une nuit courte.
+  d.sleep[hard[0]] = night(hard[0], "00:00", "05:59");
+  assert.deepEqual(lines(), []); // une seule fois : pas un point commun
+  d.sleep[hard[1]] = night(hard[1], "00:00", "05:00");
+  d.sleep[hard[2]] = night(hard[2], "00:00", "06:00");
+  assert.deepEqual(lines(), ["Nuit de moins de 6 h 2 sur 3"]);
+  // Séance sautée la veille et le jour même : un seul jour compté.
+  d.slots["2026-12-05"] = [seance("a", "2026-12-05")];
+  d.slots[hard[1]] = [seance("b", hard[1])];
+  d.slots[hard[3]] = [seance("c", hard[3])];
+  // Étiquette à tiret, accent et majuscules : la veille compte, et une seule fois si elle est là les deux jours.
+  d.journal[hard[0]].text = "Dur #Mal-De-Tête";
+  d.journal["2026-12-01"] = evening("2026-12-01", 3, null, "#mal-de-tête");
+  d.journal["2026-12-05"] = evening("2026-12-05", 3, null, "#mal-de-tête");
+  d.journal[hard[2]].text = "#mal-de-tête #rare";
+  assert.deepEqual(lines(), ["#mal-de-tête 3 sur 4", "Nuit de moins de 6 h 2 sur 3", "Séance sautée la veille ou le jour même 2 sur 4"]);
+  // Au plus 5 lignes ; sous la moitié, rien ; moins de 4 jours difficiles, pas de carte.
+  for (const k of hard) d.journal[k].text = "#a #b #c #d #e #f";
+  assert.deepEqual(points()!.map((p) => p.label), ["#a", "#b", "#c", "#d", "#e"]);
+  delete d.journal[hard[3]];
+  assert.equal(points(), null);
+});
+
 t("lot 5 : sport sur la période (séances, période précédente, progression, semaines, énergie du lendemain)", () => {
   const d = empty();
   d.measureTypes = [{ id: "mt", name: "Squat", unit: "", kind: "nombre" }];
