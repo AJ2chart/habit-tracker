@@ -1922,6 +1922,40 @@ t("lot 32 : progression d'un exercice (séries × reps, charge, durée, distance
   assert.deepEqual(trend("reps", [x(4, 8, 39), x(4, 10, 39)], x(1, 10, 39)), ["4 × 8 → 4 × 10 à 39 kg", "+2 rép.", 1, 2]);
 });
 
+t("lot 33 : détail d'un exercice (record, courbe, prévu gardé, fusion, exercice retiré des modèles)", () => {
+  const d = empty();
+  d.measureTypes = ["mt", "old"].map((id) => ({ id, name: id === "mt" ? "Tirage" : "Tirage serré", unit: "", kind: "nombre" as const, mergedInto: id === "old" ? "mt" : null }));
+  // Aucun modèle n'a plus l'exercice : son genre vient du prévu des séances.
+  const add = (k: string, sets: [number, number?][], planned: L.PlannedExercise[] | null, durationSec: number | null = 1800) => {
+    d.workouts.push({ id: `w${k}`, slotId: k, date: k, programId: "p", planId: null, durationSec, rpe: null, planned });
+    d.measures[k] = sets.map(([value, load], n) => ({ id: `${k}-${n}`, date: k, typeId: "mt", value, time: "18:10", slotId: k, load: load ?? null }));
+  };
+  const plan = (typeId: string, sets: number, target: number, load: number | null): L.PlannedExercise => ({ typeId, kind: "reps", sets, target, load });
+  add("2026-10-01", [[6, 50]], null);
+  add("2026-12-01", [[10, 39], [8, 39]], null);
+  add("2026-12-05", [[10, 39], [10, 39]], [plan("old", 2, 10, 39)]); // prévu sous l'ancien nom, fusionné depuis
+  add("2026-12-08", [[12, 50], [12, 50]], [plan("mt", 1, 12, 50), plan("mt", 1, 15, null)]);
+  add("2026-12-09", [[12, 50]], [plan("mt", 2, 12, 50)]);
+  add("2026-12-10", [[1, 200]], [plan("mt", 2, 12, 50)], null); // pas finie
+  const x = L.exerciseDetail(d, "mt", "2026-11-15", "2026-12-14")!;
+  assert.deepEqual([x.name, x.metric, x.unknownPlan], ["Tirage", "Volume", true]);
+  assert.deepEqual(x.record, { text: "12 rép. à 50 kg", date: "2026-12-08" }); // premier jour où il est atteint
+  assert.deepEqual(x.sessions.map((s) => [s.date, s.value, s.valueText, s.done, s.planned]), [
+    ["2026-12-01", 702, "702 kg", "2 × 8–10 à 39 kg", null],
+    ["2026-12-05", 780, "780 kg", "2 × 10 à 39 kg", "2 × 10 à 39 kg"],
+    ["2026-12-08", 1200, "1\u00a0200 kg", "2 × 12 à 50 kg", "1 × 12 à 50 kg + 1 × 15"],
+    ["2026-12-09", 600, "600 kg", "1 × 12 à 50 kg", "2 × 12 à 50 kg"],
+  ]);
+  // Une séance sans charge parmi les autres : total des répétitions, sinon la courbe tomberait à 0.
+  add("2026-12-11", [[20]], []);
+  const mixed = L.exerciseDetail(d, "mt", "2026-12-09", "2026-12-14")!;
+  assert.deepEqual([mixed.metric, mixed.unknownPlan, ...mixed.sessions.map((s) => [s.valueText, s.planned])], ["Répétitions", false, ["12 rép.", "2 × 12 à 50 kg"], ["20 rép.", null]]);
+  // Rien sur la période : le record reste ; jamais fait : null.
+  const none = L.exerciseDetail(d, "mt", "2026-12-12", "2026-12-14")!;
+  assert.deepEqual([none.record.date, none.sessions, none.unknownPlan], ["2026-12-08", [], false]);
+  assert.equal(L.exerciseDetail(d, "autre", "2026-12-01", "2026-12-14"), null);
+});
+
 t("lot 30 : tuiles de l'accueil Analyse (accords, avant, dernier jour difficile, période)", () => {
   const sport = (sessions: number, previous: number, p: "30" | "90" | "all" = "30") => {
     const x = L.sportTile({ sessions, previous }, p);

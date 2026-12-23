@@ -1,7 +1,7 @@
 import { addDays, mondayOf } from "./dates";
 import { formatSeconds } from "./timer";
 import { formatDistance, formatLoad, paceSecPerKm } from "./workout";
-import type { Data, DayKey, ExerciseKind, Measure, Workout } from "./types";
+import type { Data, DayKey, ExerciseKind, Measure, PlannedExercise, Workout } from "./types";
 
 // ——— Données sport pour l'Analyse (lecture seule, pas encore d'écran) ———
 // Une série = une mesure du bloc Séance : valeur (répétitions, secondes ou mètres), charge et temps éventuels.
@@ -9,6 +9,8 @@ import type { Data, DayKey, ExerciseKind, Measure, Workout } from "./types";
 /** Genre d'un type de mesure de sport, d'après les exercices qui l'utilisent (le plus récent l'emporte). */
 function kindsByType(data: Data): Record<string, ExerciseKind> {
   const out: Record<string, ExerciseKind> = {};
+  // Retiré de tous les modèles depuis (lot 33) : son genre est encore dans le prévu des séances.
+  for (const w of data.workouts) for (const e of w.planned ?? []) out[e.typeId] = e.kind;
   for (const p of data.programs) for (const e of p.exercises) if (e.measureTypeId) out[e.measureTypeId] = e.kind;
   return out;
 }
@@ -92,22 +94,6 @@ export function sessionsBetween(data: Data, from: DayKey, to: DayKey): SessionDo
     });
 }
 
-/** Progression d'un exercice (type de mesure) : un point par jour où il a été fait. */
-export function exerciseProgress(data: Data, typeId: string): ({ date: DayKey; best: number } & ExerciseDone)[] {
-  const kind = kindsByType(data)[typeId];
-  if (!kind) return [];
-  const name = data.measureTypes.find((t) => t.id === typeId)?.name ?? "Exercice";
-  return Object.keys(data.measures)
-    .sort()
-    .flatMap((date) => {
-      const sets = data.measures[date].filter((m) => m.typeId === typeId);
-      if (!sets.length) return [];
-      // Meilleure série : la plus lourde en charge, sinon la plus grande valeur (reps, secondes, mètres).
-      const best = Math.max(...sets.map((m) => (kind === "reps" && m.load ? m.load : m.value)));
-      return [{ date, best, ...summarize(typeId, name, kind, sets) }];
-    });
-}
-
 // ——— Progression d'une séance à l'autre (lot 32) ———
 
 /** Valeur d'une série dans son unité ; les répétitions restent un simple nombre (« 4 × 8 »). */
@@ -160,6 +146,73 @@ export function trendDelta(first: ExerciseDone, last: ExerciseDone): { text: str
   const up = parts.some((p) => p.diff > 0);
   const down = parts.some((p) => p.diff < 0);
   return { text: parts.map((p) => p.text).join(" · ") || "stable", trend: up === down ? 0 : up ? 1 : -1 };
+}
+
+// ——— Détail d'un exercice (lot 33) ———
+
+export interface ExerciseSession {
+  /** Identifiant de la séance */
+  id: string;
+  date: DayKey;
+  /** Point de la courbe, et le même en toutes lettres */
+  value: number;
+  valueText: string;
+  /** « 4 × 10 à 39 kg » */
+  done: string;
+  /** Prévu gardé avec la séance ; null si inconnu (séance d'avant le lot 33) ou si l'exercice n'était pas prévu */
+  planned: string | null;
+}
+
+export interface ExerciseDetail {
+  name: string;
+  /** Meilleure série de toutes les séances finies, et le premier jour où elle a été faite */
+  record: { text: string; date: DayKey };
+  metric: "Volume" | "Répétitions" | "Durée" | "Distance";
+  /** Séances finies de la période, dans l'ordre des dates */
+  sessions: ExerciseSession[];
+  /** Au moins une séance de la période n'a pas son prévu */
+  unknownPlan: boolean;
+}
+
+/** « 1 248 kg » (espace insécable). */
+const formatVolume = (kg: number) => formatLoad(kg).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+
+/** « 4 × 10 à 39 kg » d'un exercice prévu ; deux passages du même exercice sont ajoutés (« + »). */
+const plannedLine = (list: PlannedExercise[]) =>
+  list.map((e) => withLoad(e.sets === 1 && e.kind !== "reps" ? setValue(e.kind, e.target) : `${e.sets} × ${setValue(e.kind, e.target)}`, e.load ? formatLoad(e.load) : "")).join(" + ") || null;
+
+/** Record, courbe et prévu / fait d'un exercice entre deux jours inclus ; null s'il n'a jamais été fait. */
+export function exerciseDetail(data: Data, typeId: string, from: DayKey, to: DayKey): ExerciseDetail | null {
+  const all = sessionsBetween(data, "", to).flatMap((s) => s.exercises.filter((e) => e.typeId === typeId).map((e) => ({ workout: s.workout, e })));
+  if (!all.length) return null;
+  const { kind, name } = all[0].e;
+
+  // Record : la charge la plus lourde, puis le plus de répétitions ; sans charge, la plus grande valeur.
+  let best = { value: -1, load: -1, date: "" };
+  for (const { workout, e } of all) for (const s of e.each) if (s.load > best.load || (s.load === best.load && s.value > best.value)) best = { ...s, date: workout.date };
+
+  // Un exercice fusionné depuis (lot 31b) garde son ancien identifiant dans le prévu : on suit la fusion.
+  const current = new Map(data.measureTypes.map((t) => [t.id, t.mergedInto ?? t.id]));
+  const shown = all.filter((x) => x.workout.date >= from);
+  const loaded = kind === "reps" && shown.length > 0 && shown.every((x) => x.e.maxLoad > 0);
+  const sessions = shown.map(({ workout, e }): ExerciseSession => {
+    const value = loaded ? e.volumeKg : e.each.reduce((n, s) => n + s.value, 0);
+    return {
+      id: workout.id,
+      date: workout.date,
+      value,
+      valueText: loaded ? formatVolume(value) : `${setValue(kind, value)}${kind === "reps" ? " rép." : ""}`,
+      done: trendLine(e, e),
+      planned: plannedLine((workout.planned ?? []).filter((p) => (current.get(p.typeId) ?? p.typeId) === typeId)),
+    };
+  });
+  return {
+    name,
+    record: { text: withLoad(`${setValue(kind, best.value)}${kind === "reps" ? " rép." : ""}`, best.load ? formatLoad(best.load) : ""), date: best.date },
+    metric: loaded ? "Volume" : kind === "reps" ? "Répétitions" : kind === "distance" ? "Distance" : "Durée",
+    sessions,
+    unknownPlan: shown.some((x) => !x.workout.planned),
+  };
 }
 
 export interface WeekVolume {

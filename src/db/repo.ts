@@ -15,6 +15,7 @@ import type {
   Habit,
   Exercise,
   ExerciseKind,
+  PlannedExercise,
   Program,
   Plan,
   Workout,
@@ -120,7 +121,7 @@ type ExerciseRow = {
   intervals: string | null;
 };
 type MeasureRow = { id: string; date: string; type_id: string; value: number; time: string; slot_id: string | null; load: number | null; seconds: number | null };
-type WorkoutRow = { id: string; slot_id: string; date: string; program_id: string | null; plan_id: string | null; duration_sec: number | null; rpe: number | null; note: string | null; rest_end_ms: number | null; rest_total_ms: number | null };
+type WorkoutRow = { id: string; slot_id: string; date: string; program_id: string | null; plan_id: string | null; duration_sec: number | null; rpe: number | null; note: string | null; rest_end_ms: number | null; rest_total_ms: number | null; planned: string | null };
 type PlanImportRow = { id: string; name: string; weeks: number; start_date: string; removed: number; deload_weeks: string };
 
 /** Liste d'identifiants enregistrée en JSON ; un contenu abîmé donne une liste vide. */
@@ -130,6 +131,16 @@ export function parseIds(raw: string | null | undefined): string[] {
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
   } catch {
     return [];
+  }
+}
+
+/** Prévu gardé avec une séance, en JSON ; absent ou abîmé = inconnu. */
+function parsePlanned(raw: string | null): PlannedExercise[] | null {
+  try {
+    const v: unknown = JSON.parse(raw ?? 'null');
+    return Array.isArray(v) ? (v as PlannedExercise[]) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -378,8 +389,8 @@ const PARTS: Part[] = [
   {
     tables: ['workouts'],
     load: async (db) => ({
-      workouts: (await db.getAllAsync<WorkoutRow>('SELECT id, slot_id, date, program_id, plan_id, duration_sec, rpe, note, rest_end_ms, rest_total_ms FROM workouts ORDER BY date, created_at, rowid')).map(
-        (w): Workout => ({ id: w.id, slotId: w.slot_id, date: w.date, programId: w.program_id, planId: w.plan_id, durationSec: w.duration_sec, rpe: w.rpe, note: w.note, rest: w.rest_end_ms != null ? { endAt: w.rest_end_ms, totalMs: w.rest_total_ms ?? 0 } : null }),
+      workouts: (await db.getAllAsync<WorkoutRow>('SELECT id, slot_id, date, program_id, plan_id, duration_sec, rpe, note, rest_end_ms, rest_total_ms, planned FROM workouts ORDER BY date, created_at, rowid')).map(
+        (w): Workout => ({ id: w.id, slotId: w.slot_id, date: w.date, programId: w.program_id, planId: w.plan_id, durationSec: w.duration_sec, rpe: w.rpe, note: w.note, rest: w.rest_end_ms != null ? { endAt: w.rest_end_ms, totalMs: w.rest_total_ms ?? 0 } : null, planned: parsePlanned(w.planned) }),
       ),
     }),
   },

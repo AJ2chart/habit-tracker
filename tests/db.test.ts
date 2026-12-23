@@ -63,7 +63,7 @@ import {
   setNotepadPinned,
   deleteNotepadNote,
 } from "../src/db/actions";
-import { isFreeSession, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseProgress, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { isFreeSession, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -1699,7 +1699,7 @@ async function main() {
     assert.deepEqual([sq.sets, sq.reps, sq.maxLoad, sq.volumeKg], [2, 18, 42.5, 740]);
     const rn = s.exercises.find((e) => e.name === "Course")!;
     assert.deepEqual([rn.meters, rn.seconds, rn.pace], [2000, 600, 300]);
-    assert.deepEqual(exerciseProgress(data, squat.measureTypeId!).map((p) => [p.date, p.best]), [["2026-12-07", 42.5]]);
+    assert.deepEqual(exerciseDetail(data, squat.measureTypeId!, "2026-12-01", "2026-12-31")!.sessions.map((p) => [p.date, p.value, p.planned]), [["2026-12-07", 740, "2 × 10 à 40 kg"]]);
     const weeks = weeklyVolume(data, "2026-11-30", "2026-12-13");
     assert.deepEqual(weeks.map((w) => [w.week, w.sessions, w.durationSec, w.volumeKg, w.meters]), [
       ["2026-11-30", 0, 0, 0, 0],
@@ -2362,6 +2362,74 @@ async function main() {
     assert.deepEqual(re.value.models.map((x) => x.changed), [false]);
     await replacePlanSessions(db as never, planId, day, re.value);
     assert.equal(await typeOf("Squat"), "Gainage");
+  });
+
+  await t("lot 33 : migration v21 → v22, le prévu d'une séance faite ne change pas avec son modèle", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const reps = (name: string, sets: number, target: number, load?: number) => ({ name, kind: "reps" as const, sets, target, restSec: 60, load });
+    const pid = await saveProgram(db as never, { name: "Pull", exercises: [reps("Tirage", 4, 8, 39), reps("Rowing", 3, 10)] });
+    const load = () => loadData(db as never);
+    const [tirage] = (await load()).programs[0].exercises.map((e) => e.measureTypeId!);
+    const session = async (date: string, programId = pid) =>
+      addSlot(db as never, { date, start: "18:00", end: "19:00", title: "Pull", habitId: null, kind: "seance", programId }, await load());
+    const set = (date: string, slotId: string) => addMeasure(db as never, { date, typeId: tirage, value: 8, time: "18:10", slotId, load: 39 });
+    const planned = async (slotId: string) => (await load()).workouts.find((w) => w.slotId === slotId)!.planned?.map((e) => [e.sets, e.target, e.load]) ?? null;
+
+    // Séance d'avant le lot : migrée sans prévu, même corrigée ensuite.
+    const old = await session("2026-12-01");
+    await startWorkout(db as never, { id: old, date: "2026-12-01", programId: pid }, 0);
+    await set("2026-12-01", old);
+    await finishWorkout(db as never, old, 60_000);
+    db.raw.exec("ALTER TABLE workouts DROP COLUMN planned; PRAGMA user_version = 21;");
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    assert.equal(await planned(old), null);
+    const edit = { sets: [], durationSec: 600, rpe: null, note: "" };
+    await saveWorkoutEdit(db as never, { id: old, date: "2026-12-01", start: "18:00", programId: pid }, [], edit);
+    assert.equal(await planned(old), null);
+
+    // Deload : une série de moins ; prévu gardé dès le début, puis modèle modifié et exercice retiré.
+    const sid = await session("2026-12-08");
+    db.raw.exec(`UPDATE slots SET deload = 1 WHERE id = '${sid}'`);
+    await startWorkout(db as never, { id: sid, date: "2026-12-08", programId: pid }, 0);
+    assert.deepEqual(await planned(sid), [[3, 8, 39], [2, 10, null]]);
+    await set("2026-12-08", sid);
+    // Séance modifiée « juste aujourd'hui » en cours de route : la fin garde ce qui a vraiment été prévu.
+    await saveProgramForSlot(db as never, sid, { name: "Pull", exercises: [reps("Tirage", 5, 6, 45)] });
+    await finishWorkout(db as never, sid, 60_000);
+    assert.deepEqual(await planned(sid), [[4, 6, 45]]);
+    const sid2 = await session("2026-12-09");
+    await startWorkout(db as never, { id: sid2, date: "2026-12-09", programId: pid }, 0);
+    await set("2026-12-09", sid2);
+    await finishWorkout(db as never, sid2, 60_000);
+    await saveProgram(db as never, { id: pid, name: "Pull", exercises: [reps("Tirage serré", 5, 12, 60)] });
+    assert.deepEqual(await planned(sid2), [[4, 8, 39], [3, 10, null]]);
+
+    // Séance cochée puis complétée à la main : prévu gardé seulement si le modèle n'a pas changé depuis ce jour.
+    const late = await session("2026-12-10");
+    const soon = await session("2999-12-10");
+    for (const [id, date] of [[late, "2026-12-10"], [soon, "2999-12-10"]]) await saveWorkoutEdit(db as never, { id, date, start: "18:00", programId: pid }, [], edit);
+    db.raw.exec("UPDATE programs SET updated_at = '2026-12-20 12:00:00'");
+    const late2 = await session("2026-12-11");
+    await saveWorkoutEdit(db as never, { id: late2, date: "2026-12-11", start: "18:00", programId: pid }, [], edit);
+    assert.deepEqual([await planned(late2), await planned(soon)], [null, [[5, 12, 60]]]);
+
+    // Fusion puis annulation : le prévu suit l'exercice, dans les deux sens ; sauvegarde et restauration comprises.
+    const plan = async (typeId: string) => exerciseDetail(await load(), typeId, "2026-12-01", "2026-12-31")?.sessions.map((s) => s.planned) ?? null;
+    const before = [null, "4 × 6 à 45 kg", "4 × 8 à 39 kg"];
+    const serre = (await load()).measureTypes.find((x) => x.name === "Tirage serré")!.id;
+    assert.deepEqual(await plan(tirage), before);
+    await mergeExercises(db as never, tirage, serre);
+    assert.deepEqual([await plan(tirage), await plan(serre)], [null, before]);
+    const dump = await dumpDatabase(db as never);
+    await undoMerge(db as never, tirage);
+    assert.deepEqual([await plan(tirage), await plan(serre)], [before, null]);
+    await restoreDatabase(db as never, dump);
+    assert.deepEqual(await plan(serre), before);
+    // Contenu abîmé : prévu inconnu, rien ne plante.
+    db.raw.exec("UPDATE workouts SET planned = '{oups'");
+    assert.deepEqual(await plan(serre), [null, null, null]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

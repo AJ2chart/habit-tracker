@@ -335,11 +335,12 @@ async function seedHumeur(db: SQLiteDatabase) {
 /**
  * `?seed=sport` (lot 32) : 3 séances finies de 7 exercices (reps en hausse à charge égale, charge en hausse et reps
  * en baisse, stable, séries inégales, durée, distance, baisse), puis une séance d'aujourd'hui à moitié faite.
+ * Lot 33 : la plus ancienne n'a pas de prévu (séance d'avant ce lot) ; le modèle est modifié après toutes les séances.
  */
 async function seedSport(db: SQLiteDatabase) {
   const today = toKey(new Date());
   const ex = (name: string, kind: 'reps' | 'duree' | 'distance', sets: number, target: number, load?: number) => ({ name, kind, sets, target, restSec: 60, load });
-  const programId = await saveProgram(db, {
+  const model = {
     name: 'Séance complète',
     exercises: [
       ex('Tirage vertical', 'reps', 4, 10, 39),
@@ -350,7 +351,8 @@ async function seedSport(db: SQLiteDatabase) {
       ex('Course', 'distance', 1, 6000),
       ex('Dips', 'reps', 3, 8),
     ],
-  });
+  };
+  const programId = await saveProgram(db, model);
   const data = await loadData(db);
   const types = data.programs.find((p) => p.id === programId)!.exercises.map((e) => e.measureTypeId!);
   const same = (n: number, value: number, load?: number) => Array.from({ length: n }, () => ({ value, load }));
@@ -367,7 +369,9 @@ async function seedSport(db: SQLiteDatabase) {
     await startWorkout(db, { id, date: k, programId }, t0);
     await addMeasures(db, done.flatMap((sets, n) => sets.map((s) => ({ date: k, typeId: types[n], time: '07:10', slotId: id, ...s }))));
     if (i) await finishWorkout(db, id, t0 + 50 * 60_000);
+    if (i === 20) await db.runAsync('UPDATE workouts SET planned = NULL WHERE slot_id = ?', id);
   }
+  await saveProgram(db, { ...model, id: programId, exercises: model.exercises.map((e, n) => (n ? e : { ...e, sets: 5, target: 12 })) });
 }
 
 function seeded(start: number) {

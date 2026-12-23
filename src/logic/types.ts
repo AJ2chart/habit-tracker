@@ -293,7 +293,12 @@ export interface Workout {
   note?: string | null;
   /** Repos en cours entre deux séries (heure de fin et durée prévue, en ms) ; null = aucun */
   rest?: { endAt: number; totalMs: number } | null;
+  /** Prévu au moment de la séance (lot 33), que son modèle change ou non ensuite ; null = séance d'avant, inconnu */
+  planned?: PlannedExercise[] | null;
 }
+
+/** Exercice prévu d'une séance, gardé avec elle ; `typeId` a pu être fusionné depuis (`mergedInto`). */
+export type PlannedExercise = Pick<Exercise, "kind" | "sets" | "target"> & { typeId: string; load: number | null };
 
 /** Programme importé : plan de plusieurs semaines qui a créé des blocs Séance. */
 export interface Plan {

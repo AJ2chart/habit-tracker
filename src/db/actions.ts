@@ -13,6 +13,7 @@ import {
   parsePlan,
   planTotalSec,
   isChecked,
+  isDeloadSession,
   plannedOccurrences,
   parseAnswers,
   type BlockFields,
@@ -25,6 +26,7 @@ import {
   type ExerciseType,
   type MeasureKind,
   type Mood,
+  type PlannedExercise,
   type PriorityKept,
   type RecurringRule,
   type Slot,
@@ -959,9 +961,27 @@ export async function archiveProgram(db: SQLiteDatabase, id: string) {
 
 // ——— Séance réalisée ———
 
+/**
+ * Prévu de la séance d'un bloc tel qu'il est maintenant (copie « juste aujourd'hui » et semaine deload comprises), en
+ * JSON, à garder avec la séance (lot 33). `asOf` : null si le modèle a été modifié après ce jour (prévu d'alors perdu).
+ */
+async function plannedOf(db: SQLiteDatabase, slotId: string, asOf?: DayKey): Promise<string | null> {
+  const p = await db.getFirstAsync<{ id: string; name: string; sourceId: string | null; deload: number; changed: string }>(
+    "SELECT p.id, p.name, p.source_id AS sourceId, s.deload, date(p.updated_at, 'localtime') AS changed FROM slots s JOIN programs p ON p.id = s.program_id WHERE s.id = ?",
+    slotId,
+  );
+  if (!p || (asOf && p.changed > asOf)) return null;
+  const less = isDeloadSession({ deload: p.deload === 1 }, p) ? 1 : 0;
+  const list = await db.getAllAsync<PlannedExercise>(
+    'SELECT measure_type_id AS typeId, kind, sets, target, load FROM program_exercises WHERE program_id = ? AND measure_type_id IS NOT NULL ORDER BY position, rowid',
+    p.id,
+  );
+  return JSON.stringify(list.map((e): PlannedExercise => ({ ...e, sets: Math.max(1, e.sets - less) })));
+}
+
 /** Note le début de la séance d'un bloc (première série validée) ; sans effet si elle est déjà commencée. */
 export async function startWorkout(db: SQLiteDatabase, slot: { id: string; date: DayKey; programId?: string | null }, nowMs: number) {
-  await db.runAsync(
+  const r = await db.runAsync(
     'INSERT OR IGNORE INTO workouts (id, slot_id, date, program_id, plan_id, started_ms) SELECT ?, ?, ?, ?, (SELECT plan_id FROM slots WHERE id = ?), ?',
     newId(),
     slot.id,
@@ -970,11 +990,18 @@ export async function startWorkout(db: SQLiteDatabase, slot: { id: string; date:
     slot.id,
     Math.round(finite(nowMs)),
   );
+  // Séance qui commence : son prévu est gardé tout de suite, même si elle n'est jamais finie.
+  if (r.changes) await db.runAsync('UPDATE workouts SET planned = ? WHERE slot_id = ?', await plannedOf(db, slot.id), slot.id);
 }
 
-/** Fin de séance : la durée totale est calculée depuis le début noté. */
+/** Fin de séance : durée totale depuis le début noté, et prévu mis à jour (séance modifiée en cours de route). */
 export async function finishWorkout(db: SQLiteDatabase, slotId: string, nowMs: number) {
-  await db.runAsync('UPDATE workouts SET duration_sec = MAX(0, CAST((? - started_ms) / 1000 AS INTEGER)) WHERE slot_id = ?', Math.round(finite(nowMs)), slotId);
+  await db.runAsync(
+    'UPDATE workouts SET duration_sec = MAX(0, CAST((? - started_ms) / 1000 AS INTEGER)), planned = COALESCE(?, planned) WHERE slot_id = ?',
+    Math.round(finite(nowMs)),
+    await plannedOf(db, slotId),
+    slotId,
+  );
 }
 
 /**
@@ -1060,7 +1087,7 @@ export async function saveWorkoutEdit(
     if (w) await db.runAsync('UPDATE workouts SET duration_sec = ?, rpe = ?, note = ? WHERE id = ?', edit.durationSec, edit.rpe, note, w.id);
     else
       await db.runAsync(
-        'INSERT INTO workouts (id, slot_id, date, program_id, plan_id, started_ms, duration_sec, rpe, note) SELECT ?, ?, ?, ?, (SELECT plan_id FROM slots WHERE id = ?), 0, ?, ?, ?',
+        'INSERT INTO workouts (id, slot_id, date, program_id, plan_id, started_ms, duration_sec, rpe, note, planned) SELECT ?, ?, ?, ?, (SELECT plan_id FROM slots WHERE id = ?), 0, ?, ?, ?, ?',
         newId(),
         slot.id,
         slot.date,
@@ -1069,6 +1096,7 @@ export async function saveWorkoutEdit(
         edit.durationSec,
         edit.rpe,
         note,
+        await plannedOf(db, slot.id, slot.date),
       );
     await db.runAsync("UPDATE slots SET done = 1, updated_at = datetime('now') WHERE id = ?", slot.id);
   });

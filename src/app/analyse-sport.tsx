@@ -11,7 +11,7 @@ export default function AnalyseSportScreen() {
   const period = parsePeriod(useLocalSearchParams<{ periode?: string }>().periode);
   return (
     <Screen title="Sport" subtitle={data ? PERIOD_TITLES[period] : 'Chargement…'} back="/analyse">
-      {data ? <SportCard stats={sportStats(data, periodStart(data, period, today), today)} /> : null}
+      {data ? <SportCard stats={sportStats(data, periodStart(data, period, today), today)} period={period} /> : null}
     </Screen>
   );
 }

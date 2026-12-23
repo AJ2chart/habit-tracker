@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -19,6 +20,7 @@ import {
   type GlancePoint,
   type HardDay,
   type MoodFactor,
+  type Period,
   type SportStats,
 } from '@/logic';
 
@@ -182,13 +184,13 @@ export function HardDaysCard({ days, onOpen }: { days: HardDay[]; onOpen: (k: st
 
 // ——— 30 jours en un coup d'œil ———
 
-const CHART_H = 96;
+export const CHART_H = 96;
 /** Position verticale (0 en bas, 1 en haut) : humeur 1 à 5, sommeil de 4 h à 10 h. */
 const moodY = (m: number) => m / 4;
 const sleepY = (min: number) => Math.max(0, Math.min(1, (min - 240) / 360));
 
 /** Courbe faite de segments (des Views inclinées) : pas de dépendance de dessin. Une valeur absente coupe la courbe. */
-function Curve({ values, width, color }: { values: (number | null)[]; width: number; color: string }) {
+export function Curve({ values, width, color }: { values: (number | null)[]; width: number; color: string }) {
   const n = values.length;
   const x = (i: number) => (n > 1 ? (i / (n - 1)) * width : width / 2);
   const y = (v: number) => CHART_H - v * CHART_H;
@@ -312,7 +314,7 @@ export function GlanceCard({ points, onOpen }: { points: GlancePoint[]; onOpen: 
 const TOP_EXERCISES = 5;
 
 /** Séances (et écart avec la période d'avant), progression par exercice, volume par semaine, énergie du lendemain. */
-export function SportCard({ stats }: { stats: SportStats }) {
+export function SportCard({ stats, period }: { stats: SportStats; period: Period }) {
   const c = useTheme();
   const [all, setAll] = useState(false);
   const shown = all ? stats.exercises : stats.exercises.slice(0, TOP_EXERCISES);
@@ -351,12 +353,17 @@ export function SportCard({ stats }: { stats: SportStats }) {
         <>
           <Text style={[styles.kicker, { color: c.textSecondary }]}>PROGRESSION</Text>
           {shown.map((e) => (
-            <View key={e.typeId} style={styles.trend}>
+            <Pressable
+              key={e.typeId}
+              onPress={() => router.push({ pathname: '/analyse-exercice', params: { exercice: e.typeId, periode: period } })}
+              accessibilityRole="button"
+              accessibilityLabel={`${e.name} : ${e.line}${e.delta ? `, ${e.delta.text}` : ''}, ${plural(e.times, 'séance')}. Voir le détail`}
+              style={({ pressed }) => [styles.trend, pressed && { opacity: 0.6 }]}>
               <View style={styles.exo}>
                 <Text style={[styles.exoName, { color: c.text }]} numberOfLines={1}>
                   {e.name}
                 </Text>
-                <Text style={[styles.exoTimes, { color: c.textSecondary }]}>{`×${e.times}`}</Text>
+                <Text style={[styles.exoTimes, { color: c.textSecondary }]}>{`×${e.times} ›`}</Text>
               </View>
               <View style={styles.trendFacts}>
                 <Text style={[styles.trendLine, { color: c.textSecondary }]}>{e.line}</Text>
@@ -364,7 +371,7 @@ export function SportCard({ stats }: { stats: SportStats }) {
                   <Text style={[styles.exoNums, { color: e.delta.trend > 0 ? UP : e.delta.trend < 0 ? DOWN : c.textSecondary }]}>{e.delta.text}</Text>
                 ) : null}
               </View>
-            </View>
+            </Pressable>
           ))}
           {stats.exercises.length > TOP_EXERCISES ? (
             <TextButton label={all ? 'Les plus fréquents' : `Tous les exercices (${stats.exercises.length})`} onPress={() => setAll(!all)} />
@@ -436,7 +443,7 @@ const styles = StyleSheet.create({
   weekNum: { fontSize: 10, fontVariant: ['tabular-nums'] },
   weekTrack: { flex: 1, width: '100%', borderRadius: 3, justifyContent: 'flex-end', overflow: 'hidden' },
   exo: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.two },
-  trend: { gap: 2 },
+  trend: { gap: 2, minHeight: 44, justifyContent: 'center' },
   trendFacts: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: Spacing.two },
   trendLine: { fontSize: 13, fontVariant: ['tabular-nums'] },
   exoName: { flex: 1, fontSize: 14 },

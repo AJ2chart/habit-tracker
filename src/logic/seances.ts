@@ -72,7 +72,7 @@ export function doneSummary(e: Pick<Exercise, "kind">, sets: (Pick<Measure, "val
 export const deloadProgram = (p: Program): Program => ({ ...p, exercises: p.exercises.map((e) => ({ ...e, sets: Math.max(1, e.sets - 1) })) });
 
 /** La séance est allégée par sa semaine deload ; un modèle déjà « deload » (sans version normale) ne l'est pas deux fois. */
-export const isDeloadSession = (s: Slot, p: Program | undefined) => !!s.deload && !!p && !isDeload(p.name) && !isFreeSession(p);
+export const isDeloadSession = (s: Pick<Slot, "deload">, p: Pick<Program, "id" | "name" | "sourceId"> | undefined) => !!s.deload && !!p && !isDeload(p.name) && !isFreeSession(p);
 
 /** Nom d'une séance libre (lot P3b), tant qu'elle n'est pas gardée comme modèle. */
 export const FREE_SESSION = "Séance libre";

@@ -2389,6 +2389,49 @@ async function sportPass(browser) {
     await page.waitForTimeout(300);
     if (await visible('Dips').count()) report(where.current, 'sans effet', '« Les plus fréquents » ne replie pas la liste');
   }
+  // Lot 33 : un toucher ouvre le détail (record, courbe, prévu et fait), sur la même période.
+  const openExercise = async (name) => {
+    where.current = `lot 33 · ${name}`;
+    await page.getByRole('button', { name: new RegExp(`^${name}.* : .+\\. Voir le détail$`) }).filter({ visible: true }).click();
+    await visible('RECORD').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'sans effet', 'toucher la ligne n’ouvre pas le détail'));
+    await page.waitForTimeout(400);
+  };
+  const expectAll = async (texts) => {
+    for (const [text, n] of texts) if ((await visible(text).count()) !== n) report(where.current, 'détail', `« ${text} » attendu ${n} fois, trouvé ${await visible(text).count()} fois`);
+  };
+  const back = async () => {
+    await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
+    await visible('PROGRESSION').waitFor({ timeout: 15_000 });
+  };
+  for (const [size, vp] of [['390', VIEWPORTS.maquette], ['360', VIEWPORTS.petit]]) {
+    await page.setViewportSize(vp);
+    await openExercise('Tirage vertical');
+    // Le modèle demande maintenant 5 × 12 : le prévu des séances faites reste 4 × 10 ; la plus ancienne n'en a pas.
+    await expectAll([['30 derniers jours', 1], ['10 rép. à 39 kg', 1], ['VOLUME PAR SÉANCE', 1], ['Prévu : 4 × 10 à 39 kg', 2], ['Fait : 4 × 8 à 39 kg', 1], ['Fait : 4 × 10 à 39 kg', 1]]);
+    if (!(await page.getByText(/^Prévu inconnu pour certaines séances/).filter({ visible: true }).count())) report(where.current, 'texte absent', 'rien ne dit pourquoi la plus ancienne séance n’a pas de prévu');
+    const chart = page.getByLabel(/^Volume par séance : 1.248 kg au début, 1.560 kg à la fin/).filter({ visible: true });
+    const box = (await chart.count()) ? await chart.boundingBox() : null;
+    if (!box || box.y + box.height > vp.height) report(where.current, 'courbe', `courbe absente ou hors du premier écran en ${size} px (${JSON.stringify(box)})`);
+    await check(page, `${where.current} · ${size} px`);
+    await page.screenshot({ path: `${OUT}/sport-exercice-${size}.png`, fullPage: true });
+    await back();
+    await openExercise('Développé incliné');
+    await expectAll([['8 rép. à 44 kg', 1], ['Prévu : 4 × 8 à 44 kg', 2]]);
+    await check(page, `${where.current} · ${size} px`);
+    await back();
+  }
+  for (const [name, record, title] of [['Pompes', '15 rép.', 'RÉPÉTITIONS PAR SÉANCE'], ['Gainage', '1 min', 'DURÉE PAR SÉANCE'], ['Course', '6 km', 'DISTANCE PAR SÉANCE']]) {
+    await openExercise(name);
+    await expectAll([[title, 1]]);
+    if (!(await visible(record).count())) report(where.current, 'record', `« ${record} » absent`);
+    await check(page, where.current);
+    await back();
+  }
+  // Exercice inconnu (lien ancien) : un texte, pas un écran vide.
+  where.current = 'lot 33 · exercice inconnu';
+  await page.goto(`${BASE}/analyse-exercice?exercice=inconnu`);
+  await visible('Cet exercice n’a pas encore de séance finie.').waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'texte absent', 'exercice inconnu : phrase absente'));
+  await check(page, where.current);
   await context.close();
 }
 
