@@ -40,6 +40,7 @@ import { saveSettings } from './settings';
  * `?seed=humeur` : jours difficiles choisis, pour les points communs de l'écran Humeur (lot 31).
  * `?seed=sport` : un exercice par sorte de progression, pour l'écran Sport (lot 32).
  * `?seed=habitudes` : habitudes en hausse, stable, en baisse et toute récente, pour l'écran Habitudes (lot 34).
+ * `?seed=sommeil` : nuits courtes et normales, réveils et séances choisis, pour l'écran Sommeil et « Effet sur le reste » (lot 35).
  * Sans paramètre, rien ne se passe.
  * N'est jamais appelé dans l'appli installée sur le téléphone.
  */
@@ -55,6 +56,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'humeur') return seedHumeur(db);
   if (kind === 'sport') return seedSport(db);
   if (kind === 'habitudes') return seedHabitudes(db);
+  if (kind === 'sommeil') return seedSommeil(db);
   if (kind !== 'extreme') return;
 
   const today = toKey(new Date());
@@ -405,6 +407,32 @@ async function seedHabitudes(db: SQLiteDatabase) {
   }
   // Les 2 dernières semaines complètes : humeur 4/5 les jours de méditation (5 puis 6 jours), 3/5 les autres.
   for (let i = 0; i < 14; i++) await saveJournal(db, addDays(monday, i - 14), { mood: i < 5 || (i >= 7 && i < 13) ? 3 : 2, energy: 2, text: '' });
+}
+
+/**
+ * `?seed=sommeil` (lot 35) : 27 nuits de 8 h ou de 5 h (une oubliée, une sans réveils notés), des soirs moins bons après
+ * une nuit courte ou agitée, des séances faites ou sautées (celle d'aujourd'hui reste à faire) ; plus tôt, une semaine
+ * de nuits courtes puis une semaine normale, pour les barres par semaine.
+ */
+async function seedSommeil(db: SQLiteDatabase) {
+  const today = toKey(new Date());
+  const day = (i: number) => addDays(today, -i);
+  const night = (i: number, short: boolean, awakenings: number | null) =>
+    saveSleep(db, { date: day(i), bed: short ? '00:30' : '23:00', wake: short ? '05:30' : '07:00', quality: null, awakenings });
+  for (let i = 0; i <= 27; i++) {
+    const short = i % 5 === 3;
+    const agitated = [1, 2, 4, 5].includes(i);
+    if (i !== 20) await night(i, short, i === 10 ? null : agitated ? 2 : short ? 1 : 0);
+    if (i) await saveJournal(db, day(i), { mood: i === 20 ? 4 : short ? 1 : agitated ? 2 : 3, energy: 2, text: '' });
+  }
+  for (let i = 38; i <= 51; i++) await night(i, i <= 44, 0);
+  for (const i of [3, 5, 8, 13]) await saveMorning(db, day(i), { energy: 1 });
+  for (const i of [1, 2, 6, 7]) await saveMorning(db, day(i), { energy: 3 });
+  const data = await loadData(db);
+  for (const [i, done] of [[0, false], [4, true], [6, true], [9, true], [11, true], [13, false], [14, true], [16, false], [18, false], [23, true]] as const) {
+    const id = await addSlot(db, { date: day(i), start: '18:00', end: '19:00', habitId: null, kind: 'seance', title: 'Séance' }, data);
+    if (done) await setSlotDone(db, { id, date: day(i), habitId: null }, true);
+  }
 }
 
 function seeded(start: number) {

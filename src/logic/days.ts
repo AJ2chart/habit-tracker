@@ -374,8 +374,6 @@ export interface SportStats {
   /** Tous les exercices faits sur la période, les plus fréquents d'abord */
   exercises: ExerciseTrend[];
   weeks: { week: DayKey; sessions: number; minutes: number }[];
-  /** Énergie du matin (0 à 4) le lendemain d'une séance, et les autres jours ; null sans 2 valeurs de chaque */
-  nextDayEnergy: { after: number; other: number; afterDays: number; otherDays: number } | null;
   /** Pratiques chronométrées hors séance (tuiles « Lancer », étapes de la routine du matin) : nom, fois, minutes */
   practices: { typeId: string; name: string; times: number; minutes: number }[];
 }
@@ -397,7 +395,7 @@ export function practicesBetween(data: Data, from: DayKey, to: DayKey): SportSta
     .sort((a, b) => b.times - a.times || a.name.localeCompare(b.name));
 }
 
-/** Sport sur la période : séances (et écart avec la période d'avant), progression par exercice, volume par semaine, énergie du lendemain. */
+/** Sport sur la période : séances (et écart avec la période d'avant), progression par exercice, volume par semaine. */
 export function sportStats(data: Data, from: DayKey, to: DayKey): SportStats {
   const length = range(from, to).length;
   const sessions = sessionsBetween(data, from, to);
@@ -411,21 +409,12 @@ export function sportStats(data: Data, from: DayKey, to: DayKey): SportStats {
   });
   exercises.sort((a, b) => b.times - a.times || a.name.localeCompare(b.name));
   const weeks = weeklyVolume(data, mondayOf(from), to).map((w) => ({ week: w.week, sessions: w.sessions, minutes: Math.round(w.durationSec / 60) }));
-  const after: number[] = [];
-  const other: number[] = [];
-  for (const k of range(from, to)) {
-    const e = data.morning[addDays(k, 1)]?.energy;
-    if (e == null || addDays(k, 1) > to) continue;
-    (daySummary(data, k).sport ? after : other).push(e);
-  }
-  const mean = (v: number[]) => Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10;
   return {
     sessions: sessions.length,
     previous,
     totalMin: Math.round(sessions.reduce((a, s) => a + (s.workout.durationSec ?? 0), 0) / 60),
     exercises,
     weeks,
-    nextDayEnergy: after.length >= 2 && other.length >= 2 ? { after: mean(after), other: mean(other), afterDays: after.length, otherDays: other.length } : null,
     practices: practicesBetween(data, from, to),
   };
 }
@@ -434,7 +423,7 @@ export function sportStats(data: Data, from: DayKey, to: DayKey): SportStats {
 
 /** Ce que montre une tuile : un chiffre clé, son nom, une ligne. */
 export interface AnalysisTile {
-  value: number;
+  value: number | string;
   unit: string;
   line: string;
 }

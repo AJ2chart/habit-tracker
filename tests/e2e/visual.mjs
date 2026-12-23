@@ -36,7 +36,7 @@ function excelLikeXlsx(rows) {
 
 const VIEWPORTS = { petit: { width: 360, height: 740 }, maquette: { width: 390, height: 844 }, telephone: { width: 393, height: 851 }, tablette: { width: 820, height: 1180 } };
 const SCHEMES = ['light', 'dark'];
-const ROUTES = { aujourdhui: '/', semaine: '/semaine', objectifs: '/objectifs', seances: '/seances', modeles: '/modeles', programmes: '/programmes', historique: '/historique', analyse: '/analyse', analyseSport: '/analyse-sport', analyseHumeur: '/analyse-humeur', analyseHabitudes: '/analyse-habitudes', journal: '/journal', reglages: '/reglages', reglagesMatin: '/reglages/matin', reglagesSoir: '/reglages/soir', reglagesCategories: '/reglages/categories', reglagesRepetitions: '/reglages/repetitions', reglagesSauvegarde: '/reglages/sauvegarde', seance: '/seance', meditation: '/meditation', modele: '/modele', seanceLibre: '/seance-libre', importer: '/import-programme', intervalles: '/intervalles', blocNotes: '/bloc-notes' };
+const ROUTES = { aujourdhui: '/', semaine: '/semaine', objectifs: '/objectifs', seances: '/seances', modeles: '/modeles', programmes: '/programmes', historique: '/historique', analyse: '/analyse', analyseSport: '/analyse-sport', analyseHumeur: '/analyse-humeur', analyseHabitudes: '/analyse-habitudes', analyseSommeil: '/analyse-sommeil', journal: '/journal', reglages: '/reglages', reglagesMatin: '/reglages/matin', reglagesSoir: '/reglages/soir', reglagesCategories: '/reglages/categories', reglagesRepetitions: '/reglages/repetitions', reglagesSauvegarde: '/reglages/sauvegarde', seance: '/seance', meditation: '/meditation', modele: '/modele', seanceLibre: '/seance-libre', importer: '/import-programme', intervalles: '/intervalles', blocNotes: '/bloc-notes' };
 const MORNING = '2026-11-25T08:00:00';
 const EVENING = '2026-11-25T19:30:00';
 const NIGHT = '2026-11-25T21:30:00';
@@ -143,9 +143,9 @@ function detect() {
     [/\[object Object\]/g, 'texte « [object Object] »'],
     [/\bnull\b/g, 'texte « null »'],
     [/\bInfinity\b/g, 'texte « Infinity »'],
-    [/\b[01] (jours|nuits|créneaux|habitudes|notes|réveils|pages|fois les|semaines|mois cochés|séries)\b/g, 'pluriel faux'],
-    // (?<!:) : « 08:00 réveil » est une heure, pas « 00 réveils ».
-    [/(?<!:)\b([2-9]|\d{2,}) (jour|nuit|créneau|habitude|note|réveil|semaine)\b(?![-’'])/g, 'singulier faux'],
+    [/(?<!,)\b[01] (jours|nuits|créneaux|habitudes|notes|réveils|pages|fois les|semaines|mois cochés|séries)\b/g, 'pluriel faux'],
+    // « 08:00 réveil » est une heure, pas « 00 réveils » ; « 0,5 réveil » et « 2,1 réveils » sont justes (lot 35).
+    [/(?<![:,])\b([2-9]|\d{2,}) (jour|nuit|créneau|habitude|note|réveil|semaine)\b(?![-’'])/g, 'singulier faux'],
   ]) {
     const m = text.match(re);
     if (m) out.push([kind, [...new Set(m)].join(', ')]);
@@ -182,7 +182,7 @@ async function selfTest(browser) {
     if (!found.some(([k]) => k === kind)) report('auto-test des détecteurs', 'détecteur aveugle', `« ${kind} » n'a pas vu son bug`);
     else ok.push(kind);
   }
-  await page.setContent('<body style="margin:0"><p>3 jours, 1 jour, 0 note, une page propre</p><div style="width:100px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical"><span>Un texte coupé avec des points de suspension, coupure visible et voulue</span></div><div style="width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Un nom vraiment très long dans une colonne étroite qui continue bien au-delà de l’écran de trois cent quatre-vingt-treize pixels de large</div></body>');
+  await page.setContent('<body style="margin:0"><p>3 jours, 1 jour, 0 note, 0,5 réveil, 2,1 réveils, une page propre</p><div style="width:100px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical"><span>Un texte coupé avec des points de suspension, coupure visible et voulue</span></div><div style="width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Un nom vraiment très long dans une colonne étroite qui continue bien au-delà de l’écran de trois cent quatre-vingt-treize pixels de large</div></body>');
   const clean = await page.evaluate(detect);
   if (clean.length) report('auto-test des détecteurs', 'faux positif', JSON.stringify(clean));
   // Défilement de côté : un panneau marqué comme voulu passe, le même sans marque est signalé.
@@ -2297,7 +2297,7 @@ async function openAnalysisTile(page, where, name, subtitle) {
   await tile.waitFor({ timeout: 60_000 });
   const label = (await tile.getAttribute('aria-label')) ?? '';
   await tile.click();
-  await page.waitForURL(/\/analyse-(sport|humeur|habitudes)/, { timeout: 15_000 }).catch(() => report(where.current, 'tuile sans effet', `toucher la tuile ${name} n’ouvre pas son écran`));
+  await page.waitForURL(/\/analyse-(sport|humeur|habitudes|sommeil)/, { timeout: 15_000 }).catch(() => report(where.current, 'tuile sans effet', `toucher la tuile ${name} n’ouvre pas son écran`));
   await page.getByText(subtitle, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'période perdue', `l’écran ${name} n’affiche pas « ${subtitle} »`));
   await page.waitForTimeout(500);
   return label;
@@ -2523,6 +2523,91 @@ async function suiviPass(browser) {
   await context.close();
 }
 
+/** Lot 35 : écran Sommeil (un toucher depuis l'Analyse) et « Effet sur le reste » de l'écran Sport, avec puis sans assez de jours. */
+async function sommeilPass(browser) {
+  const context = await browser.newContext({ viewport: VIEWPORTS.maquette, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+  const page = await context.newPage();
+  const where = { current: 'lot 35 · Sommeil' };
+  watchConsole(page, where);
+  await page.clock.setFixedTime(new Date(MORNING));
+  await page.goto(`${BASE}/?seed=sommeil`);
+  await waitReady(page);
+  await page.goto(`${BASE}/analyse`);
+  const visible = (text) => page.getByText(text, { exact: true }).filter({ visible: true });
+  const expectAll = async (texts) => {
+    for (const text of texts) if ((await visible(text).count()) !== 1) report(where.current, 'texte', `« ${text} » attendu 1 fois, trouvé ${await visible(text).count()} fois`);
+  };
+  // Chaque libellé et sa valeur sont sur la même ligne.
+  const expectLines = async (lines) => {
+    for (const [label, value] of lines) {
+      const row = visible(label).locator('..');
+      const text = (await row.count()) === 1 ? await row.innerText() : 'absent';
+      if (!text.endsWith(value)) report(where.current, 'comparaison', `« ${label} » : « ${value} » attendu, trouvé « ${text} »`);
+    }
+  };
+  // Une barre est rouge, et sous la ligne pointillée, exactement quand la durée est de moins de 6 h.
+  const checkBars = async (prefix, count, short) => {
+    const bars = await page.locator(`[aria-label^="${prefix}"]`).filter({ visible: true }).evaluateAll((els) =>
+      els.map((e) => ({ label: e.getAttribute('aria-label'), top: e.firstElementChild.getBoundingClientRect().top, color: getComputedStyle(e.firstElementChild).backgroundColor })));
+    const line = await page.getByTestId('six-heures').filter({ visible: true }).evaluate((e) => e.getBoundingClientRect().bottom);
+    if (bars.length !== count) report(where.current, 'barres', `${bars.length} barres (${count} attendues)`);
+    const red = bars.filter((b) => b.color === 'rgb(224, 122, 99)');
+    if (red.length !== short) report(where.current, 'barres', `${red.length} barres rouges (${short} attendues)`);
+    for (const b of bars) {
+      const less = Number(b.label.match(/ : (\d+) h/)?.[1]) < 6;
+      if (red.includes(b) !== less || b.top > line + 1 !== less) report(where.current, 'ligne des 6 h', `« ${b.label} » : haut à ${b.top}, ligne à ${line}, ${b.color}`);
+    }
+  };
+  const back = async () => {
+    await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
+    await visible('Ce qui pèse sur tes journées').waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(400);
+  };
+  const LINK = 'Un lien, pas forcément une cause.';
+  for (const [size, vp] of [['390', VIEWPORTS.maquette], ['360', VIEWPORTS.petit]]) {
+    await page.setViewportSize(vp);
+    where.current = `lot 35 · ${size} px`;
+    const label = await openAnalysisTile(page, where, 'Sommeil', '30 derniers jours');
+    if (label !== 'Sommeil : 7 h 27 par nuit en moyenne, 5 nuits de moins de 6 h. Ouvrir') report(where.current, 'tuile', `tuile inattendue : « ${label} »`);
+    await expectAll(['7 h 27', '0,5 réveil par nuit · 27 nuits notées', 'aujourd’hui', LINK]);
+    await checkBars('Nuit, réveil le', 27, 5);
+    await expectLines([['Nuit de 6 h ou plus (21 jours)', '3,8/5'], ['Nuit de moins de 6 h (5 jours)', '2,0/5'], ['0 ou 1 réveil (21 jours)', '3,5/5'], ['2 réveils ou plus (4 jours)', '3,0/5']]);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/sommeil-${size}.png`, fullPage: true });
+    await back();
+    await openAnalysisTile(page, where, 'Sport', '30 derniers jours');
+    await expectAll(['Effet sur le reste', LINK]);
+    // La nuit qui compte est celle qui suit la séance ; la séance d'aujourd'hui, pas encore faite, ne compte pas.
+    await expectLines([['Séance la veille (6 jours)', '6 h 30'], ['Pas de séance la veille (21 jours)', '7 h 43'], ['Séance la veille (4 jours)', '2,0/5'], ['Pas de séance la veille (4 jours)', '4,0/5'], ['Après 6 h ou plus (6 jours)', '5 sur 6'], ['Après moins de 6 h (3 jours)', '1 sur 3']]);
+    await check(page, `${where.current} · Sport`);
+    await page.screenshot({ path: `${OUT}/sommeil-sport-${size}.png`, fullPage: true });
+    await back();
+  }
+  where.current = 'lot 35 · 90 j';
+  await page.getByRole('button', { name: 'Période : 90 j' }).click();
+  await page.waitForTimeout(400);
+  await openAnalysisTile(page, where, 'Sommeil', '90 derniers jours');
+  await expectAll(['en cours']);
+  await checkBars('Semaine du', 7, 1);
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/sommeil-90j.png`, fullPage: true });
+
+  // Pas assez de jours : une phrase dit ce qui manque, aucune moyenne.
+  where.current = 'lot 35 · pas assez de jours';
+  await page.goto(`${BASE}/?seed=humeur`);
+  await waitReady(page);
+  await page.goto(`${BASE}/analyse-sommeil`);
+  await visible('Tes nuits').waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(400);
+  await expectAll(['Pas encore de quoi comparer\u00a0: il manque 1 soir après une nuit de 6 h ou plus et 1 soir après une nuit de moins de 6 h.', 'Pas encore de quoi comparer\u00a0: il manque 2 soirs après 2 réveils ou plus.']);
+  if (await page.getByText(/\/5$/).filter({ visible: true }).count()) report(where.current, 'chiffre en trop', 'une moyenne est affichée sans assez de jours');
+  if (await visible(LINK).count()) report(where.current, 'texte en trop', `« ${LINK} » sans comparaison`);
+  await expectAll(['0 réveil par nuit · 4 nuits notées']);
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/sommeil-manque.png`, fullPage: true });
+  await context.close();
+}
+
 async function lot5Pass(browser) {
   const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
   const page = await context.newPage();
@@ -2547,12 +2632,18 @@ async function lot5Pass(browser) {
   await page.goto(`${BASE}/analyse`);
   await openAnalysisTile(page, where, 'Sport', '30 derniers jours');
   await expectText(page, where, 'Aucune séance enregistrée sur la période.', 'de l’écran Sport vide');
+  await expectText(page, where, 'Pas encore de quoi comparer\u00a0: il manque 4 nuits avec séance la veille et 2 nuits sans séance la veille.', 'de l’écran Sport vide');
   await check(page, `${where.current} · Sport`);
   await page.goto(`${BASE}/analyse`);
   const noHabit = await openAnalysisTile(page, where, 'Habitudes', '30 derniers jours');
   if (noHabit !== 'Habitudes : 0 habitude suivie, aucune pour l’instant. Ouvrir') report(where.current, 'tuile', `tuile Habitudes vide : « ${noHabit} »`);
   await expectText(page, where, /^Aucune habitude suivie pour l’instant/, 'de l’écran Habitudes vide');
   await check(page, `${where.current} · Habitudes`);
+  await page.goto(`${BASE}/analyse`);
+  const noNight = await openAnalysisTile(page, where, 'Sommeil', '30 derniers jours');
+  if (noNight !== 'Sommeil : 0 nuit notée, aucune sur la période. Ouvrir') report(where.current, 'tuile', `tuile Sommeil vide : « ${noNight} »`);
+  await expectText(page, where, /^Aucune nuit notée sur la période/, 'de l’écran Sommeil vide');
+  await check(page, `${where.current} · Sommeil`);
   await page.goto(`${BASE}/journal`);
   await page.getByLabel(JOURNAL_SEARCH).waitFor({ timeout: 60_000 });
   await expectText(page, where, /^Remplis le check-in du matin/, 'du Journal vide');
@@ -2630,6 +2721,8 @@ async function lot5Pass(browser) {
     const [a, b] = boxes;
     if (!a || !b || Math.abs(a.y - b.y) > 1 || Math.abs(a.height - b.height) > 1 || Math.abs(a.width - b.width) > 1) report(where.current, 'tuiles', `tuiles mal alignées en ${size} px : ${JSON.stringify(boxes)}`);
     else if (b.y + b.height > vp.height * 1.2) report(where.current, 'accueil trop long', `bas des tuiles à ${Math.round(b.y + b.height)} px pour un écran de ${vp.height} px`);
+    const [h, z] = await Promise.all(['Habitudes', 'Sommeil'].map((n) => page.getByRole('button', { name: new RegExp(`^${n} : `) }).filter({ visible: true }).boundingBox()));
+    if (!h || !z || Math.abs(h.y - z.y) > 1 || Math.abs(h.height - z.height) > 1 || Math.abs(h.width - z.width) > 1) report(where.current, 'tuiles', `tuiles Habitudes et Sommeil mal alignées en ${size} px`);
     await check(page, `${where.current} · accueil ${size} px`);
     await page.screenshot({ path: `${OUT}/analyse-accueil-${size}.png`, fullPage: true });
   }
@@ -2645,7 +2738,7 @@ async function lot5Pass(browser) {
   await page.waitForTimeout(400);
   await openAnalysisTile(page, where, 'Sport', '30 derniers jours');
   where.current = 'lot 30 · Sport';
-  for (const t of ['SÉANCES PAR SEMAINE', 'PROGRESSION', /^Énergie du matin le lendemain d’une séance/, /la période précédente/]) await expectText(page, where, t, 'de l’écran Sport');
+  for (const t of ['SÉANCES PAR SEMAINE', 'PROGRESSION', 'Effet sur le reste', 'NUIT SUIVANTE', 'ÉNERGIE DU LENDEMAIN MATIN', 'SÉANCES FAITES SUR PRÉVUES', /la période précédente/]) await expectText(page, where, t, 'de l’écran Sport');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/analyse-sport.png`, fullPage: true });
   await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
@@ -4791,6 +4884,7 @@ try {
   if (run('lot5') || run('humeur')) await humeurPass(browser);
   if (run('lot5') || run('sport')) await sportPass(browser);
   if (run('lot5') || run('suivi')) await suiviPass(browser);
+  if (run('lot5') || run('sommeil')) await sommeilPass(browser);
   if (run('partage')) await partagePass(browser);
   if (run('liste')) await listePass(browser);
   if (run('widget')) await widgetPass(browser);

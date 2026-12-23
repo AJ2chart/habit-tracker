@@ -1858,7 +1858,7 @@ t("lot 31 : extrait de la note du soir et points communs des jours difficiles", 
   assert.equal(points(), null);
 });
 
-t("lot 5 : sport sur la période (séances, période précédente, progression, semaines, énergie du lendemain)", () => {
+t("lot 5 : sport sur la période (séances, période précédente, progression, semaines)", () => {
   const d = empty();
   d.measureTypes = [{ id: "mt", name: "Squat", unit: "", kind: "nombre" }];
   d.programs = [{ id: "p", name: "Jambes", exercises: [{ id: "e", name: "Squat", kind: "reps", sets: 3, target: 10, restSec: 60, measureTypeId: "mt", load: 40 }] }];
@@ -1870,8 +1870,6 @@ t("lot 5 : sport sur la période (séances, période précédente, progression, 
   add("2026-11-20", 35, "a"); // période précédente
   add("2026-12-02", 40, "b");
   add("2026-12-06", 45, "c");
-  for (const k of ["2026-12-03", "2026-12-07"]) d.morning[k] = morningOf(k, 4); // lendemains de séance
-  for (const k of ["2026-12-04", "2026-12-05", "2026-12-08"]) d.morning[k] = morningOf(k, 1);
   const s = L.sportStats(d, "2026-12-01", "2026-12-14");
   assert.equal(s.sessions, 2);
   assert.equal(s.previous, 1);
@@ -1880,9 +1878,8 @@ t("lot 5 : sport sur la période (séances, période précédente, progression, 
   assert.equal(s.weeks.length, 3); // 30 nov., 7 déc., 14 déc.
   assert.equal(s.weeks[0].sessions, 2);
   assert.equal(s.weeks[0].minutes, 80);
-  assert.deepEqual(s.nextDayEnergy, { after: 4, other: 1, afterDays: 2, otherDays: 3 });
   const none = L.sportStats(empty(), "2026-12-01", "2026-12-14");
-  assert.deepEqual([none.sessions, none.previous, none.exercises.length, none.nextDayEnergy], [0, 0, 0, null]);
+  assert.deepEqual([none.sessions, none.previous, none.exercises.length], [0, 0, 0]);
 });
 
 t("lot 32 : progression d'un exercice (séries × reps, charge, durée, distance, écart en clair)", () => {
@@ -2049,6 +2046,99 @@ t("lot 34 : habitudes dans le temps (semaines, tendance, semaine en cours, humeu
   const active = L.allHabitStats(d, "30", today).length;
   habit("archivée", [7, 7, 7, 0], { archived: true });
   assert.equal(L.allHabitStats(d, "30", today).length, active);
+});
+
+t("lot 35 : sommeil (moyenne, nuits courtes, réveils, barres par nuit ou par semaine, tuile)", () => {
+  const today = "2026-12-23"; // mercredi
+  const d = empty();
+  assert.equal(L.sleepStats(d, "30", today), null);
+  assert.deepEqual(L.sleepTile(null), { value: 0, unit: "nuit notée", line: "aucune sur la période" });
+  const put = (k: string, bed: string, wake: string, awakenings: number | null) => (d.sleep[k] = { ...night(k, bed, wake), awakenings });
+  put("2026-12-23", "23:00", "07:00", 2); // 8 h
+  put("2026-12-22", "00:00", "06:00", null); // 6 h pile : pas courte
+  put("2026-12-21", "00:00", "05:59", 1); // courte
+  put("2026-12-13", "00:00", "04:00", 0); // courte
+  put("2026-11-23", "23:00", "09:00", 0); // hors des 30 jours
+  const s = L.sleepStats(d, "30", today)!;
+  assert.deepEqual([s.nights, s.minutes, s.short, s.awakenings], [4, 360, 2, 1]); // réveils : sur les 3 nuits où ils sont notés
+  assert.deepEqual([s.by, s.bars.length, s.bars[0].day, s.bars[29].minutes, s.bars[0].minutes], ["nuit", 30, "2026-11-24", 480, null]);
+  assert.deepEqual(L.sleepTile(s), { value: "6 h", unit: "par nuit en moyenne", line: "2 nuits de moins de 6 h" });
+  assert.equal(L.sleepTile({ minutes: 450, short: 1 }).line, "1 nuit de moins de 6 h");
+  assert.equal(L.sleepTile({ minutes: 450, short: 0 }).line, "aucune nuit de moins de 6 h");
+  const w = L.sleepStats(d, "90", today)!;
+  assert.equal(w.by, "semaine");
+  assert.deepEqual(w.bars.slice(-5).map((b) => [b.day, b.minutes]), [["2026-11-23", 600], ["2026-11-30", null], ["2026-12-07", 240], ["2026-12-14", null], ["2026-12-21", 400]]);
+  put("2023-01-10", "23:00", "07:00", 0);
+  assert.equal(L.sleepStats(d, "all", today)!.bars.length, L.SLEEP_WEEKS);
+  delete d.sleep["2026-12-23"];
+  delete d.sleep["2026-12-21"];
+  delete d.sleep["2026-12-13"];
+  assert.equal(L.sleepStats(d, "30", today)!.awakenings, null);
+});
+
+t("lot 35 : humeur du soir selon la nuit et les réveils, aucun chiffre sans assez de jours (4 d'un côté, 2 de l'autre)", () => {
+  const today = "2026-12-23";
+  const d = empty();
+  const add = (i: number, wake: string, awakenings: number | null, mood: L.Mood | null) => {
+    const k = L.addDays(today, -i);
+    d.sleep[k] = { ...night(k, "00:00", wake), awakenings };
+    d.journal[k] = evening(k, mood, null);
+  };
+  const s = () => L.sleepStats(d, "30", today)!;
+  for (const i of [1, 2, 3, 4]) add(i, "07:00", 0, 3);
+  add(5, "05:00", 3, 0);
+  add(6, "05:00", null, null); // humeur non notée : ne compte pas
+  d.journal["2026-12-10"] = evening("2026-12-10", 0, null); // nuit non notée : ne compte pas
+  assert.deepEqual(s().moodByLength, { ready: false, missing: [0, 1] });
+  assert.deepEqual(s().moodByAwakenings, { ready: false, missing: [0, 1] });
+  add(6, "05:00", null, 1); // réveils non notés : compte pour la durée seulement
+  assert.deepEqual(s().moodByLength, { ready: true, a: { days: 4, value: 4 }, b: { days: 2, value: 1.5 } });
+  assert.deepEqual(s().moodByAwakenings, { ready: false, missing: [0, 1] });
+  add(6, "05:00", 2, 1);
+  assert.deepEqual(s().moodByAwakenings, { ready: true, a: { days: 4, value: 4 }, b: { days: 2, value: 1.5 } });
+  // 3 et 3 : il en faut 4 d'un côté. Le côté le plus fourni peut être celui des nuits courtes.
+  add(4, "05:00", 0, 3);
+  assert.deepEqual(s().moodByLength, { ready: false, missing: [1, 0] });
+  add(3, "05:00", 0, 3);
+  assert.equal(s().moodByLength.ready, true);
+
+  assert.equal(L.missingLine([0, 1], "soir", ["x", "après une nuit de moins de 6 h"]), "Pas encore de quoi comparer\u00a0: il manque 1 soir après une nuit de moins de 6 h.");
+  assert.equal(L.missingLine([4, 2], "nuit", ["avec séance", "sans séance"]), "Pas encore de quoi comparer\u00a0: il manque 4 nuits avec séance et 2 nuits sans séance.");
+});
+
+t("lot 35 : effet du sport (nuit rattachée à la séance de la veille, énergie, séances faites selon la nuit d'avant)", () => {
+  const from = "2026-12-01";
+  const today = "2026-12-14";
+  const d = empty();
+  const long = (k: string) => (d.sleep[k] = night(k, "23:00", "07:00")); // 8 h
+  const short = (k: string) => (d.sleep[k] = night(k, "00:00", "05:00")); // 5 h
+  const e = () => L.sportEffects(d, from, today);
+  assert.deepEqual(e().night, { ready: false, missing: [4, 2] });
+  // Séances les 2, 4, 6 et 8 : les nuits du 3, 5, 7 et 9 les suivent ; celle du jour même est la nuit d'avant.
+  for (const n of [2, 4, 6, 8]) {
+    d.slots[`2026-12-0${n}`] = [seance(`s${n}`, `2026-12-0${n}`, true)];
+    short(`2026-12-0${n}`);
+    long(`2026-12-0${n + 1}`);
+    d.morning[`2026-12-0${n + 1}`] = morningOf(`2026-12-0${n + 1}`, 3);
+  }
+  // Nuit du 1er : sa veille est hors période, elle ne compte pas. Sans séance la veille : 2, 4, 6 et 8.
+  long("2026-12-01");
+  assert.deepEqual(e().night, { ready: true, a: { days: 4, value: 480 }, b: { days: 4, value: 300 } });
+  d.morning["2026-12-02"] = morningOf("2026-12-02", 1);
+  d.morning["2026-12-04"] = morningOf("2026-12-04", null); // énergie non notée
+  assert.deepEqual(e().energy, { ready: false, missing: [0, 1] });
+  d.morning["2026-12-04"] = morningOf("2026-12-04", 0);
+  assert.deepEqual(e().energy, { ready: true, a: { days: 4, value: 4 }, b: { days: 2, value: 1.5 } });
+
+  // Séances selon la nuit d'avant : 4 après une nuit courte, il en faut 2 après une nuit de 6 h ou plus.
+  d.slots["2026-12-09"] = [seance("s9", "2026-12-09")];
+  d.slots["2026-12-12"] = [seance("s12", "2026-12-12", true)]; // nuit non notée
+  d.slots[today] = [seance("s14", today)]; // aujourd'hui : elle peut encore se faire
+  long(today);
+  assert.deepEqual(e().sessions, { ready: false, missing: [1, 0] });
+  d.slots["2026-12-11"] = [seance("s11", "2026-12-11", true), { ...seance("s11b", "2026-12-11"), skipped: true }]; // retirée : pas prévue
+  long("2026-12-11");
+  assert.deepEqual(e().sessions, { ready: true, a: { days: 2, value: { done: 1, planned: 2 } }, b: { days: 4, value: { done: 4, planned: 4 } } });
 });
 
 t("Journal : regroupement par mois et résumé (jours, difficiles, avec sport)", () => {

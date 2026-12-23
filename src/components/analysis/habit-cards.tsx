@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { DashedLine, fr1, ValueLine } from '@/components/analysis/compare';
 import { Card, Muted } from '@/components/ui';
 import { MoodColors, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -11,8 +12,6 @@ const DAY_H = 16;
 const MINI_DAY_H = 4;
 /** Colonnes au moins (vides à gauche) : une habitude toute récente n'a pas une barre large comme l'écran. */
 const MIN_COLUMNS = 5;
-
-const fr1 = (n: number) => n.toFixed(1).replace('.', ',');
 
 function useTrendColor() {
   const c = useTheme();
@@ -128,12 +127,7 @@ export function HabitWeeksCard({ stats }: { stats: HabitStats }) {
             </View>
           ))}
         </View>
-        {/* Pointillés dessinés un à un : Android ne sait pas pointiller un seul bord. */}
-        <View testID="objectif" pointerEvents="none" style={[styles.goal, { bottom: habit.perWeek * DAY_H }]}>
-          {Array.from({ length: 32 }, (_, i) => (
-            <View key={i} style={[styles.dash, { backgroundColor: c.text }]} />
-          ))}
-        </View>
+        <DashedLine bottom={habit.perWeek * DAY_H} testID="objectif" />
       </View>
       <View style={styles.between}>
         <Muted>{empty ? '' : `Sem. du ${formatDayShort(weeks[0].week)}`}</Muted>
@@ -146,20 +140,13 @@ export function HabitWeeksCard({ stats }: { stats: HabitStats }) {
 
 /** Humeur du soir moyenne les jours avec et les jours sans l'habitude. */
 export function HabitMoodCard({ stats }: { stats: HabitStats }) {
-  const c = useTheme();
   const m = stats.mood;
-  const line = (label: string, avg: number, days: number) => (
-    <View style={styles.between}>
-      <Text style={[styles.moodLabel, { color: c.text }]}>{`${label} (${plural(days, 'jour')})`}</Text>
-      <Text style={[styles.moodValue, { color: c.text }]}>{`${fr1(avg)}/5`}</Text>
-    </View>
-  );
   return (
     <Card title="Humeur du soir">
       {m ? (
         <>
-          {line('Jours avec', m.withAvg, m.withDays)}
-          {line('Jours sans', m.withoutAvg, m.withoutDays)}
+          <ValueLine label={`Jours avec (${plural(m.withDays, 'jour')})`} value={`${fr1(m.withAvg)}/5`} />
+          <ValueLine label={`Jours sans (${plural(m.withoutDays, 'jour')})`} value={`${fr1(m.withoutAvg)}/5`} />
           <Muted>Un lien, pas forcément une cause.</Muted>
         </>
       ) : (
@@ -184,9 +171,5 @@ const styles = StyleSheet.create({
   bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, height: 7 * DAY_H + 18 },
   col: { flex: 1, minWidth: 0, alignItems: 'center' },
   count: { fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
-  goal: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'space-between' },
-  dash: { width: 4, height: 1 },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: Spacing.two },
-  moodLabel: { flex: 1, minWidth: 0, fontSize: 14 },
-  moodValue: { fontSize: 16, fontWeight: '600', fontVariant: ['tabular-nums'] },
 });

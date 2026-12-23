@@ -7,11 +7,11 @@ import { DayDetailSheet, useQuestionLabels } from '@/components/day/day-detail';
 import { Chip, Row, Screen } from '@/components/ui';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { allHabitStats, habitTile, hardDays, moodDays, moodFactors, moodTile, periodStart, plural, sportStats, sportTile, PERIOD_LABELS, RELIABLE_DAYS, type Period } from '@/logic';
+import { allHabitStats, habitTile, hardDays, moodDays, moodFactors, moodTile, periodStart, plural, sleepStats, sleepTile, sportStats, sportTile, PERIOD_LABELS, RELIABLE_DAYS, type Period } from '@/logic';
 
 const PERIODS: Period[] = ['30', '90', 'all'];
 
-/** Onglet Analyse (lot 30) : ce qui pèse sur les journées, puis une tuile par composante (Sport, Humeur, Habitudes). */
+/** Onglet Analyse (lot 30) : ce qui pèse sur les journées, puis une tuile par composante (Sport, Humeur, Habitudes, Sommeil). */
 export default function AnalyseScreen() {
   const c = useTheme();
   const { db, data, today } = useAppData();
@@ -45,6 +45,7 @@ export default function AnalyseScreen() {
       </Row>
       <Row style={styles.tiles}>
         <SummaryTile icon="check_circle" name="Habitudes" tile={habitTile(allHabitStats(data, period, today))} href={{ pathname: '/analyse-habitudes', params: { periode: period } }} />
+        <SummaryTile icon="bedtime" name="Sommeil" tile={sleepTile(sleepStats(data, period, today))} href={{ pathname: '/analyse-sommeil', params: { periode: period } }} />
       </Row>
 
       <DayDetailSheet data={data} day={detail} questions={questions} onClose={() => setDetail(null)} />

@@ -34,7 +34,6 @@ const shortDay = (k: string) => {
   const s = fromKey(k).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
-const fr1 = (n: number) => n.toFixed(1).replace('.', ',');
 
 /** Étiquette d'un jour, bordée de la couleur de son humeur ; touchée, ouvre le détail du jour. */
 function DayChip({ day, level, onOpen }: { day: string; level: number | null; onOpen: (k: string) => void }) {
@@ -392,12 +391,6 @@ export function SportCard({ stats, period }: { stats: SportStats; period: Period
             </View>
           ))}
         </>
-      ) : null}
-
-      {stats.nextDayEnergy ? (
-        <Muted>
-          {`Énergie du matin le lendemain d’une séance : ${fr1(stats.nextDayEnergy.after + 1)}/5, contre ${fr1(stats.nextDayEnergy.other + 1)}/5 les autres jours (${stats.nextDayEnergy.afterDays} et ${stats.nextDayEnergy.otherDays} matins).`}
-        </Muted>
       ) : null}
     </Card>
   );
