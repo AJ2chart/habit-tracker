@@ -42,7 +42,6 @@ import {
   updateCategory,
   finishWorkout,
   importPlan,
-  mergeExercises,
   removePlan,
   setPlanTimes,
   savePlanSession,
@@ -69,6 +68,7 @@ import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
 import { loadData } from "../src/db/repo";
+import { mergeExercises, undoMerge } from "../src/db/merge";
 import { DB_VERSION, migrate } from "../src/db/schema";
 
 let passed = 0;
@@ -1223,6 +1223,107 @@ async function main() {
     await migrate(dst as never);
     await restoreDatabase(dst as never, JSON.parse(JSON.stringify(dump)));
     assert.equal((await loadData(dst as never)).measureTypes.find((t) => t.id === vertical)!.mergedInto, typeOf("Lat pulldown"));
+  });
+
+  await t("lot 31b : fusion annulée — état d'avant rendu à l'identique, suites de la fusion gardées, sauvegarde", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const ex = (name: string, o = {}) => ({ name, kind: "reps" as const, sets: 3, target: 10, restSec: 60, ...o });
+    const load = () => loadData(db as never);
+    // Tout le contenu de la base, sans les dates de modification.
+    const state = async (d = db) =>
+      Object.fromEntries(Object.entries((await dumpDatabase(d as never)).tables).map(([k, rows]) => [k, rows.map((r) => ({ ...r, updated_at: null })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))]));
+    const pullA = await saveProgram(db as never, { name: "Pull A", exercises: [ex("Tirage vertical"), ex("Rowing")] });
+    const pullB = await saveProgram(db as never, { name: "Pull B", exercises: [ex("Tirage vertical prise serrée"), ex("Tirage vertical", { sets: 4 }), ex("Lat pull-down")] });
+    let data = await load();
+    const id = (name: string) => data.measureTypes.find((x) => x.name === name)!.id;
+    const [large, serree, lat, rowing] = ["Tirage vertical", "Tirage vertical prise serrée", "Lat pull-down", "Rowing"].map(id);
+    // Nom d'un modèle importé écrit autrement que l'exercice : rendu tel quel.
+    db.raw.exec(`UPDATE program_exercises SET name = 'TIRAGE VERTICAL – prise serrée' WHERE measure_type_id = '${serree}'`);
+    await setExerciseType(db as never, serree, "Pull");
+    const block = { start: "18:00", end: "19:00", habitId: null, kind: "seance" as const, title: "Pull B", programId: pullB };
+    const before = await addSlot(db as never, { date: "2026-12-10", ...block, measureIds: [serree, rowing, large] }, data);
+    const after = await addSlot(db as never, { date: "2026-12-17", ...block, measureIds: [rowing, serree] }, data);
+    const later = await addSlot(db as never, { date: "2026-12-24", ...block }, data);
+    db.raw.exec(`INSERT INTO recurring_rules (id, title, start_time, end_time, type, days, from_date, measure_ids) VALUES ('r', 'Dos', '09:00', '10:00', 'weekdays', '[]', '2026-12-01', '["${large}","${serree}"]')`);
+    const set = (date: string, typeId: string, value: number, slotId?: string) => ({ date, typeId, value, time: "18:05", load: 40, slotId });
+    // Séance d'avant la fusion où seul l'exercice gardé a été noté : elle n'est pas « faite depuis ».
+    const only = await addSlot(db as never, { date: "2026-12-11", ...block }, data);
+    await addMeasures(db as never, [set("2026-12-10", serree, 10, before), set("2026-12-10", serree, 9, before), set("2026-12-10", large, 12, before), set("2026-12-11", large, 11, only), set("2026-12-01", serree, 8)]);
+
+    // Fusionner puis annuler, dans la base puis à travers une sauvegarde restaurée.
+    const initial = await state();
+    await mergeExercises(db as never, serree, large);
+    const dump = JSON.parse(JSON.stringify(await dumpDatabase(db as never)));
+    data = await load();
+    assert.equal(data.measureTypes.find((x) => x.id === serree)!.canUndoMerge, true);
+    assert.equal(data.measureTypes.find((x) => x.id === large)!.exerciseType, "Pull");
+    assert.notDeepEqual(await state(), initial);
+    await undoMerge(db as never, serree);
+    assert.deepEqual(await state(), initial);
+    await assert.rejects(undoMerge(db as never, serree)); // déjà annulée
+    const dst = fakeDb();
+    await migrate(dst as never);
+    await restoreDatabase(dst as never, dump);
+    await undoMerge(dst as never, serree);
+    assert.deepEqual(await state(dst), initial);
+
+    // Fusions en chaîne (serrée → large → lat), annulées dans un ordre puis dans l'autre.
+    for (const order of [[large, serree], [serree, large]]) {
+      await mergeExercises(db as never, serree, large);
+      await mergeExercises(db as never, large, lat);
+      for (const x of order) await undoMerge(db as never, x);
+      const end = await state();
+      // Seule différence admise dans le second ordre : le type « Pull » repris par l'exercice gardé entre les deux.
+      if (order[0] === serree) for (const r of end.measure_types) if (r.id === large) r.exercise_type = null;
+      const sorted = (s: typeof end) => Object.fromEntries(Object.entries(s).map(([k, rows]) => [k, k === "slots" || k === "recurring_rules" ? rows.map((r) => ({ ...r, measure_ids: (JSON.parse(String(r.measure_ids)) as string[]).sort().join() })).sort((a, b) => String((a as { id?: string }).id).localeCompare(String((b as { id?: string }).id))) : rows]));
+      assert.deepEqual(sorted(end), sorted(initial));
+      await restoreDatabase(db as never, JSON.parse(JSON.stringify(dump)));
+      await undoMerge(db as never, serree);
+    }
+
+    // Depuis la fusion : une séance faite, le modèle modifié (ordre, réglages, exercice ajouté).
+    await mergeExercises(db as never, serree, large);
+    await addMeasures(db as never, [set("2026-12-17", large, 7, after), set("2026-12-17", large, 6, after)]);
+    await saveProgram(db as never, { id: pullB, name: "Pull B", exercises: [ex("Tirage vertical", { sets: 4 }), ex("Curl"), ex("Tirage vertical", { target: 12 }), ex("Lat pull-down")] });
+    data = await load();
+    const done = doneExercises(data, data.slots["2026-12-17"][0]);
+    await undoMerge(db as never, serree);
+    data = await load();
+    const values = (typeId: string) => Object.values(data.measures).flat().filter((m) => m.typeId === typeId).map((m) => m.value).sort((a, b) => a - b);
+    assert.deepEqual([values(serree), values(large)], [[8, 9, 10], [6, 7, 11, 12]]);
+    const b = data.programs.find((p) => p.id === pullB)!;
+    assert.deepEqual(b.exercises.map((e) => [e.measureTypeId === serree, e.sets, e.target]), [[false, 4, 10], [false, 3, 10], [true, 3, 12], [false, 3, 10]]);
+    assert.deepEqual(data.programs.find((p) => p.id === pullA)!.exercises.map((e) => e.measureTypeId), [large, rowing]);
+    // La séance faite depuis s'affiche toujours pareil dans l'historique ; les autres suivent le modèle.
+    assert.deepEqual(doneExercises(data, data.slots["2026-12-17"][0]), done);
+    assert.ok(done.some((x) => x.summary.includes("7")));
+    assert.equal(sessionModels(data).length, 2);
+    for (const [d, s] of [["2026-12-10", before], ["2026-12-11", only], ["2026-12-24", later]]) assert.equal(data.slots[d].find((x) => x.id === s)!.programId, pullB);
+
+    // Annuler, refusionner, puis annuler l'autre : chaque série revient au bon exercice.
+    await mergeExercises(db as never, serree, large);
+    await mergeExercises(db as never, large, lat);
+    await undoMerge(db as never, serree);
+    await mergeExercises(db as never, serree, lat);
+    await undoMerge(db as never, large);
+    data = await load();
+    assert.deepEqual([values(lat), values(large)], [[8, 9, 10], [6, 7, 11, 12]]);
+    await undoMerge(db as never, serree);
+    data = await load();
+    assert.deepEqual([values(serree), values(lat)], [[8, 9, 10], []]);
+
+    // Fusion d'avant ce lot (base v20, sans trace) : gardée, pas d'annulation proposée ; refusée si on la demande.
+    await mergeExercises(db as never, serree, large);
+    db.raw.exec("ALTER TABLE measure_types DROP COLUMN merge_log; PRAGMA user_version = 20;");
+    const dump20 = await dumpDatabase(db as never);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    await restoreDatabase(db as never, dump20);
+    data = await load();
+    const old = data.measureTypes.find((x) => x.id === serree)!;
+    assert.deepEqual([old.mergedInto, old.canUndoMerge], [large, false]);
+    await assert.rejects(undoMerge(db as never, serree));
   });
 
   await t("lot 15 : migration v14, blocs TSSR et Routine passés en Tâche sans rien perdre", async () => {

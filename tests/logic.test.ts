@@ -3446,6 +3446,27 @@ t("P3b : type d'un exercice deviné d'après son nom (accents, tirets, majuscule
   assert.equal(L.findExercise(types, "Zercher", "reps"), undefined);
 });
 
+t("lot 31b : fusion annoncée en clair, nom fusionné tapé dans un modèle, annulation proposée", () => {
+  const mt = (id: string, name: string, o = {}) => ({ id, name, unit: "répétitions", kind: "nombre" as const, ...o });
+  const item = (name: string, sets: number, models: string[]) => ({ type: mt(name, name), sets, models });
+  const text = (x: string) => x.replace(/\u00a0/g, " "); // guillemets collés au nom par des espaces insécables
+  const summary = (a: ReturnType<typeof item>, d: ReturnType<typeof item>) => L.mergeSummary(a, d).map(text);
+  const warning = (name: string) => text(L.mergedNameWarning(types, name, "reps") ?? "");
+  const keep = item("Tirage vertical", 5, ["Pull A"]);
+  assert.deepEqual(summary(keep, item("Vertical Pull", 12, ["Pull B"])), ["« Vertical Pull » disparaît, « Tirage vertical » est gardé.", "12 séries passent sur « Tirage vertical ».", "Pull B utilisera « Tirage vertical »."]);
+  assert.deepEqual(summary(keep, item("X", 1, ["A", "B", "C"])).slice(1), ["1 série passe sur « Tirage vertical ».", "A, B et C utiliseront « Tirage vertical »."]);
+  assert.deepEqual(summary(keep, item("X", 0, [])).slice(1), ["Aucune série à déplacer.", "Aucun modèle ne change."]);
+
+  const types = [mt("t", "Tirage vertical"), mt("s", "Tirage-vertical prise serrée", { archived: true, mergedInto: "t", canUndoMerge: true }), mt("l", "Lat pull-down", { archived: true, mergedInto: "t" }), mt("d", "Dips")];
+  assert.deepEqual(L.undoableMerges(types, "t").map((x) => x.id), ["s"]);
+  assert.match(warning(" TIRAGE VERTICAL prise serree "), /^« TIRAGE VERTICAL prise serree » est fusionné avec « Tirage vertical » : .*Annuler la fusion/);
+  assert.match(warning("Lat pulldown"), /seront notées\.$/); // sans trace : pas d'annulation annoncée
+  for (const name of ["Tirage vertical", "tirage-vertical", "Dips", "Nouveau", "", "("]) assert.equal(L.mergedNameWarning(types, name, "reps"), null);
+  assert.equal(L.mergedNameWarning(types, "Lat pulldown", "duree"), null); // autre façon de noter : autre exercice
+  // Un exercice recréé sous ce nom passe avant l'ancienne fusion.
+  assert.equal(L.mergedNameWarning([...types, mt("n", "Lat pull-down")], "Lat pulldown", "reps"), null);
+});
+
 t("P3b : tuiles (derniers réglages), séance libre, colonne Type du tableau", () => {
   const e = (name: string, o = {}) => ({ id: name, name, kind: "reps" as const, sets: 3, target: 10, restSec: 60, load: 40, measureTypeId: name, ...o });
   const slot = (id: string, date: string, programId: string) => ({ id, date, start: "", end: "", title: id, habitId: null, ruleId: null, done: true, kind: "seance" as const, untimed: true, programId });

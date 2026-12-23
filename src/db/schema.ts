@@ -9,7 +9,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 20;
+export const DB_VERSION = 21;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -469,6 +469,16 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(measure_types)');
       if (!cols.some((c) => c.name === 'exercise_type')) await db.execAsync('ALTER TABLE measure_types ADD COLUMN exercise_type TEXT;');
       await db.execAsync('PRAGMA user_version = 20;');
+    });
+  }
+
+  if (version < 21) {
+    // Lot 31b : ce qu'une fusion d'exercices a déplacé (JSON, sur l'exercice disparu), pour pouvoir l'annuler.
+    // NULL = pas fusionné, ou fusionné avant ce lot (pas d'annulation).
+    await inTransaction(db, async () => {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(measure_types)');
+      if (!cols.some((c) => c.name === 'merge_log')) await db.execAsync('ALTER TABLE measure_types ADD COLUMN merge_log TEXT;');
+      await db.execAsync('PRAGMA user_version = 21;');
     });
   }
 

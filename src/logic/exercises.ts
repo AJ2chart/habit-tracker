@@ -70,6 +70,24 @@ export function duplicateSuggestions(list: ExerciseItem[]): [ExerciseItem, Exerc
   return out;
 }
 
+/** « Nom », sans coupure de ligne entre le nom et ses guillemets. */
+export const quoted = (name: string) => `«\u00a0${name}\u00a0»`;
+const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} et ${names[names.length - 1]}` : names[0]);
+
+/** Ce que fera la fusion, dit avant de la lancer (lot 31b) : qui disparaît, qui reste, séries déplacées, modèles touchés. */
+export function mergeSummary(keep: ExerciseItem, drop: ExerciseItem): string[] {
+  const [k, d] = [quoted(keep.type.name), quoted(drop.type.name)];
+  const n = drop.sets;
+  return [
+    `${d} disparaît, ${k} est gardé.`,
+    n ? `${n} série${n > 1 ? "s passent" : " passe"} sur ${k}.` : "Aucune série à déplacer.",
+    drop.models.length ? `${list(drop.models)} ${drop.models.length > 1 ? "utiliseront" : "utilisera"} ${k}.` : "Aucun modèle ne change.",
+  ];
+}
+
+/** Exercices fusionnés dans celui-ci et qu'on peut encore en séparer (une ligne « Annuler la fusion » chacun). */
+export const undoableMerges = (types: MeasureType[], keptId: string): MeasureType[] => types.filter((t) => t.mergedInto === keptId && t.canUndoMerge);
+
 /** Ligne « Exercices » de l'onglet Séances : « 12 », ou « 12 · 2 doublons » s'il y a des doublons possibles. */
 export function exercisesLabel(data: Pick<Data, "programs" | "measureTypes" | "measures">): string {
   const list = exerciseList(data);
@@ -118,6 +136,17 @@ export function findExercise(types: MeasureType[], name: string, kind: ExerciseK
   let found = same.find((t) => !t.archived) ?? same.find((t) => t.mergedInto);
   for (let n = 0; found?.mergedInto && n < 20; n++) found = types.find((t) => t.id === found!.mergedInto);
   return found && !found.archived ? found : undefined;
+}
+
+/**
+ * Nom tapé dans un modèle qui est celui d'un exercice fusionné (lot 31b) : phrase qui prévient que ses séries iront
+ * sur l'exercice gardé ; null pour tout autre nom.
+ */
+export function mergedNameWarning(types: MeasureType[], name: string, kind: ExerciseKind): string | null {
+  const kept = findExercise(types, name, kind);
+  if (!kept || exerciseKey(kept.name) === exerciseKey(name)) return null;
+  const undo = undoableMerges(types, kept.id).some((t) => exerciseKey(t.name) === exerciseKey(name));
+  return `${quoted(name.trim())} est fusionné avec ${quoted(kept.name)}\u00a0: il s’appellera ${quoted(kept.name)} et ses séries y seront notées.${undo ? ` Pour les séparer\u00a0: Séances › Exercices, puis ${quoted("Annuler la fusion")}.` : ""}`;
 }
 
 /** Type d'un exercice en cours de saisie : choisi dans sa fiche, sinon celui de l'exercice du même nom, sinon deviné. */

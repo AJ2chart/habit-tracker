@@ -207,6 +207,8 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   const pullBis = await saveProgram(db, { name: 'Pull importé bis', exercises: ['Pull ups', 'Face pull poulie', 'Vertical Pull'].map(reps) });
   await db.runAsync("INSERT INTO measure_types (id, name, unit, kind) VALUES ('mt-pull-ups', 'Pull-ups', 'répétitions', 'nombre')");
   await db.runAsync("UPDATE program_exercises SET measure_type_id = 'mt-pull-ups', name = 'Pull-ups' WHERE program_id = ? AND position = 0", pullBis);
+  // Lot 31b : fusion d'avant ce lot, sans trace : pas de « Annuler la fusion », mais le nom tapé dans un modèle prévient.
+  await db.runAsync("INSERT INTO measure_types (id, name, unit, kind, archived, merged_into) SELECT 'mt-lat', 'Lat pull-down', 'répétitions', 'nombre', 1, id FROM measure_types WHERE name = 'Tirage vertical'");
   // Lot 5 : séances passées (une tous les 3 jours sur 60 jours), squat de plus en plus lourd : ligne Sport de la
   // Semaine, carte Sport de l'Analyse (progression, semaines, énergie du lendemain), pastille « Avec sport » du Journal.
   data = await loadData(db);

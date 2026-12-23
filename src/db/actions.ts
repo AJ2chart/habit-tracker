@@ -2,7 +2,6 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import {
   addDays,
-  canMerge,
   exerciseKey,
   datedSessions,
   EXERCISE_KINDS,
@@ -826,38 +825,11 @@ function findExerciseType(types: TypeRow[], name: string, m: { kind: MeasureKind
 }
 
 /**
- * Fusionne l'exercice `fromId` dans `intoId` (lot 15c), sans rien perdre : séries notées, exercices des modèles
- * (qui prennent le nom gardé), mesures « à noter » des blocs et des répétitions passent à `intoId` ; `fromId` est
- * archivé avec `merged_into`, pour que son nom, à l'import, mène à l'exercice gardé. Tout ou rien.
- */
-export async function mergeExercises(db: SQLiteDatabase, fromId: string, intoId: string) {
-  await inTransaction(db, async () => {
-    const from = await db.getFirstAsync<TypeRow>('SELECT * FROM measure_types WHERE id = ?', fromId);
-    const into = await db.getFirstAsync<TypeRow>('SELECT * FROM measure_types WHERE id = ?', intoId);
-    if (!from || !into || from.merged_into || into.merged_into || into.archived) throw new Error('Exercice introuvable.');
-    if (!canMerge(from, into)) throw new Error('Ces deux exercices ne se notent pas de la même façon.');
-    // P3b : le type choisi pour l'exercice gardé reste ; sinon il reprend celui de l'autre.
-    await db.runAsync('UPDATE measure_types SET exercise_type = COALESCE(exercise_type, (SELECT exercise_type FROM measure_types WHERE id = ?)) WHERE id = ?', fromId, intoId);
-    await db.runAsync('UPDATE measures SET type_id = ? WHERE type_id = ?', intoId, fromId);
-    await db.runAsync('UPDATE program_exercises SET measure_type_id = ?, name = ? WHERE measure_type_id = ?', intoId, into.name, fromId);
-    for (const table of ['slots', 'recurring_rules'] as const) {
-      const rows = await db.getAllAsync<{ id: string; measure_ids: string }>(`SELECT id, measure_ids FROM ${table} WHERE measure_ids LIKE ?`, `%${fromId}%`);
-      for (const r of rows) {
-        const ids = (JSON.parse(r.measure_ids) as string[]).map((x) => (x === fromId ? intoId : x));
-        await db.runAsync(`UPDATE ${table} SET measure_ids = ? WHERE id = ?`, JSON.stringify([...new Set(ids)]), r.id);
-      }
-    }
-    // Un nom déjà fusionné dans `fromId` mène désormais à `intoId`.
-    await db.runAsync("UPDATE measure_types SET merged_into = ?, updated_at = datetime('now') WHERE merged_into = ?", intoId, fromId);
-    await db.runAsync("UPDATE measure_types SET archived = 1, merged_into = ?, updated_at = datetime('now') WHERE id = ?", intoId, fromId);
-  });
-}
-
-/**
  * Écrit un modèle et remplace sa liste d'exercices, dans l'ordre donné. À appeler dans une transaction.
  * Chaque exercice note ses séries dans un type de mesure du même nom et du même genre (répétitions,
  * durée, distance en mètres), repris s'il existe déjà, créé sinon : l'historique d'un exercice reste
  * groupé d'une séance à l'autre, copies « juste aujourd'hui » et programmes importés compris.
+ * Un exercice déjà dans le modèle garde son identifiant : une fusion annulée plus tard le retrouve (lot 31b).
  */
 async function writeProgram(
   db: SQLiteDatabase,
@@ -865,9 +837,12 @@ async function writeProgram(
 ) {
   if (p.isNew) await db.runAsync('INSERT INTO programs (id, name, source_id, plan_id) VALUES (?, ?, ?, ?)', p.id, p.name, p.sourceId ?? null, p.planId ?? null);
   else await db.runAsync("UPDATE programs SET name = ?, updated_at = datetime('now') WHERE id = ?", p.name, p.id);
+  type OldRow = { id: string; kind: string; sets: number; target: number; rest_sec: number; measure_type_id: string | null; load: number | null; note: string };
+  let old = await db.getAllAsync<OldRow>('SELECT id, kind, sets, target, rest_sec, measure_type_id, load, note FROM program_exercises WHERE program_id = ? ORDER BY position, rowid', p.id);
   await db.runAsync('DELETE FROM program_exercises WHERE program_id = ?', p.id);
   const types = await db.getAllAsync<TypeRow>('SELECT id, name, unit, kind, archived, merged_into FROM measure_types ORDER BY created_at, rowid');
-  for (const [i, raw] of p.exercises.entries()) {
+  const list: { e: (typeof p.exercises)[number]; typeId: string; id?: string }[] = [];
+  for (const raw of p.exercises) {
     const m = measureOf(raw.kind);
     const found = findExerciseType(types, raw.name, m);
     let typeId = found?.type.id;
@@ -878,10 +853,20 @@ async function writeProgram(
     }
     if (raw.type) await db.runAsync('UPDATE measure_types SET exercise_type = ? WHERE id = ?', raw.type, typeId);
     // Nom d'un exercice fusionné (lot 15c) : l'exercice prend le nom de celui qui l'a repris.
-    const e = found?.merged ? { ...raw, name: found.type.name } : raw;
+    list.push({ e: found?.merged ? { ...raw, name: found.type.name } : raw, typeId });
+  }
+  // Même exercice deux fois dans le modèle : on retrouve d'abord ceux qui n'ont pas changé.
+  const same = (o: OldRow, { e }: (typeof list)[number]) => o.kind === e.kind && o.sets === e.sets && o.target === e.target && o.rest_sec === e.restSec && o.load === e.load && o.note === e.note;
+  for (const exact of [true, false])
+    for (const x of list) {
+      if (x.id) continue;
+      x.id = old.find((o) => o.measure_type_id === x.typeId && (!exact || same(o, x)))?.id;
+      old = old.filter((o) => o.id !== x.id);
+    }
+  for (const [i, { e, typeId, id }] of list.entries())
     await db.runAsync(
       'INSERT INTO program_exercises (id, program_id, position, name, kind, sets, target, rest_sec, measure_type_id, load, note, intervals) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      newId(),
+      id ?? newId(),
       p.id,
       i,
       e.name,
@@ -894,7 +879,6 @@ async function writeProgram(
       e.note,
       e.intervals ? JSON.stringify(e.intervals) : null,
     );
-  }
 }
 
 /** Crée (id absent) ou modifie un modèle de séance. Tout passe ou rien ne change. Renvoie l'id du modèle. */

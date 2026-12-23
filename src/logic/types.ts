@@ -192,6 +192,8 @@ export interface MeasureType {
   archived?: boolean;
   /** Lot 15c : exercice fusionné dans un autre (archivé, son nom reste reconnu à l'import) */
   mergedInto?: string | null;
+  /** Lot 31b : la fusion a gardé la trace de ce qu'elle a déplacé, elle peut être annulée */
+  canUndoMerge?: boolean;
   /** Lot P3b : type choisi pour un exercice ; null ou absent = deviné d'après son nom (`exerciseTypeOf`) */
   exerciseType?: ExerciseType | null;
 }

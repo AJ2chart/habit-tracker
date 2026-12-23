@@ -28,6 +28,7 @@ export function ExerciseSheet({
   index,
   draft,
   type,
+  warning,
   onChange,
   onClose,
   onDuplicate,
@@ -38,6 +39,8 @@ export function ExerciseSheet({
   draft: ExerciseDraft | null;
   /** Type montré : choisi ici, sinon celui de l'exercice du même nom, sinon deviné (lot P3b) */
   type: ExerciseType | null;
+  /** Nom d'un exercice fusionné : ce qui va se passer (lot 31b) */
+  warning?: string | null;
   onChange: (d: ExerciseDraft) => void;
   onClose: () => void;
   onDuplicate: () => void;
@@ -61,6 +64,7 @@ export function ExerciseSheet({
             placeholder="Pompes"
             maxLength={60}
           />
+          {warning ? <Text style={[styles.error, { color: c.warn }]} accessibilityRole="alert">{warning}</Text> : null}
           <View style={styles.typeBox}>
             <Text style={[styles.label, { color: c.textSecondary }]}>TYPE</Text>
             <TypeChips value={type} onPick={(t) => set({ type: t })} />

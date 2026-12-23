@@ -7,7 +7,7 @@ import { SortableList } from '@/components/sortable-list';
 import { Display, Radius, Spacing } from '@/constants/theme';
 import { newId } from '@/db/repo';
 import { useTheme } from '@/hooks/use-theme';
-import { checkProgramDraft, draftExerciseType, exerciseSummary, exerciseTiles, moveItem, NEW_EXERCISE, type Data, type ExerciseDraft, type ExerciseType } from '@/logic';
+import { checkProgramDraft, draftExerciseType, exerciseSummary, exerciseTiles, mergedNameWarning, moveItem, NEW_EXERCISE, type Data, type ExerciseDraft, type ExerciseType } from '@/logic';
 
 type RowDraft = { key: string; d: ExerciseDraft };
 const GAP = 8;
@@ -85,6 +85,7 @@ export function useExerciseComposer(data: Data | null, error: string, setError: 
       index={open}
       draft={current}
       type={data && current ? draftExerciseType(data.measureTypes, current) : null}
+      warning={data && current ? mergedNameWarning(data.measureTypes, current.name, current.kind) : null}
       onChange={(d) => setRows(rows.map((x, j) => (j === open ? { ...x, d } : x)))}
       onClose={() => setOpen(null)}
       error={open != null && error.startsWith(`Exercice ${open + 1} `) ? error : ''}
