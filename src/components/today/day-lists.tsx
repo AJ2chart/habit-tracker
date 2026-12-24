@@ -280,7 +280,7 @@ export function NotesFold({
           accessibilityState={{ expanded: open }}
           accessibilityLabel={label}
           style={({ pressed }) => [styles.notesHit, pressed && { opacity: 0.6 }]}>
-          <Text style={[styles.pen, { color: c.textSecondary }]}>✎</Text>
+          <NoteSymbol name="edit" size={15} color={c.textSecondary} />
           <Text style={[styles.kicker, { color: c.textSecondary }]}>NOTES</Text>
           {count ? <Text style={[styles.extra, NUM, { color: c.textSecondary }]}>{count}</Text> : null}
           <Text style={[styles.chev, { color: c.textSecondary }]}>{open ? '⌃' : '⌄'}</Text>
@@ -373,7 +373,6 @@ const styles = StyleSheet.create({
   notes: { borderTopWidth: 1, paddingTop: 4, paddingBottom: 8 },
   notesRow: { flexDirection: 'row', alignItems: 'center' },
   notesHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
-  pen: { fontSize: 14 },
   chev: { fontSize: 14 },
   round: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   roundText: { fontSize: 20, lineHeight: 22 },

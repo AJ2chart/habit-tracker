@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { NoteSymbol } from '@/components/notepad/note-icon';
 import { Display, Gradients, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -25,7 +26,7 @@ export function SettingsGroup({ title, children }: { title?: string; children: R
 }
 
 /**
- * Ligne : icône, titre, ligne d'aide, état à droite et › si elle ouvre un sous-écran.
+ * Ligne : icône au trait (nom dans la collection, ex. « bedtime »), titre, ligne d'aide, état à droite et › si elle ouvre un sous-écran.
  * `value` : texte (heure, nombre, date) ou pastilles ; sans `onPress`, simple ligne d'information.
  */
 export function SettingsRow({
@@ -45,7 +46,7 @@ export function SettingsRow({
   const content = (
     <>
       <View style={[styles.icon, { backgroundColor: c.backgroundSelected }]}>
-        <Text style={[styles.iconGlyph, { color: onPress ? c.accent : c.textSecondary }]}>{icon}</Text>
+        <NoteSymbol name={icon} size={20} color={c.accent} />
       </View>
       <View style={styles.texts}>
         <Text style={[styles.title, { color: c.text }]}>{title}</Text>
@@ -96,7 +97,6 @@ const styles = StyleSheet.create({
   box: { borderWidth: 1, borderRadius: Radius.card, paddingHorizontal: 14, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 6 },
   icon: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  iconGlyph: { fontSize: 17, lineHeight: 20 },
   texts: { flex: 1, minWidth: 0, gap: 1 },
   title: { fontSize: 15 },
   help: { fontSize: 12, lineHeight: 16 },

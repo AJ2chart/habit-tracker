@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { NoteIcon } from '@/components/notepad/note-icon';
+import { NoteIcon, NoteSymbol } from '@/components/notepad/note-icon';
 import { IconButton, Muted, Screen } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAppData } from '@/hooks/use-app-data';
@@ -25,7 +25,7 @@ export default function NotepadScreen() {
   return (
     <Screen title="Bloc-notes" back="/" right={<IconButton label="Nouvelle note" glyph="+" onPress={() => router.push('/note')} />}>
       <View style={[styles.searchBox, { backgroundColor: c.backgroundElement, borderColor: c.line }]}>
-        <Text style={{ color: c.textSecondary, fontSize: 16 }}>⌕</Text>
+        <NoteSymbol name="search" size={18} color={c.textSecondary} />
         <TextInput
           value={query}
           onChangeText={setQuery}

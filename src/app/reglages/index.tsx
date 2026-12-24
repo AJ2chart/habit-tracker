@@ -26,15 +26,15 @@ export default function SettingsScreen() {
   return (
     <Screen title="Réglages" back="/">
       <SettingsGroup title="MA JOURNÉE">
-        <SettingsRow icon="☀︎" title="Matin" help="Rappel et routine à cocher" value={s.loaded ? reminderStatus(s.morning.enabled, s.morning.time) : ''} onPress={() => router.push('/reglages/matin')} />
-        <SettingsRow icon="☾" title="Soir" help="Rappel tant que la journée n’est pas remplie" value={s.loaded ? reminderStatus(s.reminder.enabled, s.reminder.time) : ''} onPress={() => router.push('/reglages/soir')} />
-        <SettingsRow icon="◉" title="Catégories" help="Couleurs des blocs du planning" value={<ColorDots colors={colors} />} onPress={() => router.push('/reglages/categories')} />
-        <SettingsRow icon="↻" title="Tâches répétées" help="Voir et arrêter une répétition" value={String(rules)} onPress={() => router.push('/reglages/repetitions')} />
+        <SettingsRow icon="wb_twilight" title="Matin" help="Rappel et routine à cocher" value={s.loaded ? reminderStatus(s.morning.enabled, s.morning.time) : ''} onPress={() => router.push('/reglages/matin')} />
+        <SettingsRow icon="bedtime" title="Soir" help="Rappel tant que la journée n’est pas remplie" value={s.loaded ? reminderStatus(s.reminder.enabled, s.reminder.time) : ''} onPress={() => router.push('/reglages/soir')} />
+        <SettingsRow icon="palette" title="Catégories" help="Couleurs des blocs du planning" value={<ColorDots colors={colors} />} onPress={() => router.push('/reglages/categories')} />
+        <SettingsRow icon="repeat" title="Tâches répétées" help="Voir et arrêter une répétition" value={String(rules)} onPress={() => router.push('/reglages/repetitions')} />
       </SettingsGroup>
 
       <SettingsGroup title="MES DONNÉES">
-        <SettingsRow icon="⇩" title="Sauvegarde" help="Exporter ou restaurer, chiffré" value={s.loaded ? backupStatus(s.lastBackup) : ''} onPress={() => router.push('/reglages/sauvegarde')} />
-        <SettingsRow icon="✓" title="Confidentialité" help="Tout reste sur ce téléphone, chiffré. Rien n’est envoyé." />
+        <SettingsRow icon="download" title="Sauvegarde" help="Exporter ou restaurer, chiffré" value={s.loaded ? backupStatus(s.lastBackup) : ''} onPress={() => router.push('/reglages/sauvegarde')} />
+        <SettingsRow icon="lock" title="Confidentialité" help="Tout reste sur ce téléphone, chiffré. Rien n’est envoyé." />
       </SettingsGroup>
 
       <SettingsGroup title="À PROPOS">
