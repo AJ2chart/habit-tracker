@@ -2400,6 +2400,24 @@ t("lot 23b : éditeur d'une note (blocs, cases cochées en fin de liste, icônes
   assert.equal(L.noteDates({ createdAt: "2025-12-18 09:00:00", updatedAt: "2026-12-19 07:05:00" }, "2026-12-20"), "Créée le 18 déc. 2025 · modifiée le 19 déc.");
 });
 
+t("lot 38 : icônes au trait à la place des caractères, police livrée avec l'appli (hors connexion)", () => {
+  const symbols = JSON.parse(readFileSync("node_modules/expo-symbols/build/android/symbols.json", "utf8"));
+  const read = (f: string) => readFileSync(f, "utf8");
+  const settings = read("src/app/reglages/index.tsx");
+  const icons = [...settings.matchAll(/<SettingsRow icon="([^"]+)" title="([^"]+)"/g)].map((m) => [m[2], m[1]]);
+  assert.deepEqual(icons, [
+    ["Matin", "wb_twilight"], ["Soir", "bedtime"], ["Catégories", "palette"],
+    ["Tâches répétées", "repeat"], ["Sauvegarde", "download"], ["Confidentialité", "lock"],
+  ]);
+  for (const name of [...icons.map((x) => x[1]), "settings", "search", "edit"]) assert.ok(name in symbols, name);
+  // Les anciens caractères ne reviennent pas dans ces écrans.
+  for (const f of ["src/app/reglages/index.tsx", "src/app/(tabs)/index.tsx", "src/app/(tabs)/journal.tsx", "src/app/bloc-notes.tsx", "src/components/today/day-lists.tsx"])
+    assert.doesNotMatch(read(f), /[⚙☀☾◉↻⇩⌕✎]/u, f);
+  // Hors connexion : la police du trait léger est un fichier embarqué avec l'appli, jamais une adresse internet.
+  assert.match(read("node_modules/expo-symbols/build/android/weights/light/index.js"), /from '@expo-google-fonts\/material-symbols\/300Light'/);
+  assert.match(read("node_modules/@expo-google-fonts/material-symbols/300Light/index.js"), /require\(["']\.\/[^"']+\.ttf["']\)/);
+});
+
 t("lot 23c : notes du bloc-notes dans « Notes du jour »", () => {
   const note = (id: string, createdAt: string, updatedAt: string): NotepadNote => ({ id, icon: null, title: id, body: "", pinned: false, createdAt, updatedAt });
   const notes = [

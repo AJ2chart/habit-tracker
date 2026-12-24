@@ -2,6 +2,7 @@ import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'exp
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { NoteSymbol } from '@/components/notepad/note-icon';
 import { SessionSheet } from '@/components/session/session-sheet';
 import { EveningCard } from '@/components/today/journal-card';
 import { MomentsView } from '@/components/today/moments';
@@ -397,7 +398,7 @@ export default function TodayScreen() {
         <Text style={[styles.capText, { color: c.text }]}>+</Text>
       </Pressable>
       <Pressable onPress={() => router.navigate('/reglages')} accessibilityRole="button" accessibilityLabel="Réglages" hitSlop={4} style={({ pressed }) => [styles.gear, pressed && { opacity: 0.6 }]}>
-        <Text style={[styles.gearText, { color: c.textSecondary }]}>{'⚙︎'}</Text>
+        <NoteSymbol name="settings" size={20} color={c.textSecondary} />
       </Pressable>
     </View>
   );
@@ -615,7 +616,6 @@ const styles = StyleSheet.create({
   cap: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   capText: { fontSize: 20, lineHeight: 22 },
   gear: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
-  gearText: { fontSize: 18 },
   openBody: { gap: Spacing.two },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 },
   stepTitle: { fontSize: 15 },

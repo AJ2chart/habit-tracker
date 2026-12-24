@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 
 import { DayDetail, LevelDot, longDay, useQuestionLabels } from '@/components/day/day-detail';
 import { Highlighted } from '@/components/journal/rich-text';
+import { NoteSymbol } from '@/components/notepad/note-icon';
 import { Card, Chip, ListScreen, Muted, Screen, TextButton } from '@/components/ui';
 import { MoodColors, Radius, Spacing } from '@/constants/theme';
 import { useAppData } from '@/hooks/use-app-data';
@@ -189,7 +190,7 @@ export default function JournalScreen() {
   const top = (
     <>
       <View style={[styles.searchBox, { backgroundColor: c.backgroundElement, borderColor: c.line }]}>
-        <Text style={{ color: c.textSecondary, fontSize: 16 }}>⌕</Text>
+        <NoteSymbol name="search" size={18} color={c.textSecondary} />
         <TextInput
           value={query}
           onChangeText={(v) => {
