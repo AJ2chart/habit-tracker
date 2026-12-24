@@ -40,7 +40,6 @@ import { useTheme } from '@/hooks/use-theme';
 import {
   addDays,
   backupReminder,
-  blockDetail,
   checkInSummary,
   dayArc,
   dayMoments,
@@ -61,7 +60,6 @@ import {
   remainingLabel,
   sameDayLastYear,
   sleepMinutes,
-  slotNote,
   sortSlots,
   todoItems,
   type Activity,
@@ -89,6 +87,8 @@ export default function TodayScreen() {
   const [openKey, setOpenKey] = useState<string | null>(null);
   /** Check-in déplié en modification (lien « Modifier ») */
   const [checkInEditing, setCheckInEditing] = useState(false);
+  /** Saisie du check-in ou du journal à l'écran : son « Enregistrer » est alors le seul bouton jaune (lot 37) */
+  const [typing, setTyping] = useState(false);
   /** Feuille des notes : ouverte par « + Note » (clavier sur la nouvelle note) ou par la ligne du bas */
   const [notesOpen, setNotesOpen] = useState<'new' | 'list' | null>(null);
   /** Note ouverte en modification depuis l'aperçu */
@@ -275,6 +275,7 @@ export default function TodayScreen() {
       }}
       onDelete={() => run(() => deleteSleep(db, day))}
       onClose={startEditing ? after : undefined}
+      onTyping={setTyping}
     />
   );
 
@@ -353,16 +354,15 @@ export default function TodayScreen() {
     if (a.kind === 'journal') return eveningWritten ? (evening!.mood != null ? `Fait · ${MoodLabels[evening!.mood].toLowerCase()}` : 'Fait') : 'Comment s’est passée ta journée ?';
     if (a.kind === 'routine')
       return a.item.preset ? (presetById(a.item.preset)?.name ?? 'Intervalles') : a.item.durationMin ? `${a.item.durationMin} min` : 'Habitude du matin';
-    return [`${a.slot.start} – ${a.slot.end}`, remainingLabel(a.slot.start, a.slot.end, isToday ? now : ''), practicePreset(tiles, a.slot.practice)?.preset.name, blockDetail({ ...a.slot, note: slotNote(data, a.slot) })]
-      .filter(Boolean)
-      .join(' · ');
+    // Lot 37 : heures et temps restant seulement, pour tenir sans être coupé ; le reste est dans la fiche du bloc.
+    return [`${a.slot.start} – ${a.slot.end}`, remainingLabel(a.slot.start, a.slot.end, isToday ? now : '')].filter(Boolean).join(' · ');
   };
   const renderOpen = (a: Activity) =>
     a.kind === 'checkin' ? (
       <View style={styles.openBody}>{checkInBody()}</View>
     ) : a.kind === 'journal' ? (
       <View style={styles.openBody}>
-        <EveningCard key={day} day={day} entry={evening} balance={planBalance(data, day)} onSave={(e) => run(() => saveJournal(db, day, e))} />
+        <EveningCard key={day} day={day} entry={evening} balance={planBalance(data, day)} onSave={(e) => run(() => saveJournal(db, day, e))} onTyping={setTyping} />
       </View>
     ) : null;
 
@@ -452,6 +452,7 @@ export default function TodayScreen() {
           goLabel={goLabel}
           detail={detail}
           openKey={openKey}
+          busy={typing || (openKey === 'checkin' && stepLeft?.key === 'plan')}
           renderOpen={renderOpen}
           onToggleSlot={(s) => run(() => setSlotDone(db, s, !s.done))}
           onPlanSlot={planSlot}

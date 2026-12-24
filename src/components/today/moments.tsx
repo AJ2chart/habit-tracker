@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { currentActivity, foldSummary, isMissed, remainingLabel, slotProgress, type Activity, type ActivityIcon, type Moment, type Slot } from '@/logic';
+import { currentActivity, foldSummary, isMissed, missedCheckIn, remainingLabel, slotProgress, type Activity, type ActivityIcon, type Moment, type Slot } from '@/logic';
 
 
 /** Ce qu'on fait d'un bloc retiré : seulement ce jour-là, ou toute la répétition à partir de ce jour. */
@@ -12,7 +12,6 @@ export type RemoveMode = 'today' | 'stop';
 /** Filet fin entre deux temps (sobriété de la fiche « Nouveau bloc » : pas de boîtes). */
 const RULE = 'rgba(255,255,255,0.08)';
 const RING = 'rgba(255,255,255,0.14)';
-const MISS = '#FF8A75';
 const NUM = { fontFamily: Display.medium, fontVariant: ['tabular-nums' as const] };
 
 export interface MomentsActions {
@@ -25,6 +24,8 @@ export interface MomentsActions {
   detail: (a: Activity) => string;
   /** Activité dépliée (check-in, journal) : son contenu remplace le bouton dans la bande */
   openKey: string | null;
+  /** L'activité dépliée porte un bouton jaune (saisie, « Valider ») : celui de l'activité en cours passe en contour */
+  busy: boolean;
   renderOpen: (a: Activity) => ReactNode;
   /** Appui long sur un bloc : Fait / Planifier / Retirer */
   onToggleSlot: (s: Slot) => void;
@@ -43,15 +44,21 @@ export function MomentsView({ moments, day, today, now, ...a }: MomentsActions &
   const [unfolded, setUnfolded] = useState<string[]>([]);
   /** Bloc dont le menu d'appui long est ouvert */
   const [menu, setMenu] = useState<string | null>(null);
-  /** Une activité dépliée (check-in, journal) porte son propre bouton : les autres temps n'affichent pas le leur. */
-  const openIn = moments.find((m) => m.items.some((x) => x.key === a.openKey))?.key;
+  const isFolded = (m: Moment) => m.state === 'past' && !unfolded.includes(m.key);
+  /** Temps de l'activité dépliée, si elle porte son propre bouton jaune : celui des autres temps passe en simple contour. */
+  const openIn = a.busy ? moments.find((m) => !isFolded(m) && m.items.some((x) => x.key === a.openKey))?.key : undefined;
   return (
     <View>
       {moments.map((m, i) => {
-        const folded = m.state === 'past' && !unfolded.includes(m.key);
+        const folded = isFolded(m);
+        const forgotten = missedCheckIn(m);
         const toggle = () => setUnfolded(unfolded.includes(m.key) ? unfolded.filter((k) => k !== m.key) : [...unfolded, m.key]);
         return folded ? (
-          <FoldRow key={m.key} m={m} first={i === 0} onPress={toggle} />
+          <FoldRow key={m.key} m={m} first={i === 0} onPress={() => {
+            toggle();
+            // Lot 37 : check-in oublié, sa saisie s'ouvre du même toucher.
+            if (forgotten) a.onGo(forgotten);
+          }} />
         ) : (
           <MomentSection key={m.key} m={m} first={i === 0} day={day} today={today} now={now} menu={menu} setMenu={setMenu} quiet={!!openIn && openIn !== m.key} onFold={m.state === 'past' ? toggle : undefined} {...a} />
         );
@@ -60,10 +67,11 @@ export function MomentsView({ moments, day, today, now, ...a }: MomentsActions &
   );
 }
 
-/** Temps passé replié : « MATIN 06:00 – 08:00 ✓ 4 faits ⌄ ». */
+/** Temps passé replié : « MATIN 06:00 – 08:00 ✓ 4 faits ⌄ » ; en rouge léger, « Check-in non fait › » s'il est oublié. */
 function FoldRow({ m, first, onPress }: { m: Moment; first: boolean; onPress: () => void }) {
   const c = useTheme();
   const summary = foldSummary(m);
+  const forgotten = !!missedCheckIn(m);
   return (
     <Pressable
       onPress={onPress}
@@ -74,11 +82,11 @@ function FoldRow({ m, first, onPress }: { m: Moment; first: boolean; onPress: ()
       style={({ pressed }) => [styles.fold, !first && { borderTopWidth: 1, borderTopColor: RULE }, pressed && { opacity: 0.6 }]}>
       <Text style={[styles.name, { color: c.textSecondary }]}>{m.label.toUpperCase()}</Text>
       {m.range ? <Text style={[styles.range, NUM, { color: c.textSecondary }]}>{m.range}</Text> : null}
-      <Text style={[styles.state, { color: c.textSecondary }]} numberOfLines={1}>
-        {m.items.some((x) => x.done) ? '✓ ' : ''}
+      <Text style={[styles.state, { color: forgotten ? c.miss : c.textSecondary }]} numberOfLines={1}>
+        {!forgotten && m.items.some((x) => x.done) ? '✓ ' : ''}
         {summary}
       </Text>
-      <Text style={[styles.chevron, { color: c.textSecondary }]}>⌄</Text>
+      <Text style={[styles.chevron, { color: forgotten ? c.miss : c.textSecondary }]}>{forgotten ? '›' : '⌄'}</Text>
     </Pressable>
   );
 }
@@ -116,7 +124,7 @@ function MomentSection({
       {onFold ? <Text style={[styles.state, styles.chevron, { color: c.textSecondary }]}>⌃</Text> : null}
     </Pressable>
   );
-  const go = (x: Activity) => quiet ? null : <GoButton label={a.goLabel(x)} title={x.title} onPress={() => a.onGo(x)} />;
+  const go = (x: Activity) => <GoButton quiet={quiet} label={a.goLabel(x)} title={x.title} onPress={() => a.onGo(x)} />;
 
   let body: ReactNode;
   if (!m.items.length)
@@ -143,7 +151,7 @@ function MomentSection({
           <Text style={[styles.lineTitle, { color: single.done ? c.textSecondary : c.text }]} numberOfLines={1}>
             {single.title}
           </Text>
-          <Text style={[styles.sub, NUM, { color: missed ? MISS : c.textSecondary }]} numberOfLines={1}>
+          <Text style={[styles.sub, NUM, { color: missed ? c.miss : c.textSecondary }]} numberOfLines={1}>
             {[`${single.time} – ${single.end}`, missed ? 'non fait' : left].filter(Boolean).join(' · ')}
           </Text>
           {isCur && left ? (
@@ -208,16 +216,16 @@ function MomentSection({
   );
 }
 
-/** Le seul bouton jaune de l'écran (Commencer, Terminé, Lancer…). */
-function GoButton({ label, title, onPress }: { label: string; title: string; onPress: () => void }) {
+/** Le seul bouton jaune de l'écran (Commencer, Terminé, Lancer…) ; `quiet` : simple contour pendant une saisie. */
+function GoButton({ label, title, quiet, onPress }: { quiet: boolean; label: string; title: string; onPress: () => void }) {
   const c = useTheme();
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${label} : ${title}`}
-      style={({ pressed }) => [styles.go, { backgroundColor: c.accent }, pressed && { opacity: 0.7 }]}>
-      <Text style={[styles.goText, { color: c.onAccent }]}>{label}</Text>
+      style={({ pressed }) => [styles.go, quiet ? { borderWidth: 1, borderColor: RING } : { backgroundColor: c.accent }, pressed && { opacity: 0.7 }]}>
+      <Text style={[styles.goText, { color: quiet ? c.text : c.onAccent }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -242,7 +250,7 @@ function Tile({ x, on, opened, missed, onPress, onLongPress }: { x: Activity; on
       <Text style={[styles.tileLabel, { color: on ? c.accent : x.done ? c.textSecondary : c.text }]} numberOfLines={3}>
         {x.title}
       </Text>
-      <Text style={[styles.tileTime, NUM, { color: missed ? MISS : c.textSecondary }]} numberOfLines={1}>
+      <Text style={[styles.tileTime, NUM, { color: missed ? c.miss : c.textSecondary }]} numberOfLines={1}>
         {missed ? 'non fait' : x.time}
       </Text>
     </Pressable>
@@ -261,7 +269,7 @@ function Ring({ icon, on, done, missed }: { icon: ActivityIcon; on: boolean; don
         </View>
       ) : missed ? (
         <View style={[styles.badge, { backgroundColor: '#5a2f27', boxShadow: `0 0 0 2px ${c.background}` }]}>
-          <Text style={[styles.badgeText, { color: MISS }]}>!</Text>
+          <Text style={[styles.badgeText, { color: c.miss }]}>!</Text>
         </View>
       ) : null}
     </View>

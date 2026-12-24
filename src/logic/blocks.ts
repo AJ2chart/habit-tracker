@@ -1,7 +1,6 @@
 // Écran Aujourd'hui : types de bloc, rappels avant les blocs, Volt (la batterie de la routine) et arc de la journée.
 import { fromKey } from "./dates";
 import { currentOrNext, plannedOccurrences, sortSlots } from "./recurring";
-import { formatDuration } from "./sleep";
 import type { MorningItem, MorningSettings } from "./reminders";
 import type { BlockKind, Data, DayKey, Slot } from "./types";
 import { voltCharge } from "./widgets";
@@ -39,23 +38,6 @@ export const blockMinutes = (start: string, end: string) => {
   const d = m(end) - m(start);
   return d > 0 ? d : d + 1440;
 };
-
-/**
- * Ligne sous le titre d'un bloc de la frise. Lot 13 : la durée (« 3 h », « 45 min ») plutôt que « 09:00–12:00 »,
- * l'heure de début étant déjà dans la colonne de gauche.
- */
-export function blockDetail(slot: Slot, habitName?: string): string {
-  return [
-    slot.untimed || !slot.start || !slot.end ? "" : formatDuration(blockMinutes(slot.start, slot.end)),
-    slot.kind && slot.kind !== "tache" ? KIND_LABELS[slot.kind] : "",
-    slot.untimed ? "" : reminderText(slot.reminderMin),
-    slot.ruleId ? "↻" : "",
-    habitName ?? "",
-    slot.note?.split("\n")[0].trim() ?? "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
 
 // ——— Fiche « Nouveau bloc » (lot 15) ———
 

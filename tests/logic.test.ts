@@ -1036,19 +1036,6 @@ t("blocs retirés « juste aujourd'hui » : jamais recréés par la répétition
   assert.equal(L.slotsForDay(d, "2026-12-04").length, 1); // le lendemain, la répétition reprend
 });
 
-t("ligne de détail d'un bloc dans le planning", () => {
-  const base = { id: "s", date: "2026-12-03", start: "18:00", end: "19:00", title: "Course", habitId: null, ruleId: null, done: false };
-  assert.equal(L.blockDetail(base), "1 h"); // lot 13 : durée, l'heure est déjà dans la colonne de gauche // type « Tâche » par défaut : pas affiché
-  assert.equal(L.blockDetail({ ...base, kind: "seance", reminderMin: 30, ruleId: "r" }, "Sport"), "1 h · Séance · rappel 30 min avant · ↻ · Sport");
-  assert.equal(L.blockDetail({ ...base, reminderMin: 60, note: "Prendre la gourde\nsuite" }), "1 h · rappel 1 h avant · Prendre la gourde");
-  // Sans heure : ni horaire vide, ni rappel
-  assert.equal(L.blockDetail({ ...base, start: "", end: "", untimed: true, kind: "rdv", reminderMin: 10 }), "RDV");
-  assert.equal(L.blockDetail({ ...base, start: "", end: "", untimed: true }), "");
-  assert.equal(L.blockDetail({ ...base, start: "09:00", end: "12:00" }), "3 h");
-  assert.equal(L.blockDetail({ ...base, start: "18:00", end: "18:45" }), "45 min");
-  assert.equal(L.blockDetail({ ...base, start: "23:30", end: "00:15" }), "45 min"); // passe minuit
-});
-
 t("lot 15 : fiche Nouveau bloc — trois types, lignes Quand et Rappel, résumé du modèle, rappel par défaut", () => {
   assert.deepEqual(L.BLOCK_KINDS.map((k) => L.KIND_LABELS[k]), ["Tâche", "RDV", "Séance"]);
   assert.equal(L.DEFAULT_REMINDER_BY_KIND.seance, 15);
@@ -1198,7 +1185,6 @@ t("lot 3 : rappels à l'heure, 5, 15, 30 min ; anciens rappels lisibles", () => 
   assert.equal(L.reminderText(60), "rappel 1 h avant"); // ancien choix, toujours affiché
   assert.equal(L.reminderText(null), "");
   const base = { id: "s", date: "2026-12-03", start: "18:00", end: "19:00", title: "Course", habitId: null, ruleId: null, done: false };
-  assert.equal(L.blockDetail({ ...base, reminderMin: 0 }), "1 h · rappel à l’heure");
   // Notification « à l'heure » : pas de « dans À l'heure ».
   const d = empty();
   d.slots["2026-12-03"] = [{ ...base, reminderMin: 0 }];
@@ -1680,7 +1666,6 @@ t("lot 5 : résumé d'un jour (sommeil, énergie, humeur, sport, habitudes, éti
   const s = L.daySummary(d, k);
   assert.equal(s.sleepMin, 400);
   assert.equal(s.energyAm, 3);
-  assert.equal(s.energyPm, 1);
   assert.equal(s.mood, 1);
   assert.ok(s.sport);
   assert.equal(s.sportMin, 45);
@@ -1695,7 +1680,7 @@ t("lot 5 : résumé d'un jour (sommeil, énergie, humeur, sport, habitudes, éti
   assert.equal(L.dayActivityLine(L.daySummary(empty(), k)), "");
   // Jour vide : tout est absent, rien ne casse.
   const e = L.daySummary(empty(), k);
-  assert.deepEqual([e.sleepMin, e.energyAm, e.energyPm, e.mood, e.sport, e.sportMin, e.habitsTotal], [null, null, null, null, false, null, 0]);
+  assert.deepEqual([e.sleepMin, e.energyAm, e.mood, e.sport, e.sportMin, e.habitsTotal], [null, null, null, false, null, 0]);
   // Couleurs du sommeil et durées compactes.
   assert.deepEqual([4 * 60, 5 * 60 + 30, 6 * 60 + 10, 6 * 60 + 45, 7 * 60, 10 * 60].map(L.sleepLevel), [0, 1, 2, 3, 4, 4]);
   assert.deepEqual([45, 60, 400, 125].map(L.compactDuration), ["45'", "1h", "6h40", "2h05"]);
@@ -1709,7 +1694,7 @@ t("lot 5 : grille et constats de la semaine, objectifs en barres", () => {
   // Lundi : nuit de 5 h 20 puis humeur difficile.
   d.sleep[mon] = night(mon, "01:00", "06:20");
   d.journal[mon] = evening(mon, 0, null);
-  // Mardi : énergie 5/5 → 2/5, avec étiquettes.
+  // Mardi : énergie 5/5 → 2/5 (ancienne énergie du soir) : plus de constat depuis le lot 37.
   const tue = L.addDays(mon, 1);
   d.morning[tue] = morningOf(tue, 4);
   d.journal[tue] = evening(tue, 2, 1, "#réunions #Stress");
@@ -1724,12 +1709,10 @@ t("lot 5 : grille et constats de la semaine, objectifs en barres", () => {
   assert.equal(grid.length, 7);
   assert.ok(grid[3].isToday && !grid[3].future && grid[4].future);
   const f = L.weekFindings(d, mon, today);
-  assert.equal(f.length, 3);
-  assert.deepEqual(f.map((x) => x.day), [mon, tue, wed]);
+  assert.deepEqual(f.map((x) => x.day), [mon, wed]);
   assert.equal(f[0].text, "Nuit de 5 h 20, puis une soirée difficile.");
   assert.equal(f[0].level, 0);
-  assert.equal(f[1].text, "Énergie de 5/5 le matin à 2/5 le soir · #réunions #stress");
-  assert.equal(f[2].text, "Bonne nuit (8 h) et une soirée bien.");
+  assert.equal(f[1].text, "Bonne nuit (8 h) et une soirée bien.");
   assert.deepEqual(L.weekFindings(empty(), mon, today), []);
   // Barres : séances (prévues, dont une répétée à venir), habitudes, objectifs hebdo.
   d.slots[tue] = [seance("a", tue, true)];
@@ -3050,6 +3033,37 @@ t("lot 14 : état des lignes de l'accueil de Réglages", () => {
   assert.deepEqual(rules.map((r) => r.id), ["b", "a", "fini"]); // jamais trié sur place
 });
 console.log(`${passed} groupes au total (avec lot 14)`);
+
+t("lot 37 : check-in oublié — manqué une fois le Matin passé, nommé en premier dans le repli", () => {
+  const day = "2026-12-15";
+  const d = empty();
+  const slot = (id: string, start: string, end: string, done = false): L.Slot => ({ id, date: day, start, end, title: id, habitId: null, ruleId: null, done });
+  const input = { day, today: day, now: "10:00", wake: "06:30", checkInDone: false, routine: [], journalDone: false };
+  const matin = (extra: Partial<typeof input> = {}) => L.dayMoments(d, { ...input, ...extra })[0];
+  const missed = (m: L.Moment, today = day, now = "10:00") => L.isMissed(m.items[0], day, today, now);
+  // Matin en cours : pas encore manqué, c'est l'activité en cours.
+  const early = matin({ now: "07:59" });
+  assert.equal(missed(early, day, "07:59"), false);
+  assert.equal(L.missedCheckIn(early), null);
+  assert.equal(L.currentActivity(early, day, day, "07:59")?.key, "checkin");
+  // Matin passé (la Journée commence à 08:00), ou jour passé quelle que soit l'heure.
+  assert.equal(missed(matin({ now: "08:00" }), day, "08:00"), true);
+  assert.equal(L.foldSummary(matin()), "Check-in non fait");
+  const past = matin({ today: "2026-12-16", now: "05:00" });
+  assert.equal(missed(past, "2026-12-16", "05:00"), true);
+  assert.equal(L.foldSummary(past), "Check-in non fait");
+  // Fait : plus manqué, résumé habituel.
+  assert.equal(L.missedCheckIn(matin({ checkInDone: true })), null);
+  assert.equal(L.foldSummary(matin({ checkInDone: true })), "Check-in");
+  // D'autres activités manquées : le check-in d'abord ; ce qui est fait n'est pas compté.
+  d.slots[day] = [slot("A", "06:45", "07:00"), slot("B", "07:00", "07:30"), slot("C", "07:30", "07:45", true)];
+  assert.equal(L.foldSummary(matin()), "Check-in non fait · +2");
+  assert.equal(L.foldSummary(matin({ checkInDone: true })), "2 faits · 2 non faits");
+  // Le journal du soir d'un jour passé n'est pas concerné.
+  const soir = L.dayMoments(d, { ...input, today: "2026-12-16" })[2];
+  assert.equal(L.isMissed(soir.items[0], day, "2026-12-16", "05:00"), false);
+  assert.equal(L.foldSummary(soir), "1 non fait");
+});
 
 t("lot 16a : Aujourd'hui en trois temps (bornes, jour sans travail, bloc à cheval)", () => {
   const rule = { id: "w", title: "Travail", start: "08:15", end: "18:00", habitId: null, type: "weekdays" as const, days: [], from: "2026-11-01", work: true };

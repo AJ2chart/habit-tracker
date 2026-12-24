@@ -7,6 +7,7 @@ import { useAutoGrow } from '@/hooks/use-auto-grow';
 import { useAutosaveText } from '@/hooks/use-autosave-text';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
+import { useTyping } from '@/hooks/use-typing';
 import { type Energy, type Mood } from '@/logic';
 
 type Entry = { mood: Mood | null; energy: Energy | null; text: string };
@@ -73,12 +74,15 @@ export function EveningCard({
   entry,
   balance,
   onSave,
+  onTyping,
 }: {
   day: string;
   entry: Entry | undefined;
   /** Blocs du planning faits / prévus ce jour-là */
   balance: { done: number; total: number };
   onSave: (e: Entry) => void;
+  /** Saisie affichée ou non : elle porte alors le seul bouton jaune (« Enregistrer ») */
+  onTyping?: (on: boolean) => void;
 }) {
   const c = useTheme();
   const savedMood = entry?.mood ?? null;
@@ -94,6 +98,8 @@ export function EveningCard({
     setMood(savedMood);
     setNoteOpen(!!entry?.text);
   });
+
+  useTyping(!filled || editing, onTyping);
 
   if (filled && !editing) {
     const details = [balance.total ? `Planning ${balance.done}/${balance.total}` : '', entry?.text.trim() ?? ''].filter(Boolean);

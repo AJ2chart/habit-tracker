@@ -25,7 +25,8 @@ export type ActivityIcon =
 
 /** Une activité d'un temps : check-in, étape de la routine du matin, bloc à heure fixe ou journal du soir. */
 export type Activity =
-  | { kind: "checkin"; key: "checkin"; time: string; end: string; title: string; done: boolean; icon: ActivityIcon }
+  /** `late` (lot 37) : le Matin est passé ; pas fait, le check-in est alors manqué */
+  | { kind: "checkin"; key: "checkin"; time: string; end: string; title: string; done: boolean; icon: ActivityIcon; late: boolean }
   | { kind: "routine"; key: string; time: string; end: string; title: string; done: boolean; icon: ActivityIcon; item: MorningItem }
   | { kind: "slot"; key: string; time: string; end: string; title: string; done: boolean; icon: ActivityIcon; slot: Slot }
   | { kind: "journal"; key: "journal"; time: string; end: string; title: string; done: boolean; icon: ActivityIcon };
@@ -134,9 +135,14 @@ export function routineIcon(item: MorningItem): ActivityIcon {
   return item.durationMin ? "meditation" : "tache";
 }
 
-/** Bloc manqué : pas fait alors que son heure de fin est passée (jour passé, ou aujourd'hui après la fin). */
+/**
+ * Activité manquée : bloc pas fait alors que son heure de fin est passée (jour passé, ou aujourd'hui après la fin),
+ * ou check-in pas fait une fois le Matin passé (lot 37).
+ */
 export function isMissed(a: Activity, day: DayKey, today: DayKey, now: string): boolean {
-  if (a.kind !== "slot" || a.done) return false;
+  if (a.done) return false;
+  if (a.kind === "checkin") return a.late;
+  if (a.kind !== "slot") return false;
   return day < today || (day === today && !!a.end && a.end <= now);
 }
 
@@ -163,9 +169,10 @@ export interface MomentsInput {
 export function dayMoments(data: Data, input: MomentsInput): Moment[] {
   const { day, today, now, wake } = input;
   const bounds = workBounds(data, day);
+  const nowMoment = day === today ? momentOf(now, bounds) : null;
   const byMoment: Record<MomentKey, Activity[]> = { matin: [], journee: [], soir: [] };
   if (day <= today) {
-    byMoment.matin.push({ kind: "checkin", key: "checkin", time: wake, end: "", title: "Check-in", done: input.checkInDone, icon: "checkin" });
+    byMoment.matin.push({ kind: "checkin", key: "checkin", time: wake, end: "", title: "Check-in", done: input.checkInDone, icon: "checkin", late: nowMoment !== "matin" });
     for (const item of input.routine)
       byMoment.matin.push({ kind: "routine", key: item.key, time: "", end: "", title: item.label, done: item.done, icon: routineIcon(item), item });
   }
@@ -177,7 +184,6 @@ export function dayMoments(data: Data, input: MomentsInput): Moment[] {
     const at = soir.findIndex((a) => a.time > EVENING_TIME);
     soir.splice(at < 0 ? soir.length : at, 0, { kind: "journal", key: "journal", time: EVENING_TIME, end: "", title: "Journal", done: input.journalDone, icon: "journal" });
   }
-  const nowMoment = day === today ? momentOf(now, bounds) : null;
   const order: MomentKey[] = ["matin", "journee", "soir"];
   return order.map((key, i) => {
     const items = byMoment[key];
@@ -205,11 +211,18 @@ export function currentActivity(m: Moment, day: DayKey, today: DayKey, now: stri
   return m.items.find((a) => !a.done && !isMissed(a, day, today, now)) ?? null;
 }
 
-/** Résumé d'un temps replié : « 4 faits », « Travail » (activité unique faite), « 2 faits · 1 non fait ». */
+/** Check-in oublié : pas fait alors que le Matin est passé (lot 37). */
+export const missedCheckIn = (m: Moment) => m.items.find((a) => a.kind === "checkin" && a.late && !a.done) ?? null;
+
+/**
+ * Résumé d'un temps replié : « 4 faits », « Travail » (activité unique faite), « 2 faits · 1 non fait ».
+ * Un check-in oublié passe en premier : « Check-in non fait », ou « Check-in non fait · +2 » avec 2 autres activités manquées.
+ */
 export function foldSummary(m: Moment): string {
   const done = m.items.filter((a) => a.done).length;
   const missed = m.items.filter((a) => !a.done).length;
   if (!m.items.length) return "rien de prévu";
+  if (missedCheckIn(m)) return `Check-in non fait${missed > 1 ? ` · +${missed - 1}` : ""}`;
   if (m.items.length === 1 && done === 1) return m.items[0].title;
   const parts = done ? [`${done} ${done > 1 ? "faits" : "fait"}`] : [];
   if (missed) parts.push(`${missed} non ${missed > 1 ? "faits" : "fait"}`);

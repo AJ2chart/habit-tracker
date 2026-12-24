@@ -31,6 +31,7 @@ import {
   setSlotDone,
   skipSlot,
   stopRepeating,
+  stopRule,
   updateMeasure,
   updateMeasureType,
   updateNote,
@@ -1489,6 +1490,23 @@ async function main() {
     data = await loadData(db as never);
     assert.equal(data.slots["2026-12-10"].filter((x) => x.ruleId === ruleId).length, 1);
     assert.equal(await ensureOccurrences(db as never, data, "2026-12-11"), 0);
+  });
+
+  await t("lot 37 : arrêter une répétition fait ce que dit la phrase (aujourd'hui compris ; fait ou décrit : reste)", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const ruleId = await addRule(db as never, { title: "Lecture", start: "21:00", end: "21:30", habitId: null, type: "daily", days: [], from: "2026-12-01" });
+    let data = await loadData(db as never);
+    const days = ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"];
+    for (const d of days) await ensureOccurrences(db as never, data, d);
+    data = await loadData(db as never);
+    const of = (d: string) => (data.slots[d] ?? []).filter((x) => x.ruleId === ruleId);
+    await setSlotDone(db as never, of("2026-12-11")[0], true);
+    await updateSlotBlock(db as never, of("2026-12-12")[0].id, { note: "Chapitre 3" });
+    await stopRule(db as never, ruleId, "2026-12-10");
+    data = await loadData(db as never);
+    assert.deepEqual(days.map((d) => of(d).length), [1, 0, 1, 1, 0]);
+    assert.equal(await ensureOccurrences(db as never, data, "2026-12-10"), 0); // jamais recréée
   });
 
   await t("lot 3 : catégories éditables et note rapide réutilisable (widget)", async () => {

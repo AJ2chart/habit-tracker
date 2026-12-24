@@ -22,8 +22,6 @@ export interface DaySummary {
   sleepMin: number | null;
   /** Énergie du matin (0 à 4) */
   energyAm: number | null;
-  /** Énergie du soir (0 à 4) */
-  energyPm: number | null;
   /** Humeur du soir (0 à 4) */
   mood: number | null;
   /** Séance faite ce jour-là (séance finie, ou bloc Séance coché) */
@@ -69,7 +67,6 @@ export function daySummary(data: Data, k: DayKey): DaySummary {
     day: k,
     sleepMin: night ? sleepMinutes(night.bed, night.wake) : null,
     energyAm: data.morning[k]?.energy ?? null,
-    energyPm: data.journal[k]?.energy ?? null,
     mood: data.journal[k]?.mood ?? null,
     sport,
     sportMin: seconds ? Math.round(seconds / 60) : null,
@@ -134,12 +131,10 @@ export interface Finding {
 }
 
 const NIGHT = (min: number) => compactDuration(min).replace("h", " h ").replace(/ $/, "").replace("'", " min");
-const tagList = (tags: string[]) => tags.slice(0, 3).map((t) => `#${t}`).join(" ");
 
 /**
  * « Ce que la semaine montre » : les 3 constats les plus marquants (règles simples), dans l'ordre des jours.
  * - nuit de moins de 6 h suivie d'une humeur du soir ≤ 2 ;
- * - énergie qui chute de 2 points ou plus entre le matin et le soir (avec les étiquettes du jour) ;
  * - bon jour (humeur ≥ 4) après une nuit de 7 h ou plus.
  */
 export function weekFindings(data: Data, monday: DayKey, today: DayKey): Finding[] {
@@ -148,10 +143,6 @@ export function weekFindings(data: Data, monday: DayKey, today: DayKey): Finding
     if (d.future) continue;
     if (d.sleepMin != null && d.sleepMin < SHORT_NIGHT_MIN && isHardMood(d.mood))
       out.push({ day: d.day, level: d.mood!, weight: 30 + (SHORT_NIGHT_MIN - d.sleepMin) / 10, text: `Nuit de ${NIGHT(d.sleepMin)}, puis une soirée difficile.` });
-    if (d.energyAm != null && d.energyPm != null && d.energyAm - d.energyPm >= 2) {
-      const tags = d.tags.length ? ` · ${tagList(d.tags)}` : "";
-      out.push({ day: d.day, level: d.energyPm, weight: 20 + (d.energyAm - d.energyPm) * 5, text: `Énergie de ${d.energyAm + 1}/5 le matin à ${d.energyPm + 1}/5 le soir${tags}` });
-    }
     if (d.mood != null && d.mood >= 3 && d.sleepMin != null && d.sleepMin >= 7 * 60)
       out.push({ day: d.day, level: d.mood, weight: 10, text: `Bonne nuit (${NIGHT(d.sleepMin)}) et une soirée ${d.mood === 4 ? "super" : "bien"}.` });
   }

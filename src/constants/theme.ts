@@ -22,6 +22,8 @@ const Electric = {
   goal: '#FFD23F',
   goalSoft: '#3A3312',
   warn: '#E07A63',
+  /** Rouge léger des textes (« non fait », « Arrêter ») : plus clair que `warn`, lisible en petit */
+  miss: '#FF8A75',
   /** Pointillés et traits discrets (arc de la journée) */
   faint: '#3D4045',
   cardBorder: 'rgba(255,255,255,0.06)',
