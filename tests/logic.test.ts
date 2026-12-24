@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
@@ -3785,5 +3786,20 @@ t("P3b : tuiles (derniers réglages), séance libre, colonne Type du tableau", (
   const r = sheet.ok && L.planReimport(data, plan, sheet.sessions, "2026-12-06");
   assert.ok(r && r.ok);
   if (r && r.ok) assert.deepEqual(r.value.types, [{ name: "Dips", kind: "reps", type: "Gainage" }, { name: "Zercher", kind: "reps", type: "Jambes" }]);
+});
+t("lot 36b : la sauvegarde automatique d'Android est interdite dans le projet Android généré", () => {
+  // La copie des widgets (titres des blocs, noms d'habitudes) n'est pas chiffrée : elle ne doit pas partir chez Google.
+  // On lit le manifeste calculé par Expo, plugins compris (une bibliothèque pourrait remettre l'autorisation).
+  const out = execFileSync(process.execPath, ["node_modules/expo/bin/cli", "config", "--type", "introspect", "--json"], {
+    encoding: "utf8",
+    env: { ...process.env, EXPO_OFFLINE: "1", EXPO_NO_TELEMETRY: "1" },
+    maxBuffer: 1 << 26,
+  });
+  const config = JSON.parse(out);
+  const manifest = config._internal.modResults.android.manifest.manifest;
+  assert.equal(manifest.application[0].$["android:allowBackup"], "false");
+  // Les manifestes des modules maison sont fusionnés à la fabrication : ils ne la remettent pas non plus.
+  for (const m of readdirSync("modules")) assert.ok(!readFileSync(`modules/${m}/android/src/main/AndroidManifest.xml`, "utf8").includes("allowBackup"), m);
+  assert.notEqual(config.version, "1.9.1"); // réglage natif = version Android passée
 });
 console.log(`${passed} groupes au total (avec P3b)`);
