@@ -58,7 +58,7 @@ export default function ImportProgramScreen() {
 
   return (
     <Screen title="Importer" back="/programmes">
-      <Muted>Colle le programme au format JSON (demande-le à Claude avec le format de docs/format-programme.md).</Muted>
+      <Muted>Colle ici le programme préparé par Claude, au format JSON.</Muted>
       <Field
         label="PROGRAMME (JSON)"
         accessibilityLabel="Texte du programme"
