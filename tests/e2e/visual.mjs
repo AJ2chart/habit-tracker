@@ -2197,7 +2197,7 @@ async function aujourdhuiPass(browser) {
   const moments = [
     ['matin avant check-in', 'extreme', '2026-11-25T06:52:00', null],
     ['journée', 'extreme', '2026-11-25T10:42:00', null],
-    ['soir', 'extreme', '2026-11-25T21:10:00', null],
+    ['soir', 'extreme', '2026-11-25T21:10:00+01:00', null], // heure de Paris fixée : « Règle… » (21:00 – 22:00) en cours
     ['soir, journal ouvert', 'extreme', '2026-11-25T21:10:00', 'Journal'],
     ['journée vide', 'empty', '2026-11-28T10:42:00', null],
   ];
