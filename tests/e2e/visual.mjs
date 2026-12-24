@@ -214,6 +214,16 @@ async function waitReady(page) {
  */
 const btn = (page, name, exact = true) => page.getByRole('button', { name, exact }).filter({ visible: true }).last();
 
+/** Menu « ⋮ » d'un programme (lot 39, écran Programmes) : ouvre la feuille et rend la ligne demandée. */
+const planMenu = (page, plan) => page.getByRole('button', { name: plan }).filter({ visible: true }).first();
+async function openPlanMenu(page, plan, action) {
+  await planMenu(page, plan).click();
+  const row = btn(page, action);
+  await row.waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(400); // fin de la montée de la feuille
+  return row;
+}
+
 /** Fiche d'un bloc (lot 15) : ouvre la ligne d'un réglage puis choisit une valeur (« Répétition » › « Chaque jour »). */
 async function pickSetting(page, row, value) {
   await page.getByRole('button', { name: new RegExp(`^${row} : `) }).filter({ visible: true }).last().click();
@@ -1838,8 +1848,7 @@ async function sessionPass(browser) {
   await check(page, where.current);
   await tuesday.fill('0715');
   await page.getByRole('button', { name: 'Importer 3 séances' }).click();
-  // La page d'import reste en mémoire derrière Programmes : on attend le 2e « Retirer ce programme » (seed + import).
-  await page.getByRole('button', { name: 'Retirer ce programme' }).nth(1).waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'programme absent', '« Prépa 10 km » non listé dans Programmes après import'));
+  await planMenu(page, 'Options du programme Prépa 10 km').waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'programme absent', '« Prépa 10 km » non listé dans Programmes après import'));
   await has('2 semaines · du 7 déc. au 20 déc.', 'dans Programmes après import (semaine 1 décalée d’une semaine)');
   // L'heure choisie pour le mardi est appliquée : séance du mardi 8 déc. à 07:15 dans le planning.
   where.current = 'Import · heure appliquée';
@@ -1906,8 +1915,15 @@ async function sessionPass(browser) {
   // par exercice ; l'heure appliquée juste avant y figure (le tableau suit les séances, pas le fichier d'import).
   where.current = 'Programmes · exporter en tableau';
   await page.goto(`${BASE}/programmes`);
-  const exportBtn = page.getByRole('button', { name: 'Exporter le programme Prépa 10 km en tableau' }).filter({ visible: true }).first();
-  await exportBtn.waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'bouton absent', '« Exporter en tableau » absent du programme Prépa 10 km'));
+  await planMenu(page, 'Options du programme Prépa 10 km').waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'bouton absent', '« ⋮ » absent du programme Prépa 10 km'));
+  await check(page, `${where.current} · liste`);
+  // Lot 39 : les actions sont dans le « ⋮ », plus en boutons empilés dans la carte.
+  for (const name of ['Exporter en tableau', 'Importer un tableau', 'Retirer ce programme'])
+    if (await page.getByRole('button', { name }).filter({ visible: true }).count()) report(where.current, 'bouton en trop', `« ${name} » visible hors du menu « ⋮ »`);
+  await page.screenshot({ path: `${OUT}/programmes-liste.png`, fullPage: true });
+  const exportBtn = await openPlanMenu(page, 'Options du programme Prépa 10 km', 'Exporter en tableau');
+  // La feuille porte le nom du programme : on voit à quoi l'action s'applique (nom dans la carte + titre).
+  if ((await page.getByText('Prépa 10 km', { exact: true }).filter({ visible: true }).count()) < 2) report(where.current, 'nom absent', 'le menu « ⋮ » ne porte pas le nom du programme');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/programmes-exporter.png`, fullPage: true });
   const download = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), exportBtn.click()]).then(([d]) => d).catch(() => null);
@@ -1936,9 +1952,8 @@ async function sessionPass(browser) {
   await page.goto(`${BASE}/import-tableau?plan=inconnu`);
   await page.getByText('Ce programme n’existe plus.').filter({ visible: true }).first().waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'texte absent', '« Ce programme n’existe plus. » absent pour un programme inconnu'));
   await page.goto(`${BASE}/programmes`);
-  const importSheet = page.getByRole('button', { name: /^Importer un tableau pour le programme Programme importé / }).filter({ visible: true }).first();
-  await importSheet.waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'bouton absent', '« Importer un tableau » absent du programme de test'));
-  await importSheet.click();
+  await planMenu(page, /^Options du programme Programme importé /).waitFor({ timeout: 60_000 });
+  await (await openPlanMenu(page, /^Options du programme Programme importé /, 'Importer un tableau')).click();
   const chooseBtn = page.getByRole('button', { name: 'Choisir le fichier' }).filter({ visible: true }).first();
   await chooseBtn.waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', '« Importer un tableau » n’ouvre pas son écran'));
   await check(page, where.current);
@@ -1992,15 +2007,21 @@ async function sessionPass(browser) {
   if (!/\b10:00\b/.test(saturday)) report(where.current, 'séance absente', `la séance « Gainage du samedi » n’est pas le samedi 19 déc. à 10:00 (lu : « ${saturday.replace(/\s+/g, ' ')} »)`);
   await page.screenshot({ path: `${OUT}/import-tableau-planning.png`, fullPage: true });
   await page.goto(`${BASE}/programmes`);
-  await page.getByRole('button', { name: 'Retirer ce programme' }).nth(1).waitFor({ timeout: 60_000 }).catch(() => {});
+  await page.getByRole('button', { name: /^Options du programme / }).nth(1).waitFor({ timeout: 60_000 }).catch(() => {});
   where.current = 'Import · retirer';
   await has(/^Programme importé /, 'dans Programmes (données de test)');
-  await page.getByRole('button', { name: 'Retirer ce programme' }).first().click();
+  await (await openPlanMenu(page, /^Options du programme Programme importé /, 'Retirer ce programme')).click();
   await has('Ses séances à venir quittent le planning. Les séances déjà faites restent.', 'avant de retirer');
   await check(page, where.current);
-  await page.getByRole('button', { name: 'Retirer', exact: true }).click();
+  await page.screenshot({ path: `${OUT}/programmes-retirer.png`, fullPage: true });
+  // « Annuler » ferme sans rien retirer.
+  await btn(page, 'Annuler').click();
   await page.waitForTimeout(1000);
-  if ((await page.getByRole('button', { name: 'Retirer ce programme' }).count()) !== 1) report(where.current, 'programme non retiré', '« Retirer » n’a pas retiré le programme');
+  if ((await page.getByRole('button', { name: /^Options du programme / }).filter({ visible: true }).count()) !== 2) report(where.current, 'programme retiré', '« Annuler » a retiré le programme');
+  await (await openPlanMenu(page, /^Options du programme Programme importé /, 'Retirer ce programme')).click();
+  await btn(page, 'Retirer').click();
+  await page.waitForTimeout(1000);
+  if ((await page.getByRole('button', { name: /^Options du programme / }).filter({ visible: true }).count()) !== 1) report(where.current, 'programme non retiré', '« Retirer » n’a pas retiré le programme');
 
   // k) Nouveau bloc de type Séance : choix du modèle (ni archivé, ni copie du jour).
   where.current = 'Séance · Nouveau bloc';
@@ -3531,6 +3552,11 @@ async function seancesPass(browser) {
   await visible('Importer un programme').first().waitFor({ timeout: 30_000 }).catch(() => {});
   await expect('Un programme de plusieurs semaines (en JSON) remplit le planning de ses séances.', 'des programmes vides');
   await check(page, `${where.current} · programmes`);
+  // Lot 39 : l'écran d'import ne cite plus de fichier du dépôt.
+  await page.goto(`${BASE}/import-programme`);
+  await page.getByLabel('Texte du programme').waitFor({ timeout: 60_000 });
+  await expect('Colle ici le programme préparé par Claude, au format JSON.', 'de l’écran d’import');
+  if (await page.getByText(/docs\/|\.md/).count()) report(where.current, 'texte technique', 'l’écran d’import cite un fichier du dépôt');
   await context.close();
 }
 
@@ -4089,7 +4115,7 @@ async function modelesPass(browser) {
         await btn(page, 'Vérifier').click();
         if (back) await btn(page, 'Semaine précédente').click(); // commencé lundi : programme en cours
         await btn(page, /^Importer \d+ séances?$/, false).click();
-        await btn(page, 'Retirer ce programme').waitFor({ timeout: 60_000 });
+        await btn(page, /^Options du programme /, false).waitFor({ timeout: 60_000 });
       };
 
       await page.clock.setFixedTime(new Date(MORNING));

@@ -493,6 +493,20 @@ export function Sheet({
   );
 }
 
+/** Ligne d'un menu « ⋮ » ouvert dans une feuille (note, programme) ; `color` : action qui retire ou supprime. */
+export function MenuRow({ label, onPress, color }: { label: string; onPress: () => void; color?: string }) {
+  const c = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.menuRow, { borderColor: c.line }, pressed && { opacity: 0.6 }]}>
+      <Text style={[styles.menuText, { color: color ?? c.text }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 export function Row({ children, style }: { children: ReactNode; style?: ViewStyle }) {
   return <View style={[styles.row, style]}>{children}</View>;
 }
@@ -556,4 +570,6 @@ const styles = StyleSheet.create({
   sheetHead: { paddingHorizontal: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.two, gap: Spacing.three },
   sheetContent: { padding: Spacing.four, paddingTop: Spacing.two, paddingBottom: Spacing.five, gap: Spacing.four },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  menuRow: { minHeight: 48, justifyContent: 'center', borderBottomWidth: StyleSheet.hairlineWidth },
+  menuText: { fontSize: 16 },
 });

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 
 import { NoteIcon, NoteSymbol } from '@/components/notepad/note-icon';
-import { BackButton, IconButton, Muted, Screen, Sheet } from '@/components/ui';
+import { BackButton, IconButton, MenuRow, Muted, Screen, Sheet } from '@/components/ui';
 import { addNotepadNote, deleteNotepadNote, setNotepadPinned, updateNotepadNote } from '@/db/actions';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAppData } from '@/hooks/use-app-data';
@@ -351,7 +351,7 @@ function NoteEditor({ initial, draft }: { initial: NotepadNote | null; draft: st
             <Muted>{`« ${stored ? noteTitle(stored) : ''} » sera supprimée du bloc-notes. Elle ne pourra pas être récupérée.`}</Muted>
             <MenuRow
               label="Supprimer"
-              warn
+              color={c.warn}
               onPress={async () => {
                 const id = latest.current.noteId;
                 if (timer.current) clearTimeout(timer.current);
@@ -376,7 +376,7 @@ function NoteEditor({ initial, draft }: { initial: NotepadNote | null; draft: st
                 if (stored) await setNotepadPinned(db, stored.id, !stored.pinned);
               }}
             />
-            <MenuRow label="Supprimer" warn onPress={() => setMenu('confirm')} />
+            <MenuRow label="Supprimer" color={c.warn} onPress={() => setMenu('confirm')} />
           </View>
         )}
       </Sheet>
@@ -416,20 +416,6 @@ function GrowInput({ min, register, value, ...props }: TextInputProps & { min: n
         props.onFocus?.(e);
       }}
     />
-  );
-}
-
-function MenuRow({ label, onPress, warn }: { label: string; onPress: () => void; warn?: boolean }) {
-  const c = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [styles.menuRow, { borderColor: c.line }, pressed && { opacity: 0.6 }]}
-    >
-      <Text style={[styles.menuText, { color: warn ? c.warn : c.text }]}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -500,10 +486,4 @@ const styles = StyleSheet.create({
 
   noneText: { fontSize: 12 },
   menu: { gap: 8 },
-  menuRow: {
-    minHeight: 48,
-    justifyContent: 'center',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  menuText: { fontSize: 16 },
 });
