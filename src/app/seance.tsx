@@ -5,7 +5,7 @@ import { AppState, Pressable, StyleSheet, Text, Vibration, View } from 'react-na
 import { BigButton, FocusScreen, RoundButton, useNow } from '@/components/session/focus';
 import { ExerciseList } from '@/components/session/session-sheet';
 import { Button, Field, Row, Screen, Sheet } from '@/components/ui';
-import { Display, Spacing } from '@/constants/theme';
+import { Display, Radius, Spacing } from '@/constants/theme';
 import { addMeasure, finishWorkout, keepFreeSession, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, undoLastSet, WORKOUT_NOTE_MAX } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on';
@@ -691,7 +691,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   top: { fontSize: 14 },
   num: { fontFamily: Display.medium, fontVariant: ['tabular-nums'] },
-  edit: { minHeight: 44, borderWidth: 1, borderRadius: 22, paddingHorizontal: 12, justifyContent: 'center' },
+  edit: { minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, justifyContent: 'center' },
   editText: { fontSize: 13, fontWeight: '600' },
   listBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, maxWidth: '100%' },
   listTitle: { flexShrink: 1, minWidth: 0 },

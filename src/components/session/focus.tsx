@@ -3,7 +3,7 @@ import { AppState, Pressable, StyleSheet, Text, View, type ViewStyle } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BackButton } from '@/components/ui';
-import { Gradients, Spacing } from '@/constants/theme';
+import { Gradients, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 /**
@@ -106,7 +106,7 @@ const styles = StyleSheet.create({
   title: { flex: 1, alignItems: 'center' },
   spacer: { width: 44 },
   body: { flex: 1, paddingHorizontal: Spacing.four, paddingBottom: Spacing.four },
-  big: { minHeight: 56, borderRadius: 28, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.three },
+  big: { minHeight: 56, borderRadius: Radius.big, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.three },
   bigText: { fontSize: 16, fontWeight: '600' },
   round: { width: 56, height: 56, borderRadius: 28, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   roundGlyph: { fontSize: 26, lineHeight: 30 },

@@ -630,6 +630,6 @@ const styles = StyleSheet.create({
   lastYear: { gap: 6, paddingTop: 8, minHeight: 44 },
   lyKicker: { fontSize: 11, letterSpacing: 0.66 },
   lyRow: { flexDirection: 'row', gap: Spacing.two, alignItems: 'flex-start' },
-  smallGo: { minHeight: 36, paddingVertical: 0, paddingHorizontal: 14, borderRadius: 10 },
+  smallGo: { minHeight: 36, paddingVertical: 0, paddingHorizontal: 14 },
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 6 },
 });

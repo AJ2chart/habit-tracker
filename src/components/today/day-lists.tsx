@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Display } from '@/constants/theme';
+import { Display, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { noteTitle, taskAgeLabel, type DayNote, type Habit, type NotepadNote, type Slot } from '@/logic';
 
@@ -366,7 +366,7 @@ const styles = StyleSheet.create({
   age: { fontSize: 12 },
   plus: { width: 18, textAlign: 'center', fontSize: 18 },
   input: { flex: 1, minWidth: 0, fontSize: 15, paddingVertical: 8 },
-  addBtn: { height: 30, paddingHorizontal: 12, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  addBtn: { height: 30, paddingHorizontal: 12, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
   addText: { fontSize: 13 },
   doneLine: { minHeight: 34, justifyContent: 'center' },
   doneText: { fontSize: 13 },
