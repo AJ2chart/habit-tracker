@@ -82,7 +82,7 @@ export function FactorsCard({ factors, moodOf, onOpen }: { factors: MoodFactor[]
                 <Text style={[styles.factorLabel, { color: c.text }]} numberOfLines={1}>
                   {f.label}
                 </Text>
-                <Text style={[styles.factorValue, { color }]}>{signed(f.delta)}</Text>
+                <Text style={[styles.factorValue, { color: f.delta > 0 ? UP : DOWN_TEXT }]}>{signed(f.delta)}</Text>
                 <Text style={[styles.factorDays, { color: c.textSecondary }]}>{`${f.days.length} j ${expanded ? '▴' : '▾'}`}</Text>
               </View>
               <View style={[styles.divTrack, { backgroundColor: c.backgroundSelected }]}>
