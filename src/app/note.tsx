@@ -468,7 +468,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderRadius: Radius.chip,
+    borderRadius: Radius.control,
     marginTop: Spacing.two,
   },
   addCheckText: { fontSize: 14 },

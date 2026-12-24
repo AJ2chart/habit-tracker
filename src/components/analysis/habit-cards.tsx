@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DashedLine, fr1, ValueLine } from '@/components/analysis/compare';
 import { Card, Muted } from '@/components/ui';
-import { MoodColors, Spacing } from '@/constants/theme';
+import { MoodTextColors, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { FACTOR_MIN_DAYS, formatDayShort, habitTrend, MOOD_MIN_WITHOUT, plural, type HabitStats, type HabitTrend, type HabitWeek, type Period } from '@/logic';
 
@@ -15,7 +15,7 @@ const MIN_COLUMNS = 5;
 
 function useTrendColor() {
   const c = useTheme();
-  return (t: HabitTrend) => (t === 'en hausse' ? MoodColors[4] : t === 'en baisse' ? MoodColors[0] : c.textSecondary);
+  return (t: HabitTrend) => (t === 'en hausse' ? MoodTextColors[4] : t === 'en baisse' ? MoodTextColors[0] : c.textSecondary);
 }
 
 /** Barre d'une semaine : jaune si l'objectif est atteint, grise sinon. */
@@ -46,6 +46,7 @@ export function HabitListCard({ stats, period }: { stats: HabitStats[]; period: 
     );
   return (
     <Card>
+      <Muted>Une barre par semaine, en jaune quand l’objectif est atteint.</Muted>
       {stats.map((s, i) => {
         const trend = habitTrend(s);
         const days = plural(s.held, 'jour');

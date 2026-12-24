@@ -5,7 +5,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { LevelDot, longDay } from '@/components/day/day-detail';
 import { Card, Muted, TextButton } from '@/components/ui';
-import { MoodColors, Spacing } from '@/constants/theme';
+import { MoodColors, MoodTextColors, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   compactDuration,
@@ -27,6 +27,7 @@ import {
 /** Vert des écarts positifs, rouge des négatifs (extrémités de la palette de l'humeur). */
 const UP = MoodColors[4];
 const DOWN = MoodColors[0];
+const DOWN_TEXT = MoodTextColors[0];
 /** Couleur de la courbe du sommeil (distincte de la palette de l'humeur). */
 const SLEEP_LINE = '#7A9CF0';
 
@@ -81,7 +82,7 @@ export function FactorsCard({ factors, moodOf, onOpen }: { factors: MoodFactor[]
                 <Text style={[styles.factorLabel, { color: c.text }]} numberOfLines={1}>
                   {f.label}
                 </Text>
-                <Text style={[styles.factorValue, { color }]}>{signed(f.delta)}</Text>
+                <Text style={[styles.factorValue, { color: f.delta > 0 ? UP : DOWN_TEXT }]}>{signed(f.delta)}</Text>
                 <Text style={[styles.factorDays, { color: c.textSecondary }]}>{`${f.days.length} j ${expanded ? '▴' : '▾'}`}</Text>
               </View>
               <View style={[styles.divTrack, { backgroundColor: c.backgroundSelected }]}>
@@ -111,7 +112,7 @@ export function FactorsCard({ factors, moodOf, onOpen }: { factors: MoodFactor[]
       })}
       {factors.length ? (
         <View style={styles.divLegend}>
-          <Text style={[styles.legendText, { color: DOWN }]}>◂ humeur plus basse</Text>
+          <Text style={[styles.legendText, { color: DOWN_TEXT }]}>◂ humeur plus basse</Text>
           <Text style={[styles.legendText, { color: UP }]}>humeur plus haute ▸</Text>
         </View>
       ) : null}
@@ -162,7 +163,7 @@ export function HardDaysCard({ days, onOpen }: { days: HardDay[]; onOpen: (k: st
             <View style={styles.hardHead}>
               <LevelDot level={d.mood} size={9} />
               <Text style={[styles.hardDate, { color: c.text }]}>{shortDay(d.day)}</Text>
-              <Text style={[styles.hardMood, { color: MoodColors[d.mood] }]}>{`${d.mood + 1}/5`}</Text>
+              <Text style={[styles.hardMood, { color: MoodTextColors[d.mood] }]}>{`${d.mood + 1}/5`}</Text>
               {d.sleepMin != null ? <LevelDot level={sleepLevel(d.sleepMin)} size={7} /> : null}
             </View>
             {facts.length ? <Muted>{facts.join(' · ')}</Muted> : <Muted>Nuit non notée, aucune séance sautée</Muted>}
@@ -367,7 +368,7 @@ export function SportCard({ stats, period }: { stats: SportStats; period: Period
               <View style={styles.trendFacts}>
                 <Text style={[styles.trendLine, { color: c.textSecondary }]}>{e.line}</Text>
                 {e.delta ? (
-                  <Text style={[styles.exoNums, { color: e.delta.trend > 0 ? UP : e.delta.trend < 0 ? DOWN : c.textSecondary }]}>{e.delta.text}</Text>
+                  <Text style={[styles.exoNums, { color: e.delta.trend > 0 ? UP : e.delta.trend < 0 ? DOWN_TEXT : c.textSecondary }]}>{e.delta.text}</Text>
                 ) : null}
               </View>
             </Pressable>

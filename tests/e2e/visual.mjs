@@ -135,6 +135,43 @@ function detect() {
     if (rr.width && (tv.right > vw + 1 || tv.left < -1)) out.push(['texte hors écran', `${label(n.parentElement)} : ${Math.round(rr.left)}→${Math.round(rr.right)}`]);
   }
 
+  // 6a. Bouton avec du texte en pilule (lot 40) : une seule forme, le rectangle arrondi. Les boutons ronds à icône
+  // (aussi larges que hauts) et les étiquettes de jour (moins de 28 px de haut) ne sont pas concernés.
+  for (const el of document.querySelectorAll('[role=button], button')) {
+    if (!visible(el) || !/[\p{L}\d]/u.test(el.innerText)) continue;
+    const s = getComputedStyle(el);
+    const { width, height } = el.getBoundingClientRect();
+    const drawn = parseFloat(s.borderTopWidth) > 0 || s.backgroundColor !== 'rgba(0, 0, 0, 0)';
+    if (drawn && height >= 28 && width > height * 1.2 && parseFloat(s.borderTopLeftRadius) >= height / 2 - 1) out.push(['bouton en pilule', `${label(el)} : arrondi ${s.borderTopLeftRadius} pour ${Math.round(height)} px de haut`]);
+  }
+
+  // 6b. Analyse : contraste d'au moins 4,5 entre chaque texte et son fond (lot 40 : rouge des baisses à 4,2). Sur un
+  // dégradé, la couleur la moins favorable compte.
+  if (/^\/analyse/.test(location.pathname) || document.body.dataset.contraste) {
+    const colors = (css) => (css.match(/rgba?\([^)]+\)/g) ?? []).map((x) => x.match(/[\d.]+/g).map(Number)).filter((x) => (x[3] ?? 1) === 1);
+    const lum = (rgb) => [0.2126, 0.7152, 0.0722].reduce((sum, k, i) => sum + k * (rgb[i] / 255 <= 0.04045 ? rgb[i] / 255 / 12.92 : ((rgb[i] / 255 + 0.055) / 1.055) ** 2.4), 0);
+    for (const el of document.querySelectorAll('body *')) {
+      if (!visible(el) || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+      let opacity = 1;
+      let backs = [];
+      for (let p = el; p; p = p.parentElement) {
+        const s = getComputedStyle(p);
+        if (!backs.length) {
+          backs = colors(s.backgroundImage);
+          if (!backs.length) backs = colors(s.backgroundColor);
+        }
+        opacity *= Number(s.opacity);
+      }
+      const [r, g, b, a = 1] = getComputedStyle(el).color.match(/[\d.]+/g).map(Number);
+      const worst = Math.min(...(backs.length ? backs : [[255, 255, 255]]).map((back) => {
+        const seen = lum([r, g, b].map((v, i) => v * a * opacity + back[i] * (1 - a * opacity)));
+        const under = lum(back);
+        return (Math.max(seen, under) + 0.05) / (Math.min(seen, under) + 0.05);
+      }));
+      if (worst < 4.5) out.push(['contraste faible', `${label(el)} : ${worst.toFixed(2)} (4,5 au moins)`]);
+    }
+  }
+
   // 6. Textes cassés.
   const text = document.body.innerText;
   for (const [re, kind] of [
@@ -170,6 +207,8 @@ async function selfTest(browser) {
     'bloc coupé en silence': '<div style="width:100px;overflow:hidden;border-radius:10px"><div style="display:flex"><span style="flex-shrink:0;width:90px">a</span><span style="flex-shrink:0;width:40px;height:10px;border:1px solid"></span></div></div>',
     'texte court tronqué': '<div style="width:30px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Valider</div>',
     'mot qui déborde': '<div style="width:100px">Anticonstitutionnellementpasdutout</div>',
+    'bouton en pilule': '<div role="button" style="width:120px;height:44px;border:1px solid;border-radius:22px">Modifier</div>',
+    'contraste faible': '<script>document.body.dataset.contraste = 1</script><div style="background-image:linear-gradient(180deg, #1F2023, #18191C)"><span style="color:#E5484D">en baisse</span></div>',
     'texte « undefined »': '<p>Durée : undefined</p>',
     'texte « NaN »': '<p>NaN %</p>',
     'pluriel faux': '<p>1 jours</p>',
@@ -184,6 +223,9 @@ async function selfTest(browser) {
   }
   await page.setContent('<body style="margin:0"><p>3 jours, 1 jour, 0 note, 0,5 réveil, 2,1 réveils, une page propre</p><div style="width:100px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical"><span>Un texte coupé avec des points de suspension, coupure visible et voulue</span></div><div style="width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Un nom vraiment très long dans une colonne étroite qui continue bien au-delà de l’écran de trois cent quatre-vingt-treize pixels de large</div></body>');
   const clean = await page.evaluate(detect);
+  // Boutons permis : rectangle arrondi, rond à icône ; textes d'Analyse assez contrastés.
+  await page.setContent('<body data-contraste="1" style="margin:0;background:#1F2023;color:#FF8A75"><div role="button" style="width:120px;height:44px;border:1px solid;border-radius:12px">Modifier</div><div role="button" style="width:44px;height:44px;border:1px solid;border-radius:22px">8</div></body>');
+  clean.push(...(await page.evaluate(detect)));
   if (clean.length) report('auto-test des détecteurs', 'faux positif', JSON.stringify(clean));
   // Défilement de côté : un panneau marqué comme voulu passe, le même sans marque est signalé.
   const panel = (mark) => `<body style="margin:0"><div ${mark} style="width:200px;overflow-x:auto"><div style="display:flex;width:600px"><span>Tous</span><span>Avec sport</span></div></div></body>`;
@@ -2584,6 +2626,7 @@ async function suiviPass(browser) {
       const got = (await rowOf(name).count()) === 1 ? await rowOf(name).getAttribute('aria-label') : 'absente';
       if (!got.endsWith(` : ${facts}. Voir le détail`)) report(where.current, 'ligne', `« ${name} » : « ${facts} » attendu, trouvé « ${got} »`);
     }
+    await expectAll([['Une barre par semaine, en jaune quand l’objectif est atteint.', 1]]);
     if (await rowOf('Ancienne').count()) report(where.current, 'habitude en trop', 'une habitude archivée est listée');
     await check(page, `${where.current} · liste`);
     await page.screenshot({ path: `${OUT}/habitudes-suivi-${size}.png`, fullPage: true });

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Display } from '@/constants/theme';
+import { Display, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { currentActivity, foldSummary, isMissed, missedCheckIn, remainingLabel, slotProgress, type Activity, type ActivityIcon, type Moment, type Slot } from '@/logic';
 
@@ -434,7 +434,7 @@ const styles = StyleSheet.create({
   sub: { fontSize: 12 },
   bar: { height: 3, borderRadius: 2, overflow: 'hidden', marginTop: 4 },
   barFill: { height: 3 },
-  go: { height: 34, paddingHorizontal: 14, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  go: { height: 34, paddingHorizontal: 14, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
   goText: { fontSize: 14, fontWeight: '500' },
   empty: { minHeight: 40, borderWidth: 1, borderStyle: 'dashed', borderColor: RING, borderRadius: 12, justifyContent: 'center', paddingHorizontal: 12 },
   emptyText: { fontSize: 13 },
@@ -442,7 +442,7 @@ const styles = StyleSheet.create({
   menu: { paddingTop: 10, gap: 6 },
   menuTitle: { fontSize: 12 },
   menuRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  ghost: { minHeight: 36, paddingHorizontal: 12, borderWidth: 1, borderRadius: 18, justifyContent: 'center' },
+  ghost: { minHeight: 36, paddingHorizontal: 12, borderWidth: 1, borderRadius: Radius.control, justifyContent: 'center' },
   ghostText: { fontSize: 13 },
 });
 

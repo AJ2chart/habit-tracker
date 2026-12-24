@@ -169,7 +169,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   form: { gap: 14 },
   question: { fontSize: 15 },
-  save: { minHeight: 36, paddingVertical: 0, paddingHorizontal: 14, borderRadius: 10 },
+  save: { minHeight: 36, paddingVertical: 0, paddingHorizontal: 14 },
   bottom: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   summaryBox: { minHeight: 44, justifyContent: 'center' },
   summary: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },

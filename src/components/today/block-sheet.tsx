@@ -853,6 +853,6 @@ const styles = StyleSheet.create({
   checkMark: { fontSize: 14, fontWeight: '700' },
   ask: { borderWidth: 1, borderRadius: Radius.control, padding: 12, gap: Spacing.two },
   askTitle: { fontSize: 15, fontWeight: '600' },
-  submit: { minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  submit: { minHeight: 52, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
   submitText: { fontSize: 16, fontFamily: Display.medium },
 });

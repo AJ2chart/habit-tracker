@@ -55,6 +55,8 @@ export const Display = {
 /** Couleurs d'humeur, de Difficile (0) à Super (4) : identiques en clair et en sombre. */
 // Humeur et énergie de 1 à 5 (lot 5) : rouge → vert.
 export const MoodColors = ['#E5484D', '#F2884B', '#D9C25B', '#8FCB5A', '#3DBE6E'] as const;
+/** Mêmes couleurs pour un texte : le rouge est plus clair (`miss`), l'autre se lit mal sur une carte (contraste 4,2 pour 4,5 visés, lot 40). */
+export const MoodTextColors = [Electric.miss, ...MoodColors.slice(1)] as const;
 export const MoodLabels = ['Difficile', 'Bof', 'Correct', 'Bien', 'Super'] as const;
 export const EnergyLabels = ['Vide', 'Basse', 'Moyenne', 'Bonne', 'Pleine'] as const;
 
@@ -91,7 +93,8 @@ export const Spacing = {
   six: 64,
 } as const;
 
-export const Radius = { card: 20, control: 12, chip: 18 } as const;
+/** `control` : champs et tous les boutons avec du texte (lot 40) ; `big` : gros boutons de séance (56 px). */
+export const Radius = { card: 20, control: 12, big: 16 } as const;
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 export const MaxContentWidth = 800;
