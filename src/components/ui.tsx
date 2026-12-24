@@ -230,11 +230,11 @@ export function Button({
 }
 
 /** Action discrète en texte, pour l'en-tête d'une carte (« + Ajouter », « Gérer »). */
-export function TextButton({ label, onPress, accessibilityLabel }: { label: string; onPress: () => void; accessibilityLabel?: string }) {
+export function TextButton({ label, onPress, accessibilityLabel, color }: { label: string; onPress: () => void; accessibilityLabel?: string; color?: string }) {
   const c = useTheme();
   return (
     <Pressable onPress={onPress} hitSlop={14} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} style={({ pressed }) => pressed && { opacity: 0.5 }}>
-      <Text style={{ color: c.goal, fontSize: 14, fontWeight: '600' }}>{label}</Text>
+      <Text style={{ color: color ?? c.goal, fontSize: 14, fontWeight: '600' }}>{label}</Text>
     </Pressable>
   );
 }

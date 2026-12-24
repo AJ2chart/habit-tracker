@@ -50,7 +50,7 @@ export function MorningCard({ settings, habits, onChange }: { settings: MorningS
       {denied ? (
         <View style={{ gap: Spacing.one }}>
           <Text style={{ color: c.warn, fontSize: 13, lineHeight: 18 }}>
-            Les notifications sont bloquées pour l’appli. Autorise-les dans les réglages du téléphone pour recevoir le rappel ; la routine ci-dessous compte quand même dans Volt.
+            Les notifications sont bloquées pour l’appli. Autorise-les dans les réglages du téléphone pour recevoir le rappel.
           </Text>
           <Button label="Ouvrir les réglages du téléphone" variant="small" onPress={() => void Linking.openSettings()} />
         </View>

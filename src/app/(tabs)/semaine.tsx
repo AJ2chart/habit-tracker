@@ -50,7 +50,6 @@ const ROWS: RowDef[] = [
     cell: (d) => (d.sleepMin != null ? { text: compactDuration(d.sleepMin), bg: MoodColors[sleepLevel(d.sleepMin)], spoken: formatDuration(d.sleepMin) } : null),
   },
   { key: 'matin', label: 'Énergie matin', cell: (d) => (d.energyAm != null ? { text: String(d.energyAm + 1), bg: MoodColors[d.energyAm], spoken: `${d.energyAm + 1} sur 5` } : null) },
-  { key: 'soir', label: 'Énergie soir', cell: (d) => (d.energyPm != null ? { text: String(d.energyPm + 1), bg: MoodColors[d.energyPm], spoken: `${d.energyPm + 1} sur 5` } : null) },
   { key: 'humeur', label: 'Humeur', cell: (d) => (d.mood != null ? { text: String(d.mood + 1), bg: MoodColors[d.mood], spoken: `${d.mood + 1} sur 5` } : null) },
   {
     key: 'sport',

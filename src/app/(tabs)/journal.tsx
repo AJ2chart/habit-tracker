@@ -196,7 +196,7 @@ export default function JournalScreen() {
             setQuery(v);
             setShown(PAGE);
           }}
-          placeholder="Rechercher : dentiste, #sommeil, réunion…"
+          placeholder="Un mot ou un #tag"
           placeholderTextColor={c.textSecondary}
           returnKeyType="search"
           autoCorrect={false}

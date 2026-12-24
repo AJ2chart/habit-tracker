@@ -381,7 +381,7 @@ export default function SessionScreen() {
       <View style={styles.center}>
         {resting && rest ? (
           <>
-            <Text style={[styles.kicker, { color: c.accent }]}>ϟ RECHARGE</Text>
+            <Text style={[styles.kicker, { color: c.accent }]}>REPOS</Text>
             <Text
               style={[styles.huge, { color: c.text, fontSize: bigSize(formatClock(left), true), lineHeight: bigSize(formatClock(left), true) + 8 }]}
               accessibilityLabel={`Repos : ${left} secondes restantes`}>
