@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import {
@@ -69,6 +72,7 @@ import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
 import { loadData } from "../src/db/repo";
 import { mergeExercises, undoMerge } from "../src/db/merge";
+import { databaseKey, KeyLostError, openFailure, swapBase } from "../src/db/rescue";
 import { DB_VERSION, migrate } from "../src/db/schema";
 
 let passed = 0;
@@ -2330,7 +2334,7 @@ async function main() {
     assert.ok(isFreeSession(d.programs.find((p) => p.id === free)));
     const models = sessionModels(d).map((p) => p.name);
     assert.ok(!models.includes("Séance libre"));
-    await startWorkout(db as never, { id, date: day, programId: free }, 0);
+    await startWorkout(db as never, { id, date: day, programId: free }, 1_000);
     await addMeasure(db as never, { date: day, typeId: d.programs.find((p) => p.id === free)!.exercises[0].measureTypeId!, value: 8, time: "18:00", slotId: id, load: 65 });
     await finishWorkout(db as never, id, 60_000);
     await setSlotDone(db as never, (await load()).slots[day][0], true);
@@ -2387,7 +2391,7 @@ async function main() {
 
     // Séance d'avant le lot : migrée sans prévu, même corrigée ensuite.
     const old = await session("2026-12-01");
-    await startWorkout(db as never, { id: old, date: "2026-12-01", programId: pid }, 0);
+    await startWorkout(db as never, { id: old, date: "2026-12-01", programId: pid }, 1_000);
     await set("2026-12-01", old);
     await finishWorkout(db as never, old, 60_000);
     db.raw.exec("ALTER TABLE workouts DROP COLUMN planned; PRAGMA user_version = 21;");
@@ -2401,7 +2405,7 @@ async function main() {
     // Deload : une série de moins ; prévu gardé dès le début, puis modèle modifié et exercice retiré.
     const sid = await session("2026-12-08");
     db.raw.exec(`UPDATE slots SET deload = 1 WHERE id = '${sid}'`);
-    await startWorkout(db as never, { id: sid, date: "2026-12-08", programId: pid }, 0);
+    await startWorkout(db as never, { id: sid, date: "2026-12-08", programId: pid }, 1_000);
     assert.deepEqual(await planned(sid), [[3, 8, 39], [2, 10, null]]);
     await set("2026-12-08", sid);
     // Séance modifiée « juste aujourd'hui » en cours de route : la fin garde ce qui a vraiment été prévu.
@@ -2409,7 +2413,7 @@ async function main() {
     await finishWorkout(db as never, sid, 60_000);
     assert.deepEqual(await planned(sid), [[4, 6, 45]]);
     const sid2 = await session("2026-12-09");
-    await startWorkout(db as never, { id: sid2, date: "2026-12-09", programId: pid }, 0);
+    await startWorkout(db as never, { id: sid2, date: "2026-12-09", programId: pid }, 1_000);
     await set("2026-12-09", sid2);
     await finishWorkout(db as never, sid2, 60_000);
     await saveProgram(db as never, { id: pid, name: "Pull", exercises: [reps("Tirage serré", 5, 12, 60)] });
@@ -2439,6 +2443,105 @@ async function main() {
     // Contenu abîmé : prévu inconnu, rien ne plante.
     db.raw.exec("UPDATE workouts SET planned = '{oups'");
     assert.deepEqual(await plan(serre), [null, null, null]);
+  });
+
+  await t("lot 36a : la durée d'une séance finie ne change plus, une séance saisie à la main n'en reçoit pas", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const day = "2026-12-07";
+    const pid = await saveProgram(db as never, { name: "Push", exercises: [{ name: "Pompes", kind: "reps", sets: 1, target: 10, restSec: 0 }] });
+    const typeId = (await loadData(db as never)).programs[0].exercises[0].measureTypeId!;
+    const session = async () => addSlot(db as never, { date: day, start: "18:00", end: "19:00", title: "Push", habitId: null, kind: "seance", programId: pid }, await loadData(db as never));
+    const slotOf = async (id: string) => (await loadData(db as never)).slots[day].find((x) => x.id === id)!;
+    const duration = async (id: string) => (await loadData(db as never)).workouts.find((w) => w.slotId === id)!.durationSec;
+    const set = (id: string) => addMeasure(db as never, { date: day, typeId, value: 10, time: "18:10", slotId: id });
+    const t0 = Date.UTC(2026, 11, 7, 17, 0, 0);
+
+    // Finie en 50 min, « Pas fait », puis « Reprendre la séance » 3 h après (l'écran Séance rappelle finishWorkout).
+    const a = await session();
+    await startWorkout(db as never, { id: a, date: day, programId: pid }, t0);
+    await set(a);
+    await finishWorkout(db as never, a, t0 + 50 * 60_000);
+    await setSlotDone(db as never, await slotOf(a), true);
+    await setSlotDone(db as never, await slotOf(a), false);
+    await finishWorkout(db as never, a, t0 + 230 * 60_000);
+    assert.equal(await duration(a), 3000);
+
+    // Saisie à la main sans durée, puis rouverte : pas de durée inventée (avant : plus de 400 000 heures) ; durée saisie gardée.
+    const b = await session();
+    const edit = { sets: [{ typeId, value: 10, load: null, seconds: null }], durationSec: null, rpe: null, note: "" };
+    await saveWorkoutEdit(db as never, { id: b, date: day, start: "18:00", programId: pid }, [typeId], edit as never);
+    await finishWorkout(db as never, b, t0);
+    assert.equal(await duration(b), null);
+    await saveWorkoutEdit(db as never, { id: b, date: day, start: "18:00", programId: pid }, [], { ...edit, sets: [], durationSec: 2700 } as never);
+    await finishWorkout(db as never, b, t0);
+    assert.equal(await duration(b), 2700);
+
+    // Toutes les séries notées mais appli fermée avant la fin : la durée s'arrête à la dernière série, pas à la réouverture.
+    const e = await session();
+    await startWorkout(db as never, { id: e, date: day, programId: pid }, t0);
+    await set(e);
+    db.raw.exec(`UPDATE measures SET created_at = '2026-12-07 17:40:00' WHERE slot_id = '${e}'`);
+    await finishWorkout(db as never, e, t0 + 240 * 60_000);
+    assert.equal(await duration(e), 2400);
+  });
+
+  await t("lot 36a : clé perdue, jamais remplacée en silence", async () => {
+    let saved: string | null = null;
+    const store = { get: async () => saved, set: async (k: string) => void (saved = k) };
+    await assert.rejects(databaseKey(store, 4096, () => "neuve"), KeyLostError);
+    assert.equal(saved, null);
+    assert.equal(await databaseKey(store, 0, () => "neuve"), "neuve"); // base neuve
+    assert.equal(await databaseKey(store, 4096, () => "autre"), "neuve");
+    assert.equal(openFailure(new KeyLostError()), "cle");
+    assert.equal(openFailure(new Error("Error code 26: file is not a database")), "fichier");
+    assert.equal(openFailure(new Error("database disk image is malformed")), "fichier");
+    assert.equal(openFailure(new Error("disk full")), "autre");
+  });
+
+  await t("lot 36a : base abîmée mise de côté, jamais effacée ; tout est défait si un renommage échoue", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "aube-"));
+    const at = (n: string) => join(dir, n);
+    const files = { exists: (n: string) => existsSync(at(n)), move: async (a: string, b: string) => renameSync(at(a), at(b)) };
+    const now = new Date(2026, 11, 24, 10, 15, 0);
+    try {
+      const broken = "pas une base ".repeat(500);
+      writeFileSync(at("aube.db"), broken);
+      writeFileSync(at("aube.db-wal"), "dernières écritures");
+      let error: unknown;
+      try {
+        new DatabaseSync(at("aube.db")).prepare("PRAGMA user_version").get();
+      } catch (e) {
+        error = e;
+      }
+      assert.equal(openFailure(error), "fichier"); // message réel de SQLite
+      const fresh = new DatabaseSync(at("neuve.db"));
+      fresh.exec("CREATE TABLE habits (name TEXT); INSERT INTO habits VALUES ('Lecture')");
+      fresh.close();
+
+      // Le dernier renommage échoue : tout revient à sa place.
+      const before = readdirSync(dir).sort();
+      const failing = { ...files, move: async (a: string, b: string) => (a === "neuve.db" ? Promise.reject(new Error("refusé")) : files.move(a, b)) };
+      await assert.rejects(swapBase(failing, "aube.db", "neuve.db", now), /refusé/);
+      assert.deepEqual(readdirSync(dir).sort(), before);
+      assert.equal(readFileSync(at("aube.db"), "utf8"), broken);
+
+      const aside = await swapBase(files, "aube.db", "neuve.db", now);
+      assert.equal(aside, "aube-de-cote-20261224-101500.db");
+      assert.equal(readFileSync(at(aside), "utf8"), broken);
+      assert.equal(readFileSync(at(`${aside}-wal`), "utf8"), "dernières écritures");
+      assert.ok(!existsSync(at("aube.db-wal")));
+      const open = new DatabaseSync(at("aube.db"));
+      assert.equal((open.prepare("SELECT name FROM habits").get() as { name: string }).name, "Lecture");
+      open.close();
+
+      // Deuxième secours à la même seconde : la première base mise de côté n'est pas écrasée.
+      writeFileSync(at("neuve.db"), "autre");
+      assert.equal(await swapBase(files, "aube.db", "neuve.db", now), "aube-de-cote-20261224-101500-2.db");
+      assert.equal(readFileSync(at(aside), "utf8"), broken);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

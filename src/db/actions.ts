@@ -994,10 +994,19 @@ export async function startWorkout(db: SQLiteDatabase, slot: { id: string; date:
   if (r.changes) await db.runAsync('UPDATE workouts SET planned = ? WHERE slot_id = ?', await plannedOf(db, slot.id), slot.id);
 }
 
-/** Fin de séance : durée totale depuis le début noté, et prévu mis à jour (séance modifiée en cours de route). */
+/**
+ * Fin de séance : durée depuis le début noté, et prévu mis à jour (séance modifiée en cours de route).
+ * Lot 36a : une durée déjà enregistrée ne change plus (« Pas fait » puis « Reprendre la séance » bien plus tard) ;
+ * une séance saisie à la main (`started_ms` = 0) n'a pas de début, donc pas de durée calculée ; et la fin est la
+ * dernière série notée, si l'écran n'est rouvert que plus tard.
+ */
 export async function finishWorkout(db: SQLiteDatabase, slotId: string, nowMs: number) {
   await db.runAsync(
-    'UPDATE workouts SET duration_sec = MAX(0, CAST((? - started_ms) / 1000 AS INTEGER)), planned = COALESCE(?, planned) WHERE slot_id = ?',
+    `UPDATE workouts SET duration_sec = CASE WHEN duration_sec IS NOT NULL OR started_ms <= 0 THEN duration_sec
+       ELSE MAX(0, CAST((MIN(?, COALESCE((SELECT MAX(CAST(strftime('%s', m.created_at) AS INTEGER) * 1000) FROM measures m
+         WHERE m.slot_id = workouts.slot_id AND CAST(strftime('%s', m.created_at) AS INTEGER) * 1000 > workouts.started_ms), ?)) - started_ms) / 1000 AS INTEGER)) END,
+       planned = COALESCE(?, planned) WHERE slot_id = ?`,
+    Math.round(finite(nowMs)),
     Math.round(finite(nowMs)),
     await plannedOf(db, slotId),
     slotId,

@@ -5,6 +5,7 @@ import { toKey } from '@/logic';
 import { foldDeloadModels } from './deload';
 import { KINDS_TO_TASKS } from './schema';
 import { inTransaction } from './serial';
+import { saveSettings } from './settings';
 
 /** Tables sauvegardées, dans l'ordre de restauration. */
 export const BACKUP_TABLES = [
@@ -91,4 +92,10 @@ export async function restoreDatabase(db: SQLiteDatabase, dump: Dump) {
     // Sauvegarde d'avant le lot P3a : modèles « deload » en double rangés, comme à la migration v19.
     if (dump.schemaVersion < 19 && (current?.user_version ?? 0) >= 19) await foldDeloadModels(db, toKey(new Date()));
   });
+}
+
+/** Restauration demandée par l'utilisateur : la sauvegarde restaurée devient la dernière connue (elle ne contient pas sa propre date). */
+export async function restoreBackup(db: SQLiteDatabase, dump: Dump) {
+  await restoreDatabase(db, dump);
+  if (!Number.isNaN(Date.parse(dump.exportedAt))) await saveSettings(db, { last_backup: dump.exportedAt });
 }

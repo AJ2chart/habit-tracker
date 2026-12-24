@@ -3,7 +3,8 @@ import { randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
 import { BackupError, decryptBackup, encryptBackup, fromBase64, readEnvelope, toBase64 } from "../src/backup/crypto";
-import { dumpDatabase, restoreDatabase } from "../src/db/backup";
+import { isPickerCancelled, saveBackup } from "../src/backup/save";
+import { dumpDatabase, restoreBackup, restoreDatabase } from "../src/db/backup";
 
 let passed = 0;
 const t = async (name: string, fn: () => Promise<void> | void) => {
@@ -122,6 +123,33 @@ async function main() {
     // Sauvegarde plus récente que l'appli : refusée, données intactes.
     await assert.rejects(restoreDatabase(dst as never, { ...dump, schemaVersion: 99 }));
     assert.equal(dst.raw.prepare("SELECT COUNT(*) AS n FROM habits").get()!.n, 1);
+  });
+
+  await t("lot 36a : annuler le choix du dossier annule tout ; partage seulement si le dossier est inutilisable", async () => {
+    const calls: string[] = [];
+    const share = async (name: string, text: string) => void calls.push(`partage ${name} ${text}`);
+    const run = (pickDirectory: () => Promise<{ write(n: string, x: string): Promise<void> }>) => saveBackup({ pickDirectory, share }, "s.json", "chiffré");
+    // Erreur renvoyée par Android quand on referme le choix du dossier (expo-file-system).
+    const cancelled = Object.assign(new Error("The file picker was cancelled by the user"), { code: "ERR_PICKER_CANCELLED" });
+    assert.ok(isPickerCancelled(cancelled));
+    assert.ok(!isPickerCancelled(new Error("Permission refusée")));
+    assert.equal(await run(async () => Promise.reject(cancelled)), "cancelled");
+    assert.deepEqual(calls, []);
+    assert.equal(await run(async () => ({ write: async (n, x) => void calls.push(`dossier ${n} ${x}`) })), "saved");
+    assert.deepEqual(calls.splice(0), ["dossier s.json chiffré"]);
+    // Choix impossible, ou dossier où l'on ne peut pas écrire : partage.
+    assert.equal(await run(async () => Promise.reject(new Error("aucune appli de fichiers"))), "shared");
+    assert.equal(await run(async () => ({ write: async () => Promise.reject(new Error("lecture seule")) })), "shared");
+    assert.deepEqual(calls, ["partage s.json chiffré", "partage s.json chiffré"]);
+    // Le partage échoue : l'erreur remonte, rien n'est noté.
+    await assert.rejects(saveBackup({ pickDirectory: async () => Promise.reject(new Error("x")), share: async () => Promise.reject(new Error("impossible")) }, "s", "t"), /impossible/);
+  });
+
+  await t("lot 36a : une sauvegarde restaurée devient la dernière connue", async () => {
+    const db = fakeDb();
+    db.raw.exec("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)");
+    await restoreBackup(db as never, { app: "habit-tracker", schemaVersion: 0, exportedAt: "2026-12-01T10:00:00.000Z", tables: { settings: [{ key: "last_backup", value: "2026-11-01T10:00:00.000Z" }] } });
+    assert.equal((db.raw.prepare("SELECT value FROM settings WHERE key = 'last_backup'").get() as { value: string }).value, "2026-12-01T10:00:00.000Z");
   });
 
   console.log(`\n${passed} tests de sauvegarde réussis`);

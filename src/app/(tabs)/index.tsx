@@ -39,6 +39,7 @@ import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
 import {
   addDays,
+  backupReminder,
   blockDetail,
   checkInSummary,
   dayArc,
@@ -93,14 +94,20 @@ export default function TodayScreen() {
   /** Note ouverte en modification depuis l'aperçu */
   const [notesEdit, setNotesEdit] = useState<string | null>(null);
   const [settings, setSettings] = useState<Record<string, string>>({});
+  /** Rappel de sauvegarde (lot 36a) : calculé une fois les réglages lus, pour ne pas s'afficher à tort au lancement. */
+  const [backupLine, setBackupLine] = useState<string | null>(null);
+  const applySettings = useCallback((s: Record<string, string>) => {
+    setSettings(s);
+    setBackupLine(backupReminder(s.last_backup));
+  }, []);
   useEffect(() => {
-    void loadSettings(db).then(setSettings);
-  }, [db, data]);
+    void loadSettings(db).then(applySettings);
+  }, [db, data, applySettings]);
   // Retour depuis Réglages (routine du matin changée) : relit les réglages.
   useFocusEffect(
     useCallback(() => {
-      void loadSettings(db).then(setSettings);
-    }, [db]),
+      void loadSettings(db).then(applySettings);
+    }, [db, applySettings]),
   );
 
   // Jour demandé depuis un autre onglet (Journal) : ?day=YYYY-MM-DD, t = horodatage pour rouvrir le même jour.
@@ -423,6 +430,16 @@ export default function TodayScreen() {
           </View>
         ) : null}
 
+        {isToday && backupLine ? (
+          <Pressable
+            onPress={() => router.navigate('/reglages/sauvegarde')}
+            accessibilityRole="button"
+            accessibilityLabel={`${backupLine} : ouvrir Sauvegarde`}
+            style={({ pressed }) => [styles.backup, pressed && { opacity: 0.6 }]}>
+            <Text style={[styles.backupText, { color: c.textSecondary }]}>{`${backupLine} ›`}</Text>
+          </Pressable>
+        ) : null}
+
         {/* Lot 16a : trois temps (Matin, Journée, Soir) à la place de l'arc, de Volt et de la frise. */}
         <MomentsView
           key={`temps-${day}`}
@@ -607,6 +624,8 @@ const styles = StyleSheet.create({
   factValue: { flex: 1, fontSize: 15, lineHeight: 20 },
   alert: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two, borderWidth: 1, borderLeftWidth: 3, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
   alertText: { flex: 1, fontSize: 14, fontWeight: '500' },
+  backup: { minHeight: 44, justifyContent: 'center' },
+  backupText: { fontSize: 13 },
   lastYear: { gap: 6, paddingTop: 8, minHeight: 44 },
   lyKicker: { fontSize: 11, letterSpacing: 0.66 },
   lyRow: { flexDirection: 'row', gap: Spacing.two, alignItems: 'flex-start' },

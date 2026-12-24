@@ -30,8 +30,18 @@ import {
   type MeasureInput,
 } from './actions';
 import { BACKUP_TABLES } from './backup';
+import { KeyLostError } from './rescue';
 import { loadData } from './repo';
 import { saveSettings } from './settings';
+
+let failed = false;
+/** Contrôle visuel : `?panne=cle` ou `fichier` : la base ne s'ouvre jamais ; `?panne=passagere` s'ouvre au deuxième essai. */
+export function failForTests(kind: string) {
+  if (kind === 'passagere' && failed) return;
+  failed = true;
+  if (kind === 'cle') throw new KeyLostError();
+  throw new Error(kind === 'fichier' ? 'file is not a database' : 'panne simulée');
+}
 
 /**
  * Données de test pour le contrôle visuel (Contrôle béton), version web uniquement :

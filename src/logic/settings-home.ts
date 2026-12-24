@@ -20,6 +20,16 @@ export const daysSinceBackup = (iso: string | null | undefined, now: number = Da
   return Number.isNaN(t) ? null : Math.max(0, Math.floor((now - t) / 864e5));
 };
 
+/** Une sauvegarde de cet âge (en jours) est à refaire. */
+export const BACKUP_DUE_DAYS = 14;
+
+/** Rappel de sauvegarde d'Aujourd'hui (lot 36a) : aucune sauvegarde, ou la dernière a 14 jours ou plus ; null sinon. */
+export const backupReminder = (iso: string | null | undefined, now: number = Date.now()) => {
+  const days = daysSinceBackup(iso, now);
+  if (days === null) return "Aucune sauvegarde pour l’instant";
+  return days >= BACKUP_DUE_DAYS ? `Dernière sauvegarde il y a ${days} jours` : null;
+};
+
 /** Tâches répétées encore en cours aujourd'hui (celles qu'on peut arrêter), de la plus tôt à la plus tard. */
 export const activeRules = (rules: RecurringRule[], today: string) =>
   rules.filter((r) => !r.until || r.until >= today).sort((a, b) => a.start.localeCompare(b.start));

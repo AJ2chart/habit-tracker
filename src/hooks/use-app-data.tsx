@@ -1,10 +1,10 @@
 import { useIsFocused } from 'expo-router';
-import { useSQLiteContext } from 'expo-sqlite';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
 import { createDataStore, type DataState, type DataStore } from '@/db/live-data';
 import { loadSettings } from '@/db/settings';
+import { useDatabase } from '@/hooks/use-database';
 import { affectsReminders, parseMorningSettings, parseReminderSettings } from '@/logic';
 import { syncReminders } from '@/notifications/reminders';
 import { syncWidgets } from '@/widgets/sync';
@@ -20,7 +20,7 @@ const Store = createContext<DataStore | null>(null);
  * Plus de relecture complète au simple changement d'onglet (chantier « fluidité »).
  */
 export function AppDataProvider({ children }: { children: ReactNode }) {
-  const raw = useSQLiteContext();
+  const { db: raw, fail } = useDatabase();
   const [store] = useState(() =>
     createDataStore(raw, {
       afterLoad(data, changed) {
@@ -35,7 +35,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    void store.refresh();
+    // Premier chargement impossible (fichier abîmé plus loin que son début) : écran de secours.
+    store.refresh().catch(fail);
     // Passage de minuit appli ouverte : `today` change et les données du nouveau jour sont relues.
     let midnight: ReturnType<typeof setTimeout>;
     const arm = () => {
@@ -65,7 +66,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       clearTimeout(midnight);
       sub.remove();
     };
-  }, [store]);
+  }, [store, fail]);
 
   return <Store.Provider value={store}>{children}</Store.Provider>;
 }

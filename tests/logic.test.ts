@@ -3035,6 +3035,11 @@ t("lot 14 : état des lignes de l'accueil de Réglages", () => {
   assert.equal(L.daysSinceBackup("2026-12-12T09:00:00", now.getTime()), 2);
   assert.equal(L.daysSinceBackup(null, now.getTime()), null);
   assert.equal(L.daysSinceBackup("pas une date", now.getTime()), null);
+  // Lot 36a : rappel sur Aujourd'hui à partir de 14 jours, ou sans aucune sauvegarde.
+  assert.equal(L.backupReminder(null, now.getTime()), "Aucune sauvegarde pour l’instant");
+  assert.equal(L.backupReminder("2026-12-01T10:00:00", now.getTime()), null);
+  assert.equal(L.backupReminder("2026-11-30T10:00:00", now.getTime()), "Dernière sauvegarde il y a 14 jours");
+  assert.equal(L.backupReminder("2026-12-30T10:00:00", now.getTime()), null);
   const base = { title: "x", end: "09:00", habitId: null, days: [] as number[], from: "2026-11-01", type: "daily" as const };
   const rules = [
     { ...base, id: "b", start: "08:00" },
