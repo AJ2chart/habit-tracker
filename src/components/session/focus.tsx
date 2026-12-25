@@ -33,12 +33,12 @@ export function useNow(active: boolean, everyMs = 250) {
 
 /**
  * Écran plein, sans défilement (aucun champ de saisie : une saisie au clavier passe par une feuille) :
- * en-tête avec retour et action facultative à droite, puis contenu en colonne.
+ * en-tête avec retour et action facultative à droite, puis contenu en colonne. `backdrop` : dégradé du fond.
  */
-export function FocusScreen({ title, right, children }: { title: ReactNode; right?: ReactNode; children: ReactNode }) {
+export function FocusScreen({ title, right, backdrop, children }: { title: ReactNode; right?: ReactNode; backdrop?: string; children: ReactNode }) {
   const c = useTheme();
   return (
-    <SafeAreaView edges={['top', 'bottom']} style={[styles.flex, { backgroundColor: c.background, backgroundImage: Gradients.screen }]}>
+    <SafeAreaView edges={['top', 'bottom']} style={[styles.flex, { backgroundColor: c.background, backgroundImage: backdrop ?? Gradients.screen }, backdrop ? styles.clip : null]}>
       <View style={styles.header}>
         <BackButton fallback="/" />
         <View style={styles.title}>{title}</View>
@@ -101,6 +101,8 @@ export function RoundButton({ glyph, label, onPress }: { glyph: string; label: s
 }
 
 const styles = StyleSheet.create({
+  // Décor (halo du soleil) plus large que l'écran : coupé au bord.
+  clip: { overflow: 'hidden' },
   flex: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.three, paddingTop: Spacing.two },
   title: { flex: 1, alignItems: 'center' },

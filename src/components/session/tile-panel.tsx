@@ -110,7 +110,7 @@ export function TilePanel({
                 <Field label="BLOQUE, VIDE (S)" accessibilityLabel="Secondes à bloquer poumons vides" value={d.breath.holdOut} onChangeText={(holdOut) => setBreath({ holdOut })} keyboardType="number-pad" maxLength={2} placeholder="0" />
               </View>
             </Row>
-            <Muted>Bloque à 0 : pas de pause. Un cercle guide la respiration, sans son ni vibration.</Muted>
+            <Muted>Bloque à 0 : pas de pause. Un soleil guide la respiration, sans son ni vibration.</Muted>
           </>
         ) : d.mode === 'minutes' && tileAllowsMinutes(tile) ? (
           <Field

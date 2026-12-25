@@ -2819,6 +2819,20 @@ t("Lot 21 : mode Respiration (cercle, phase, points des secondes, cycles)", () =
   assert.deepEqual([L.breathTotalLabel(160), L.breathTotalLabel(140), L.breathTotalLabel(10)], ["≈ 3 min", "≈ 2 min", "≈ 1 min"]);
 });
 
+t("Lot 44c : l'animation du soleil garde le rythme exact (même taille à tout instant que le calcul, sans saut entre deux phases)", () => {
+  const plan = L.defaultTiles().meditation.presets.find((p) => p.id === "breath-carre")!.plan!;
+  for (let s = 0; s < 160; s += 0.37) {
+    const b = L.breathAt(plan, s)!;
+    // L'animation part de l'avancement exact et va à vitesse constante jusqu'au bout de la phase, dans `leftSec` secondes.
+    assert.ok(Math.abs(b.progress * b.seconds + b.leftSec - b.seconds) < 1e-6, `${s} s : ${b.progress}, ${b.leftSec}`);
+    assert.ok(Math.abs(L.breathScale(b.from, b.to, b.progress) - b.scale) < 1e-9);
+    assert.equal(b.index, Math.floor(s / 4));
+    // La phase suivante commence à la taille où celle-ci finit.
+    const next = L.breathAt(plan, s + b.leftSec + 1e-6);
+    if (next) assert.ok(Math.abs(next.from - b.to) < 1e-9);
+  }
+});
+
 t("S3 : pratiques chronométrées hors séance dans l'Analyse", () => {
   const d = empty();
   d.measureTypes = [

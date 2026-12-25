@@ -3962,7 +3962,7 @@ async function seancesPass(browser) {
   where.current = 'Séances · préréglage de respiration';
   await page.getByRole('button', { name: 'Nouveau préréglage Méditation' }).click();
   await page.getByRole('button', { name: 'Respiration', exact: true }).click();
-  for (const t of ['CYCLES', 'INSPIRE (S)', 'BLOQUE, PLEIN (S)', 'EXPIRE (S)', 'BLOQUE, VIDE (S)', 'Bloque à 0 : pas de pause. Un cercle guide la respiration, sans son ni vibration.'])
+  for (const t of ['CYCLES', 'INSPIRE (S)', 'BLOQUE, PLEIN (S)', 'EXPIRE (S)', 'BLOQUE, VIDE (S)', 'Bloque à 0 : pas de pause. Un soleil guide la respiration, sans son ni vibration.'])
     await expect(t, 'de l’éditeur de respiration');
   await check(page, where.current);
   // « Enregistrer » toujours en haut de la feuille (vu au lot 21 : bas de la feuille hors d'atteinte sur le téléphone).
@@ -3989,11 +3989,11 @@ async function seancesPass(browser) {
   await at(0);
   await page.getByRole('button', { name: /^Lancer Carré 4-4-4-4, / }).click();
   await page.waitForURL(/\/respiration/, { timeout: 30_000 }).catch(() => report(where.current, 'non lancé', 'toucher « Carré 4-4-4-4 » n’ouvre pas le mode Respiration'));
-  await visible(/Méditation · Carré 4-4-4-4/).first().waitFor({ timeout: 30_000 }).catch(() => {});
-  await expect(/Méditation · Carré 4-4-4-4/, 'du titre du mode Respiration');
+  await visible('Installe-toi').first().waitFor({ timeout: 30_000 }).catch(() => {});
+  await expect('Carré 4-4-4-4', 'du titre du mode Respiration');
   await expect('Installe-toi', 'avant la première inspiration');
   await page.getByRole('button', { name: 'Mettre en pause' }).waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'non démarré', 'la respiration ne démarre pas après 3 s'));
-  const circle = async () => (await page.getByLabel(/^Cercle de respiration, /).first().getAttribute('aria-label')) ?? '';
+  const circle = async () => (await page.getByLabel(/^Soleil de respiration, /).first().getAttribute('aria-label')) ?? '';
   const breathStep = async (ms, phase, extra, size, label) => {
     await at(ms);
     await page.waitForTimeout(400);
@@ -4009,6 +4009,31 @@ async function seancesPass(browser) {
   if (!(await page.getByLabel('Seconde 2 sur 4').filter({ visible: true }).count())) report(where.current, 'points', 'les points des secondes ne montrent pas « Seconde 2 sur 4 » à la 2ᵉ seconde de la rétention');
   await breathStep(13_000, 'Bloque', 'Cycle 1 / 10 · ≈ 3 min', '35 %', 'à la rétention poumons vides');
   await breathStep(17_000, 'Inspire', 'Cycle 2 / 10 · ≈ 3 min', '', 'au deuxième cycle');
+  // Lot 44c : le soleil dessiné (pas seulement son libellé) suit la phase ; pause : il ne bouge plus. Pas de barre d'onglets.
+  const drawn = () =>
+    page
+      .getByLabel(/^Soleil de respiration, /)
+      .filter({ visible: true })
+      .first()
+      .evaluate((e) => new DOMMatrix(getComputedStyle(e.firstElementChild).transform).a);
+  await breathStep(21_000, 'Bloque', 'Cycle 2 / 10 · ≈ 3 min', '100 %', 'à la rétention poumons pleins du deuxième cycle');
+  if (Math.abs((await drawn()) - 1) > 0.01) report(where.current, 'soleil', `poumons pleins : soleil dessiné à ${await drawn()}, attendu 1`);
+  await page.screenshot({ path: `${OUT}/respiration-plein.png`, fullPage: true });
+  if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) report(where.current, 'halo', 'le halo du soleil élargit la page : il doit être coupé au bord de l’écran');
+  await breathStep(29_000, 'Bloque', 'Cycle 2 / 10 · ≈ 3 min', '35 %', 'à la rétention poumons vides du deuxième cycle');
+  if (Math.abs((await drawn()) - 0.35) > 0.01) report(where.current, 'soleil', `poumons vides : soleil dessiné à ${await drawn()}, attendu 0,35`);
+  await breathStep(33_000, 'Inspire', 'Cycle 3 / 10 · ≈ 3 min', '', 'au troisième cycle');
+  await page.getByRole('button', { name: 'Mettre en pause' }).click();
+  await expect('EN PAUSE', 'après « Mettre en pause »');
+  await page.waitForTimeout(300);
+  const still = await drawn();
+  await page.waitForTimeout(700);
+  if (Math.abs((await drawn()) - still) > 0.001) report(where.current, 'pause', `le soleil bouge pendant la pause : ${still} puis ${await drawn()}`);
+  await check(page, `${where.current} · respiration en pause`);
+  await page.screenshot({ path: `${OUT}/respiration-pause.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Reprendre' }).click();
+  await page.getByRole('button', { name: 'Mettre en pause' }).waitFor({ timeout: 10_000 });
+  if (await page.getByRole('tab').filter({ visible: true }).count()) report(where.current, 'barre d’onglets', 'la barre d’onglets est visible pendant la respiration');
   for (const t of [/^\d+:\d\d$/, 'Passer', 'Arrêter'])
     if (await visible(t).count()) report(where.current, 'mode Intervalles', `« ${t} » affiché en mode Respiration`);
   await at(65_000);
