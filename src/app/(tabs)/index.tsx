@@ -408,9 +408,9 @@ export default function TodayScreen() {
 
   const off = data.daysOff[day] ? (data.daysOff[day] === 'vacances' ? 'Vacances' : 'Jour off') : null;
   const otherYear = day.slice(0, 4) !== today.slice(0, 4);
-  // En toutes lettres si la place le permet ; en abrégé sur un petit écran, une autre année ou un jour off.
-  const short = off || otherYear || width < NARROW;
-  const dayTitle = `${capitalize(fromKey(day).toLocaleDateString('fr-FR', { weekday: short ? 'short' : 'long', day: 'numeric', month: short ? 'short' : 'long', ...(otherYear ? { year: 'numeric' } : {}) }))}${off ? ` · ${off}` : ''}`;
+  // En toutes lettres si la place le permet ; en abrégé sur un petit écran ou une autre année.
+  const short = otherYear || width < NARROW;
+  const dayTitle = `${capitalize(fromKey(day).toLocaleDateString('fr-FR', { weekday: short ? 'short' : 'long', day: 'numeric', month: short ? 'short' : 'long', ...(otherYear ? { year: 'numeric' } : {}) }))}`;
 
   // En-tête posé sur le ciel (lot 44b) : ‹ date ›, « + » nouveau bloc, réglages.
   const bar = (
@@ -418,9 +418,13 @@ export default function TodayScreen() {
       <Pressable onPress={() => setPicked(addDays(day, -1))} accessibilityRole="button" accessibilityLabel="Jour précédent" style={({ pressed }) => [styles.chevronHit, pressed && { opacity: 0.6 }]}>
         <Text style={[styles.chevron, { color: SOFT }]}>‹</Text>
       </Pressable>
-      <Text style={[styles.date, { color: c.text }]} numberOfLines={1}>
-        {dayTitle}
-      </Text>
+      <View style={styles.dateBox}>
+        <Text style={[styles.date, { color: c.text }]} numberOfLines={1}>
+          {dayTitle}
+        </Text>
+        {/* Sous la date : à côté, « Sam. 12 déc. · Vacances » était coupé sur un petit écran. */}
+        {off ? <Text style={[styles.off, { color: SOFT }]}>{off}</Text> : null}
+      </View>
       <Pressable onPress={() => setPicked(addDays(day, 1))} accessibilityRole="button" accessibilityLabel="Jour suivant" style={({ pressed }) => [styles.chevronHit, pressed && { opacity: 0.6 }]}>
         <Text style={[styles.chevron, { color: SOFT }]}>›</Text>
       </Pressable>
@@ -687,7 +691,9 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', marginHorizontal: -16, paddingTop: 6 },
   chevronHit: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
   chevron: { fontSize: 24, lineHeight: 28 },
-  date: { flexShrink: 1, fontSize: 16, lineHeight: 21, fontWeight: '500' },
+  dateBox: { flexShrink: 1 },
+  off: { fontSize: 12, lineHeight: 15 },
+  date: { fontSize: 16, lineHeight: 21, fontWeight: '500' },
   barHit: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   plus: { fontSize: 25, lineHeight: 28, fontWeight: '300' },
   go: { minHeight: 52, borderRadius: Radius.big },

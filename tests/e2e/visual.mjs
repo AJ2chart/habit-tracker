@@ -664,6 +664,7 @@ async function visualPass(browser, data) {
     else if (!(await page.getByRole('button', { name: 'Enregistrer', exact: true }).filter({ visible: true }).count())) report(where.current, 'bouton absent', 'ni « Annuler » ni « Enregistrer » dans la saisie du matin');
     await page.waitForTimeout(300);
     if ((await page.getByText('Nuit', { exact: true }).filter({ visible: true }).count()) === 0) report(`${data} · petit · dark · check-in déplié`, 'check-in vide', 'le check-in déplié ne montre plus la nuit');
+    if (await page.getByRole('button', { name: 'Quitter le check-in' }).count()) await closeCheckIn(page);
 
     // Bloc Séance répété avec des mesures à noter : sa fiche s'ouvre au toucher, puis « Modifier le bloc » ouvre l'éditeur, avec tout son contenu.
     where.current = `${data} · petit · dark · éditeur « Séance du soir »`;
@@ -2792,7 +2793,8 @@ async function cielPass(browser) {
   await waitReady(page);
   await gotoToday(page);
   for (let i = 0; i < 6; i++) await page.getByRole('button', { name: 'Jour suivant' }).click();
-  await page.getByText('Mar. 1 déc. · Vacances', { exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'texte absent', '« Mar. 1 déc. · Vacances » absent de l’en-tête'));
+  for (const t of [/^Mar(di 1 décembre|\. 1 déc\.)$/, 'Vacances'])
+    await page.getByText(t, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'texte absent', `« ${t} » absent de l’en-tête`));
   await check(page, where.current);
   where.current = 'ciel · animations réduites';
   const x = () => page.locator('[data-decor="ciel"]').filter({ visible: true }).first().evaluate((sky) => [...sky.children].find((e) => e.offsetWidth === 0 && e.offsetHeight === 0).getBoundingClientRect().left);
