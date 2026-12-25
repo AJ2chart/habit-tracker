@@ -723,6 +723,14 @@ t("séance : position, repos, « Ensuite », reprise d'après les séries déjà
   const measures = [m("tp", "s1"), m("tp", "s1"), m("tp", "s2"), m("autre", "s1"), m("tp", null)];
   assert.equal(L.setsDoneForSlot(p, measures, "s1"), 2); // seulement ce bloc et les exercices du programme
   assert.equal(L.setsDoneForSlot(p, Array.from({ length: 15 }, () => m("tp", "s1")), "s1"), 10); // jamais au-delà de la séance
+  // Lot 41 : exercice de la série à annuler ; rien de noté pour celui d'avant (exercices déplacés) : la dernière série notée.
+  const [first, second] = p.exercises;
+  const a = first.measureTypeId!;
+  const b = second.measureTypeId!;
+  assert.equal(L.undoTypeId(p, [...Array.from({ length: first.sets }, () => m(a, "s1")), m(b, "s1")], "s1", first.sets + 1), b);
+  assert.equal(L.undoTypeId(p, Array.from({ length: first.sets }, () => m(a, "s1")), "s1", first.sets), a);
+  assert.equal(L.undoTypeId(p, [m(b, "s1"), m(a, "s2")], "s1", 1), b);
+  assert.equal(L.undoTypeId(p, [m(a, "s2")], "s1", 0), null);
   assert.ok(L.opensSession({ kind: "seance", programId: "p" }));
   assert.ok(!L.opensSession({ kind: "seance", programId: null }));
   // Aperçu de la séance (fiche du bloc, liste pendant la séance).
@@ -3014,6 +3022,9 @@ t("S5 : garde-fous séances (séance au bloc retiré dans l'Historique, ce qui e
   assert.equal(L.recordsLabel({ sets: 2, workout: true }), "2 séries notées et la durée de la séance");
   assert.equal(L.recordsLabel({ sets: 1, workout: false }), "1 série notée");
   assert.equal(L.recordsLabel({ sets: 0, workout: true }), "la durée de la séance");
+  // Lot 41 : question avant « Annuler la séance ».
+  assert.equal(L.cancelSessionLabel(1), "1 série notée sera effacée. La séance redevient prévue.");
+  assert.equal(L.cancelSessionLabel(5), "5 séries notées seront effacées. La séance redevient prévue.");
   // Séance sans heure déjà prévue : ni faite, ni retirée, ni à heure fixe.
   d.slots["2026-12-10"] = [s("timed", "2026-12-10", "07:00"), s("donecard", "2026-12-10", "", { done: true }), s("free", "2026-12-10", "")];
   assert.equal(L.untimedSession(d, "2026-12-10")?.id, "free");

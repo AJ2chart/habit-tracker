@@ -28,6 +28,18 @@ export function setsDoneForSlot(p: Program, measures: Measure[], slotId: string)
   return Math.min(totalSets(p), measures.filter((m) => m.slotId === slotId && types.has(m.typeId)).length);
 }
 
+/**
+ * Exercice dont « Annuler la dernière série » retire une série : celui d'avant dans la séance ; s'il n'a rien de noté
+ * (exercices déplacés ou remplacés en cours de séance), celui de la dernière série notée. null : rien à annuler.
+ */
+export function undoTypeId(p: Program, measures: Measure[], slotId: string, done: number): string | null {
+  const types = new Set(p.exercises.map((e) => e.measureTypeId).filter(Boolean));
+  const mine = measures.filter((m) => m.slotId === slotId && types.has(m.typeId));
+  const prev = done > 0 ? positionAfter(p, done - 1) : null;
+  const expected = prev ? p.exercises[prev.ex].measureTypeId : null;
+  return mine.some((m) => m.typeId === expected) ? expected! : (mine[mine.length - 1]?.typeId ?? null);
+}
+
 /** « 5 km », « 400 m », « 5,25 km ». */
 export function formatDistance(m: number): string {
   if (m < 1000) return `${Math.round(m)} m`;

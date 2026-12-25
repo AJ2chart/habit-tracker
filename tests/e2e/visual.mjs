@@ -1757,7 +1757,7 @@ async function sessionPass(browser) {
   where.current = 'Séance · modifier juste aujourd’hui';
   await openBlock('Séance extrême', 'Reprendre la séance');
   await page.getByRole('button', { name: 'Reprendre la séance' }).click();
-  await page.getByRole('button', { name: 'Modifier la séance' }).click();
+  await (await openPlanMenu(page, 'Options de la séance', 'Modifier la séance')).click();
   await page.getByLabel('Nom du modèle').waitFor({ timeout: 30_000 });
   await page.getByText('Enregistrer pour…', { exact: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', '« Enregistrer pour… » absent depuis l’écran Séance'));
   await page.getByRole('button', { name: /^Modifier l’exercice 1, / }).click();
@@ -4438,7 +4438,7 @@ async function librePass(browser) {
 
   // d) Modifier la séance libre : pas de nom ni de modèle, un seul bouton.
   where.current = 'P3b · modifier la séance libre';
-  await page.getByRole('button', { name: 'Modifier la séance' }).filter({ visible: true }).click();
+  await (await openPlanMenu(page, 'Options de la séance', 'Modifier la séance')).click();
   await atBottom('Enregistrer la séance');
   if (await page.getByLabel('Nom du modèle').filter({ visible: true }).count()) report(where.current, 'champ de trop', 'un nom de modèle est demandé pour une séance libre');
   await btn(page, 'Modifier l’exercice 1, ', false).click();
@@ -5268,6 +5268,136 @@ async function retourPass(browser) {
   await context.close();
 }
 
+/**
+ * Lot 41 : menu « ⋮ » de l'écran Séance. Séries annulées une à une jusqu'à la première, sur deux exercices, pendant et
+ * hors du repos ; séance annulée après confirmation (« Garder » ne change rien) ; autre séance du jour intacte ;
+ * séance commencée puis laissée un jour passé, rouverte depuis l'onglet Séances et annulée.
+ */
+async function annulerPass(browser) {
+  const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+  const page = await context.newPage();
+  const where = { current: 'Annuler · chargement' };
+  watchConsole(page, where);
+  let clock = new Date(MORNING).getTime();
+  await page.clock.setFixedTime(new Date(clock));
+  const seen = (text) => page.getByText(text, { exact: typeof text === 'string' }).filter({ visible: true }).first();
+  const expect = (text, what) => seen(text).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', `« ${text} » absent ${what}`));
+  const validate = btn(page, 'Valider la série');
+  const skip = btn(page, 'Passer le repos');
+  /** Valide la série affichée, 3 s après la précédente (sinon « valider encore ? »), et attend le repos. */
+  const tap = async () => {
+    clock += 3000;
+    await page.clock.setFixedTime(new Date(clock));
+    await validate.click();
+    await skip.waitFor({ timeout: 15_000 });
+  };
+  const menu = (action) => openPlanMenu(page, 'Options de la séance', action);
+  const closed = () => btn(page, 'Modifier la séance').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => report(where.current, 'menu resté ouvert', 'le menu « ⋮ » ne se referme pas'));
+  /** Sans série notée : seule « Modifier la séance ». */
+  const onlyEdit = async (what) => {
+    await menu('Modifier la séance');
+    for (const t of ['Annuler la dernière série', 'Annuler la séance']) if (await btn(page, t).count()) report(where.current, 'ligne en trop', `« ${t} » ${what}`);
+    await check(page, `${where.current} · menu sans série`);
+    await page.keyboard.press('Escape');
+    await closed();
+  };
+  const openToday = async (title, button) => {
+    await gotoToday(page);
+    await page.getByRole('button', { name: new RegExp(`^${title}, sans horaire\\. Ouvrir$`) }).click();
+    await btn(page, button).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'bouton absent', `« ${button} » absent de la fiche de « ${title} »`));
+  };
+
+  await page.goto(`${BASE}/?seed=extreme`);
+  await waitReady(page);
+
+  // a) Une autre séance du même jour, commencée : elle ne doit pas bouger.
+  where.current = 'Annuler · autre séance';
+  await openToday('Séance course et force', 'Commencer la séance');
+  await btn(page, 'Commencer la séance').click();
+  await tap();
+
+  // b) Séries annulées une à une : 1 série de Gainage puis 4 de Pompes (16, 17, 18, 19 répétitions).
+  where.current = 'Annuler · dernière série';
+  await openToday('Séance haut du corps', 'Commencer la séance');
+  await btn(page, 'Commencer la séance').click();
+  await validate.waitFor({ timeout: 30_000 });
+  await onlyEdit('proposé sans série notée');
+  for (const plus of [1, 2, 3, 4]) {
+    for (let i = 0; i < plus; i++) await btn(page, 'Une répétition de plus').click();
+    await expect(String(15 + plus), 'après « + »');
+    await tap();
+    await skip.click();
+  }
+  await expect('Série 1 sur 3', 'au début du deuxième exercice');
+  await btn(page, '5 secondes de plus').click();
+  await tap();
+  // Pendant le repos : le menu est là, avec ses trois lignes.
+  await menu('Annuler la dernière série');
+  for (const t of ['Modifier la séance', 'Annuler la séance']) if (!(await btn(page, t).count())) report(where.current, 'ligne absente', `« ${t} » absent du menu pendant le repos`);
+  await check(page, `${where.current} · menu`);
+  await page.screenshot({ path: `${OUT}/feuille-seance-menu.png` });
+  await btn(page, 'Annuler la dernière série').click();
+  await closed();
+  await validate.waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'repos resté', 'le repos reste affiché après « Annuler la dernière série »'));
+  await expect('Gainage', 'après la première annulation');
+  await expect('0:50', 'après la première annulation (valeur notée)');
+  for (const [set, value] of [[4, '19'], [3, '18'], [2, '17'], [1, '16']]) {
+    await (await menu('Annuler la dernière série')).click();
+    await closed();
+    await expect(`Série ${set} sur 4`, 'après « Annuler la dernière série »');
+    await expect(value, `à la série ${set} (valeur notée)`);
+  }
+  await expect('Pompes', 'à la première série');
+  await onlyEdit('encore proposé une fois tout annulé');
+
+  // c) Toute la séance, pendant le repos : « Garder » ne change rien, puis retour à l'écran d'où l'on vient.
+  where.current = 'Annuler · la séance';
+  await tap();
+  await (await menu('Annuler la séance')).click();
+  await expect('1 série notée sera effacée. La séance redevient prévue.', 'de la confirmation');
+  await btn(page, 'Garder la séance').click();
+  await closed();
+  await skip.click();
+  await expect('Série 2 sur 4', 'après « Garder »');
+  await tap();
+  await (await menu('Annuler la séance')).click();
+  await expect('2 séries notées seront effacées. La séance redevient prévue.', 'de la confirmation');
+  await page.waitForTimeout(400);
+  await check(page, `${where.current} · confirmation`);
+  await page.screenshot({ path: `${OUT}/feuille-seance-annuler.png` });
+  if (((await btn(page, 'Annuler la séance').boundingBox())?.height ?? 99) > 50) report(where.current, 'bouton sur deux lignes', '« Annuler la séance » passe sur deux lignes dans la confirmation');
+  await btn(page, 'Annuler la séance').click();
+  await btn(page, 'Écrire une note').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'retour absent', '« Annuler la séance » ne revient pas à Aujourd’hui'));
+  await openToday('Séance haut du corps', 'Commencer la séance');
+  await openToday('Séance course et force', 'Reprendre la séance');
+
+  // d) Jour passé (mardi, séance manquée) : commencée depuis Aujourd'hui, puis annulée depuis l'onglet Séances.
+  where.current = 'Annuler · jour passé';
+  const tuesday = async () => {
+    await page.goto(`${BASE}/seances`);
+    await page.getByRole('button', { name: /^mardi 24 novembre/ }).filter({ visible: true }).first().click({ timeout: 60_000 });
+    await expect('MANQUÉE', 'de la carte de mardi');
+  };
+  await tuesday();
+  if (await btn(page, 'Voir la séance').count()) report(where.current, 'bouton en trop', '« Voir la séance » sur une séance manquée jamais commencée');
+  await page.goto(`${BASE}/?w=1&day=2026-11-24`);
+  await page.getByRole('button', { name: /^Soir : / }).filter({ visible: true }).first().click({ timeout: 60_000 }); // temps replié un jour passé
+  await page.getByRole('button', { name: /Séance du soir.*Ouvrir$/ }).filter({ visible: true }).first().click({ timeout: 60_000 });
+  await btn(page, 'Commencer la séance').click();
+  await tap();
+  await tuesday();
+  await check(page, `${where.current} · carte`);
+  await page.screenshot({ path: `${OUT}/seances-manquee-commencee.png`, fullPage: true });
+  await btn(page, 'Voir la séance').click();
+  await btn(page, 'Reprendre la séance').click();
+  await (await menu('Annuler la séance')).click();
+  await btn(page, 'Annuler la séance').click();
+  await expect('MANQUÉE', 'au retour dans l’onglet Séances');
+  await btn(page, 'Voir la séance').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => report(where.current, 'séance commencée', 'la séance de mardi est encore commencée après « Annuler la séance »'));
+  if (!(await btn(page, 'Faire maintenant').count())) report(where.current, 'séance perdue', 'la séance de mardi n’est plus à sa place');
+  await context.close();
+}
+
 // Navigateur en UTF-8 quelle que soit la machine : sans cela, Chrome remplace un nom de fichier accentué
 // (« Prépa 10 km.xlsx ») par « download » et le contrôle de l'export donnerait une fausse alerte (vu au lot P2a).
 const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
@@ -5292,6 +5422,7 @@ try {
   if (run('volt') || run('routine')) await voltPass(browser);
   if (run('session')) await sessionPass(browser);
   if (run('seances')) await seancesPass(browser);
+  if (run('annuler')) await annulerPass(browser);
   if (run('gardes')) await gardesPass(browser);
   if (run('reglages')) await reglagesPass(browser);
   if (run('reglages') || run('icones')) await iconesPass(browser);

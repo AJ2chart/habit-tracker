@@ -27,7 +27,7 @@ export const dayTag = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { we
 
 /**
  * Carte d'une séance (onglet Séances, Historique) : faite (détail des séries), du jour (Commencer), à venir
- * (Voir la séance), manquée (Faire maintenant, Déplacer). Les boutons absents si leur action n'est pas donnée.
+ * (Voir la séance), manquée (Faire maintenant, Déplacer ; Voir la séance si elle est commencée). Les boutons absents si leur action n'est pas donnée.
  */
 export function SessionCard({
   data,
@@ -111,6 +111,8 @@ export function SessionCard({
         <Button label={started ? 'Reprendre' : 'Commencer'} accessibilityLabel={`${started ? 'Reprendre' : 'Commencer'} ${slot.title}`} onPress={onStart} style={styles.action} />
       ) : missed && onDoNow && onMove ? (
         <View style={styles.actionsRow}>
+          {/* Lot 41 : commencée puis laissée un jour passé, elle se rouvre sans changer de jour (pour l'annuler ou la finir). */}
+          {started && onView ? <Button label="Voir la séance" variant="ghost" onPress={onView} /> : null}
           <Button label="Faire maintenant" variant="ghost" onPress={onDoNow} />
           <Button label="Déplacer" variant="ghost" onPress={onMove} />
         </View>

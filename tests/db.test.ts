@@ -67,7 +67,7 @@ import {
   setNotepadPinned,
   deleteNotepadNote,
 } from "../src/db/actions";
-import { isFreeSession, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { isFreeSession, undoTypeId, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -1820,6 +1820,66 @@ async function main() {
     await deleteSlot(db as never, sid);
     data = await loadData(db as never);
     assert.equal(sessionHistory(data).find((x) => x.id === sid)?.removed, true);
+  });
+
+  await t("lot 41 : annuler plusieurs séries de suite sur deux exercices, puis toute la séance ; l'autre séance du jour intacte", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const pid = await saveProgram(db as never, {
+      name: "Pull A",
+      exercises: [
+        { name: "Tractions", kind: "reps", sets: 2, target: 8, restSec: 90, load: 5 },
+        { name: "Gainage", kind: "duree", sets: 2, target: 45, restSec: 60 },
+      ],
+    });
+    let data = await loadData(db as never);
+    const day = "2026-12-25";
+    const add = (start: string, end: string) => addSlot(db as never, { date: day, start, end, title: "Pull A", habitId: null, kind: "seance", programId: pid }, data);
+    const sid = await add("07:00", "08:00");
+    const other = await add("18:00", "19:00");
+    const [tr, ga] = data.programs[0].exercises;
+    const model = JSON.stringify(data.programs);
+    const t0 = Date.UTC(2026, 11, 25, 6, 0, 0);
+    const start = async (slotId: string, sets: [string, number, number | null][]) => {
+      await startWorkout(db as never, { id: slotId, date: day, programId: pid }, t0);
+      for (const [typeId, value, load] of sets) await addMeasure(db as never, { date: day, typeId, value, time: "07:10", slotId, load });
+    };
+    await start(other, [[tr.measureTypeId!, 6, 10]]);
+    await start(sid, [[tr.measureTypeId!, 8, 5], [tr.measureTypeId!, 7, 7.5], [ga.measureTypeId!, 40, null]]);
+    // Comme l'écran : la dernière série à chaque fois, en revenant à l'exercice précédent, jusqu'à la première.
+    const undone: unknown[] = [];
+    for (let done = 3; done > 0; done--) {
+      data = await loadData(db as never);
+      const program = data.programs.find((p) => p.id === pid)!;
+      const measures = Object.values(data.measures).flat();
+      assert.equal(setsDoneForSlot(program, measures, sid), done);
+      const back = await undoLastSet(db as never, sid, undoTypeId(program, measures, sid, done)!);
+      undone.push([back!.value, back!.load]);
+    }
+    assert.deepEqual(undone, [[40, null], [7, 7.5], [8, 5]]);
+    data = await loadData(db as never);
+    assert.deepEqual(data.workouts.map((w) => w.slotId), [other]);
+
+    // Toute la séance, repos en cours, durée, ressenti et note compris.
+    await start(sid, [[tr.measureTypeId!, 8, 5], [ga.measureTypeId!, 45, null]]);
+    await setWorkoutRest(db as never, sid, { endAt: t0 + 90_000, totalMs: 90_000 });
+    await finishWorkout(db as never, sid, t0 + 600_000);
+    await setWorkoutRpe(db as never, sid, 7);
+    await setWorkoutNote(db as never, sid, "À refaire");
+    data = await loadData(db as never);
+    const kept = (d: typeof data) => ({ slot: d.slots[day].find((x) => x.id === other), measures: d.measures[day].filter((m) => m.slotId === other), workout: d.workouts.find((w) => w.slotId === other) });
+    const before = JSON.stringify(kept(data));
+    assert.equal(sessionsBetween(data, day, day).length, 1);
+    await deleteSessionRecords(db as never, sid);
+    data = await loadData(db as never);
+    assert.equal(JSON.stringify(kept(data)), before);
+    const slot = data.slots[day].find((x) => x.id === sid)!;
+    assert.deepEqual([slot.done, slot.start, slot.end, slot.programId], [false, "07:00", "08:00", pid]);
+    assert.equal(data.workouts.some((w) => w.slotId === sid), false);
+    assert.equal(data.measures[day].some((m) => m.slotId === sid), false);
+    assert.equal(sessionsBetween(data, day, day).length, 0);
+    assert.equal(sessionHistory(data).length, 0);
+    assert.equal(JSON.stringify(data.programs), model);
   });
 
   await t("lot 4 : import d'un programme (modèles, blocs Séance Sport datés), retrait sans toucher aux séances faites", async () => {
