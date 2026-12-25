@@ -106,7 +106,7 @@ export function NotesCard({
           onChangeText={setDraft}
           onSubmitEditing={add}
           returnKeyType="done"
-          placeholder="Un ressenti, là, maintenant… #étiquettes"
+          placeholder="Un ressenti… #étiquettes"
           placeholderTextColor={c.textSecondary}
           accessibilityLabel="Nouvelle note"
           style={[styles.input, styles.flex, { color: c.text, backgroundColor: c.background, borderColor: c.line }]}

@@ -442,6 +442,7 @@ async function unfoldDone(page) {
 
 /** Ouvre le check-in (plein écran) ou le journal (sous le ciel) : par sa ligne ou son étape, ou par le bouton jaune s'il est dans le ciel. */
 async function openTile(page, title) {
+  if (title === 'Check-in' && (await page.getByRole('button', { name: 'Quitter le check-in' }).count())) return; // déjà ouvert, en plein écran
   await page.getByRole('button', { name: 'Écrire une note' }).waitFor({ timeout: 60_000 });
   const go = page.getByRole('button', { name: new RegExp(`^(Commencer|Écrire) : ${title}$`) }).filter({ visible: true });
   const row = page.getByRole('button', { name: new RegExp(`^${title}(, |$)`) }).filter({ visible: true }).first();
@@ -898,6 +899,7 @@ async function timedPass(browser, slow) {
   await page.getByRole('button', { name: 'Annuler', exact: true }).click();
   await page.waitForTimeout(300);
   if (await page.getByRole('button', { name: 'Enregistrer', exact: true }).count()) report(where.current, 'carte non refermée', '« Annuler » ne referme pas la carte « Ce matin »');
+  if (await page.getByRole('button', { name: 'Quitter le check-in' }).count()) await closeCheckIn(page);
 
   // b2) Réglages : plus de questions du matin.
   where.current = `interactions ${tag} · Réglages du matin`;
@@ -1052,6 +1054,7 @@ async function timedPass(browser, slow) {
     await yellowCount('activité en cours');
     await goRdv.click();
     await page.waitForTimeout(1000);
+    await unfoldDone(page); // une activité faite se range sous « N activités faites »
     if (!(await page.getByRole('button', { name: /^Rdv éclair, .*, fait/ }).count())) report(where.current, 'bloc non coché', '« Fait » n’a pas coché « Rdv éclair »');
   }
   await page.clock.setFixedTime(new Date(MORNING));
@@ -1104,7 +1107,7 @@ async function timedPass(browser, slow) {
   await page.waitForTimeout(1200);
   if (!(await rdv.count())) report(where.current, 'répétition perdue', '« Juste aujourd’hui » a aussi retiré le bloc du lendemain');
   else {
-    if ((await yellowButtons(page)).length) report(where.current, 'bouton jaune un autre jour', `bouton jaune sur un jour à venir : ${(await yellowButtons(page)).join(', ')}`);
+    if ((await yellowButtons(page)).join() !== 'Ajouter une activité : Demain') report(where.current, 'bouton jaune un autre jour', `« Ajouter une activité » attendu seul sur un jour à venir, trouvé : ${(await yellowButtons(page)).join(', ')}`);
     // Éditeur pré-rempli ; une description propre à « cette occurrence » ne touche pas les autres jours.
     await rdv.click();
     await blockName.waitFor({ timeout: 30_000 });
