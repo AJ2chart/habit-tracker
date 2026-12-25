@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aube, le lever du jour</title>
+<meta name="claude:search" content="Maquette interactive de l'écran Aujourd'hui de l'appli Aube. Le soleil se lève derrière des collines à chaque étape de la routine du matin ; on touche les étapes, on lance la respiration, on coche tâches et habitudes, et on passe du réveil à la journée puis au soir. La barre d'onglets ouvre aussi l'écran Séances. Sombre, noir et jaune, prototype d'appli mobile de routine et de journal.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.31.0/dist/tabler-icons.min.css">
+<style>
+:root{color-scheme:dark;--bg:#0B0B0C;--ink:#F4F2EC;--soft:#B0ADA6;--sun:#FFD23F;--line:#3B3A38}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,Roboto,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:start}
+:focus-visible{outline:2px solid var(--sun);outline-offset:3px;border-radius:8px}
+h1,h2,.num{font-family:"Space Grotesk",system-ui,sans-serif;margin:0;font-weight:500}
+main{max-width:440px;margin:auto;position:relative;padding-bottom:70px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main id="app">
+<div id="day0">
+<style>
+.sky{position:relative;height:348px;overflow:hidden}
+.sky svg{position:absolute;inset:0;width:100%;height:100%}
+.lay{opacity:0;transition:opacity 1.4s}
+#disc{transition:transform 1.6s cubic-bezier(.3,.7,.2,1)}
+#stars{transition:opacity 1.4s}
+.bar{position:relative;display:flex;align-items:center;padding:10px 12px 0}
+.bar b{font-weight:500;font-size:16px}
+.bar button{width:44px;height:44px;display:grid;place-items:center;font-size:21px;color:var(--soft)}
+.bar .far{margin-left:auto}
+.now{position:relative;padding:14px 24px 0}
+.now p{margin:0;color:#D5D1C7;font-size:15px}
+.now h1{font-size:42px;line-height:1.05;margin-top:4px;letter-spacing:-.02em}
+.go{position:absolute;left:24px;right:24px;bottom:14px;height:52px;border-radius:16px;background:var(--sun);color:#0B0B0C;font-weight:600;text-align:center;font-size:17px}
+.quit{position:absolute;right:24px;top:16px;min-height:44px;color:var(--soft);display:none}
+@keyframes breathe{0%,100%{transform:scale(.62)}25%,50%{transform:scale(1.25)}75%{transform:scale(.62)}}
+.breath #puls{animation:breathe 16s ease-in-out infinite;transform-origin:200px 0}
+</style>
+<section class="sky" id="sky">
+<svg viewBox="0 0 400 392" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<defs>
+<linearGradient id="g0" x2="0" y2="1"><stop offset="0" stop-color="#0B0B0C"/><stop offset=".55" stop-color="#17140F"/><stop offset=".82" stop-color="#3A2A14"/></linearGradient>
+<linearGradient id="g1" x2="0" y2="1"><stop offset="0" stop-color="#121110"/><stop offset=".45" stop-color="#33240F"/><stop offset=".82" stop-color="#A5641B"/></linearGradient>
+<linearGradient id="g2" x2="0" y2="1"><stop offset="0" stop-color="#211A10"/><stop offset=".4" stop-color="#5E3F14"/><stop offset=".82" stop-color="#E39A2B"/></linearGradient>
+<linearGradient id="g3" x2="0" y2="1"><stop offset="0" stop-color="#0B0B0C"/><stop offset=".6" stop-color="#15161B"/><stop offset=".82" stop-color="#2A2B33"/></linearGradient>
+<radialGradient id="halo"><stop offset="0" stop-color="#FFD23F" stop-opacity=".5"/><stop offset=".45" stop-color="#FFB02E" stop-opacity=".18"/><stop offset="1" stop-color="#FFB02E" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="400" height="392" fill="url(#g0)"/>
+<rect class="lay" id="l1" width="400" height="392" fill="url(#g1)"/>
+<rect class="lay" id="l2" width="400" height="392" fill="url(#g2)"/>
+<rect class="lay" id="l3" width="400" height="392" fill="url(#g3)"/>
+<g id="stars" fill="#F4F2EC"><circle cx="318" cy="92" r="1.3"/><circle cx="356" cy="148" r="1"/><circle cx="274" cy="168" r="1"/><circle cx="60" cy="188" r="1.2"/><circle cx="136" cy="206" r=".9"/><circle cx="372" cy="214" r="1.2"/><circle cx="150" cy="150" r="1"/><circle cx="96" cy="232" r=".8"/></g>
+<g id="disc"><g id="puls"><circle id="hal" cx="200" cy="0" r="150" fill="url(#halo)"/><circle id="sun" cx="200" cy="0" r="46" fill="#FFD23F"/><path id="moon" d="M214 -34a38 38 0 1 0 20 56a32 32 0 0 1-20-56z" fill="#F4F2EC" opacity="0"/></g></g>
+<g id="hills"><path d="M0 292C60 262 112 262 168 282S280 306 400 258V392H0z" fill="#2B2216"/><path d="M0 318C80 292 150 320 214 312S330 280 400 300V392H0z" fill="#191612"/><path d="M0 344C90 326 160 346 240 340S350 326 400 336V392H0z" fill="#0B0B0C"/></g>
+</svg>
+<div class="bar"><button aria-label="Jour précédent"><i class="ti ti-chevron-left"></i></button><b>Lundi 28 décembre</b><button aria-label="Jour suivant"><i class="ti ti-chevron-right"></i></button><button class="far" aria-label="Ajouter un bloc"><i class="ti ti-plus"></i></button><button aria-label="Réglages"><i class="ti ti-settings"></i></button></div>
+<div class="now" aria-live="polite"><p id="sub"></p><h1 id="ttl"></h1></div>
+<button class="quit" id="quit">Quitter</button>
+<button class="go" id="go"></button>
+</section>
+
+<style>
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:12px 12px 0;position:relative}
+.steps button{display:grid;justify-items:center;gap:5px;font-size:13px;color:var(--soft);min-height:64px;text-align:center;position:relative}
+.steps i{font-size:22px;height:28px;display:grid;place-items:center}
+.steps .cur{color:var(--ink)}.steps .cur i{color:var(--sun)}
+.day{padding:10px 24px 0}
+.day button{display:flex;align-items:center;gap:14px;width:100%;min-height:44px}
+.day i{font-size:20px;color:var(--soft);width:24px;text-align:center}
+.day .num{margin-left:auto;color:var(--soft);font-size:15px;font-weight:400}
+.day .past{color:var(--soft)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding:16px 24px 0}
+.two h2{font-size:15px;color:var(--soft);font-weight:400}
+.two button{display:flex;align-items:center;gap:10px;min-height:44px;width:100%;font-size:15px}
+.two s{width:20px;height:20px;border:1.5px solid var(--soft);border-radius:6px;flex:none;display:grid;place-items:center;text-decoration:none;font-size:14px;color:#0B0B0C}
+.two [aria-checked=true]{color:var(--soft)}.two [aria-checked=true] s{background:var(--sun);border-color:var(--sun)}
+.rest{transition:opacity .5s}
+.act .rest{display:none}.act .sky{height:calc(100vh - 70px);height:calc(100dvh - 70px);min-height:480px}.act .quit{display:block}.act .see{display:none}.act .bar{visibility:hidden}
+.act #hills{opacity:0}#hills{transition:opacity .8s}
+.see{display:flex;justify-content:center;gap:6px;padding:20px 16px 26px;font-size:14px;color:var(--soft);align-items:center;flex-wrap:wrap}
+.see button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:12px}
+.see [aria-pressed=true]{color:var(--ink);border-color:var(--soft)}
+</style>
+<div class="rest">
+<div class="steps" id="steps"></div>
+<div class="day" id="day"></div>
+<div class="two"><div><h2>Tâches</h2><div id="tasks"></div></div><div><h2>Habitudes</h2><div id="habits"></div></div></div>
+<div class="day"><button><i class="ti ti-pencil" aria-hidden="true"></i>Notes<span class="num">1</span></button></div>
+</div>
+<div class="see"><span>Maquette, voir</span><button data-t="reveil">Réveil</button><button data-t="midi">Journée</button><button data-t="soir">Soir</button></div>
+</div>
+<style>
+.tabs{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:440px;height:70px;background:#0B0B0C;border-top:1px solid #242322;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));z-index:2}
+.tabs button{display:grid;justify-items:center;align-content:center;gap:3px;font-size:12px;color:var(--soft)}
+.tabs i{font-size:21px;width:56px;height:30px;border-radius:15px;display:grid;place-items:center}
+.tabs [aria-current=page]{color:var(--ink)}.tabs [aria-current=page] i{background:#2A2B2F}
+#sea,#oth{display:none;padding:18px 24px}
+.sea #day0,.oth #day0{display:none}.sea #sea,.oth #oth{display:block}
+#sea header{display:flex;align-items:baseline;justify-content:space-between}
+#sea h1,#oth h1{font-size:30px}#sea p,#oth p{margin:0;color:var(--soft);font-size:15px}
+.wk{display:flex;justify-content:space-between;margin:20px 0 22px}
+.wk span{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:14px;color:var(--soft)}
+.wk .ok{background:#3A3312;color:var(--sun)}.wk .td{box-shadow:inset 0 0 0 1.5px var(--sun);color:var(--ink)}.wk .pl{background:#1C1D20;color:var(--ink)}
+.card{background:#1C1D20;border-radius:18px;padding:18px}.card h2{font-size:28px}
+.card button{width:100%;height:52px;border-radius:16px;background:var(--sun);color:#0B0B0C;font-weight:600;text-align:center;margin-top:18px;font-size:17px}
+.pr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:20px 0 8px}
+.pr button{min-height:68px;border:1px solid var(--line);border-radius:14px;display:grid;justify-items:center;align-content:center;gap:5px;font-size:14px}.pr i{font-size:20px;color:var(--sun)}
+#sea .day{padding:0}
+</style>
+<section id="sea"><header><h1>Séances</h1><p>4 sur 6 cette semaine</p></header>
+<div class="wk" aria-hidden="true"><span class="ok">L</span><span class="ok">M</span><span class="ok">M</span><span class="ok">J</span><span class="td">V</span><span class="pl">S</span><span>D</span></div>
+<div class="card"><h2>Pull A</h2><p>07:00, 35 min, 5 exercices</p><button>Commencer</button></div>
+<div class="pr"><button><i class="ti ti-stretching" aria-hidden="true"></i>Stretching</button><button><i class="ti ti-yoga" aria-hidden="true"></i>Méditation</button><button><i class="ti ti-stopwatch" aria-hidden="true"></i>Fractionné</button></div>
+<div class="day"><button><i class="ti ti-plus" aria-hidden="true"></i>Séance libre</button><button><i class="ti ti-calendar" aria-hidden="true"></i>Programme<span class="num">semaine 3 sur 4</span></button><button><i class="ti ti-history" aria-hidden="true"></i>Historique<span class="num">Push A, jeudi</span></button></div></section>
+<section id="oth"><h1 id="oh"></h1><p>Cet onglet ne change pas.</p></section>
+<nav class="tabs" aria-label="Onglets"><button data-v="auj"><i class="ti ti-sun" aria-hidden="true"></i>Aujourd'hui</button><button data-v="Semaine"><i class="ti ti-calendar" aria-hidden="true"></i>Semaine</button><button data-v="sea"><i class="ti ti-barbell" aria-hidden="true"></i>Séances</button><button data-v="Analyse"><i class="ti ti-chart-bar" aria-hidden="true"></i>Analyse</button><button data-v="Journal"><i class="ti ti-notebook" aria-hidden="true"></i>Journal</button></nav>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i);
+const S=[['Check-in','sunrise','Nuit et énergie, 30 s'],['Respiration','wind','Carré 4-4-4-4'],['Étirements','stretching','Cou, matin'],['Push ups','barbell','5 séries']];
+const D=[['Pull A','barbell','07:00'],['Travail','briefcase','08:30'],['TSSR','device-desktop','18:30'],['Journal','moon','21:00']];
+let s={v:'auj',t:'reveil',done:[0,0,0,0],act:-1,ck:{}};
+const next=()=>s.done.indexOf(0);
+const ic=n=>`<i class="ti ti-${n}" aria-hidden="true"></i>`;
+function draw(){
+  const o=s.v!=='auj'&&s.v!=='sea';$('app').classList.toggle('sea',s.v==='sea');$('app').classList.toggle('oth',o);if(o)$('oh').textContent=s.v;
+  document.querySelectorAll('[data-v]').forEach(b=>b.dataset.v===s.v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  const n=next(),k=s.done.filter(Boolean).length,act=s.act>=0,soir=s.t==='soir',midi=s.t==='midi';
+  $('app').classList.toggle('act',act);
+  $('sky').classList.toggle('breath',act&&s.act===1);
+  const y=act?200:soir?234:midi?238:[338,310,284,260,238][k];
+  $('disc').style.transform=`translateY(${y}px)`;
+  $('l1').style.opacity=soir||act?0:midi?1:Math.min(1,k/2);
+  $('l2').style.opacity=soir||act?0:midi?1:Math.max(0,(k-2)/2);
+  $('l3').style.opacity=soir?1:0;
+  $('stars').style.opacity=act?0:soir?.9:midi?0:Math.max(0,.8-k*.3);
+  $('sun').style.opacity=soir?0:1;$('moon').style.opacity=soir?1:0;$('hal').style.opacity=soir?.12:1;
+  let sub,ttl,go;
+  if(act){sub=S[s.act][2];ttl=S[s.act][0];go='Terminer'}
+  else if(soir){sub="Comment s'est passée ta journée ?";ttl='Journal';go='Écrire'}
+  else if(midi){sub="Jusqu'à 17:00";ttl='Travail';go='Terminé'}
+  else if(n<0){sub='Routine faite, à 07:00';ttl='Pull A';go='Commencer'}
+  else{sub=k?`Routine du matin, ${k} sur 4`:'Routine du matin';ttl=S[n][0];go=k?'Continuer':'Commencer'}
+  $('sub').textContent=sub;$('ttl').textContent=ttl;$('go').textContent=go;
+  const hide=soir||midi||n<0;
+  $('steps').style.display=hide?'none':'';
+  $('steps').innerHTML=S.map((x,i)=>`<button data-s="${i}" class="${s.done[i]?'ok':i===n?'cur':''}" aria-label="${x[0]}${s.done[i]?', fait':', ouvrir'}">${ic(s.done[i]?'check':x[1])}${x[0]}</button>`).join('');
+  const from=soir?3:midi?1:n<0?0:-1;
+  $('day').innerHTML=(hide?`<button class="past">${ic('check')}Routine du matin<span class="num">faite</span></button>`:'')+D.map((x,i)=>i===from?'':`<button class="${i<from?'past':''}">${ic(i<from?'check':x[1])}${x[0]}<span class="num">${i<from?'fait':x[2]}</span></button>`).join('');
+  const box=a=>a.map(x=>`<button role="checkbox" aria-checked="${!!s.ck[x]}" data-c="${x}"><s>${s.ck[x]?ic('check'):''}</s>${x}</button>`).join('');
+  $('tasks').innerHTML=box(['Stocks research']);$('habits').innerHTML=box(['Lire 20 pages','NFP']);
+  document.querySelectorAll('[data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===s.t));
+}
+$('app').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.c)s.ck[b.dataset.c]=!s.ck[b.dataset.c];
+  else if(b.dataset.v){s.v=b.dataset.v;scrollTo(0,0)}
+  else if(b.dataset.s)s.act=+b.dataset.s;
+  else if(b.dataset.t)s={...s,t:b.dataset.t,act:-1,done:[0,0,0,0]};
+  else if(b.id==='quit')s.act=-1;
+  else if(b.id==='go'){if(s.act>=0){s.done[s.act]=1;s.act=-1}else if(s.t==='reveil'&&next()>=0)s.act=next();else return}
+  else return;
+  draw();
+});
+const h=window.claude?.hot;h?.snapshot?.(()=>s);
+const start=d=>{if(d?.done)s={...s,...d};draw()};
+h?.ready?h.ready(start):start(h?.data);
+}
+</script>
+</body>
+</html>
