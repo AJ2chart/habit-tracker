@@ -4,15 +4,16 @@ import { AppState, Pressable, StyleSheet, Text, Vibration, View } from 'react-na
 
 import { BigButton, FocusScreen, RoundButton, useNow } from '@/components/session/focus';
 import { ExerciseList } from '@/components/session/session-sheet';
-import { Button, Field, Row, Screen, Sheet } from '@/components/ui';
-import { Display, Radius, Spacing } from '@/constants/theme';
-import { addMeasure, finishWorkout, keepFreeSession, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, undoLastSet, WORKOUT_NOTE_MAX } from '@/db/actions';
+import { Button, Field, IconButton, MenuRow, Muted, Row, Screen, Sheet } from '@/components/ui';
+import { Display, Spacing } from '@/constants/theme';
+import { addMeasure, deleteSessionRecords, finishWorkout, keepFreeSession, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, undoLastSet, WORKOUT_NOTE_MAX } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
 import {
   addSeconds,
+  cancelSessionLabel,
   countdownAlarm,
   countdownProgress,
   decimalInput,
@@ -44,9 +45,11 @@ import {
   restAfter,
   sessionProgram,
   setsDoneForSlot,
+  slotRecords,
   startCountdown,
   startLoad,
   totalSets,
+  undoTypeId,
   upNextLabel,
   valueStep,
   type Countdown,
@@ -103,6 +106,9 @@ export default function SessionScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [listOpen, setListOpen] = useState(false);
+  /** Menu « ⋮ » (lot 41), et sa question avant d'annuler la séance */
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const now = useNow(!!rest && !restOver);
   useKeepScreenOn('seance');
 
@@ -203,17 +209,6 @@ export default function SessionScreen() {
     })();
   }, [complete, slot, db, reload]);
 
-  const edit = slot && program ? (
-    <Pressable
-      onPress={() => router.push({ pathname: '/modele', params: { slot: slot.id } })}
-      accessibilityRole="button"
-      accessibilityLabel="Modifier la séance"
-      hitSlop={8}
-      style={({ pressed }) => [styles.edit, { borderColor: c.line }, pressed && { opacity: 0.6 }]}>
-      <Text style={[styles.editText, { color: c.text }]}>Modifier</Text>
-    </Pressable>
-  ) : undefined;
-
   if (!data) return <FocusScreen title={<Text style={[styles.top, { color: c.textSecondary }]}>Séance</Text>}>{null}</FocusScreen>;
 
   if (!slot || !program || !program.exercises.length)
@@ -313,26 +308,46 @@ export default function SessionScreen() {
     void cancelTimerEnd();
   };
 
-  /** Série qu'« Annuler la série » retirerait : la dernière validée (le repos suit toujours une validation). */
+  /** Série qu'« Annuler la série » (repos) et « Annuler la dernière série » (menu) retirent : la dernière validée. */
   const prev = done ? positionAfter(program, done - 1) : null;
   const prevEx = prev ? program.exercises[prev.ex] : undefined;
   const undo = async () => {
-    if (busy || !done || !prevEx?.measureTypeId) return;
+    const typeId = undoTypeId(program, Object.values(data.measures).flat(), slot.id, done ?? 0);
+    if (busy || !done || !typeId) return;
     setBusy(true);
     setError('');
     try {
-      const back = await undoLastSet(db, slot.id, prevEx.measureTypeId);
+      const back = await undoLastSet(db, slot.id, typeId);
       setRest(null);
       setRestOver(false);
       setAskDouble(false);
       lastValid.current = 0; // revalider tout de suite n'est pas un double toucher
       void cancelTimerEnd();
-      if (back) restored.current = { value: back.value, load: back.load ?? 0, seconds: back.seconds };
+      if (back && typeId === prevEx?.measureTypeId) restored.current = { value: back.value, load: back.load ?? 0, seconds: back.seconds };
       setDone(done - 1);
       await reload();
     } catch {
       setError('La série n’a pas pu être annulée. Réessaie.');
     } finally {
+      setBusy(false);
+    }
+  };
+  /** « Annuler la séance » (lot 41) : tout ce qui est noté est effacé, le bloc reste à sa place, non fait. */
+  const sets = slotRecords(data, slot.id).sets;
+  const cancelSession = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setMenuOpen(false);
+    try {
+      await deleteSessionRecords(db, slot.id);
+      if (slot.done) await setSlotDone(db, slot, false); // l'habitude liée se décoche aussi
+      await cancelTimerEnd();
+      await reload();
+      if (router.canGoBack()) router.back();
+      else router.navigate('/seances');
+    } catch {
+      setError('La séance n’a pas pu être annulée. Réessaie.');
       setBusy(false);
     }
   };
@@ -360,7 +375,18 @@ export default function SessionScreen() {
   );
 
   return (
-    <FocusScreen title={listButton} right={edit}>
+    <FocusScreen
+      title={listButton}
+      right={
+        <IconButton
+          label="Options de la séance"
+          glyph="⋮"
+          onPress={() => {
+            setConfirmCancel(false);
+            setMenuOpen(true);
+          }}
+        />
+      }>
       <View style={styles.head}>
         <Text style={[styles.exercise, { color: c.text }]} numberOfLines={2} adjustsFontSizeToFit accessibilityRole="header">
           {ex.name}
@@ -494,6 +520,37 @@ export default function SessionScreen() {
       <Sheet visible={listOpen} onClose={() => setListOpen(false)} title={program.name}>
         <ExerciseList program={program} done={done ?? 0} active />
         <Button label="Retour à la séance" variant="ghost" onPress={() => setListOpen(false)} />
+      </Sheet>
+      <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={program.name}>
+        {confirmCancel ? (
+          <View style={styles.menu}>
+            <Muted>{cancelSessionLabel(sets)}</Muted>
+            <Row>
+              <Button label="Garder" accessibilityLabel="Garder la séance" variant="ghost" onPress={() => setMenuOpen(false)} style={styles.flex} />
+              <Button label="Annuler la séance" onPress={() => void cancelSession()} style={styles.wide} />
+            </Row>
+          </View>
+        ) : (
+          <View style={styles.menu}>
+            {sets ? (
+              <MenuRow
+                label="Annuler la dernière série"
+                onPress={() => {
+                  setMenuOpen(false);
+                  void undo();
+                }}
+              />
+            ) : null}
+            <MenuRow
+              label="Modifier la séance"
+              onPress={() => {
+                setMenuOpen(false);
+                router.push({ pathname: '/modele', params: { slot: slot.id } });
+              }}
+            />
+            {sets ? <MenuRow label="Annuler la séance" color={c.miss} onPress={() => setConfirmCancel(true)} /> : null}
+          </View>
+        )}
       </Sheet>
     </FocusScreen>
   );
@@ -691,8 +748,9 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   top: { fontSize: 14 },
   num: { fontFamily: Display.medium, fontVariant: ['tabular-nums'] },
-  edit: { minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, justifyContent: 'center' },
-  editText: { fontSize: 13, fontWeight: '600' },
+  menu: { gap: Spacing.two },
+  // « Annuler la séance » tient sur une ligne à 360 px, à côté de « Garder ».
+  wide: { flex: 1.8 },
   listBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, maxWidth: '100%' },
   listTitle: { flexShrink: 1, minWidth: 0 },
   // La poignée garde sa taille : c'est le titre à côté qui rétrécit (vu écrasée avec un long programme).

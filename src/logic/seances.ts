@@ -191,6 +191,11 @@ export function recordsLabel(r: { sets: number; workout: boolean }): string {
   return [sets, r.workout ? "la durée de la séance" : ""].filter(Boolean).join(" et ");
 }
 
+/** Question avant « Annuler la séance » (lot 41). */
+export function cancelSessionLabel(sets: number): string {
+  return `${sets > 1 ? `${sets} séries notées seront effacées` : "1 série notée sera effacée"}. La séance redevient prévue.`;
+}
+
 /** Séance sans heure, pas encore faite, déjà prévue ce jour-là (à planifier plutôt que d'en ajouter une autre). */
 export function untimedSession(data: Data, date: DayKey): Slot | undefined {
   return (data.slots[date] ?? []).find((s) => isSession(s) && s.untimed && !sessionDone(data, s));
