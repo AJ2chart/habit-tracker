@@ -1,4 +1,4 @@
-// Lot 16a : Aujourd'hui en trois temps — Matin, Journée, Soir.
+// Activités d'un jour, rangées en trois temps (lot 16a) — Matin, Journée, Soir ; le ciel (sky.ts) les montre à la suite.
 import { sortSlots } from "./recurring";
 import { parsePractice } from "./tiles";
 import { activeRules } from "./settings-home";
@@ -9,7 +9,7 @@ import { EVENING_TIME } from "./blocks";
 export type MomentKey = "matin" | "journee" | "soir";
 export const MOMENT_LABELS: Record<MomentKey, string> = { matin: "Matin", journee: "Journée", soir: "Soir" };
 
-/** Icône d'une activité, déduite de son type et de sa catégorie (dessin dans `components/today/moments.tsx`). */
+/** Icône d'une activité, déduite de son type et de sa catégorie (dessin dans `components/today/activity-parts.tsx`). */
 export type ActivityIcon =
   | "checkin"
   | "journal"

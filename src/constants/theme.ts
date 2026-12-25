@@ -38,6 +38,11 @@ export const Colors = { light: Electric, dark: Electric } as const;
 export const Gradients = {
   /** Reflet métallique en haut de l'écran */
   screen: 'linear-gradient(180deg, #2C2D31 0%, #141518 28%, #0B0B0C 55%)',
+  /** Ciel d'Aujourd'hui (lot 44b) : nuit de l'aube, lueur, plein jour, nuit du soir */
+  skyDawn: 'linear-gradient(180deg, #0B0B0C 0%, #17140F 55%, #3A2A14 82%)',
+  skyGlow: 'linear-gradient(180deg, #121110 0%, #33240F 45%, #A5641B 82%)',
+  skyDay: 'linear-gradient(180deg, #211A10 0%, #5E3F14 40%, #E39A2B 82%)',
+  skyNight: 'linear-gradient(180deg, #0B0B0C 0%, #15161B 60%, #2A2B33 82%)',
   /** Carte façon métal brossé */
   card: 'linear-gradient(180deg, #1F2023 0%, #18191C 100%)',
   /** Feuille qui monte du bas */

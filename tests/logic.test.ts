@@ -3974,4 +3974,77 @@ t("lot 44a : Analyse de la routine (jours tenus, étape sautée, nuits courtes),
   assert.deepEqual(r.byNight, { ready: true, a: { days: 5, value: 5 }, b: { days: 2, value: 0 } });
   assert.deepEqual(r.stats.mood, { withAvg: 4, withDays: 5, withoutAvg: 2, withoutDays: 2 });
 });
-console.log(`${passed} groupes au total (avec lot 44a)`);
+
+// ——— Lot 44b : le ciel d'Aujourd'hui ———
+const skyDay = "2026-12-25";
+const skySlot = (id: string, start: string, end: string, extra: Partial<L.Slot> = {}): L.Slot => ({ id, date: skyDay, start, end, title: id, habitId: null, ruleId: null, done: false, ...extra });
+const steps44b = (done: number): L.MorningItem[] => ["Check-in", "Respiration", "Étirements", "Push ups"].map((label, i) => ({ key: `s${i}`, kind: i ? "habit" : "checkin", label, done: i < done }));
+const heroAt = (d: Data, now: string, o: Partial<L.HeroInput> & { checkInDone?: boolean; journalDone?: boolean } = {}) => {
+  const day = o.day ?? skyDay;
+  const routine = o.routine ?? [];
+  const moments = L.dayMoments(d, { day, today: skyDay, now, wake: "06:00", checkInDone: !!o.checkInDone, checkInInRoutine: routine.length > 0, journalDone: !!o.journalDone });
+  const current = L.isRoutineCurrent(d, { day, today: skyDay, now, items: routine, journalDone: !!o.journalDone });
+  const h = L.dayHero(d, moments, { day, today: skyDay, now, routine, routineCurrent: current, moodLabel: o.moodLabel, planned: o.planned });
+  return [h.kind, h.sub, h.title];
+};
+const skyData = () => {
+  const d = empty();
+  d.rules = [{ id: "w", title: "Travail", start: "08:30", end: "17:00", habitId: null, type: "daily", days: [], from: "2026-11-01", work: true }];
+  d.slots[skyDay] = [skySlot("Pull A", "07:00", "07:35"), skySlot("Travail", "08:30", "17:00", { ruleId: "w" }), skySlot("TSSR", "18:30", "20:00")];
+  return d;
+};
+
+t("lot 44b : l'action du moment, du réveil au coucher (routine, activité, temps libre, journal, bonne nuit)", () => {
+  const d = skyData();
+  assert.deepEqual(heroAt(d, "06:10", { routine: steps44b(0) }), ["step", "Routine du matin", "Check-in"]);
+  assert.deepEqual(heroAt(d, "06:20", { routine: steps44b(2) }), ["step", "Routine du matin, 2 sur 4", "Étirements"]);
+  // Routine finie : l'activité du matin qui suit est proposée tout de suite, même en avance.
+  assert.deepEqual(heroAt(d, "06:30", { routine: steps44b(4) }), ["activity", "Routine faite, à 07:00", "Pull A"]);
+  assert.deepEqual(heroAt(d, "07:10", { routine: steps44b(4) }), ["activity", "Jusqu’à 07:35", "Pull A"]);
+  d.slots[skyDay][0].done = true;
+  assert.deepEqual(heroAt(d, "07:40", { routine: steps44b(4) }), ["free", "Travail à 08:30", "Temps libre"]);
+  assert.deepEqual(heroAt(d, "08:15", { routine: steps44b(4) }), ["activity", "À 08:30", "Travail"]); // un quart d'heure avant
+  assert.deepEqual(heroAt(d, "08:30", { routine: steps44b(2) }), ["activity", "Jusqu’à 17:00", "Travail"]); // routine inachevée : au travail
+  assert.deepEqual(heroAt(d, "17:45", { routine: steps44b(4) }), ["free", "TSSR à 18:30", "Temps libre"]);
+  assert.deepEqual(heroAt(d, "19:00", { routine: steps44b(4) }), ["activity", "Jusqu’à 20:00", "TSSR"]);
+  assert.deepEqual(heroAt(d, "20:10", { routine: steps44b(4) }), ["free", "Journal à 21:00", "Temps libre"]);
+  assert.deepEqual(heroAt(d, "21:10", { routine: steps44b(4) }), ["activity", "Comment s’est passée ta journée ?", "Journal"]);
+  assert.deepEqual(heroAt(d, "21:10", { routine: steps44b(4), journalDone: true }), ["free", "Ta journée est écrite", "Bonne nuit"]);
+  assert.deepEqual(heroAt(empty(), "18:00", { checkInDone: true, journalDone: true }), ["free", "Rien d’autre de prévu", "Temps libre"]);
+  // Sans routine : le check-in est l'activité du matin ; oublié, il ne prend pas la place l'après-midi.
+  assert.deepEqual(heroAt(empty(), "07:00"), ["activity", "Nuit et énergie · 30 s", "Check-in"]);
+  assert.deepEqual(heroAt(empty(), "15:00"), ["free", "Journal à 21:00", "Temps libre"]);
+});
+
+t("lot 44b : autres jours (Hier, Demain, sinon le jour ; résumé et activités prévues au bon nombre)", () => {
+  const d = skyData();
+  const past = { day: "2026-12-24" };
+  assert.deepEqual(heroAt(d, "10:00", { ...past, routine: steps44b(4), moodLabel: "Bien" }), ["past", "Routine 4 sur 4, humeur bien", "Hier"]);
+  assert.deepEqual(heroAt(d, "10:00", { day: "2026-12-22", moodLabel: "Super" }), ["past", "Humeur super", "Mardi"]);
+  assert.deepEqual(heroAt(d, "10:00", past), ["past", "Rien de noté", "Hier"]);
+  assert.deepEqual(heroAt(d, "10:00", { ...past, checkInDone: true }), ["past", "1 activité faite", "Hier"]);
+  assert.deepEqual(heroAt(d, "10:00", { ...past, checkInDone: true, journalDone: true }), ["past", "2 activités faites", "Hier"]);
+  assert.deepEqual(heroAt(d, "10:00", { day: "2026-12-26", planned: 5 }), ["future", "5 activités prévues", "Demain"]);
+  assert.deepEqual(heroAt(d, "10:00", { day: "2026-12-26", planned: 1 }), ["future", "1 activité prévue", "Demain"]);
+  assert.deepEqual(heroAt(d, "10:00", { day: "2026-12-27" }), ["future", "Rien de prévu", "Dimanche"]);
+});
+
+t("lot 44b : le soleil monte d'un cran par étape quelle que soit l'heure, reste en journée, descend le soir ; lune à 21:00", () => {
+  const d = skyData();
+  const sky = (now: string, done: number, o: { day?: string } = {}) => L.skyState(d, { day: o.day ?? skyDay, today: skyDay, now, routine: steps44b(done), checkInDone: done > 0 });
+  const heights = [0, 1, 2, 3, 4].map((n) => sky("06:30", n).y);
+  assert.deepEqual(heights, [338, 313, 288, 263, 238]);
+  assert.deepEqual([0, 4].map((n) => sky("06:30", n).light), [0, 1]); // de la nuit au plein jour
+  assert.ok(sky("06:30", 0).stars > 0 && sky("06:30", 4).stars === 0);
+  assert.deepEqual(sky("10:30", 0), sky("06:30", 0)); // réveil tardif : il part aussi de la nuit
+  assert.equal(sky("10:30", 2).y, 288); // au travail : à la hauteur atteinte
+  assert.ok(sky("15:00", 3).y < sky("15:00", 2).y); // il monte encore si la routine avance l'après-midi
+  assert.equal(sky("17:30", 4).y, 282); // fin de journée : il descend
+  assert.equal(sky("17:30", 0).y, 338); // et ne remonte pas s'il était resté bas
+  for (const n of [0, 4]) assert.deepEqual([sky("21:00", n).moon, sky("21:00", n).night, sky("21:00", n).stars], [true, 1, 0.9]);
+  assert.deepEqual([sky("06:30", 0, { day: "2026-12-24" }).side, sky("06:30", 0, { day: "2026-12-26" }).side], [1, -1]); // du côté d'aujourd'hui
+  // Sans routine, c'est le check-in qui fait lever le soleil.
+  const bare = (checkInDone: boolean) => L.skyState(d, { day: skyDay, today: skyDay, now: "07:00", routine: [], checkInDone }).y;
+  assert.deepEqual([bare(false), bare(true)], [338, 238]);
+});
+console.log(`${passed} groupes au total (avec lot 44b)`);

@@ -1,0 +1,139 @@
+// Aujourd'hui, « le lever du jour » (lot 44b) : action du moment, liste des activités et hauteur du soleil.
+import { EVENING_TIME } from "./blocks";
+import { addDays, fromKey } from "./dates";
+import { isMissed, momentOf, workBounds, type Activity, type Moment } from "./moments";
+import type { MorningItem } from "./routine";
+import type { Data, DayKey } from "./types";
+
+/** Ce que dit le ciel : une ligne au-dessus, le titre en grand, et l'activité ou l'étape que lance le bouton jaune. */
+export type Hero =
+  | { kind: "step"; sub: string; title: string; step: MorningItem }
+  | { kind: "activity"; sub: string; title: string; activity: Activity }
+  /** Entre deux activités, ou plus rien de prévu : aucun bouton */
+  | { kind: "free"; sub: string; title: string }
+  | { kind: "past"; sub: string; title: string }
+  | { kind: "future"; sub: string; title: string };
+
+export interface HeroInput {
+  day: DayKey;
+  today: DayKey;
+  now: string;
+  /** Étapes de la routine affichée ce jour-là ; [] sans routine */
+  routine: MorningItem[];
+  /** La routine est l'action du moment (`isRoutineCurrent`) */
+  routineCurrent: boolean;
+  /** Humeur du soir en toutes lettres, pour un jour passé */
+  moodLabel?: string | null;
+  /** Activités prévues un jour à venir (blocs, et routine s'il y en a une) */
+  planned?: number;
+}
+
+/** L'activité suivante devient l'action du moment un quart d'heure avant son heure ; avant, c'est du temps libre. */
+export const SOON_MIN = 15;
+
+const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+const count = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+
+/** Toutes les activités du jour, dans l'ordre. */
+export const dayItems = (moments: Moment[]): Activity[] => moments.flatMap((m) => m.items);
+
+/**
+ * Activité du moment, aujourd'hui : la première commencée, ni faite ni manquée ; sinon la suivante, si elle commence
+ * dans moins d'un quart d'heure, ou si elle est du matin et qu'on y est encore (elle vient après la routine).
+ */
+export function heroActivity(data: Data, moments: Moment[], day: DayKey, today: DayKey, now: string): Activity | null {
+  if (day !== today) return null;
+  const left = dayItems(moments).filter((a) => !a.done && !isMissed(a, day, today, now));
+  const begun = left.find((a) => a.kind === "checkin" || a.time <= now);
+  if (begun) return begun;
+  const next = left[0];
+  if (!next) return null;
+  const bounds = workBounds(data, day);
+  const morning = momentOf(now, bounds) === "matin" && momentOf(next.time, bounds) === "matin";
+  return morning || toMin(next.time) - toMin(now) <= SOON_MIN ? next : null;
+}
+
+/** « Hier », « Demain », sinon le jour : « Mardi ». */
+export function dayName(day: DayKey, today: DayKey): string {
+  if (day === addDays(today, -1)) return "Hier";
+  if (day === addDays(today, 1)) return "Demain";
+  const d = fromKey(day).toLocaleDateString("fr-FR", { weekday: "long" });
+  return d.charAt(0).toUpperCase() + d.slice(1);
+}
+
+export function dayHero(data: Data, moments: Moment[], input: HeroInput): Hero {
+  const { day, today, now, routine } = input;
+  const items = dayItems(moments);
+  if (day < today) {
+    const done = items.filter((a) => a.done).length;
+    const parts = [
+      routine.length ? `Routine ${routine.filter((i) => i.done).length} sur ${routine.length}` : done ? count(done, "activité faite", "activités faites") : "",
+      input.moodLabel ? `humeur ${input.moodLabel.toLowerCase()}` : "",
+    ].filter(Boolean);
+    const sub = parts.join(", ") || "Rien de noté";
+    return { kind: "past", title: dayName(day, today), sub: sub.charAt(0).toUpperCase() + sub.slice(1) };
+  }
+  if (day > today) {
+    const n = input.planned ?? 0;
+    return { kind: "future", title: dayName(day, today), sub: n ? count(n, "activité prévue", "activités prévues") : "Rien de prévu" };
+  }
+  const step = routine.find((i) => !i.done);
+  if (input.routineCurrent && step) {
+    const done = routine.filter((i) => i.done).length;
+    return { kind: "step", step, title: step.label, sub: done ? `Routine du matin, ${done} sur ${routine.length}` : "Routine du matin" };
+  }
+  const activity = heroActivity(data, moments, day, today, now);
+  if (activity) {
+    const ready = routine.length > 0 && !step && !items.some((a) => a.done) && momentOf(now, workBounds(data, day)) === "matin";
+    const sub =
+      activity.kind === "checkin"
+        ? "Nuit et énergie · 30 s"
+        : activity.kind === "journal"
+          ? "Comment s’est passée ta journée ?"
+          : activity.time > now
+            ? ready
+              ? `Routine faite, à ${activity.time}`
+              : `À ${activity.time}`
+            : `Jusqu’à ${activity.end}`;
+    return { kind: "activity", activity, title: activity.title, sub };
+  }
+  const next = items.find((a) => !a.done && a.time > now);
+  if (next) return { kind: "free", title: "Temps libre", sub: `${next.title} à ${next.time}` };
+  const written = items.some((a) => a.kind === "journal" && a.done);
+  return now >= EVENING_TIME && written ? { kind: "free", title: "Bonne nuit", sub: "Ta journée est écrite" } : { kind: "free", title: "Temps libre", sub: "Rien d’autre de prévu" };
+}
+
+/** Le ciel, dans l'espace de la maquette (400 × 392) ; opacités de 0 à 1. */
+export interface SkyState {
+  /** Centre du soleil ou de la lune ; `side` : au milieu (0), au bord gauche (-1) ou droit (1) */
+  y: number;
+  side: -1 | 0 | 1;
+  moon: boolean;
+  /** Couches posées sur la nuit de l'aube : lueur, plein jour, nuit du soir */
+  glow: number;
+  light: number;
+  night: number;
+  stars: number;
+}
+
+/** Hauteurs du soleil : derrière les collines, puis en plein jour. */
+const SUN_LOW = 338;
+const SUN_HIGH = 238;
+const SUN_LATE = 282;
+
+/**
+ * Ciel d'un jour. Aujourd'hui, le soleil monte avec la part de la routine faite (sans routine : avec le check-in),
+ * quelle que soit l'heure ; la journée de travail finie, il descend ; à l'heure du journal, la lune et les étoiles.
+ * Un autre jour, il est du côté d'aujourd'hui : à droite pour un jour passé, à gauche pour un jour à venir.
+ */
+export function skyState(data: Data, input: { day: DayKey; today: DayKey; now: string; routine: Pick<MorningItem, "done">[]; checkInDone: boolean }): SkyState {
+  const { day, today, now, routine } = input;
+  if (day < today) return { y: 272, side: 1, moon: false, glow: 1, light: 0, night: 0, stars: 0 };
+  if (day > today) return { y: 272, side: -1, moon: false, glow: 0, light: 0, night: 1, stars: 0.9 };
+  if (now >= EVENING_TIME) return { y: 234, side: 0, moon: true, glow: 0, light: 0, night: 1, stars: 0.9 };
+  const part = routine.length ? routine.filter((i) => i.done).length / routine.length : input.checkInDone ? 1 : 0;
+  const y = SUN_LOW - part * (SUN_LOW - SUN_HIGH);
+  const glow = Math.min(1, part * 2);
+  if (now >= workBounds(data, day).end) return { y: Math.max(SUN_LATE, y), side: 0, moon: false, glow: Math.max(0.6, glow), light: Math.min(0.35, Math.max(0, part * 2 - 1)), night: 0, stars: 0 };
+  return { y, side: 0, moon: false, glow, light: Math.max(0, part * 2 - 1), night: 0, stars: Math.max(0, 0.8 - part * 1.2) };
+}

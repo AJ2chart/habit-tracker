@@ -1,0 +1,244 @@
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { GhostMenu, Glyph, SlotMenu, type RemoveMode } from '@/components/today/activity-parts';
+import { Display } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { isMissed, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, type Activity, type ActivityIcon, type MorningItem, type Slot } from '@/logic';
+
+const NUM = { fontFamily: Display.regular, fontVariant: ['tabular-nums' as const] };
+
+/** Libellé d'une activité pour un lecteur d'écran : « Titre, 18:00 à 18:45, en cours. Ouvrir » pour un bloc. */
+export function activityLabel(a: Activity, state: string) {
+  return a.kind === 'slot' ? `${a.title}, ${a.time} à ${a.end}${state}. Ouvrir` : `${a.title}${a.time ? `, ${a.time}` : ''}${state}`;
+}
+
+/** Une ligne du jour : icône, nom, heure ou état à droite. Ni fond ni trait ; la toucher ouvre. */
+function Line({
+  icon,
+  mark,
+  title,
+  sub,
+  value,
+  dim,
+  label,
+  expanded,
+  hint,
+  onPress,
+  onLongPress,
+}: {
+  icon?: ActivityIcon;
+  /** Signe à la place de l'icône (coche, flèche) */
+  mark?: string;
+  title: string;
+  sub?: string;
+  value?: string;
+  dim?: boolean;
+  label: string;
+  expanded?: boolean;
+  hint?: string;
+  onPress?: () => void;
+  onLongPress?: () => void;
+}) {
+  const c = useTheme();
+  return (
+    <Pressable
+      disabled={!onPress}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      aria-expanded={expanded}
+      accessibilityState={expanded == null ? undefined : { expanded }}
+      style={({ pressed }) => [styles.line, !!sub && styles.tall, pressed && styles.pressed]}>
+      <View style={styles.icon}>{mark ? <Text style={[styles.mark, { color: c.textSecondary }]}>{mark}</Text> : <Glyph icon={icon!} color={c.textSecondary} />}</View>
+      <View style={styles.main}>
+        <Text style={[styles.title, { color: dim ? c.textSecondary : c.text }]} numberOfLines={2}>
+          {title}
+        </Text>
+        {sub ? (
+          <Text style={[styles.sub, { color: c.textSecondary }]} numberOfLines={2}>
+            {sub}
+          </Text>
+        ) : null}
+      </View>
+      {value ? <Text style={[styles.value, NUM, { color: c.textSecondary }]}>{value}</Text> : null}
+    </Pressable>
+  );
+}
+
+/**
+ * Sous le ciel (lot 44b) : les étapes de la routine en une rangée tant qu'elle est l'action du moment, puis les
+ * activités du jour, une ligne chacune. L'activité du moment n'y est pas : elle est dans le ciel. Dès deux activités
+ * faites, elles se regroupent en « 3 activités faites », à déplier. Appui long sur une étape ou un bloc : ses actions.
+ */
+export function DayActivities({
+  routine,
+  routineCurrent,
+  plannedSteps,
+  items,
+  heroKey,
+  day,
+  today,
+  now,
+  openKey,
+  canOpenStep,
+  onStep,
+  onMark,
+  onOpen,
+  onToggleSlot,
+  onPlanSlot,
+  onRemoveSlot,
+  onAdd,
+  menu,
+  setMenu,
+}: {
+  routine: MorningItem[];
+  routineCurrent: boolean;
+  /** Jour à venir : nombre d'étapes de la routine prévue ; 0 sans routine */
+  plannedSteps: number;
+  items: Activity[];
+  /** Activité affichée dans le ciel */
+  heroKey: string | null;
+  day: string;
+  today: string;
+  now: string;
+  /** Journal déplié */
+  openKey: string | null;
+  /** L'étape a un écran à ouvrir ce jour-là ; sinon, la toucher montre Fait / Pas fait */
+  canOpenStep: (i: MorningItem) => boolean;
+  onStep: (i: MorningItem) => void;
+  onMark: (i: MorningItem, on: boolean) => void;
+  onOpen: (a: Activity) => void;
+  onToggleSlot: (s: Slot) => void;
+  onPlanSlot: (s: Slot) => void;
+  onRemoveSlot: (s: Slot, mode: RemoveMode) => void;
+  onAdd: () => void;
+  /** Étape ou bloc dont les actions (appui long) sont affichées */
+  menu: string | null;
+  setMenu: (k: string | null) => void;
+}) {
+  const c = useTheme();
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const [doneOpen, setDoneOpen] = useState(false);
+  const next = routine.find((i) => !i.done);
+  const held = routine.length > 0 && !next;
+  const done = items.filter((a) => a.done && a.key !== heroKey);
+  const left = items.filter((a) => !a.done && a.key !== heroKey);
+  const doneCount = done.length + (held ? 1 : 0);
+  const grouped = doneCount > 1;
+  const showDone = !grouped || doneOpen;
+  const menuStep = routine.find((i) => i.key === menu);
+  const menuSlot = items.find((a): a is Extract<Activity, { kind: 'slot' }> => a.kind === 'slot' && a.key === menu)?.slot;
+  const tapStep = (i: MorningItem) => {
+    setMenu(null);
+    if (canOpenStep(i)) onStep(i);
+    else setMenu(i.key);
+  };
+  const steps = (
+    <View>
+      <View style={styles.steps}>
+        {routine.map((i) => {
+          const on = routineCurrent && i.key === next?.key;
+          return (
+            <Pressable
+              key={i.key}
+              onPress={() => tapStep(i)}
+              onLongPress={i.kind === 'checkin' ? undefined : () => setMenu(i.key)}
+              accessibilityRole="button"
+              accessibilityLabel={`${i.label}${i.done ? ', fait' : on ? ', en cours' : ''}`}
+              accessibilityHint={i.kind === 'checkin' ? undefined : 'Appui long : fait ou pas fait'}
+              style={({ pressed }) => [styles.step, pressed && styles.pressed]}>
+              <View style={styles.stepIcon}>{i.done ? <Text style={[styles.mark, { color: c.textSecondary }]}>✓</Text> : <Glyph icon={routineIcon(i)} color={on ? c.accent : c.textSecondary} />}</View>
+              <Text style={[styles.stepLabel, { color: on ? c.text : c.textSecondary }]} numberOfLines={3}>
+                {i.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {menuStep ? <GhostMenu title={menuStep.label} onClose={() => setMenu(null)} actions={[[menuStep.done ? 'Pas fait' : 'Fait', () => onMark(menuStep, !menuStep.done)]]} /> : null}
+    </View>
+  );
+  const slotMenu = menuSlot ? <SlotMenu slot={menuSlot} onClose={() => setMenu(null)} onToggle={() => onToggleSlot(menuSlot)} onPlan={() => onPlanSlot(menuSlot)} onRemove={(mode) => onRemoveSlot(menuSlot, mode)} /> : null;
+  const row = (a: Activity) => {
+    const missed = isMissed(a, day, today, now);
+    return (
+      <View key={a.key}>
+        <Line
+          icon={a.icon}
+          title={a.title}
+          value={a.done ? 'fait' : missed ? 'non fait' : a.time}
+          dim={a.done}
+          label={activityLabel(a, a.done ? ', fait' : missed ? ', non fait' : '')}
+          expanded={a.kind === 'journal' ? openKey === a.key : undefined}
+          hint={a.kind === 'slot' ? 'Appui long : fait, planifier, retirer' : undefined}
+          onPress={() => onOpen(a)}
+          onLongPress={a.kind === 'slot' ? () => setMenu(a.key) : undefined}
+        />
+        {menu === a.key ? slotMenu : null}
+      </View>
+    );
+  };
+
+  return (
+    <View>
+      {/* Actions de l'activité du ciel : juste dessous ; celles d'une ligne ou d'une étape, sous elle. */}
+      {menu === heroKey ? slotMenu : null}
+      {routineCurrent ? steps : null}
+      {next && !routineCurrent ? (
+        <View style={styles.routineLine}>
+          <View style={styles.flex}>
+            <Line icon="checkin" title={ROUTINE_NAME} sub={routineLeft(routine)} value={routineProgress(routine)} label={`${ROUTINE_NAME}, ${routineProgress(routine)}. ${routineLeft(routine)}. Ouvrir ${next.label}`} onPress={() => tapStep(next)} />
+          </View>
+          <Pressable
+            onPress={() => setStepsOpen(!stepsOpen)}
+            accessibilityRole="button"
+            aria-expanded={stepsOpen}
+            accessibilityState={{ expanded: stepsOpen }}
+            accessibilityLabel={stepsOpen ? 'Replier les étapes' : 'Voir les étapes'}
+            style={({ pressed }) => [styles.chevron, pressed && styles.pressed]}>
+            <Text style={[styles.mark, { color: c.textSecondary }]}>{stepsOpen ? '⌃' : '⌄'}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {next && !routineCurrent && (stepsOpen || menuStep) ? steps : null}
+      {grouped ? (
+        <Line mark={doneOpen ? '⌃' : '✓'} title={doneOpen ? 'Replier' : `${doneCount} activités faites`} value={doneOpen ? undefined : '⌄'} dim label={doneOpen ? 'Replier les activités faites' : `${doneCount} activités faites`} expanded={doneOpen} onPress={() => setDoneOpen(!doneOpen)} />
+      ) : null}
+      {showDone && held ? (
+        <Line mark="✓" title={`${ROUTINE_NAME}, faite`} value={stepsOpen ? '⌃' : '⌄'} dim label={`${ROUTINE_NAME}, faite`} expanded={stepsOpen} onPress={() => setStepsOpen(!stepsOpen)} />
+      ) : null}
+      {showDone && held && stepsOpen ? steps : null}
+      {showDone ? done.map(row) : null}
+      {plannedSteps ? <Line icon="checkin" title={ROUTINE_NAME} value={`${plannedSteps} étapes`} label={`${ROUTINE_NAME}, ${plannedSteps} étapes`} /> : null}
+      {left.map(row)}
+      {day === today && !items.some((a) => a.kind === 'slot') ? (
+        <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Rien de prévu · Planifier un bloc" style={({ pressed }) => [styles.line, pressed && styles.pressed]}>
+          <Text style={[styles.sub, { color: c.textSecondary }]}>+ Rien de prévu · Planifier un bloc</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1, minWidth: 0 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 44 },
+  tall: { minHeight: 58 },
+  icon: { width: 24, alignItems: 'center' },
+  mark: { fontSize: 16, lineHeight: 20 },
+  main: { flex: 1, minWidth: 0 },
+  title: { fontSize: 16, lineHeight: 21 },
+  sub: { fontSize: 14, lineHeight: 18 },
+  value: { fontSize: 15 },
+  routineLine: { flexDirection: 'row', alignItems: 'center' },
+  chevron: { width: 36, height: 44, alignItems: 'flex-end', justifyContent: 'center' },
+  // Quatre étapes par rangée, un peu plus larges que les lignes pour que les noms longs tiennent.
+  steps: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -12, paddingBottom: 4 },
+  step: { width: '25%', alignItems: 'center', gap: 5, minHeight: 64, paddingHorizontal: 2, paddingTop: 4 },
+  stepIcon: { height: 28, alignItems: 'center', justifyContent: 'center' },
+  stepLabel: { fontSize: 13, lineHeight: 16, textAlign: 'center' },
+  pressed: { opacity: 0.6 },
+});

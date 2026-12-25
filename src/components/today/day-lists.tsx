@@ -8,18 +8,19 @@ import { noteTitle, taskAgeLabel, type DayNote, type Habit, type NotepadNote, ty
 
 import { NoteSymbol } from '@/components/notepad/note-icon';
 
-import { GhostMenu, type RemoveMode } from './moments';
+import type { RemoveMode } from './activity-parts';
 
-/** Filet fin entre deux sections (pas de boîtes, comme la fiche « Nouveau bloc »). */
-const RULE = 'rgba(255,255,255,0.08)';
+/** Actions d'un appui long, affichées sous les deux colonnes (trop étroites pour les porter). */
+export type ListMenu = { title: string; actions: [string, () => void][] };
+
 const NUM = { fontFamily: Display.medium, fontVariant: ['tabular-nums' as const] };
 
-/** En-tête de section : « TÂCHES  2 à faire », action éventuelle à droite. */
+/** En-tête d'une colonne : « Tâches  2 », action éventuelle à droite. */
 function Head({ title, extra, right }: { title: string; extra?: string; right?: ReactNode }) {
   const c = useTheme();
   return (
     <View style={styles.head}>
-      <Text style={[styles.kicker, { color: c.textSecondary }]}>{title.toUpperCase()}</Text>
+      <Text style={[styles.kicker, { color: c.textSecondary }]}>{title}</Text>
       {extra ? <Text style={[styles.extra, NUM, { color: c.textSecondary }]}>{extra}</Text> : null}
       <View style={styles.flex} />
       {right}
@@ -28,7 +29,7 @@ function Head({ title, extra, right }: { title: string; extra?: string; right?: 
 }
 
 /**
- * Habitudes sans heure (lot 16b) : un rond à cocher par habitude, sans compteur. Appui long → Planifier
+ * Habitudes sans heure (lot 16b), colonne de droite au lot 44b : une case par habitude, sans compteur. Appui long → Planifier
  * (lui donner une heure : elle passe dans son temps) ou Gérer. Lot 28 : un petit « + » gris à droite du titre
  * ouvre directement « Nouvelle habitude » ; il ne bouge pas, quel que soit le nombre d'habitudes.
  */
@@ -38,15 +39,16 @@ export function HabitsSection({
   onPlan,
   onManage,
   onAdd,
+  onMenu,
 }: {
   habits: { habit: Habit; done: boolean }[];
   onToggle: (h: Habit, on: boolean) => void;
   onPlan: (h: Habit) => void;
   onManage: () => void;
   onAdd: () => void;
+  onMenu: (m: ListMenu) => void;
 }) {
   const c = useTheme();
-  const [menu, setMenu] = useState<Habit | null>(null);
   return (
     <View style={styles.section}>
       <Head
@@ -62,22 +64,28 @@ export function HabitsSection({
           </Pressable>
         }
       />
-      <View style={styles.habits}>
+      <View>
         {habits.length ? (
           habits.map(({ habit: h, done }) => (
             <Pressable
               key={h.id}
               onPress={() => onToggle(h, !done)}
-              onLongPress={() => setMenu(h)}
+              onLongPress={() =>
+                onMenu({
+                  title: h.name,
+                  actions: [
+                    ['Planifier', () => onPlan(h)],
+                    ['Gérer les habitudes', onManage],
+                  ],
+                })
+              }
               accessibilityRole="checkbox"
               accessibilityState={{ checked: done }}
               aria-checked={done}
               accessibilityLabel={h.name}
               accessibilityHint="Appui long : planifier à une heure, gérer"
               style={({ pressed }) => [styles.habit, pressed && { opacity: 0.6 }]}>
-              <View style={[styles.hring, done ? { backgroundColor: c.textSecondary, borderColor: c.textSecondary } : { borderColor: c.textSecondary }]}>
-                {done ? <Text style={[styles.hmark, { color: c.background }]}>✓</Text> : null}
-              </View>
+              <Box on={done} />
               <Text style={[styles.habitName, { color: done ? c.textSecondary : c.text }]}>{h.name}</Text>
             </Pressable>
           ))
@@ -85,21 +93,11 @@ export function HabitsSection({
           <Text style={[styles.hint, { color: c.textSecondary }]}>Aucune habitude pour l’instant.</Text>
         )}
       </View>
-      {menu ? (
-        <GhostMenu
-          title={menu.name}
-          onClose={() => setMenu(null)}
-          actions={[
-            ['Planifier', () => onPlan(menu)],
-            ['Gérer les habitudes', onManage],
-          ]}
-        />
-      ) : null}
     </View>
   );
 }
 
-/** Case carrée d'une tâche sans heure. */
+/** Case carrée d'une tâche ou d'une habitude. */
 function Box({ on }: { on: boolean }) {
   const c = useTheme();
   return (
@@ -110,7 +108,7 @@ function Box({ on }: { on: boolean }) {
 }
 
 /**
- * Tâches sans heure (lot 16b) : « Tâches · N à faire » ; toutes les tâches pas faites toujours visibles en
+ * Tâches sans heure (lot 16b), colonne de gauche au lot 44b : « Tâches  N » ; toutes les tâches pas faites toujours visibles en
  * entier (l'écran défile plutôt que d'en cacher une) ; champ « Ajouter une tâche » sur place ; tâches faites
  * repliées (« 2 faites ⌄ »). Toucher le titre = fiche ; appui long → Planifier / Retirer.
  */
@@ -121,6 +119,7 @@ export function TasksSection({
   onPlan,
   onRemove,
   onAdd,
+  onMenu,
   focus = false,
   onFocused,
 }: {
@@ -130,6 +129,7 @@ export function TasksSection({
   onPlan: (s: Slot) => void;
   onRemove: (s: Slot, mode: RemoveMode) => void;
   onAdd: (title: string) => void;
+  onMenu: (m: ListMenu) => void;
   /** Widget « + Tâche » : curseur dans le champ, clavier sorti (l'écran défile jusqu'au champ). */
   focus?: boolean;
   /** Appelé une fois le focus donné ; à garder stable (useCallback), sinon le délai repart à chaque rendu. */
@@ -146,7 +146,6 @@ export function TasksSection({
     }, 150);
     return () => clearTimeout(t);
   }, [focus, onFocused]);
-  const [menu, setMenu] = useState<string | null>(null);
   const [doneOpen, setDoneOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const todo = slots.filter((s) => !s.done);
@@ -160,8 +159,7 @@ export function TasksSection({
   const row = (s: Slot) => {
     const age = taskAgeLabel(s.carried);
     return (
-      <View key={s.id}>
-        <View style={styles.task}>
+        <View key={s.id} style={styles.task}>
           <Pressable
             onPress={() => onToggle(s)}
             accessibilityRole="checkbox"
@@ -174,7 +172,20 @@ export function TasksSection({
           </Pressable>
           <Pressable
             onPress={() => onOpen(s)}
-            onLongPress={() => setMenu(s.id)}
+            onLongPress={() =>
+              onMenu({
+                title: s.title,
+                actions: [
+                  ['Planifier', () => onPlan(s)],
+                  ...(s.ruleId
+                    ? ([
+                        ['Juste aujourd’hui', () => onRemove(s, 'today')],
+                        ['Ne plus répéter', () => onRemove(s, 'stop')],
+                      ] as [string, () => void][])
+                    : ([['Retirer', () => onRemove(s, 'today')]] as [string, () => void][])),
+                ],
+              })
+            }
             accessibilityRole="button"
             accessibilityLabel={`${s.title}, sans horaire. Ouvrir`}
             accessibilityHint="Appui long : planifier à une heure ou retirer"
@@ -183,30 +194,15 @@ export function TasksSection({
             {age ? <Text style={[styles.age, { color: c.textSecondary }]}>{age}</Text> : null}
           </Pressable>
         </View>
-        {menu === s.id ? (
-          <GhostMenu
-            title={s.title}
-            onClose={() => setMenu(null)}
-            actions={[
-              ['Planifier', () => onPlan(s)],
-              ...(s.ruleId
-                ? ([
-                    ['Juste aujourd’hui', () => onRemove(s, 'today')],
-                    ['Ne plus répéter', () => onRemove(s, 'stop')],
-                  ] as [string, () => void][])
-                : ([['Retirer', () => onRemove(s, 'today')]] as [string, () => void][])),
-            ]}
-          />
-        ) : null}
-      </View>
     );
   };
   return (
     <View style={styles.section}>
-      <Head title="Tâches" extra={todo.length ? `${todo.length} à faire` : undefined} />
+      <Head title="Tâches" extra={todo.length ? String(todo.length) : undefined} />
       {todo.map(row)}
-      <View style={styles.task}>
-        <Text style={[styles.plus, { color: c.textSecondary }]}>+</Text>
+      <View style={[styles.task, styles.add]}>
+        {/* Colonne étroite : le « + » laisse sa place au texte dès qu'on écrit. */}
+        {draft ? null : <Text style={[styles.plus, { color: c.textSecondary }]}>+</Text>}
         <TextInput
           ref={input}
           value={draft}
@@ -244,7 +240,7 @@ export function TasksSection({
 }
 
 /**
- * Notes (lot 16b) : une ligne repliée en bas (« Notes · 2 ⌄ » et « + ») ; déplier montre les notes du jour
+ * Notes (lot 16b) : une ligne repliée en bas (« Notes ⌄  2 » et « + ») ; déplier montre les notes du jour
  * puis « Il y a un an ». « + » ouvre la saisie d'une note.
  */
 export function NotesFold({
@@ -271,7 +267,7 @@ export function NotesFold({
     a.time < b.time ? 1 : a.time > b.time ? -1 : 0,
   );
   return (
-    <View style={[styles.notes, { borderTopColor: RULE }]}>
+    <View>
       <View style={styles.notesRow}>
         <Pressable
           onPress={() => setOpen(!open)}
@@ -280,13 +276,16 @@ export function NotesFold({
           accessibilityState={{ expanded: open }}
           accessibilityLabel={label}
           style={({ pressed }) => [styles.notesHit, pressed && { opacity: 0.6 }]}>
-          <NoteSymbol name="edit" size={15} color={c.textSecondary} />
-          <Text style={[styles.kicker, { color: c.textSecondary }]}>NOTES</Text>
-          {count ? <Text style={[styles.extra, NUM, { color: c.textSecondary }]}>{count}</Text> : null}
+          <View style={styles.notesIcon}>
+            <NoteSymbol name="edit" size={18} color={c.textSecondary} />
+          </View>
+          <Text style={[styles.notesTitle, { color: c.text }]}>Notes</Text>
           <Text style={[styles.chev, { color: c.textSecondary }]}>{open ? '⌃' : '⌄'}</Text>
+          <View style={styles.flex} />
+          {count ? <Text style={[styles.count, NUM, { color: c.textSecondary }]}>{count}</Text> : null}
         </Pressable>
-        <Pressable onPress={onNew} accessibilityRole="button" accessibilityLabel="Écrire une note" style={({ pressed }) => [styles.round, { backgroundColor: c.backgroundElement }, pressed && { opacity: 0.6 }]}>
-          <Text style={[styles.roundText, { color: c.text }]}>+</Text>
+        <Pressable onPress={onNew} accessibilityRole="button" accessibilityLabel="Écrire une note" style={({ pressed }) => [styles.round, pressed && { opacity: 0.6 }]}>
+          <Text style={[styles.habitAddGlyph, { color: c.textSecondary }]}>+</Text>
         </Pressable>
       </View>
       {open ? (
@@ -340,42 +339,41 @@ export function NotesFold({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  section: { paddingVertical: 10, borderTopWidth: 1, borderTopColor: RULE },
-  head: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginBottom: 6, minHeight: 20 },
-  kicker: { fontSize: 11, letterSpacing: 0.66 },
-  extra: { fontSize: 12 },
+  section: { flex: 1, minWidth: 0 },
+  head: { flexDirection: 'row', alignItems: 'baseline', gap: 8, minHeight: 28 },
+  kicker: { fontSize: 15, lineHeight: 20 },
+  extra: { fontSize: 14 },
   link: { fontSize: 13 },
   padIcon: { paddingTop: 2 },
   notepadLink: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   hint: { fontSize: 12, paddingVertical: 4 },
-  habits: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, rowGap: 2 },
-  habit: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, maxWidth: '100%' },
-  // Zone de toucher de 44 px posée sur l'en-tête sans l'agrandir : elle finit où commencent les habitudes (20 px
-  // d'en-tête + 6 de marge) et dépasse de 18 px au-dessus, dans l'espace vide entre les sections. Le « + » est à la
-  // hauteur du titre (paddingTop) et sur l'axe de celui des notes (rond de 36 px collé à droite : 8 px à gauche).
-  habitAdd: { position: 'absolute', top: -18, right: 0, width: 44, height: 44, paddingLeft: 8, paddingTop: 6, alignItems: 'center', justifyContent: 'center' },
+  habit: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  // Zone de toucher de 44 px posée sur l'en-tête sans l'agrandir : elle finit où commencent les habitudes.
+  habitAdd: { position: 'absolute', top: -16, right: -12, width: 44, height: 44, paddingTop: 10, alignItems: 'center', justifyContent: 'center' },
   habitAddGlyph: { fontSize: 18, lineHeight: 22, fontWeight: '300' },
-  hring: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   hmark: { fontSize: 10, fontWeight: '700', lineHeight: 12 },
-  habitName: { fontSize: 14, flexShrink: 1 },
-  task: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 40 },
-  boxHit: { width: 18, alignItems: 'center' },
-  box: { width: 18, height: 18, borderRadius: 5, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  taskMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 },
-  taskTitle: { flex: 1, minWidth: 0, fontSize: 15, lineHeight: 20 },
+  habitName: { fontSize: 15, lineHeight: 20, flex: 1, minWidth: 0 },
+  task: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  boxHit: { width: 20, alignItems: 'center' },
+  box: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  taskMain: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center', paddingVertical: 4 },
+  taskTitle: { fontSize: 15, lineHeight: 20 },
   age: { fontSize: 12 },
-  plus: { width: 18, textAlign: 'center', fontSize: 18 },
-  input: { flex: 1, minWidth: 0, fontSize: 15, paddingVertical: 8 },
-  addBtn: { height: 30, paddingHorizontal: 12, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
+  plus: { width: 20, textAlign: 'center', fontSize: 18 },
+  // « Ajouter une tâche » tient en entier dans la demi-colonne d'un écran de 360 px.
+  add: { gap: 4 },
+  input: { flex: 1, minWidth: 0, fontSize: 14, paddingVertical: 8, paddingHorizontal: 0 },
+  addBtn: { height: 36, paddingHorizontal: 8, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
   addText: { fontSize: 13 },
   doneLine: { minHeight: 34, justifyContent: 'center' },
   doneText: { fontSize: 13 },
-  notes: { borderTopWidth: 1, paddingTop: 4, paddingBottom: 8 },
   notesRow: { flexDirection: 'row', alignItems: 'center' },
-  notesHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  notesHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  notesIcon: { width: 24, alignItems: 'center' },
+  notesTitle: { fontSize: 16, lineHeight: 21, marginLeft: 4 },
+  count: { fontSize: 15 },
   chev: { fontSize: 14 },
-  round: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  roundText: { fontSize: 20, lineHeight: 22 },
+  round: { width: 44, height: 44, marginRight: -12, alignItems: 'center', justifyContent: 'center' },
   notesBody: { gap: 4, paddingBottom: 4 },
   note: { flexDirection: 'row', gap: 12, minHeight: 40, alignItems: 'flex-start', paddingVertical: 6 },
   noteTime: { width: 40, fontSize: 12, paddingTop: 2 },

@@ -126,7 +126,7 @@ export function MorningEntryCard({
   }
 
   return (
-    // Lot 16b : saisie dépliée sous le rond du check-in, sans cadre.
+    // Lot 44b : saisie en plein écran sur le ciel ; « Enregistrer » en bas de l'écran.
     <View style={styles.form}>
       <Text style={[styles.label, { color: c.textSecondary }]}>Nuit</Text>
       <TimeRange startLabel="Coucher" endLabel="Lever" start={bed} end={wake} onStart={setBed} onEnd={setWake} />
@@ -150,6 +150,7 @@ export function MorningEntryCard({
       </Row>
       <Text style={[styles.label, { color: c.textSecondary }]}>Énergie</Text>
       <EnergyChoice value={energy} onChange={setEnergy} />
+      <View style={styles.push} />
       <Button
         label="Enregistrer"
         disabled={!plausible}
@@ -175,7 +176,8 @@ export function MorningEntryCard({
 }
 
 const styles = StyleSheet.create({
-  form: { gap: Spacing.two + 2 },
+  form: { flexGrow: 1, gap: Spacing.two + 2 },
+  push: { flexGrow: 1, minHeight: Spacing.two },
   summaryBox: { minHeight: 44, justifyContent: 'center' },
   summary: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two + 2 },
   label: { fontSize: 13 },
