@@ -1,6 +1,8 @@
 // Types partagés par l'appli mobile et, plus tard, la version web.
 // Dates de jour au format "YYYY-MM-DD" (heure locale), heures au format "HH:MM".
 
+import type { RoutineDayStep } from "./routine";
+
 export type DayKey = string;
 export type Level = "annuel" | "mensuel" | "hebdo";
 export type RuleType = "daily" | "weekdays" | "custom";
@@ -90,6 +92,8 @@ export interface Slot extends BlockFields {
   deload?: boolean;
   /** Programme importé qui a créé ce bloc Séance ; null ou absent = aucun */
   planId?: string | null;
+  /** Séance faite depuis la routine du matin (lot 44a) : identifiant de l'étape ; le bloc n'est dans aucune liste du jour */
+  routineStep?: string | null;
 }
 
 export interface JournalEntry {
@@ -352,4 +356,8 @@ export interface Data {
   imports: Plan[];
   /** Bloc-notes, dans l'ordre de création (base v18) */
   notepad: NotepadNote[];
+  /** date → étapes « pratique » de la routine du matin faites ce jour-là (base v23) */
+  routineChecks: Record<DayKey, string[]>;
+  /** date → étapes de la routine telle qu'elle était ce jour-là (base v23) ; absent = pas de routine ce jour-là */
+  routineDays: Record<DayKey, RoutineDayStep[]>;
 }

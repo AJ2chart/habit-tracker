@@ -26,6 +26,10 @@ export interface MomentsActions {
   openKey: string | null;
   /** L'activité dépliée porte un bouton jaune (saisie) : celui de l'activité en cours passe en contour */
   busy: boolean;
+  /** Lot 44a : la routine du matin a le bouton jaune, aucune activité n'est mise en avant ici */
+  routineCurrent: boolean;
+  /** Lot 44a : saisie du check-in ouverte dans la routine, le bouton de l'activité en cours passe en contour */
+  quietAll: boolean;
   renderOpen: (a: Activity) => ReactNode;
   /** Appui long sur un bloc : Fait / Planifier / Retirer */
   onToggleSlot: (s: Slot) => void;
@@ -60,7 +64,7 @@ export function MomentsView({ moments, day, today, now, ...a }: MomentsActions &
             if (forgotten) a.onGo(forgotten);
           }} />
         ) : (
-          <MomentSection key={m.key} m={m} first={i === 0} day={day} today={today} now={now} menu={menu} setMenu={setMenu} quiet={!!openIn && openIn !== m.key} onFold={m.state === 'past' ? toggle : undefined} {...a} />
+          <MomentSection key={m.key} m={m} first={i === 0} day={day} today={today} now={now} menu={menu} setMenu={setMenu} quiet={a.quietAll || (!!openIn && openIn !== m.key)} onFold={m.state === 'past' ? toggle : undefined} {...a} />
         );
       })}
     </View>
@@ -104,7 +108,7 @@ function MomentSection({
   ...a
 }: MomentsActions & { m: Moment; first: boolean; day: string; today: string; now: string; menu: string | null; setMenu: (k: string | null) => void; onFold?: () => void; quiet: boolean }) {
   const c = useTheme();
-  const current = currentActivity(m, day, today, now);
+  const current = a.routineCurrent ? null : currentActivity(m, day, today, now);
   const opened = m.items.find((x) => x.key === a.openKey);
   /** Activité mise en avant sous la rangée : celle qu'on a dépliée, sinon celle en cours. */
   const focus = opened ?? current;
@@ -217,7 +221,7 @@ function MomentSection({
 }
 
 /** Le seul bouton jaune de l'écran (Commencer, Terminé, Lancer…) ; `quiet` : simple contour pendant une saisie. */
-function GoButton({ label, title, quiet, onPress }: { quiet: boolean; label: string; title: string; onPress: () => void }) {
+export function GoButton({ label, title, quiet, onPress }: { quiet: boolean; label: string; title: string; onPress: () => void }) {
   const c = useTheme();
   return (
     <Pressable
@@ -258,7 +262,7 @@ function Tile({ x, on, opened, missed, onPress, onLongPress }: { x: Activity; on
 }
 
 /** Rond : coche si fait ; un oubli ne porte pas de marque, « non fait » est écrit dessous (lot 43). */
-function Ring({ icon, on, done }: { icon: ActivityIcon; on: boolean; done: boolean }) {
+export function Ring({ icon, on, done }: { icon: ActivityIcon; on: boolean; done: boolean }) {
   const c = useTheme();
   const color = on ? c.accent : c.textSecondary;
   return (

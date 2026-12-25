@@ -26,6 +26,7 @@ import type {
   DayNote,
   NotepadNote,
   RecurringRule,
+  RoutineDayStep,
   SleepEntry,
   Slot,
   WeeklyReview,
@@ -78,6 +79,7 @@ type SlotRow = {
   carried: number;
   plan_id: string | null;
   deload: number;
+  routine_step: string | null;
 };
 type NotepadRow = { id: string; icon: string | null; title: string; body: string; pinned: number; created_at: string; updated_at: string };
 type JournalRow = { date: string; mood: number | null; energy: number | null; text: string };
@@ -144,7 +146,16 @@ function parsePlanned(raw: string | null): PlannedExercise[] | null {
   }
 }
 
-/** Charge toutes les données nécessaires aux calculs. */
+/** Routine gardée avec un jour, en JSON ; absente ou abîmée = pas de routine ce jour-là. */
+function parseDaySteps(raw: string): RoutineDayStep[] {
+  try {
+    const v: unknown = JSON.parse(raw);
+    return Array.isArray(v) ? (v as RoutineDayStep[]).filter((s) => typeof s?.id === 'string' && typeof s.label === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Données de l'appli, par parties : chaque partie vient de sa table (les programmes, de deux tables). Après une
  * écriture, seules les parties dont une table a changé sont relues (`loadChanged`) ; le reste est gardé tel quel.
@@ -222,6 +233,7 @@ const PARTS: Part[] = [
           carried: s.carried,
           ...(s.plan_id ? { planId: s.plan_id } : {}),
           ...(s.deload === 1 ? { deload: true } : {}),
+          ...(s.routine_step ? { routineStep: s.routine_step } : {}),
           ...(s.skipped === 1 ? { skipped: true } : {}),
         } satisfies Slot);
       return { slots, skipped };
@@ -410,6 +422,25 @@ const PARTS: Part[] = [
         (n): NotepadNote => ({ id: n.id, icon: n.icon, title: n.title, body: n.body, pinned: n.pinned === 1, createdAt: n.created_at, updatedAt: n.updated_at }),
       ),
     }),
+  },
+  {
+    tables: ['routine_checks'],
+    load: async (db) => {
+      const routineChecks: Data['routineChecks'] = {};
+      for (const r of await db.getAllAsync<{ date: string; step_id: string }>('SELECT date, step_id FROM routine_checks')) (routineChecks[r.date] ??= []).push(r.step_id);
+      return { routineChecks };
+    },
+  },
+  {
+    tables: ['routine_days'],
+    load: async (db) => {
+      const routineDays: Data['routineDays'] = {};
+      for (const r of await db.getAllAsync<{ date: string; steps: string }>('SELECT date, steps FROM routine_days')) {
+        const steps = parseDaySteps(r.steps);
+        if (steps.length) routineDays[r.date] = steps;
+      }
+      return { routineDays };
+    },
   },
 ];
 

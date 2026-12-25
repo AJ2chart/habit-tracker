@@ -80,7 +80,7 @@ export function computeInsights(data: Data, today: DayKey, windowDays = 30): Ins
     let total = 0;
     let done = 0;
     for (const k of list) {
-      const s = data.slots[k] ?? [];
+      const s = (data.slots[k] ?? []).filter((x) => !x.routineStep);
       total += s.length;
       done += s.filter((x) => x.done).length;
     }

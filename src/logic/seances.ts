@@ -36,7 +36,8 @@ export function sessionWeek(data: Data, day: DayKey, today: DayKey): SessionDay[
   const monday = mondayOf(day);
   return Array.from({ length: 7 }, (_, i) => {
     const k = addDays(monday, i);
-    const sessions = slotsForDay(data, k).filter(isSession);
+    // Lot 44a : une séance de la routine du matin n'est pas dans la liste du jour (ses séries restent dans l'Historique).
+    const sessions = slotsForDay(data, k).filter((s) => isSession(s) && !s.routineStep);
     return { day: k, state: sessionDayState(data, sessions, k, today), sessions };
   });
 }
@@ -198,7 +199,7 @@ export function cancelSessionLabel(sets: number): string {
 
 /** Séance sans heure, pas encore faite, déjà prévue ce jour-là (à planifier plutôt que d'en ajouter une autre). */
 export function untimedSession(data: Data, date: DayKey): Slot | undefined {
-  return (data.slots[date] ?? []).find((s) => isSession(s) && s.untimed && !sessionDone(data, s));
+  return (data.slots[date] ?? []).find((s) => isSession(s) && s.untimed && !s.routineStep && !sessionDone(data, s));
 }
 
 /** Délai sous lequel une série validée juste après la précédente demande confirmation (double toucher). */

@@ -64,7 +64,7 @@ export type TodoItem = { kind: "slot"; slot: Slot } | { kind: "habit"; habit: Ha
  * est coché, l'ordre d'origine étant gardé sinon.
  */
 export function todoItems(data: Data, day: DayKey): TodoItem[] {
-  const slots = (data.slots[day] ?? []).filter((s) => !s.skipped);
+  const slots = (data.slots[day] ?? []).filter((s) => !s.skipped && !s.routineStep);
   const planned = new Set(slots.map((s) => s.habitId).filter(Boolean));
   const checked = data.checks[day] ?? [];
   const tasks = slots.filter((s) => s.untimed).map((slot): TodoItem => ({ kind: "slot", slot }));
@@ -100,7 +100,7 @@ export function todoSummary(data: Data, day: DayKey, items: TodoItem[]): TodoSum
  * sauf ceux sautés. Calculé à l'affichage, jamais enregistré ; les habitudes n'y sont pas (Volt les compte).
  */
 export function planBalance(data: Data, day: DayKey): { done: number; total: number } {
-  const slots = (data.slots[day] ?? []).filter((s) => !s.skipped);
+  const slots = (data.slots[day] ?? []).filter((s) => !s.skipped && !s.routineStep);
   return { done: slots.filter((s) => s.done).length, total: slots.length };
 }
 

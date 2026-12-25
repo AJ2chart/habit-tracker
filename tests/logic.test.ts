@@ -12,7 +12,7 @@ const t = (name: string, fn: () => void) => {
   console.log("ok -", name);
 };
 
-const empty = (): Data => ({ habits: [], checks: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {}, daysOff: {}, measureTypes: [], measures: {}, skipped: {}, programs: [], categories: [], workouts: [], imports: [], notepad: [] });
+const empty = (): Data => ({ habits: [], checks: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {}, routineChecks: {}, routineDays: {}, daysOff: {}, measureTypes: [], measures: {}, skipped: {}, programs: [], categories: [], workouts: [], imports: [], notepad: [] });
 
 t("dates", () => {
   assert.equal(L.mondayOf("2026-11-23"), "2026-11-23"); // lundi
@@ -225,7 +225,7 @@ t("rappel du matin", () => {
   const d = empty();
   const now = new Date(2026, 10, 23, 7, 0);
   assert.equal(L.plannedMorning(d, m, now, 2).length, 2);
-  assert.match(L.morningMessage(d, "2026-11-23", m).body, /nuit et énergie/);
+  assert.match(L.morningMessage(d, "2026-11-23", m).body, /check-in/);
   d.rules = [{ id: "r", title: "Travail profond", start: "09:00", end: "11:00", habitId: null, type: "weekdays", days: [], from: "2026-11-01" }];
   assert.match(L.morningMessage(d, "2026-11-24", m).body, /1er créneau à 09:00 Travail profond/);
   d.sleep["2026-11-23"] = { date: "2026-11-23", bed: "23:00", wake: "07:00", quality: 3, awakenings: null };
@@ -288,12 +288,12 @@ console.log(`${passed} groupes au total (avec bilan)`);
 
 t("routine du matin configurable", () => {
   // Ancien réglage repris, puis nouveau format.
-  assert.deepEqual(L.parseMorningSettings({ morning_criteria: "sleep_plan" }).steps, ["sleep"]);
-  assert.deepEqual(L.parseMorningSettings({}).steps, ["sleep"]);
-  const m = { ...L.DEFAULT_MORNING, enabled: true, steps: ["sleep"] as L.MorningStep[], habits: ["h", "gone"] };
+  assert.deepEqual(L.parseMorningSettings({ morning_criteria: "sleep_plan" }).routine, [L.CHECKIN_STEP]);
+  assert.deepEqual(L.parseMorningSettings({}).routine, [L.CHECKIN_STEP]);
+  const m = { ...L.DEFAULT_MORNING, enabled: true, routine: [L.CHECKIN_STEP, L.habitStep("h"), L.habitStep("gone")] };
   const back = L.parseMorningSettings(L.serializeMorningSettings(m));
   assert.deepEqual(back, m);
-  assert.deepEqual(L.parseMorningSettings({ morning_steps: "pas du json" }).steps, ["sleep"]);
+  assert.deepEqual(L.parseMorningSettings({ morning_steps: "pas du json" }).routine, [L.CHECKIN_STEP]);
 
   const d = empty();
   const day = "2026-11-24";
@@ -308,7 +308,7 @@ t("routine du matin configurable", () => {
   d.checks[day] = ["h"];
   assert.equal(L.isMorningDone(d, day, m), true);
   // Aucune étape : rien à rappeler.
-  assert.equal(L.isMorningDone(empty(), day, { ...m, steps: [], habits: [] }), true);
+  assert.equal(L.isMorningDone(empty(), day, { ...m, routine: [] }), true);
   // Pas de rappel programmé pour un matin déjà fait.
   assert.equal(L.plannedMorning(d, { ...m, time: "08:00" }, new Date(2026, 10, 24, 6, 0), 1).length, 0);
 });
@@ -390,7 +390,7 @@ t("données extrêmes", () => {
   const tags = L.suggestTags(d);
   assert.ok(tags.length >= 40);
   assert.equal(new Set(tags.map(L.fold)).size, tags.length);
-  assert.ok(L.morningChecklist(d, "2026-11-25", { ...L.DEFAULT_MORNING, habits: d.habits.map((h) => h.id) }).length === 61);
+  assert.ok(L.morningChecklist(d, "2026-11-25", { routine: [L.CHECKIN_STEP, ...d.habits.map((h) => L.habitStep(h.id))] }).length === 61);
   assert.ok(L.search(d, "tag1").length > 0);
   assert.equal(L.toggleTag(long, "fatigue").endsWith("#fatigue"), true);
 });
@@ -444,7 +444,7 @@ t("rappel du matin", () => {
   const d = empty();
   const now = new Date(2026, 10, 23, 7, 0);
   assert.equal(L.plannedMorning(d, m, now, 2).length, 2);
-  assert.match(L.morningMessage(d, "2026-11-23", m).body, /nuit et énergie/);
+  assert.match(L.morningMessage(d, "2026-11-23", m).body, /check-in/);
   d.rules = [{ id: "r", title: "Travail profond", start: "09:00", end: "11:00", habitId: null, type: "weekdays", days: [], from: "2026-11-01" }];
   assert.match(L.morningMessage(d, "2026-11-24", m).body, /1er créneau à 09:00 Travail profond/);
   d.sleep["2026-11-23"] = { date: "2026-11-23", bed: "23:00", wake: "07:00", quality: 3, awakenings: null };
@@ -507,12 +507,12 @@ console.log(`${passed} groupes au total (avec bilan)`);
 
 t("routine du matin configurable", () => {
   // Ancien réglage repris, puis nouveau format.
-  assert.deepEqual(L.parseMorningSettings({ morning_criteria: "sleep_plan" }).steps, ["sleep"]);
-  assert.deepEqual(L.parseMorningSettings({}).steps, ["sleep"]);
-  const m = { ...L.DEFAULT_MORNING, enabled: true, steps: ["sleep"] as L.MorningStep[], habits: ["h", "gone"] };
+  assert.deepEqual(L.parseMorningSettings({ morning_criteria: "sleep_plan" }).routine, [L.CHECKIN_STEP]);
+  assert.deepEqual(L.parseMorningSettings({}).routine, [L.CHECKIN_STEP]);
+  const m = { ...L.DEFAULT_MORNING, enabled: true, routine: [L.CHECKIN_STEP, L.habitStep("h"), L.habitStep("gone")] };
   const back = L.parseMorningSettings(L.serializeMorningSettings(m));
   assert.deepEqual(back, m);
-  assert.deepEqual(L.parseMorningSettings({ morning_steps: "pas du json" }).steps, ["sleep"]);
+  assert.deepEqual(L.parseMorningSettings({ morning_steps: "pas du json" }).routine, [L.CHECKIN_STEP]);
 
   const d = empty();
   const day = "2026-11-24";
@@ -527,7 +527,7 @@ t("routine du matin configurable", () => {
   d.checks[day] = ["h"];
   assert.equal(L.isMorningDone(d, day, m), true);
   // Aucune étape : rien à rappeler.
-  assert.equal(L.isMorningDone(empty(), day, { ...m, steps: [], habits: [] }), true);
+  assert.equal(L.isMorningDone(empty(), day, { ...m, routine: [] }), true);
   // Pas de rappel programmé pour un matin déjà fait.
   assert.equal(L.plannedMorning(d, { ...m, time: "08:00" }, new Date(2026, 10, 24, 6, 0), 1).length, 0);
 });
@@ -609,7 +609,7 @@ t("données extrêmes", () => {
   const tags = L.suggestTags(d);
   assert.ok(tags.length >= 40);
   assert.equal(new Set(tags.map(L.fold)).size, tags.length);
-  assert.ok(L.morningChecklist(d, "2026-11-25", { ...L.DEFAULT_MORNING, habits: d.habits.map((h) => h.id) }).length === 61);
+  assert.ok(L.morningChecklist(d, "2026-11-25", { routine: [L.CHECKIN_STEP, ...d.habits.map((h) => L.habitStep(h.id))] }).length === 61);
   assert.ok(L.search(d, "tag1").length > 0);
   assert.equal(L.toggleTag(long, "fatigue").endsWith("#fatigue"), true);
 });
@@ -783,14 +783,12 @@ t("saisie d'un programme : durées tapées, erreurs simples, aller-retour", () =
 
 t("routine : étape minutée (méditation), durées réglées et relues", () => {
   const m = L.parseMorningSettings({ morning_steps: JSON.stringify({ steps: [], habits: ["h1", "h2"], durations: { h1: 10, h2: 0, h3: 5, h4: "x", h5: 181 } }) });
-  assert.deepEqual(m.durations, { h1: 10, h3: 5 }); // valeurs abîmées ignorées
-  const saved = JSON.parse(L.serializeMorningSettings(m).morning_steps) as { durations: Record<string, number> };
-  assert.deepEqual(saved.durations, { h1: 10 }); // h3 n'est plus dans la routine
+  assert.deepEqual(m.routine, [L.habitStep("h1", { minutes: 10 }), L.habitStep("h2")]); // valeurs abîmées ignorées, h3 hors routine
+  assert.deepEqual(L.parseMorningSettings(L.serializeMorningSettings(m)).routine, m.routine);
   const data = empty();
   data.habits = [{ id: "h1", name: "Méditation", perWeek: 7 }, { id: "h2", name: "Étirements", perWeek: 7 }];
   const items = L.morningChecklist(data, "2026-12-04", m);
   assert.deepEqual(items.map((i) => [i.label, i.durationMin]), [["Méditation", 10], ["Étirements", undefined]]);
-  assert.deepEqual(L.parseMorningSettings({}).durations, {});
 });
 
 console.log(`${passed} groupes au total`);
@@ -854,7 +852,7 @@ t("blocs sans heure : tri, bloc en cours, libellé, rappel du matin et recherche
 
   const d = empty();
   d.slots["2026-12-01"] = list;
-  const m = { ...L.DEFAULT_MORNING, steps: [] };
+  const m = { ...L.DEFAULT_MORNING, routine: [] };
   assert.match(L.morningMessage(d, "2026-12-01", m).body, /1er créneau à 08:00 a/);
   d.slots["2026-12-01"] = [s("j1", "", "", true)];
   assert.doesNotMatch(L.morningMessage(d, "2026-12-01", m).body, /1er créneau/);
@@ -1139,7 +1137,7 @@ t("rappel du matin insistant : répété toutes les 20 min, 6 fois", () => {
   assert.equal(L.morningRepeats(at, false, new Date(2026, 11, 7, 7, 0)).length, 1);
   // Check-in fait (énergie notée) : plus de rappel ce jour-là.
   const d = empty();
-  const m = { ...L.DEFAULT_MORNING, enabled: true, steps: ["sleep"] as L.MorningStep[] };
+  const m = { ...L.DEFAULT_MORNING, enabled: true };
   const now = new Date(2026, 11, 7, 7, 0);
   assert.equal(L.plannedMorning(d, m, now, 1).length, 1);
   d.sleep["2026-12-07"] = { date: "2026-12-07", bed: "23:00", wake: "07:00", quality: null, awakenings: 1 };
@@ -1152,14 +1150,13 @@ t("rappel du matin insistant : répété toutes les 20 min, 6 fois", () => {
 });
 
 t("lot 8 : une seule étape « Nuit et énergie » ; l'ancienne étape « Énergie du matin » s'y fond", () => {
-  const steps = (old: string[]) => L.parseMorningSettings({ morning_steps: JSON.stringify({ steps: old, habits: [] }) }).steps;
-  assert.deepEqual(steps(["journal"]), ["sleep"]);
-  assert.deepEqual(steps(["sleep", "journal", "plan"]), ["sleep"]); // lot 43 : « plan » n'existe plus
+  const steps = (old: string[]) => L.parseMorningSettings({ morning_steps: JSON.stringify({ steps: old, habits: [] }) }).routine.map((x) => x.id);
+  assert.deepEqual(steps(["journal"]), ["checkin"]);
+  assert.deepEqual(steps(["sleep", "journal", "plan"]), ["checkin"]); // lot 43 : « plan » n'existe plus
   assert.deepEqual(steps(["plan"]), []);
-  assert.equal(L.MORNING_STEP_LABELS.sleep, "Nuit et énergie");
   const d = empty();
   const day = "2026-12-12";
-  const m = { ...L.DEFAULT_MORNING, enabled: true, steps: ["sleep"] as L.MorningStep[] };
+  const m = { ...L.DEFAULT_MORNING, enabled: true };
   assert.equal(L.morningChecklist(d, day, m).length, 1);
   // Énergie seule : pas fait ; nuit seule : pas fait ; les deux : fait.
   d.morning[day] = { date: day, mood: null, energy: 0, note: "", answers: {}, priorityKept: null };
@@ -1569,14 +1566,12 @@ t("lot 4 : import d'un programme — erreurs lisibles avec la ligne, dates des s
 
 t("lot 4 : étape du matin liée à un préréglage d'intervalles (prime sur la durée), réglage relu et nettoyé", () => {
   const m = L.parseMorningSettings({ morning_steps: JSON.stringify({ steps: [], habits: ["h1", "h2"], durations: { h1: 10 }, sequences: { h1: "stretching", h2: "inconnu", h3: "meditation" } }) });
-  assert.deepEqual(m.sequences, { h1: "stretching", h3: "meditation" });
-  const saved = JSON.parse(L.serializeMorningSettings(m).morning_steps) as { sequences: Record<string, string> };
-  assert.deepEqual(saved.sequences, { h1: "stretching" }); // h3 n'est plus dans la routine
+  assert.deepEqual(m.routine, [L.habitStep("h1", { preset: "stretching" }), L.habitStep("h2")]);
+  assert.deepEqual(L.parseMorningSettings(L.serializeMorningSettings(m)).routine, m.routine);
   const data = empty();
   data.habits = [{ id: "h1", name: "Étirements", perWeek: 7 }];
   const item = L.morningChecklist(data, "2026-12-07", m)[0];
   assert.deepEqual([item.preset, item.durationMin], ["stretching", undefined]);
-  assert.deepEqual(L.parseMorningSettings({}).sequences, {});
 });
 
 t("lot 4 : glisser-déposer — place d'arrivée et déplacement dans la liste", () => {
@@ -2273,16 +2268,17 @@ console.log(`${passed} groupes au total (avec fluidité)`);
 // Fluidité, lot F3 : rappels et widgets reprogrammés seulement si une donnée qui les concerne a changé.
 t("changements qui concernent les rappels", () => {
   assert.equal(L.affectsReminders(["measures"]), false);
-  assert.equal(L.affectsReminders(["workouts", "programs", "program_exercises", "program_plans", "goals", "weekly_reviews", "notepad_notes"]), false);
-  for (const t of ["slots", "recurring_rules", "habit_checks", "habits", "journal_entries", "sleep_entries", "morning_entries", "day_plans", "day_notes", "days_off", "categories", "measure_types", "settings", "jour", "*"])
+  assert.equal(L.affectsReminders(["workouts", "program_exercises", "program_plans", "goals", "weekly_reviews", "notepad_notes", "routine_days"]), false);
+  for (const t of ["slots", "recurring_rules", "habit_checks", "habits", "journal_entries", "sleep_entries", "morning_entries", "day_plans", "day_notes", "days_off", "categories", "measure_types", "settings", "programs", "routine_checks", "jour", "*"])
     assert.equal(L.affectsReminders(["measures", t]), true, t);
   assert.equal(L.affectsReminders([]), false);
   // Garde-fou : les fichiers qui calculent rappels et widgets ne lisent pas ces données. S'ils se mettent à le faire,
   // retirer la table de OUTSIDE_REMINDERS (src/logic/changes.ts), sinon les rappels ne seraient plus à jour.
-  const files = ["logic/reminders", "logic/blocks", "logic/widgets", "logic/recurring", "logic/planning", "logic/questions", "logic/intervals", "logic/timer", "logic/dates", "notifications/reminders", "notifications/wake-screen", "widgets/sync"];
+  // `programs` : lu depuis le lot 44a (nom d'une séance de la routine dans le rappel du matin).
+  const files = ["logic/reminders", "logic/routine", "logic/blocks", "logic/widgets", "logic/recurring", "logic/planning", "logic/questions", "logic/intervals", "logic/timer", "logic/dates", "notifications/reminders", "notifications/wake-screen", "widgets/sync"];
   for (const f of files) {
     const src = readFileSync(`src/${f}.ts`, "utf8");
-    assert.doesNotMatch(src, /\.(measures|workouts|programs|imports|goals|reviews|notepad)\b/, `src/${f}.ts lit une donnée hors rappels`);
+    assert.doesNotMatch(src, /\.(measures|workouts|imports|goals|reviews|notepad|routineDays)\b/, `src/${f}.ts lit une donnée hors rappels`);
   }
 });
 // ——— Lot 23 : bloc-notes ———
@@ -3057,7 +3053,7 @@ t("lot 37 : check-in oublié — manqué une fois le Matin passé, nommé en pre
   const day = "2026-12-15";
   const d = empty();
   const slot = (id: string, start: string, end: string, done = false): L.Slot => ({ id, date: day, start, end, title: id, habitId: null, ruleId: null, done });
-  const input = { day, today: day, now: "10:00", wake: "06:30", checkInDone: false, routine: [], journalDone: false };
+  const input = { day, today: day, now: "10:00", wake: "06:30", checkInDone: false, journalDone: false };
   const matin = (extra: Partial<typeof input> = {}) => L.dayMoments(d, { ...input, ...extra })[0];
   const missed = (m: L.Moment, today = day, now = "10:00") => L.isMissed(m.items[0], day, today, now);
   // Matin en cours : pas encore manqué, c'est l'activité en cours.
@@ -3088,11 +3084,10 @@ t("lot 43 : check-in fait = nuit et énergie, même avec un ancien réglage qui 
   const day = "2026-12-15";
   const d = empty();
   const old = L.parseMorningSettings({ morning_enabled: "1", morning_time: "08:00", morning_steps: JSON.stringify({ steps: ["sleep", "plan", "journal"], habits: [] }) });
-  assert.deepEqual(old.steps, ["sleep"]);
+  assert.deepEqual(old.routine, [L.CHECKIN_STEP]);
   assert.doesNotMatch(L.serializeMorningSettings(old).morning_steps, /plan/); // disparaît à la prochaine modification
-  assert.deepEqual(Object.keys(L.MORNING_STEP_LABELS), ["sleep"]);
   const before = new Date(2026, 11, 15, 6, 0);
-  const moments = (now: string) => L.dayMoments(d, { day, today: day, now, wake: "06:30", checkInDone: L.isMorningEntryDone(d, day), routine: [], journalDone: false });
+  const moments = (now: string) => L.dayMoments(d, { day, today: day, now, wake: "06:30", checkInDone: L.isMorningEntryDone(d, day), journalDone: false });
   const current = (now: string) => moments(now).map((m) => L.currentActivity(m, day, day, now)?.key).filter(Boolean);
   // Rien de noté, ou la nuit seule : pas fait, rappel et écran plein prévus ce matin-là.
   d.sleep[day] = { date: day, bed: "23:00", wake: "06:30", quality: null, awakenings: 0 };
@@ -3129,7 +3124,7 @@ t("lot 16a : Aujourd'hui en trois temps (bornes, jour sans travail, bloc à chev
   ];
   // Bornes : du premier au dernier bloc « lié au travail ».
   assert.deepEqual(L.workBounds(d, "2026-12-15"), { start: "08:15", end: "18:00", worked: true });
-  const input = { day: "2026-12-15", today: "2026-12-15", now: "10:42", wake: "06:00", checkInDone: true, routine: [], journalDone: false };
+  const input = { day: "2026-12-15", today: "2026-12-15", now: "10:42", wake: "06:00", checkInDone: true, journalDone: false };
   const [matin, journee, soir] = L.dayMoments(d, input);
   assert.deepEqual(matin.items.map((a) => a.title), ["Check-in", "Pull A", "A cheval"]); // à cheval : rangé par son début
   assert.deepEqual(journee.items.map((a) => a.title), ["Travail", "RDV"]);
@@ -3183,10 +3178,10 @@ t("lot 16a : Aujourd'hui en trois temps (bornes, jour sans travail, bloc à chev
   assert.equal(L.slotIcon(cats, slot("Dossier", "10:00", "11:00", { categoryId: "t" })), "travail");
   assert.equal(L.slotIcon(cats, slot("Dentiste", "14:00", "14:30", { kind: "rdv" })), "rdv");
   assert.equal(L.slotIcon(cats, slot("Courses", "14:00", "14:30")), "tache");
-  assert.equal(L.routineIcon({ key: "h", label: "Stretching", done: false, preset: "stretching" }), "stretching");
-  assert.equal(L.routineIcon({ key: "h", label: "Bouger", done: false, preset: "hiit-30-30" }), "fractionne");
-  assert.equal(L.routineIcon({ key: "h", label: "Respirer", done: false, durationMin: 10 }), "meditation");
-  assert.equal(L.routineIcon({ key: "h", label: "Eau", done: false }), "tache");
+  assert.equal(L.routineIcon({ key: "h", kind: "habit", label: "Stretching", done: false, preset: "stretching" }), "stretching");
+  assert.equal(L.routineIcon({ key: "h", kind: "habit", label: "Bouger", done: false, preset: "hiit-30-30" }), "fractionne");
+  assert.equal(L.routineIcon({ key: "h", kind: "habit", label: "Respirer", done: false, durationMin: 10 }), "meditation");
+  assert.equal(L.routineIcon({ key: "h", kind: "habit", label: "Eau", done: false }), "tache");
   assert.deepEqual([matin.items[0].icon, late[2].items.find((a) => a.kind === "journal")?.icon], ["checkin", "journal"]);
   // Temps restant et avancement d'un bloc en cours.
   assert.equal(L.remainingLabel("08:15", "18:00", "10:42"), "reste 7 h 18");
@@ -3384,7 +3379,7 @@ t("lot 19d : copie du widget Journée — temps des blocs, bornes, icônes, habi
   assert.deepEqual([by("Dentiste").moment, by("Dentiste").icon], ["soir", "rdv"]);
   assert.deepEqual([by("Appel").moment, by("Appel").icon], ["", "tache"]);
   // Même temps que l'écran Aujourd'hui (dayMoments) pour chaque bloc à heure fixe.
-  const moments = L.dayMoments(d, { day: "2026-12-16", today: "2026-12-16", now: "12:00", wake: "06:30", checkInDone: false, routine: [], journalDone: false });
+  const moments = L.dayMoments(d, { day: "2026-12-16", today: "2026-12-16", now: "12:00", wake: "06:30", checkInDone: false, journalDone: false });
   for (const m of moments) for (const a of m.items) if (a.kind === "slot") assert.equal(by(a.title).moment, m.key, a.title);
   // Habitudes du jour : ordre de la liste, sans l'archivée ni celle déjà planifiée en bloc ; icône déduite du nom
   // (accents, tirets, majuscules ignorés), sinon l'initiale ; nom aux espaces ramassés.
@@ -3832,3 +3827,151 @@ t("lot 36b : la sauvegarde automatique d'Android est interdite dans le projet An
   assert.notEqual(config.version, "1.9.1"); // réglage natif = version Android passée
 });
 console.log(`${passed} groupes au total (avec P3b)`);
+
+// ——— Lot 44a : routine du matin ———
+const routineData = () => {
+  const d = empty();
+  d.habits = [{ id: "h", name: "Eau", perWeek: 7 }, { id: "med", name: "Méditation", perWeek: 7 }];
+  d.programs = [{ id: "pu", name: "Push ups", exercises: [] }];
+  return d;
+};
+const settings44 = (routine: unknown[]) => ({ morning_steps: JSON.stringify({ routine }) });
+const FOUR = [{ kind: "checkin" }, { kind: "practice", practice: "meditation:breath-carre" }, { kind: "practice", practice: "stretching:stretching-8" }, { kind: "session", programId: "pu" }];
+
+t("lot 44a : l'ancienne routine à cocher est reprise, le nouveau format relu, les étapes abîmées ignorées", () => {
+  const old = L.parseRoutine({ morning_steps: JSON.stringify({ steps: ["sleep", "plan"], habits: ["h", "med", "h"], durations: { med: 10 }, sequences: { h: "stretching" } }) });
+  assert.deepEqual(old, [L.CHECKIN_STEP, L.habitStep("h", { preset: "stretching" }), L.habitStep("med", { minutes: 10 })]);
+  const four = L.parseRoutine(settings44(FOUR));
+  assert.deepEqual(four.map((s) => s.id), ["checkin", "practice-meditation:breath-carre", "practice-stretching:stretching-8", "session-pu"]);
+  assert.deepEqual(L.parseRoutine({ morning_steps: L.serializeRoutine(four) }), four);
+  assert.deepEqual(L.parseRoutine(settings44([null, 3, { kind: "x" }, { kind: "practice", practice: "inconnue:1" }, { kind: "session" }, { kind: "checkin" }, { kind: "checkin" }])), [L.CHECKIN_STEP]);
+  // Étapes toutes retirées : elles ne reviennent pas.
+  assert.deepEqual(L.parseRoutine(settings44([])), []);
+});
+
+t("lot 44a : étapes faites selon leur genre, avancement, ce qui reste ; le check-in seul n'est pas une routine", () => {
+  const d = routineData();
+  const day = "2026-12-25";
+  const m = { routine: L.parseRoutine(settings44([...FOUR, { kind: "habit", habitId: "h" }, { kind: "session", programId: "disparu" }])) };
+  const items = () => L.dayRoutine(d, day, day, m);
+  assert.deepEqual(items().map((i) => [i.label, i.hint, i.done]), [
+    ["Check-in", "Nuit et énergie · 30 s", false],
+    ["Respiration", "Carré 4-4-4-4", false],
+    ["Stretching", "8 postures × 45 s", false],
+    ["Push ups", "0 exercice", false],
+    ["Eau", "Habitude du matin", false],
+  ]);
+  assert.deepEqual(items().map((i) => L.stepOpens(i)), [true, true, true, true, false]);
+  assert.deepEqual(items().map((i) => L.routineIcon(i)), ["checkin", "meditation", "stretching", "seance", "tache"]);
+  d.sleep[day] = { date: day, bed: "23:00", wake: "06:30", quality: null, awakenings: 0 };
+  d.morning[day] = { date: day, mood: null, energy: 2, note: "", answers: {}, priorityKept: null };
+  d.routineChecks[day] = ["practice-meditation:breath-carre"];
+  const push: L.Slot = { id: "s", date: day, start: "", end: "", untimed: true, title: "Push ups", habitId: null, ruleId: null, done: false, kind: "seance", programId: "pu", routineStep: "session-pu" };
+  d.slots[day] = [push];
+  // Séance quittée en route : commencée, pas faite.
+  d.workouts = [{ id: "w", slotId: "s", date: day, programId: "pu", planId: null, durationSec: null, rpe: null }];
+  assert.equal(L.routineProgress(items()), "2 sur 5");
+  assert.equal(L.routineLeft(items()), "Reste Stretching, Push ups, Eau");
+  d.slots[day] = [{ ...push, done: true }];
+  d.checks[day] = ["h"];
+  d.routineChecks[day].push("practice-stretching:stretching-8");
+  assert.equal(L.routineProgress(items()), "faite");
+  assert.equal(L.routineLeft(items()), "");
+  // Check-in seul : pas de routine. Jour à venir ou d'avant ce lot : aucune.
+  assert.deepEqual(L.dayRoutine(d, day, day, { routine: [L.CHECKIN_STEP] }), []);
+  assert.deepEqual(L.dayRoutine(d, "2026-12-26", day, m), []);
+  assert.deepEqual(L.dayRoutine(d, "2026-12-24", day, m), []);
+  // Jour passé : la routine de ce jour-là, pas celle des réglages.
+  d.routineDays["2026-12-24"] = [{ id: "checkin", kind: "checkin", label: "Check-in" }, { id: "habit-h", kind: "habit", label: "Boire", habitId: "h" }];
+  assert.deepEqual(L.dayRoutine(d, "2026-12-24", day, m).map((i) => i.label), ["Check-in", "Boire"]);
+});
+
+t("lot 44a : la routine garde la place le matin, et passe en ligne quand une autre activité commence", () => {
+  const d = routineData();
+  const day = "2026-12-25";
+  const slot = (id: string, start: string, end: string, extra: Partial<L.Slot> = {}): L.Slot => ({ id, date: day, start, end, title: id, habitId: null, ruleId: null, done: false, ...extra });
+  const m = { routine: L.parseRoutine(settings44(FOUR)) };
+  const cur = (now: string, o = {}) => L.isRoutineCurrent(d, { day, today: day, now, items: L.dayRoutine(d, day, day, m), journalDone: false, ...o });
+  assert.equal(cur("11:00"), true); // rien d'autre de prévu : elle attend un réveil tardif
+  d.rules = [{ id: "w", title: "Travail", start: "08:30", end: "17:00", habitId: null, type: "daily", days: [], from: "2026-11-01", work: true }];
+  d.slots[day] = [slot("Pull A", "07:00", "07:35", { kind: "seance" }), slot("Travail", "08:30", "17:00", { ruleId: "w" })];
+  assert.equal(cur("07:10"), true); // l'heure de Pull A est passée, mais rien n'est commencé
+  assert.equal(cur("08:30"), false); // travail
+  assert.equal(cur("18:00"), false); // elle ne reprend pas la place après
+  d.workouts = [{ id: "w1", slotId: "Pull A", date: day, programId: null, planId: null, durationSec: null, rpe: null }];
+  assert.equal(cur("07:10"), false); // Pull A entamée
+  d.workouts = [];
+  d.slots[day][0].done = true;
+  assert.equal(cur("07:10"), false);
+  d.slots[day] = [];
+  assert.equal(cur("21:00"), false); // heure du journal
+  assert.equal(cur("10:00", { today: "2026-12-26" }), false);
+  // La séance de la routine elle-même ne compte pas comme une autre activité.
+  d.slots[day] = [slot("p", "", "", { untimed: true, done: true, kind: "seance", routineStep: "session-pu" })];
+  assert.equal(cur("07:10"), true);
+  // Bloc coché par une habitude de la routine (même habitude) : pas une autre activité non plus.
+  const items: L.MorningItem[] = [{ key: "habit-h", kind: "habit", label: "Boire", done: false, habitId: "h" }];
+  d.slots[day] = [slot("lié", "07:00", "07:20", { habitId: "h", done: true })];
+  assert.equal(cur("07:10", { items }), true);
+  assert.equal(cur("07:10"), false); // habitude hors de la routine : une autre activité
+  d.slots[day] = [];
+  // Check-in dans la routine : pas répété au Matin.
+  assert.deepEqual(L.dayMoments(d, { day, today: day, now: "07:00", wake: "06:00", checkInDone: false, checkInInRoutine: true, journalDone: false })[0].items, []);
+});
+
+t("lot 44a : la séance de la routine n'est dans aucune liste du jour, mais reste dans l'Historique et le sport", () => {
+  const d = routineData();
+  const day = "2026-12-25";
+  d.slots[day] = [{ id: "s", date: day, start: "", end: "", untimed: true, title: "Push ups", habitId: null, ruleId: null, done: true, kind: "seance", programId: "pu", routineStep: "session-pu" }];
+  assert.deepEqual(L.sessionWeek(d, day, day).flatMap((x) => x.sessions), []);
+  assert.equal(L.untimedSession(d, day), undefined);
+  assert.deepEqual(L.todoItems(d, day).filter((i) => i.kind === "slot"), []);
+  assert.deepEqual(L.planBalance(d, day), { done: 0, total: 0 });
+  assert.deepEqual(L.dayBlocks(d, day), []);
+  assert.deepEqual(L.sessionHistory(d).map((x) => x.id), ["s"]);
+  const sum = L.daySummary(d, day);
+  assert.deepEqual([sum.sport, sum.sessionsPlanned, sum.sessionsDone], [true, 0, 0]);
+});
+
+t("lot 44a : blocs répétés en double (habitude, tuile, modèle, nom avec accents), du matin seulement, sauf ceux gardés", () => {
+  const d = routineData();
+  const today = "2026-12-25";
+  const rule = (id: string, extra: Partial<L.RecurringRule>): L.RecurringRule => ({ id, title: id, start: "06:30", end: "06:40", habitId: null, type: "daily", days: [], from: "2026-11-01", ...extra });
+  d.programs.push({ id: "copie", name: "Push ups", exercises: [], sourceId: "pu" });
+  d.rules = [
+    rule("respire", { practice: "meditation:med-10" }),
+    rule("seance", { kind: "seance", programId: "copie" }),
+    rule("nom", { title: "  STRÉTCHING " }),
+    rule("habitude", { habitId: "h", untimed: true, start: "", end: "" }),
+    rule("soir", { practice: "meditation:med-10", start: "21:00", end: "21:10" }),
+    rule("fini", { habitId: "h", until: "2026-12-24" }),
+    rule("autre", { title: "Travail" }),
+  ];
+  const items = L.morningChecklist(d, today, { routine: L.parseRoutine(settings44([...FOUR, { kind: "habit", habitId: "h" }])) });
+  assert.deepEqual(L.routineDuplicates(d, today, items).map((x) => [x.rule.id, x.step]), [["respire", "Respiration"], ["seance", "Push ups"], ["nom", "Stretching"], ["habitude", "Eau"]]);
+  assert.deepEqual(L.routineDuplicates(d, today, items, L.parseKeptRules({ [L.ROUTINE_KEPT_KEY]: '["respire","nom"]' })).map((x) => x.rule.id), ["seance", "habitude"]);
+  assert.deepEqual(L.parseKeptRules({ [L.ROUTINE_KEPT_KEY]: "abîmé" }), []);
+});
+
+t("lot 44a : Analyse de la routine (jours tenus, étape sautée, nuits courtes), sans compter aujourd'hui comme sauté", () => {
+  const d = routineData();
+  const today = "2026-12-25";
+  assert.equal(L.routineStats(d, "30", today), null);
+  const steps = [{ id: "habit-h", kind: "habit" as const, label: "Eau", habitId: "h" }, { id: "habit-med", kind: "habit" as const, label: "Méditation", habitId: "med" }];
+  for (let i = 0; i <= 8; i++) {
+    const k = L.addDays(today, -i);
+    if (i === 8) d.routineDays[k] = steps;
+    if (i === 7) continue; // appli pas ouverte : jour pas tenu, mais aucune étape « sautée »
+    d.routineDays[k] = steps;
+    const short = i === 1 || i === 2;
+    d.sleep[k] = { date: k, bed: short ? "02:00" : "23:00", wake: "07:00", quality: null, awakenings: 0 };
+    d.checks[k] = i === 0 ? [] : short ? ["h"] : ["h", "med"];
+    if (i) d.journal[k] = { date: k, mood: short ? 1 : 3, energy: null, text: "" };
+  }
+  const r = L.routineStats(d, "30", today)!;
+  assert.deepEqual([r.stats.held, r.stats.total, r.known], [5, 9, 7]);
+  assert.deepEqual(r.mostSkipped, { label: "Méditation", skipped: 2, days: 7 });
+  assert.deepEqual(r.byNight, { ready: true, a: { days: 5, value: 5 }, b: { days: 2, value: 0 } });
+  assert.deepEqual(r.stats.mood, { withAvg: 4, withDays: 5, withoutAvg: 2, withoutDays: 2 });
+});
+console.log(`${passed} groupes au total (avec lot 44a)`);

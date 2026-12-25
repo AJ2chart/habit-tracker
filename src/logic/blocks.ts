@@ -1,7 +1,8 @@
 // Écran Aujourd'hui : types de bloc, rappels avant les blocs, Volt (la batterie de la routine) et arc de la journée.
 import { fromKey } from "./dates";
 import { currentOrNext, plannedOccurrences, sortSlots } from "./recurring";
-import type { MorningItem, MorningSettings } from "./reminders";
+import type { MorningSettings } from "./reminders";
+import type { MorningItem } from "./routine";
 import type { BlockKind, Data, DayKey, Slot } from "./types";
 import { voltCharge } from "./widgets";
 

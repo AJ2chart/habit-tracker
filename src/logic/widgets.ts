@@ -39,7 +39,7 @@ export function voltCharge(slots: Pick<Slot, "done" | "skipped">[], habitsDone: 
  */
 export function dayBlocks(data: Data, day: DayKey): Slot[] {
   let n = 0;
-  const saved = (data.slots[day] ?? []).filter((s) => !s.skipped);
+  const saved = (data.slots[day] ?? []).filter((s) => !s.skipped && !s.routineStep);
   return sortSlots([...saved, ...plannedOccurrences(data, day, () => `prevu-${n++}`)]);
 }
 

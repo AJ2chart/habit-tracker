@@ -395,7 +395,7 @@ async function habitudesPass(browser) {
 async function openFolds(page) {
   for (let i = 0; i < 12; i++) {
     // Check-in et journal (lot 16) : un seul déplié à la fois, ouverts à part (openTile).
-    const closed = page.locator('[aria-expanded="false"]:not([aria-label^="Check-in, "]):not([aria-label^="Journal, "])');
+    const closed = page.locator('[aria-expanded="false"]:not([aria-label^="Check-in"]):not([aria-label^="Journal, "])');
     if (!(await closed.count())) return;
     await closed.first().click();
     await page.waitForTimeout(250);
@@ -427,7 +427,10 @@ async function unfoldMoments(page) {
 async function openTile(page, title) {
   await page.getByRole('button', { name: 'Écrire une note' }).waitFor({ timeout: 60_000 });
   await unfoldMoments(page);
-  const tile = page.getByRole('button', { name: new RegExp(`^${title}, `) }).filter({ visible: true }).first();
+  // Lot 44a : avec une routine, le check-in est l'une de ses étapes, sous la ligne « Routine du matin ».
+  const steps = page.getByRole('button', { name: 'Voir les étapes', exact: true }).filter({ visible: true });
+  if (title === 'Check-in' && (await steps.count())) await steps.click();
+  const tile = page.getByRole('button', { name: new RegExp(`^${title}(, |$)`) }).filter({ visible: true }).first();
   await tile.waitFor({ timeout: 60_000 });
   if ((await tile.getAttribute('aria-expanded')) !== 'true') {
     await tile.click();
@@ -2110,6 +2113,217 @@ async function sessionPass(browser) {
   await context.close();
 }
 
+/**
+ * Lot 44a : la routine du matin. Réglages (ordre, retirer, ajouter, blocs en double), quatre étapes à la suite avec un
+ * seul bouton, étape quittée en route qui reste à faire, ligne « 2 sur 4 » une fois au travail, appui long, jour passé,
+ * séance absente de l'onglet Séances mais dans l'Historique, Analyse.
+ */
+async function routinePass(browser) {
+  await Promise.all(['maquette', 'petit'].map((vp) => routineAt(browser, vp)));
+}
+async function routineAt(browser, vp) {
+  const width = VIEWPORTS[vp].width;
+  const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+  const page = await context.newPage();
+  const where = { current: '' };
+  const step = (name) => (where.current = `routine · ${name} · ${width} px`);
+  step('chargement');
+  watchConsole(page, where);
+  const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true });
+  const seen = (text) => page.getByText(text, { exact: true }).filter({ visible: true });
+  const wait = (loc, what) => loc.first().waitFor({ timeout: 20_000 }).then(() => true, () => (report(where.current, 'élément absent', what), false));
+  const yellow = async (expected) => {
+    if (!(await wait(button(expected), `bouton « ${expected} »`))) return;
+    const y = await yellowButtons(page);
+    if (y.length !== 1 || y[0] !== expected) report(where.current, 'bouton jaune', `« ${expected} » attendu seul, trouvé ${y.join(', ') || 'aucun'}`);
+  };
+  const shot = async (name) => {
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/routine-${name}-${width}.png`, fullPage: true });
+  };
+  const load = async (time, path, seed) => {
+    await page.clock.setFixedTime(new Date(`2026-11-25T${time}:00`));
+    if (seed) {
+      await page.goto(`${BASE}/?seed=${seed}`);
+      await waitReady(page);
+    }
+    await page.goto(`${BASE}${path}`);
+  };
+  const Water = 'Boire un verre d’eau';
+
+  // a) Réglages : quatre étapes, ordre changé à la poignée sans ouvrir la feuille.
+  step('réglages');
+  await load('06:40', '/reglages/matin', 'routine');
+  await wait(button(`Étape 4, ${Water}. Régler`), 'quatrième étape dans Réglages');
+  await wait(seen('En double avec la routine'), 'carte des blocs en double');
+  await shot('reglages');
+  const grip = await page.getByLabel(`Déplacer l’étape ${Water}`, { exact: true }).boundingBox();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  for (let k = 1; k <= 8; k++) {
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - k * 9);
+    await page.waitForTimeout(30);
+  }
+  await page.mouse.up();
+  await wait(button(`Étape 3, ${Water}. Régler`), 'étape montée d’un cran après le glisser');
+  if (await button('Retirer de la routine').count()) report(where.current, 'toucher au relâcher', 'relâcher le glisser a ouvert la feuille de l’étape');
+
+  // Blocs en double : seulement ceux du matin ; « Le garder » et « Arrêter ce bloc » les font sortir de la liste.
+  step('blocs en double');
+  if (await button('Arrêter le bloc répété Méditation du soir').count()) report(where.current, 'faux double', 'un bloc du soir est proposé à l’arrêt');
+  await button('Garder le bloc répété Respiration').click();
+  await button('Garder le bloc répété Respiration').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => report(where.current, 'réglage', '« Le garder » ne retire pas le bloc de la liste'));
+  await button('Arrêter le bloc répété Pompes du matin').click();
+  await seen('En double avec la routine').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => report(where.current, 'réglage', 'la carte des doubles reste une fois tout tranché'));
+
+  // Tout retirer puis tout remettre, dans l'ordre voulu.
+  step('ajouter et retirer');
+  await button(`Étape 3, ${Water}. Régler`).click();
+  await wait(button(`Minuteur de ${Water} : 10 min`), 'minuteur dans la feuille d’une habitude');
+  await page.waitForTimeout(400);
+  await shot('etape');
+  for (const name of [Water, 'Push ups', 'Respiration', 'Check-in']) {
+    if (name !== Water) await button(new RegExp(`^Étape \\d, ${name}\\. Régler$`)).click();
+    await button('Retirer de la routine').click();
+    await button(new RegExp(`^Étape \\d, ${name}\\. Régler$`)).waitFor({ state: 'detached', timeout: 10_000 }).catch(() => report(where.current, 'réglage', `« ${name} » reste dans la routine`));
+  }
+  await wait(seen('Aucune étape : la routine ne s’affiche pas.'), 'texte de la routine vide');
+  await shot('vide');
+  for (const [i, name] of ['Check-in', 'Ajouter Méditation, Carré 4-4-4-4', 'Ajouter la séance Push ups', `Ajouter l’habitude ${Water}`].entries()) {
+    await button('+ Ajouter une étape').click();
+    await wait(button(name), `« ${name} » dans « Ajouter une étape »`);
+    await page.waitForTimeout(400);
+    if (!i) await shot('ajouter');
+    await button(name).click();
+    await wait(button(new RegExp(`^Étape ${i + 1}, `)), `étape ${i + 1} ajoutée`);
+    await page.waitForTimeout(500); // enregistrée avant de quitter la page
+  }
+
+  // b) Quatre étapes à la suite, toujours par le seul bouton jaune ; un bloc du Matin n'en a pas un deuxième.
+  step('quatre étapes');
+  await load('06:52', '/');
+  await wait(seen('ROUTINE DU MATIN'), 'titre de la routine');
+  await yellow('Commencer : Check-in');
+  await wait(seen('0 sur 4'), '« 0 sur 4 »');
+  await shot('debut');
+  await button('Commencer : Check-in').click();
+  await yellow('Enregistrer');
+  await button('Énergie bonne').click();
+  await button('Enregistrer').click();
+  await yellow('Continuer : Respiration');
+  await wait(seen('Carré 4-4-4-4'), 'préréglage sous le nom de l’étape');
+  await wait(button('Check-in, fait'), 'check-in marqué fait');
+
+  // Respiration quittée en route : reste à faire ; « Terminer » avant la fin : faite.
+  step('respiration quittée');
+  await button('Continuer : Respiration').click();
+  await wait(button('Mettre en pause'), 'écran Respiration');
+  await page.clock.setFixedTime(new Date('2026-11-25T06:52:40'));
+  await page.goBack();
+  await yellow('Continuer : Respiration');
+  if (await button('Respiration, fait').count()) report(where.current, 'étape cochée', 'la respiration quittée en route est cochée');
+  step('respiration terminée avant la fin');
+  await button('Continuer : Respiration').click();
+  await wait(button('Mettre en pause'), 'écran Respiration');
+  await page.waitForTimeout(3500); // 3 s pour s'installer
+  await page.clock.setFixedTime(new Date('2026-11-25T06:53:40'));
+  await button('Terminer').click();
+  await yellow('Continuer : Push ups');
+  await wait(seen('2 sur 4'), '« 2 sur 4 »');
+
+  step('séance quittée');
+  await button('Continuer : Push ups').click();
+  await wait(button('Valider la série'), 'écran Séance');
+  await button('Valider la série').click();
+  await wait(button('Passer le repos'), 'repos');
+  await page.goBack();
+  await yellow('Continuer : Push ups');
+  if (await button('Push ups, fait').count()) report(where.current, 'étape cochée', 'la séance quittée en route est cochée');
+  // Elle n'est ni dans les tâches, ni dans l'onglet Séances (le bloc en double a été arrêté).
+  if (await button(/^Push ups.*Ouvrir$/).count()) report(where.current, 'séance en double', 'la séance de la routine est aussi dans une liste du jour');
+  await shot('milieu');
+  step('séance finie');
+  await button('Continuer : Push ups').click();
+  if (await button('Passer le repos').waitFor({ timeout: 10_000 }).then(() => true, () => false)) await button('Passer le repos').click();
+  await wait(seen('Série 2 sur 2'), 'série notée gardée après avoir quitté');
+  await page.clock.setFixedTime(new Date('2026-11-25T06:56:00'));
+  await button('Valider la série').click();
+  await wait(seen('Séance terminée'), 'fin de séance');
+  await button('Terminer').last().click();
+  await yellow(`Fait : ${Water}`);
+  await button(`Fait : ${Water}`).click();
+  step('routine finie');
+  await wait(button('Routine du matin, faite'), 'ligne « Routine du matin, faite »');
+  await shot('finie');
+  await button('Voir les étapes').click();
+  await wait(button('Push ups, fait'), 'étapes dépliées');
+  await button('Replier les étapes').click();
+  await page.goto(`${BASE}/seances`);
+  await page.getByRole('button', { name: /^mercredi 25 novembre/ }).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(500);
+  if (await page.getByText(/Push ups|Pompes du matin/).filter({ visible: true }).count()) report(where.current, 'séance en trop', 'la séance de la routine est dans l’onglet Séances');
+  await page.goto(`${BASE}/historique`);
+  await wait(button(/^mer\. 25 nov\., Push ups/), 'séance de la routine dans l’Historique');
+
+  // c) Au travail à 09:30 : une ligne, avec ce qui reste ; un toucher ouvre la prochaine étape.
+  step('ligne');
+  await load('06:52', '/', 'routine');
+  await button('Commencer : Check-in').click();
+  await button('Énergie bonne').click();
+  await button('Enregistrer').click();
+  await yellow('Continuer : Respiration');
+  await load('09:30', '/');
+  const line = (n, left, next) => `Routine du matin, ${n} sur 4. Reste ${left}. Ouvrir ${next}`;
+  await wait(button(line(1, `Respiration, Push ups, ${Water}`, 'Respiration')), 'ligne « 1 sur 4 »');
+  await wait(seen('Routine du matin · 1 sur 4'), 'texte de la ligne');
+  if ((await yellowButtons(page)).some((y) => /^(Commencer|Continuer|Fait) : (Respiration|Push ups|Boire)/.test(y ?? ''))) report(where.current, 'bouton jaune', 'la routine garde le bouton jaune pendant le travail');
+  await shot('ligne');
+  // Appui long : Fait puis Pas fait ; relâcher n'ouvre pas l'étape.
+  step('appui long');
+  await button('Voir les étapes').click();
+  await longPress(page, button('Respiration'));
+  if (page.url().includes('/respiration')) report(where.current, 'toucher au relâcher', 'relâcher l’appui long a ouvert l’étape');
+  await wait(button('Fait : Respiration'), 'menu de l’appui long');
+  await shot('appui-long');
+  await button('Fait : Respiration').click();
+  await wait(button(line(2, `Push ups, ${Water}`, 'Push ups')), 'ligne « 2 sur 4 »');
+  await longPress(page, button('Respiration, fait'));
+  await button('Pas fait : Respiration').click();
+  await wait(button(line(1, `Respiration, Push ups, ${Water}`, 'Respiration')), 'étape redevenue à faire');
+  step('ligne touchée');
+  await button(line(1, `Respiration, Push ups, ${Water}`, 'Respiration')).click();
+  await wait(button('Mettre en pause'), 'un toucher sur la ligne ouvre la prochaine étape');
+  await page.goBack();
+  await wait(button(line(1, `Respiration, Push ups, ${Water}`, 'Respiration')), 'étape quittée toujours à faire');
+
+  // d) Hier : une étape sautée ; un toucher propose seulement « Fait ».
+  step('jour passé');
+  await button('Jour précédent').click();
+  await wait(button(line(3, 'Respiration', 'Respiration')), 'ligne « 3 sur 4 » de la veille');
+  await shot('veille');
+  await button(line(3, 'Respiration', 'Respiration')).click();
+  await button('Fait : Respiration').click();
+  await wait(button('Routine du matin, faite'), 'routine de la veille complétée');
+
+  // e) Analyse : 12 matins, respiration sautée les 4 nuits courtes qui restent, puis une base sans étape sautée, puis trop peu.
+  step('Analyse');
+  await page.goto(`${BASE}/analyse-habitudes`);
+  await button(/Routine du matin/).first().click({ timeout: 30_000 });
+  for (const t of ['Routine', 'Étape la plus souvent sautée', '4 fois sur 12', 'Après une nuit courte', 'tenue 7 fois sur 7', 'tenue 1 fois sur 5', 'Un lien, pas forcément une cause.']) await wait(seen(t), `« ${t} »`);
+  await shot('analyse');
+  step('Analyse · toujours tenue');
+  await load('06:52', '/analyse-habitude?habitude=routine-du-matin', 'routine-tenue');
+  await wait(seen('Aucune étape sautée sur la période.'), '« Aucune étape sautée sur la période. »');
+  await wait(page.getByText(/^Pas encore de quoi comparer\s: il manque 2 matins après une nuit de moins de 6 h\.$/).filter({ visible: true }), 'ce qui manque pour comparer les nuits');
+  await shot('analyse-tenue');
+  step('Analyse · premier jour');
+  await load('06:52', '/analyse-habitude?habitude=routine-du-matin', 'extreme');
+  await wait(page.getByText(/^Pas encore assez de matins\s: il en faut 4\.$/).filter({ visible: true }), '« Pas encore assez de matins »');
+  await shot('analyse-debut');
+  await context.close();
+}
+
 // ——— Volt : la routine du matin jusqu'au bout (données extrêmes, la seule base où la routine est active sur le web) ———
 async function voltPass(browser) {
   // Lot 16 : routine du matin en ronds du Matin ; le seul bouton jaune suit l'activité en cours (plus de Volt).
@@ -2132,8 +2346,8 @@ async function voltPass(browser) {
     if (yellow.length > 1) report(where.current, 'plusieurs boutons jaunes', yellow.join(', '));
     const label = yellow[0] ?? '';
     if (label === 'Enregistrer' || label === null) await btn('Enregistrer').first().click();
-    else if (label === 'Commencer : Check-in') await btn(label).click();
-    else if (/^Lancer : /.test(label)) {
+    else if (/^(Commencer|Continuer) : Check-in$/.test(label)) await btn(label).click();
+    else if (/^(Commencer|Continuer) : /.test(label)) {
       await btn(label).click();
       await page.waitForTimeout(700);
       if (page.url().includes('/intervalles')) {
@@ -2147,14 +2361,16 @@ async function voltPass(browser) {
     } else if (/^Fait : /.test(label)) {
       // Une étape de la routine (rond sans « Ouvrir ») se coche ; un bloc du planning marque la fin de la routine.
       const title = label.slice('Fait : '.length);
-      const step = await page.getByRole('button', { name: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(, \\d\\d:\\d\\d)?(, en cours)?$`) }).count();
+      const step = await page.getByRole('button', { name: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, en cours$`) }).count();
       if (!step) break;
       await btn(label).click();
     } else break;
     await page.waitForTimeout(900);
   }
   if (steps >= 20) report(where.current, 'routine sans fin', 'la routine du matin propose encore une étape après 20 actions');
-  if (!(await page.getByRole('button', { name: /^Check-in, \d\d:\d\d, fait$/ }).count())) report(where.current, 'check-in non coché', 'le rond du check-in n’est pas marqué fait une fois la routine faite');
+  // Finie, la routine n'est plus qu'une ligne : ses étapes se déplient.
+  await btn('Voir les étapes').click({ timeout: 10_000 }).catch(() => report(where.current, 'routine non repliée', 'la routine finie n’est pas devenue une ligne'));
+  if (!(await page.getByRole('button', { name: 'Check-in, fait', exact: true }).count())) report(where.current, 'check-in non coché', 'le rond du check-in n’est pas marqué fait une fois la routine faite');
   if (!sequenceSeen) report(where.current, 'intervalles jamais ouverts', '« Lancer » sur l’étape avec préréglage (Stretching) n’a pas ouvert les intervalles');
   if (!meditationHabit) report(where.current, 'méditation jamais ouverte', '« Lancer » sur l’étape minutée n’a pas ouvert l’écran Méditation');
   // Lot 43 : plus de validation du planning, alors que le réglage de ces données contient encore l'étape « plan ».
@@ -2164,16 +2380,24 @@ async function voltPass(browser) {
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/routine-faite.png` });
 
-  // Minuteur retiré dans Réglages : l'étape n'a plus de minuteur, l'écran le dit.
+  // Minuteur retiré dans Réglages (feuille de l'étape) : l'étape n'a plus de minuteur, l'écran le dit.
   where.current = 'Aujourd’hui · étape sans minuteur';
   await page.goto(`${BASE}/reglages/matin`);
-  const none = page.getByRole('button', { name: /^Minuteur de Méditation du matin.*: aucun$/ });
-  await none.waitFor({ timeout: 60_000 });
+  const stepRow = (name) => page.getByRole('button', { name: new RegExp(`^Étape \\d+, ${name}.*Régler$`) }).filter({ visible: true });
+  await stepRow('Méditation du matin').waitFor({ timeout: 60_000 });
   if (await page.getByText('Planning validé').count()) report(where.current, 'réglage en trop', '« Planning validé » est encore proposé dans Réglages › Matin');
+  await stepRow('Habitude numéro 6').click();
+  const stretch = page.getByRole('button', { name: /^Séquence de Habitude numéro 6.*: Stretching 8 postures × 45 s$/ });
+  await stretch.waitFor({ timeout: 15_000 });
+  if ((await stretch.getAttribute('aria-selected')) !== 'true') report(where.current, 'réglage absent', 'le préréglage Stretching de l’étape 6 n’est pas affiché comme choisi dans Réglages');
+  await page.waitForTimeout(600); // la feuille finit de s'ouvrir
+  await page.keyboard.press('Escape');
+  await stretch.waitFor({ state: 'detached', timeout: 10_000 });
+  await stepRow('Méditation du matin').click();
+  const none = page.getByRole('button', { name: /^Minuteur de Méditation du matin.*: aucun$/ });
+  await none.waitFor({ timeout: 15_000 });
   const ten = page.getByRole('button', { name: /^Minuteur de Méditation du matin.*: 10 min$/ });
   if ((await ten.getAttribute('aria-selected')) !== 'true') report(where.current, 'réglage absent', 'le minuteur de 10 min de l’étape n’est pas affiché comme choisi dans Réglages');
-  const stretch = page.getByRole('button', { name: /^Séquence de Habitude numéro 6.*: Stretching 8 postures × 45 s$/ });
-  if ((await stretch.getAttribute('aria-selected')) !== 'true') report(where.current, 'réglage absent', 'le préréglage Stretching de l’étape 6 n’est pas affiché comme choisi dans Réglages');
   await none.click();
   await page.waitForTimeout(800);
   if (meditationHabit) {
@@ -2397,9 +2621,9 @@ async function checkInOubliePass(browser) {
     await line('Check-in non fait');
     await opened();
 
-    // b) Données extrêmes : d'autres activités manquées le Matin ; le bouton de l'activité en cours s'efface pendant la saisie.
+    // b) Données extrêmes, sans routine (avec, le check-in est une étape : partie b2) : d'autres activités manquées le Matin ; le bouton de l'activité en cours s'efface pendant la saisie.
     where.current = `check-in oublié · données extrêmes · ${VIEWPORTS[vp].width} px`;
-    await page.goto(`${BASE}/?seed=extreme`);
+    await page.goto(`${BASE}/?seed=sans-routine`);
     await waitReady(page);
     await fold().waitFor({ timeout: 60_000 });
     const label = ((await fold().getAttribute('aria-label')) ?? '').replace('Matin : ', '');
@@ -2433,6 +2657,23 @@ async function checkInOubliePass(browser) {
     await calm(); // d'autres activités du Matin déplié sont manquées
     await check(page, `${where.current} · oublis en gris`);
     await page.screenshot({ path: `${OUT}/oublis-gris-${VIEWPORTS[vp].width}.png`, fullPage: true });
+
+    // b2) Lot 44a : mêmes données avec la routine : la ligne dit ce qui reste, la toucher ouvre la saisie du check-in.
+    where.current = `check-in de la routine · données extrêmes · ${VIEWPORTS[vp].width} px`;
+    await page.goto(`${BASE}/?seed=extreme`);
+    await waitReady(page);
+    const routine = page.getByRole('button', { name: /^Routine du matin, 1 sur 9\. Reste Check-in, .*\. Ouvrir Check-in$/ }).filter({ visible: true });
+    if (await routine.waitFor({ timeout: 60_000 }).then(() => true, () => (report(where.current, 'routine', 'ligne « 1 sur 9 · Reste Check-in… » absente'), false))) {
+      await calm();
+      if (await fold().count()) report(where.current, 'check-in en double', 'le Matin dit aussi « Check-in non fait »');
+      await routine.click();
+      await nights().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'saisie fermée', 'toucher la ligne n’ouvre pas la saisie du check-in'));
+      await page.waitForTimeout(400);
+      const y = await yellowButtons(page);
+      if (y.length !== 1 || y[0] !== 'Enregistrer') report(where.current, 'bouton jaune', `« Enregistrer » attendu seul : ${y.join(', ') || 'aucun'}`);
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/checkin-routine-extreme-${VIEWPORTS[vp].width}.png`, fullPage: true });
+    }
 
     // c) Le soir (vu sur le téléphone le 25 déc. 2026 à 21:23) : check-in noté, plus de « non fait », « Écrire » seul bouton jaune.
     where.current = `check-in noté, le soir · ${VIEWPORTS[vp].width} px`;
@@ -5450,7 +5691,8 @@ try {
   if (run('aujourdhui') || run('checkin')) await checkInOubliePass(browser);
   if (run('aujourdhui') || run('habitudes')) await habitudesPass(browser);
   if (run('aujourdhui') || run('clavier')) await clavierPass(browser);
-  if (run('volt') || run('routine')) await voltPass(browser);
+  if (run('volt')) await voltPass(browser);
+  if (run('routine')) await routinePass(browser);
   if (run('session')) await sessionPass(browser);
   if (run('seances')) await seancesPass(browser);
   if (run('annuler')) await annulerPass(browser);

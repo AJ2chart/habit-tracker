@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { addDays, defaultPlanStart, fromKey, mondayOf, parseProgram, range, toKey, type BlockKind, type DayKey, type Mood } from '@/logic';
+import { addDays, CHECKIN_STEP, defaultPlanStart, defaultTiles, fromKey, habitStep, mondayOf, morningChecklist, parseProgram, practiceStep, range, routineSnapshot, serializeRoutine, sessionStep, toKey, type BlockKind, type DayKey, type Mood, type RoutineStep } from '@/logic';
 
 import {
   addGoal,
@@ -19,10 +19,12 @@ import {
   saveMorning,
   saveProgram,
   saveReview,
+  saveRoutineDay,
   saveSleep,
   setDaysOff,
   setHabitChecked,
   setPlanValidated,
+  setRoutineStepDone,
   setSlotDone,
   startWorkout,
   finishWorkout,
@@ -50,6 +52,8 @@ export function failForTests(kind: string) {
  * `?seed=humeur` : jours difficiles choisis, pour les points communs de l'écran Humeur (lot 31).
  * `?seed=sport` : un exercice par sorte de progression, pour l'écran Sport (lot 32).
  * `?seed=habitudes` : habitudes en hausse, stable, en baisse et toute récente, pour l'écran Habitudes (lot 34).
+ * `?seed=sans-routine` : les données extrêmes, sans routine du matin (le check-in est alors une activité du Matin).
+ * `?seed=routine` : routine du matin en quatre étapes, blocs en double, 12 matins passés (lot 44a) ; `?seed=routine-tenue` : tous tenus.
  * `?seed=sommeil` : nuits courtes et normales, réveils et séances choisis, pour l'écran Sommeil et « Effet sur le reste » (lot 35).
  * Sans paramètre, rien ne se passe.
  * N'est jamais appelé dans l'appli installée sur le téléphone.
@@ -67,7 +71,8 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'sport') return seedSport(db);
   if (kind === 'habitudes') return seedHabitudes(db);
   if (kind === 'sommeil') return seedSommeil(db);
-  if (kind !== 'extreme') return;
+  if (kind === 'routine' || kind === 'routine-tenue') return seedRoutine(db, kind === 'routine-tenue');
+  if (kind !== 'extreme' && kind !== 'sans-routine') return;
 
   const today = toKey(new Date());
   const long = 'Une journée vraiment très longue avec beaucoup de choses à raconter, ';
@@ -309,7 +314,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
     morning_sticky: '1',
     // L'étape « Méditation du matin… » a un minuteur de 10 min : Volt ouvre l'écran Méditation.
     // L'étape « Habitude numéro 6… » a le préréglage Stretching : « Go » ouvre l'écran Intervalles.
-    morning_steps: JSON.stringify({ steps: ['sleep', 'plan', 'journal'], habits: habits.slice(0, 8).map((h) => h.id), durations: { [habits[4].id]: 10 }, sequences: { [habits[5].id]: 'stretching' } }),
+    morning_steps: JSON.stringify({ steps: ['sleep', 'plan', 'journal'], habits: kind === 'sans-routine' ? [] : habits.slice(0, 8).map((h) => h.id), durations: { [habits[4].id]: 10 }, sequences: { [habits[5].id]: 'stretching' } }),
     reminder_enabled: '1',
     // Anciens libellés de départ : mis à jour à la lecture (« dérailler », « motive »).
     morning_questions: JSON.stringify([
@@ -443,6 +448,37 @@ async function seedSommeil(db: SQLiteDatabase) {
     const id = await addSlot(db, { date: day(i), start: '18:00', end: '19:00', habitId: null, kind: 'seance', title: 'Séance' }, data);
     if (done) await setSlotDone(db, { id, date: day(i), habitId: null }, true);
   }
+}
+
+/**
+ * `?seed=routine` (lot 44a) : check-in, respiration, séance Push ups et verre d'eau ; 12 matins passés : les 5 nuits
+ * courtes, la respiration est sautée (hier compris). Push ups et Respiration existent aussi en blocs répétés du matin
+ * (en double) ; Méditation du soir n'en est pas un. `tenue` : aucune nuit courte, tout est fait.
+ */
+async function seedRoutine(db: SQLiteDatabase, tenue: boolean) {
+  const today = toKey(new Date());
+  await addHabit(db, 'Boire un verre d’eau', 7);
+  const program = await saveProgram(db, { name: 'Push ups', exercises: [{ name: 'Pompes', kind: 'reps', sets: 2, target: 10, restSec: 60 }] });
+  let data = await loadData(db);
+  const routine = [CHECKIN_STEP, practiceStep(defaultTiles(), 'meditation:breath-carre'), sessionStep(program), habitStep(data.habits[0].id)].filter((s): s is RoutineStep => !!s);
+  await saveSettings(db, { morning_steps: serializeRoutine(routine) });
+  const items = morningChecklist(data, today, { routine });
+  for (let i = 1; i <= 12; i++) {
+    const day = addDays(today, -i);
+    const short = !tenue && i <= 5;
+    await saveSleep(db, { date: day, bed: short ? '01:00' : '23:00', wake: short ? '06:00' : '07:00', quality: null, awakenings: 0 });
+    await saveMorning(db, day, { energy: 2 });
+    await saveRoutineDay(db, day, routineSnapshot(items));
+    for (const s of items) if (s.kind !== 'checkin' && !(short && s.kind === 'practice')) await setRoutineStepDone(db, day, s, true);
+  }
+  if (tenue) return;
+  const from = addDays(today, -20);
+  await addRule(db, { title: 'Pompes du matin', start: '07:30', end: '07:45', habitId: null, type: 'daily', days: [], from, kind: 'seance', programId: program });
+  await addRule(db, { title: 'Respiration', start: '07:00', end: '07:10', habitId: null, type: 'daily', days: [], from });
+  await addRule(db, { title: 'Méditation du soir', start: '21:30', end: '21:40', habitId: null, type: 'daily', days: [], from, kind: 'tache', practice: 'meditation:med-10' });
+  await addRule(db, { title: 'Travail au bureau', start: '09:00', end: '17:00', habitId: null, type: 'weekdays', days: [], from, work: true, kind: 'tache' });
+  data = await loadData(db);
+  await ensureOccurrences(db, data, today);
 }
 
 function seeded(start: number) {

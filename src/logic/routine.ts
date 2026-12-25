@@ -1,0 +1,216 @@
+// Routine du matin (lot 44a) : une seule activité faite d'étapes dans l'ordre — check-in, pratique, séance, habitude.
+import { presetById, type PresetId } from "./intervals";
+import { parsePractice, parseTiles, practicePreset, TILE_NAMES, type TileId, type TileSettings } from "./tiles";
+import type { Data, DayKey, RecurringRule, Slot } from "./types";
+
+/**
+ * Une étape. `id` se déduit de ce qu'elle lance : la même étape retirée puis remise garde son avancement du jour.
+ * Une habitude garde sa durée (minuteur) ou sa séquence d'intervalles d'avant le lot 44a ; la séquence prime.
+ */
+export type RoutineStep =
+  | { kind: "checkin"; id: "checkin" }
+  /** `practice` : « tuile:préréglage » ; `label` et `hint` sont relus dans les réglages des tuiles, jamais enregistrés */
+  | { kind: "practice"; id: string; practice: string; label: string; hint: string }
+  | { kind: "session"; id: string; programId: string }
+  | { kind: "habit"; id: string; habitId: string; minutes?: number; preset?: PresetId };
+
+/** Étape gardée avec un jour (nom de ce jour-là) : la routine peut changer ensuite sans réécrire le passé. */
+export interface RoutineDayStep {
+  id: string;
+  kind: RoutineStep["kind"];
+  label: string;
+  habitId?: string;
+}
+
+/** Une étape de la routine du matin, faite ou non ce jour-là. */
+export interface MorningItem {
+  key: string;
+  label: string;
+  done: boolean;
+  kind: RoutineStep["kind"];
+  /** Sous le nom de l'étape mise en avant : « Carré 4-4-4-4 », « 10 min »… */
+  hint?: string;
+  /** Habitude à cocher, pour les étapes « habitude » */
+  habitId?: string;
+  /** Étape minutée (méditation…) : durée en minutes */
+  durationMin?: number;
+  /** Étape qui lance un préréglage d'intervalles */
+  preset?: PresetId;
+  /** Pratique d'une tuile, « tuile:préréglage » */
+  practice?: string;
+  /** Modèle de séance */
+  programId?: string;
+}
+
+export const ROUTINE_NAME = "Routine du matin";
+export const CHECKIN_STEP: RoutineStep = { kind: "checkin", id: "checkin" };
+export const habitStep = (habitId: string, extra: { minutes?: number; preset?: PresetId } = {}): RoutineStep => ({ kind: "habit", id: `habit-${habitId}`, habitId, ...extra });
+export const sessionStep = (programId: string): RoutineStep => ({ kind: "session", id: `session-${programId}`, programId });
+
+/** Étape « pratique » : une respiration s'appelle « Respiration », les autres portent le nom de leur tuile. */
+export function practiceStep(tiles: Record<TileId, TileSettings>, practice: string): RoutineStep | null {
+  const p = practicePreset(tiles, practice);
+  if (!p) return null;
+  return { kind: "practice", id: `practice-${practice}`, practice, label: p.preset.breath ? "Respiration" : TILE_NAMES[p.tile], hint: p.preset.name };
+}
+
+/** Durée d'étape acceptée : de 1 à 180 minutes, nombre entier. */
+export const MAX_STEP_MIN = 180;
+export const isStepDuration = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_STEP_MIN;
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * Étapes enregistrées (réglage `morning_steps`). Avant le lot 44a, c'était une « routine à cocher » : étapes fixes,
+ * habitudes, durées et séquences ; elle est reprise telle quelle, le check-in d'abord. Étape abîmée : ignorée.
+ */
+export function parseRoutine(s: Record<string, string>): RoutineStep[] {
+  let raw: unknown;
+  try {
+    raw = s.morning_steps ? JSON.parse(s.morning_steps) : null;
+  } catch {
+    raw = null;
+  }
+  if (!isObject(raw)) return [CHECKIN_STEP];
+  const habit = (id: unknown, minutes: unknown, preset: unknown): RoutineStep | null =>
+    typeof id !== "string" ? null : habitStep(id, typeof preset === "string" && presetById(preset) ? { preset: preset as PresetId } : isStepDuration(minutes) ? { minutes } : {});
+  let steps: (RoutineStep | null)[];
+  if (Array.isArray(raw.routine)) {
+    const tiles = parseTiles(s);
+    steps = raw.routine.filter(isObject).map((x) =>
+      x.kind === "checkin"
+        ? CHECKIN_STEP
+        : x.kind === "practice" && typeof x.practice === "string"
+          ? practiceStep(tiles, x.practice)
+          : x.kind === "session" && typeof x.programId === "string"
+            ? sessionStep(x.programId)
+            : x.kind === "habit"
+              ? habit(x.habitId, x.minutes, x.preset)
+              : null,
+    );
+  } else {
+    // « journal » (énergie du matin, avant le lot 8) s'est fondu dans le check-in ; « plan » n'existe plus (lot 43).
+    const old = Array.isArray(raw.steps) ? (raw.steps as unknown[]) : ["sleep"];
+    const durations = isObject(raw.durations) ? raw.durations : {};
+    const sequences = isObject(raw.sequences) ? raw.sequences : {};
+    steps = [
+      old.includes("sleep") || old.includes("journal") ? CHECKIN_STEP : null,
+      ...(Array.isArray(raw.habits) ? (raw.habits as unknown[]) : []).map((id) => habit(id, durations[String(id)], sequences[String(id)])),
+    ];
+  }
+  const seen = new Set<string>();
+  return steps.filter((x): x is RoutineStep => !!x && !seen.has(x.id) && !!seen.add(x.id));
+}
+
+/** Étapes à enregistrer : seulement ce qui ne se déduit pas (ni identifiant, ni nom d'une pratique). */
+export const serializeRoutine = (steps: RoutineStep[]): string =>
+  JSON.stringify({
+    routine: steps.map((x) =>
+      x.kind === "practice"
+        ? { kind: x.kind, practice: x.practice }
+        : x.kind === "session"
+          ? { kind: x.kind, programId: x.programId }
+          : x.kind === "habit"
+            ? { kind: x.kind, habitId: x.habitId, minutes: x.minutes, preset: x.preset }
+            : { kind: x.kind },
+    ),
+  });
+
+/**
+ * « Ce matin » noté : la nuit et l'énergie (avant déc. 2026, l'humeur du matin en tenait lieu ; toujours
+ * comptée pour les anciens jours).
+ */
+export const isMorningEntryDone = (data: Data, day: DayKey) =>
+  !!data.sleep[day] && (data.morning[day]?.energy != null || data.morning[day]?.mood != null);
+
+/** Bloc Séance d'une étape de la routine : gardé pour ses séries, absent des listes du jour. */
+export const isRoutineSlot = (s: Pick<Slot, "routineStep">) => !!s.routineStep;
+
+/** Étape faite ce jour-là. Chaque genre a sa source : saisie du matin, habitude cochée, bloc de la séance, ou coche de l'étape. */
+export function isStepDone(data: Data, day: DayKey, step: Pick<RoutineDayStep, "id" | "kind" | "habitId">): boolean {
+  if (step.kind === "checkin") return isMorningEntryDone(data, day);
+  if (step.kind === "habit") return !!step.habitId && (data.checks[day] ?? []).includes(step.habitId);
+  if (step.kind === "session") return (data.slots[day] ?? []).some((s) => s.routineStep === step.id && s.done);
+  return (data.routineChecks[day] ?? []).includes(step.id);
+}
+
+/** Étapes réglées, dans l'ordre, faites ou non ce jour-là. Une habitude archivée ou un modèle disparu n'y est pas. */
+export function morningChecklist(data: Data, day: DayKey, m: { routine: RoutineStep[] }): MorningItem[] {
+  return m.routine.flatMap((x): MorningItem[] => {
+    const base = { key: x.id, kind: x.kind, done: isStepDone(data, day, x) };
+    if (x.kind === "checkin") return [{ ...base, label: "Check-in", hint: "Nuit et énergie · 30 s" }];
+    if (x.kind === "practice") return [{ ...base, label: x.label, hint: x.hint, practice: x.practice }];
+    if (x.kind === "session") {
+      const p = data.programs.find((y) => y.id === x.programId);
+      return p ? [{ ...base, label: p.name, hint: `${p.exercises.length} exercice${p.exercises.length > 1 ? "s" : ""}`, programId: p.id }] : [];
+    }
+    const h = data.habits.find((y) => y.id === x.habitId && !y.archived);
+    if (!h) return [];
+    const how = x.preset ? { preset: x.preset, hint: presetById(x.preset)?.name } : x.minutes ? { durationMin: x.minutes, hint: `${x.minutes} min` } : { hint: "Habitude du matin" };
+    return [{ ...base, label: h.name, habitId: h.id, ...how }];
+  });
+}
+
+/** Une routine commence à deux étapes, ou une seule autre que le check-in ; le check-in seul reste une activité du Matin. */
+export const isRoutine = (items: Pick<MorningItem, "kind">[]) => items.some((i) => i.kind !== "checkin");
+
+/** Ce qui est gardé avec le jour, pour l'Analyse et les jours passés ; [] sans routine. */
+export const routineSnapshot = (items: MorningItem[]): RoutineDayStep[] =>
+  isRoutine(items) ? items.map((i) => ({ id: i.key, kind: i.kind, label: i.label, ...(i.habitId ? { habitId: i.habitId } : {}) })) : [];
+
+/** « 2 sur 4 » ; « faite » une fois finie. */
+export function routineProgress(items: Pick<MorningItem, "done">[]): string {
+  const done = items.filter((i) => i.done).length;
+  return done === items.length ? "faite" : `${done} sur ${items.length}`;
+}
+
+/** « Reste Étirements, Push ups » ; "" quand tout est fait. */
+export function routineLeft(items: Pick<MorningItem, "done" | "label">[]): string {
+  const left = items.filter((i) => !i.done).map((i) => i.label);
+  return left.length ? `Reste ${left.join(", ")}` : "";
+}
+
+/** L'étape a un écran à elle (minuteur, respiration, intervalles, séance, saisie) ; sinon, une habitude à cocher. */
+export const stepOpens = (i: MorningItem) => i.kind !== "habit" || !!i.preset || !!i.durationMin;
+
+const fold = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .trim()
+    .toLowerCase();
+
+/** Réglage : répétitions que l'utilisateur a choisi de garder malgré la routine (identifiants, en JSON). */
+export const ROUTINE_KEPT_KEY = "routine_kept_rules";
+export function parseKeptRules(s: Record<string, string>): string[] {
+  try {
+    const v: unknown = JSON.parse(s[ROUTINE_KEPT_KEY] ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Limite du matin pour les blocs en double : un bloc de l'après-midi ou du soir n'est pas la routine. */
+const NOON = "12:00";
+
+/**
+ * Blocs répétés du matin (ou sans heure) qui font la même chose qu'une étape : même habitude, même tuile, même modèle
+ * de séance ou même nom. Proposés à l'arrêt dans Réglages, jamais arrêtés sans demander ; `kept` : déjà gardés.
+ */
+export function routineDuplicates(data: Data, today: DayKey, items: MorningItem[], kept: string[] = []): { rule: RecurringRule; step: string }[] {
+  const modelOf = (id: string | null | undefined) => data.programs.find((p) => p.id === id)?.sourceId ?? id;
+  return data.rules.flatMap((rule) => {
+    if ((rule.until && rule.until < today) || kept.includes(rule.id) || (!rule.untimed && rule.start >= NOON)) return [];
+    const tile = parsePractice(rule.practice)?.tile;
+    const step = items.find(
+      (i) =>
+        i.kind !== "checkin" &&
+        ((!!i.habitId && i.habitId === rule.habitId) ||
+          (!!tile && tile === parsePractice(i.practice)?.tile) ||
+          (!!i.programId && !!rule.programId && modelOf(rule.programId) === modelOf(i.programId)) ||
+          fold(i.label) === fold(rule.title)),
+    );
+    return step ? [{ rule, step: step.label }] : [];
+  });
+}

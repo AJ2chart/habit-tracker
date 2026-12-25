@@ -59,6 +59,8 @@ export function daySummary(data: Data, k: DayKey): DaySummary {
   const workouts = data.workouts.filter((w) => w.date === k && w.durationSec != null);
   const sessions = (data.slots[k] ?? []).filter(isSession);
   const doneSessions = sessions.filter((s) => s.done || workouts.some((w) => w.slotId === s.id));
+  // Lot 44a : une séance de la routine du matin est du sport, mais ne compte pas dans « faites / prévues ».
+  const listed = (l: Slot[]) => l.filter((s) => !s.routineStep).length;
   const sport = workouts.length > 0 || doneSessions.length > 0;
   const seconds = workouts.reduce((a, w) => a + (w.durationSec ?? 0), 0);
   const active = data.habits.filter((h) => !h.archived);
@@ -70,8 +72,8 @@ export function daySummary(data: Data, k: DayKey): DaySummary {
     mood: data.journal[k]?.mood ?? null,
     sport,
     sportMin: seconds ? Math.round(seconds / 60) : null,
-    sessionsPlanned: sessions.length,
-    sessionsDone: doneSessions.length,
+    sessionsPlanned: listed(sessions),
+    sessionsDone: listed(doneSessions),
     habitsDone: active.filter((h) => checked.includes(h.id)).length,
     habitsTotal: active.length,
     tags: dayTags(data, k),

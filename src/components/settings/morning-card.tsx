@@ -5,16 +5,13 @@ import { TimeField } from '@/components/time-field';
 import { Button, Card, Chip, Muted, Row } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { INTERVAL_PRESETS, MORNING_STEP_LABELS, type Habit, type MorningSettings, type MorningStep, type PresetId } from '@/logic';
+import type { MorningSettings } from '@/logic';
 import { openBatterySettings } from '@/components/today/alarm-sheet';
 import { hasExactAlarmPermission, hasReminderPermission, requestExactAlarmPermission, requestReminderPermission } from '@/notifications/reminders';
 import { canUseWakeScreen, openWakeScreenSettings, wakeScreenAvailable } from '@/notifications/wake-screen';
 
-/** Durées proposées pour une étape minutée ; 0 = pas de minuteur. */
-const STEP_MINUTES = [0, 5, 10, 15, 20, 30];
-
 /** Réglages du rappel du matin ; chaque changement est enregistré tout de suite. */
-export function MorningCard({ settings, habits, onChange }: { settings: MorningSettings; habits: Habit[]; onChange: (s: MorningSettings) => void }) {
+export function MorningCard({ settings, hasSteps, onChange }: { settings: MorningSettings; hasSteps: boolean; onChange: (s: MorningSettings) => void }) {
   const c = useTheme();
   const [denied, setDenied] = useState(false);
   const [inexact, setInexact] = useState(false);
@@ -41,7 +38,7 @@ export function MorningCard({ settings, habits, onChange }: { settings: MorningS
 
   return (
     <Card title="Rappel du matin">
-      <Muted>Une routine à cocher chaque matin ; le rappel reste tant qu’elle n’est pas faite.</Muted>
+      <Muted>À l’heure où commence la routine ; le rappel reste tant qu’elle n’est pas faite.</Muted>
       <Row>
         <Chip label="Désactivé" selected={!settings.enabled} onPress={() => onChange({ ...settings, enabled: false })} style={{ flex: 1 }} />
         <Chip label="Activé" selected={settings.enabled} onPress={() => void enable()} style={{ flex: 1 }} />
@@ -81,88 +78,7 @@ export function MorningCard({ settings, habits, onChange }: { settings: MorningS
             <TimeField label="Heure du rappel" value={settings.time} onChange={(time) => onChange({ ...settings, time })} />
             <View style={{ flex: 1 }} />
           </Row>
-          <Muted>Le matin est fait quand tout ceci est coché</Muted>
-          <Row style={{ flexWrap: 'wrap' }}>
-            {(Object.keys(MORNING_STEP_LABELS) as MorningStep[]).map((k) => {
-              const on = settings.steps.includes(k);
-              return (
-                <Chip
-                  key={k}
-                  label={MORNING_STEP_LABELS[k]}
-                  selected={on}
-                  onPress={() => onChange({ ...settings, steps: on ? settings.steps.filter((x) => x !== k) : [...settings.steps, k] })}
-                />
-              );
-            })}
-          </Row>
-          {habits.length ? (
-            <>
-              <Muted>Habitudes du matin</Muted>
-              <Row style={{ flexWrap: 'wrap' }}>
-                {habits.map((h) => {
-                  const on = settings.habits.includes(h.id);
-                  return (
-                    <Chip
-                      key={h.id}
-                      label={h.name}
-                      selected={on}
-                      onPress={() => onChange({ ...settings, habits: on ? settings.habits.filter((x) => x !== h.id) : [...settings.habits, h.id] })}
-                    />
-                  );
-                })}
-              </Row>
-              {habits
-                .filter((h) => settings.habits.includes(h.id))
-                .map((h) => (
-                  <View key={h.id} style={{ gap: Spacing.one }}>
-                    <Muted>{`${h.name} : minuteur (méditation…)`}</Muted>
-                    <Row style={{ flexWrap: 'wrap' }}>
-                      {STEP_MINUTES.map((m) => {
-                        const on = (settings.durations[h.id] ?? 0) === m;
-                        return (
-                          <Chip
-                            key={m}
-                            label={m ? `${m} min` : 'Aucun'}
-                            accessibilityLabel={`Minuteur de ${h.name} : ${m ? `${m} min` : 'aucun'}`}
-                            selected={on}
-                            onPress={() => {
-                              const durations = { ...settings.durations };
-                              if (m) durations[h.id] = m;
-                              else delete durations[h.id];
-                              onChange({ ...settings, durations });
-                            }}
-                          />
-                        );
-                      })}
-                    </Row>
-                    <Muted>{`${h.name} : ou une séquence d’intervalles`}</Muted>
-                    <Row style={{ flexWrap: 'wrap' }}>
-                      {([null, ...INTERVAL_PRESETS.map((p) => p.id)] as (PresetId | null)[]).map((id) => {
-                        const on = (settings.sequences[h.id] ?? null) === id;
-                        const name = id ? INTERVAL_PRESETS.find((p) => p.id === id)!.name : 'Aucune';
-                        return (
-                          <Chip
-                            key={id ?? 'aucune'}
-                            label={name}
-                            accessibilityLabel={`Séquence de ${h.name} : ${name}`}
-                            selected={on}
-                            onPress={() => {
-                              const sequences = { ...settings.sequences };
-                              if (id) sequences[h.id] = id;
-                              else delete sequences[h.id];
-                              onChange({ ...settings, sequences });
-                            }}
-                          />
-                        );
-                      })}
-                    </Row>
-                  </View>
-                ))}
-            </>
-          ) : null}
-          {!settings.steps.length && !settings.habits.some((id) => habits.some((h) => h.id === id)) ? (
-            <Text style={{ color: c.warn, fontSize: 13 }}>Rien de coché : le rappel ne s’affichera pas.</Text>
-          ) : null}
+          {hasSteps ? null : <Text style={{ color: c.warn, fontSize: 13 }}>Aucune étape dans la routine : le rappel ne s’affichera pas.</Text>}
           <Muted>Notification</Muted>
           <Row>
             <Chip label="Permanente" selected={settings.sticky} onPress={() => onChange({ ...settings, sticky: true })} style={{ flex: 1 }} />

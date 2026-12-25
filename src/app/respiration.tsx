@@ -40,7 +40,7 @@ const LEAD_MS = 3000;
  * « Terminer » enregistre la durée faite (comme la méditation) ; la flèche retour n'enregistre rien.
  */
 export default function BreathScreen() {
-  const { tile: tileParam, p: presetId, bloc } = useLocalSearchParams<{ tile?: string; p?: string; bloc?: string }>();
+  const { tile: tileParam, p: presetId, bloc, etape } = useLocalSearchParams<{ tile?: string; p?: string; bloc?: string; etape?: string }>();
   const tile = TILE_IDS.find((t) => t === tileParam);
   const { db, data, today } = useAppData();
   const c = useTheme();
@@ -113,7 +113,7 @@ export default function BreathScreen() {
     setError('');
     try {
       // Pratique toujours enregistrée aujourd'hui (Analyse) ; habitude liée de la tuile cochée s'il y en a une.
-      if (tile) await saveTimedStep(db, { date: today, time: nowHM(), habitId: tileHabit?.id ?? null, name: tileHabit?.name ?? TILE_NAMES[tile], seconds, slotId: bloc ?? null });
+      if (tile) await saveTimedStep(db, { date: today, time: nowHM(), habitId: tileHabit?.id ?? null, name: tileHabit?.name ?? TILE_NAMES[tile], seconds, slotId: bloc ?? null, routineStep: etape ?? null });
       back();
     } catch {
       setError('La durée n’a pas pu être enregistrée. Réessaie.');

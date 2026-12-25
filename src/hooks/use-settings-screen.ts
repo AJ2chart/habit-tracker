@@ -22,12 +22,15 @@ export function useSettingsScreen() {
   const [loaded, setLoaded] = useState(false);
   const [lastBackup, setLastBackup] = useState<string | null>(null);
   const [reminder, setReminder] = useState<ReminderSettings>(DEFAULT_REMINDER);
+  /** Réglages bruts (tuiles, blocs en double gardés) */
+  const [raw, setRaw] = useState<Record<string, string>>({});
   const [morning, setMorning] = useState<MorningSettings>(DEFAULT_MORNING);
 
   useEffect(() => {
     void loadSettings(db).then((s) => {
       setLastBackup(s.last_backup ?? null);
       setReminder(parseReminderSettings(s));
+      setRaw(s);
       setMorning(parseMorningSettings(s));
       setLoaded(true);
     });
@@ -51,5 +54,5 @@ export function useSettingsScreen() {
     await reload(); // reprogramme les rappels
   };
 
-  return { loaded, lastBackup, reminder, morning, changeReminder, changeMorning };
+  return { loaded, raw, lastBackup, reminder, morning, changeReminder, changeMorning };
 }

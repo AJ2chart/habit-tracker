@@ -9,7 +9,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 22;
+export const DB_VERSION = 23;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -489,6 +489,27 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(workouts)');
       if (!cols.some((c) => c.name === 'planned')) await db.execAsync('ALTER TABLE workouts ADD COLUMN planned TEXT;');
       await db.execAsync('PRAGMA user_version = 22;');
+    });
+  }
+
+  if (version < 23) {
+    // Lot 44a : routine du matin. Pratiques faites (les habitudes, le check-in et les séances ont déjà leur trace),
+    // routine telle qu'elle était chaque jour (JSON : étapes et noms), et étape dont un bloc Séance est l'exécution.
+    await inTransaction(db, async () => {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(slots)');
+      if (!cols.some((c) => c.name === 'routine_step')) await db.execAsync('ALTER TABLE slots ADD COLUMN routine_step TEXT;');
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS routine_checks (
+          date TEXT NOT NULL,
+          step_id TEXT NOT NULL,
+          PRIMARY KEY (date, step_id)
+        );
+        CREATE TABLE IF NOT EXISTS routine_days (
+          date TEXT PRIMARY KEY NOT NULL,
+          steps TEXT NOT NULL
+        );
+        PRAGMA user_version = 23;
+      `);
     });
   }
 

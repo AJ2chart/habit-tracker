@@ -24,7 +24,7 @@ import {
   isPaused,
   nowHM,
   linkedHabit,
-  parseMorningSettings,
+  parseRoutine,
   parseTiles,
   pauseCountdown,
   presetById,
@@ -60,7 +60,8 @@ export default function IntervalsScreen() {
     tile: tileParam,
     p: tilePresetId,
     bloc,
-  } = useLocalSearchParams<{ slot?: string; ex?: string; habit?: string; preset?: string; tile?: string; p?: string; bloc?: string }>();
+    etape,
+  } = useLocalSearchParams<{ slot?: string; ex?: string; habit?: string; preset?: string; tile?: string; p?: string; bloc?: string; etape?: string }>();
   const tile = TILE_IDS.find((t) => t === tileParam);
   const { db, data, today } = useAppData();
   const c = useTheme();
@@ -71,7 +72,7 @@ export default function IntervalsScreen() {
   const [morningPlan, setMorningPlan] = useState<IntervalPlan | null | undefined>(habitId ? undefined : null);
   useEffect(() => {
     if (!habitId) return;
-    void loadSettings(db).then((s) => setMorningPlan(presetById(parseMorningSettings(s).sequences[habitId])?.plan ?? null));
+    void loadSettings(db).then((s) => setMorningPlan(presetById(parseRoutine(s).flatMap((x) => (x.kind === 'habit' && x.habitId === habitId ? [x.preset] : []))[0])?.plan ?? null));
   }, [db, habitId]);
   /** Tuile : réglages lus (préréglage et habitude liée) ; undefined pendant le chargement */
   const [tileSettings, setTileSettings] = useState<TileSettings | null | undefined>(tile ? undefined : null);
@@ -232,7 +233,7 @@ export default function IntervalsScreen() {
           await addMeasure(db, { date: slot.date, typeId: exercise.measureTypeId, value: doneSec, time: nowHM(), slotId: slot.id });
         } else if (habit) await saveTimedStep(db, { date: today, time: nowHM(), habitId: habit.id, name: habit.name, seconds: doneSec });
         // Tuile « Lancer » (S3) : pratique toujours enregistrée ; habitude liée cochée s'il y en a une.
-        else if (tile) await saveTimedStep(db, { date: today, time: nowHM(), habitId: tileHabit?.id ?? null, name: tileHabit?.name ?? TILE_NAMES[tile], seconds: doneSec, slotId: bloc ?? null });
+        else if (tile) await saveTimedStep(db, { date: today, time: nowHM(), habitId: tileHabit?.id ?? null, name: tileHabit?.name ?? TILE_NAMES[tile], seconds: doneSec, slotId: bloc ?? null, routineStep: etape ?? null });
         back();
       } catch {
         setError('La durée n’a pas pu être enregistrée. Réessaie.');

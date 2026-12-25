@@ -2,7 +2,7 @@
 import { sortSlots } from "./recurring";
 import { parsePractice } from "./tiles";
 import { activeRules } from "./settings-home";
-import type { MorningItem } from "./reminders";
+import { isRoutineSlot, type MorningItem } from "./routine";
 import type { Data, DayKey, Slot } from "./types";
 import { EVENING_TIME } from "./blocks";
 
@@ -23,11 +23,10 @@ export type ActivityIcon =
   | "tache"
   | "rdv";
 
-/** Une activité d'un temps : check-in, étape de la routine du matin, bloc à heure fixe ou journal du soir. */
+/** Une activité d'un temps : check-in (sauf s'il est une étape de la routine du matin), bloc à heure fixe ou journal du soir. */
 export type Activity =
   /** `late` (lot 37) : le Matin est passé ; pas fait, le check-in est alors manqué */
   | { kind: "checkin"; key: "checkin"; time: string; end: string; title: string; done: boolean; icon: ActivityIcon; late: boolean }
-  | { kind: "routine"; key: string; time: string; end: string; title: string; done: boolean; icon: ActivityIcon; item: MorningItem }
   | { kind: "slot"; key: string; time: string; end: string; title: string; done: boolean; icon: ActivityIcon; slot: Slot }
   | { kind: "journal"; key: "journal"; time: string; end: string; title: string; done: boolean; icon: ActivityIcon };
 
@@ -129,6 +128,10 @@ export function nameIcon(name: string): ActivityIcon | null {
 
 /** Icône d'une étape de la routine du matin : sa pratique (nom, séquence), sinon méditation pour un minuteur simple. */
 export function routineIcon(item: MorningItem): ActivityIcon {
+  if (item.kind === "checkin") return "checkin";
+  if (item.kind === "session") return "seance";
+  const tile = parsePractice(item.practice)?.tile;
+  if (tile) return tile;
   const practice = match(PRACTICES, item.label, item.preset ?? "");
   if (practice) return practice;
   if (item.preset) return "fractionne";
@@ -154,14 +157,14 @@ export interface MomentsInput {
   wake: string;
   /** Check-in fait : nuit et énergie notées, rien d'autre (lot 43, `isMorningEntryDone`) */
   checkInDone: boolean;
-  /** Étapes « habitude » de la routine du matin (méditation, stretching…), ronds du Matin */
-  routine: MorningItem[];
+  /** Le check-in est une étape de la routine affichée (lot 44a) : il n'est pas répété au Matin */
+  checkInInRoutine?: boolean;
   /** Journal du soir écrit */
   journalDone: boolean;
 }
 
 /**
- * Les trois temps d'un jour. Check-in et routine du matin au Matin ; journal du soir à 21:00 (jour passé
+ * Les trois temps d'un jour. Check-in au Matin ; journal du soir à 21:00 (jour passé
  * ou aujourd'hui) ; les blocs à heure fixe rangés par leur heure de début. Les blocs sans heure n'y sont pas
  * (liste des tâches). Aujourd'hui, le temps qui contient « maintenant » est en cours, ceux d'avant sont passés ;
  * un jour passé est tout passé, un jour à venir tout à venir.
@@ -171,11 +174,8 @@ export function dayMoments(data: Data, input: MomentsInput): Moment[] {
   const bounds = workBounds(data, day);
   const nowMoment = day === today ? momentOf(now, bounds) : null;
   const byMoment: Record<MomentKey, Activity[]> = { matin: [], journee: [], soir: [] };
-  if (day <= today) {
+  if (day <= today && !input.checkInInRoutine)
     byMoment.matin.push({ kind: "checkin", key: "checkin", time: wake, end: "", title: "Check-in", done: input.checkInDone, icon: "checkin", late: nowMoment !== "matin" });
-    for (const item of input.routine)
-      byMoment.matin.push({ kind: "routine", key: item.key, time: "", end: "", title: item.label, done: item.done, icon: routineIcon(item), item });
-  }
   for (const s of sortSlots(data.slots[day] ?? []))
     if (!s.untimed && !s.skipped)
       byMoment[momentOf(s.start, bounds)].push({ kind: "slot", key: s.id, time: s.start, end: s.end, title: s.title, done: s.done, icon: slotIcon(data, s), slot: s });
@@ -245,4 +245,25 @@ export function slotProgress(start: string, end: string, now: string): number {
   const b = toMin(end);
   if (b <= a) return 0;
   return Math.min(1, Math.max(0, (toMin(now) - a) / (b - a)));
+}
+
+/**
+ * La routine du matin est l'action du moment (lot 44a) : pas finie, et aucune autre activité n'a commencé. Le matin,
+ * l'heure d'un bloc ne suffit pas : la routine garde la place (réveil tardif) tant qu'il n'est ni coché ni entamé.
+ * À partir de la Journée, un bloc commence à son heure (on est au travail), le journal à la sienne : la routine
+ * passe alors en ligne et ne reprend plus la place.
+ */
+export function isRoutineCurrent(data: Data, input: { day: DayKey; today: DayKey; now: string; items: MorningItem[]; journalDone: boolean }): boolean {
+  const { day, today, now, items } = input;
+  if (day !== today || !items.length || items.every((i) => i.done) || input.journalDone || now >= EVENING_TIME) return false;
+  const bounds = workBounds(data, day);
+  return !(data.slots[day] ?? []).some(
+    (s) =>
+      !s.untimed &&
+      !s.skipped &&
+      !isRoutineSlot(s) &&
+      // Un bloc lié à une habitude de la routine se coche avec elle : ce n'est pas une autre activité.
+      !(s.habitId && items.some((i) => i.habitId === s.habitId)) &&
+      (s.done || data.workouts.some((w) => w.slotId === s.id) || (s.start <= now && momentOf(s.start, bounds) !== "matin")),
+  );
 }

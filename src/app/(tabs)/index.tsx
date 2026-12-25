@@ -8,6 +8,7 @@ import { EveningCard } from '@/components/today/journal-card';
 import { MomentsView } from '@/components/today/moments';
 import { MorningEntryCard } from '@/components/today/morning-entry-card';
 import { NotesSheet } from '@/components/today/notes-card';
+import { RoutineView } from '@/components/today/routine';
 import { PracticeSheet } from '@/components/today/practice-sheet';
 import { HabitsSection, NotesFold, TasksSection } from '@/components/today/day-lists';
 import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
@@ -22,10 +23,13 @@ import {
   deleteNote,
   deleteSleep,
   ensureOccurrences,
+  openRoutineSession,
   saveJournal,
   saveMorning,
+  saveRoutineDay,
   saveSleep,
   setHabitChecked,
+  setRoutineStepDone,
   setSlotDone,
   updateHabit,
   updateNote,
@@ -43,11 +47,13 @@ import {
   checkInSummary,
   dayArc,
   dayMoments,
+  dayRoutine,
   formatDuration,
   findWidgetBlock,
   fromKey,
   isChallengeEnded,
   isMorningEntryDone,
+  isRoutineCurrent,
   mondayOf,
   morningChecklist,
   opensSession,
@@ -57,7 +63,8 @@ import {
   planBalance,
   practicePreset,
   presetScreen,
-  presetById,
+  routineSnapshot,
+  stepOpens,
   remainingLabel,
   sameDayLastYear,
   sleepMinutes,
@@ -97,8 +104,10 @@ export default function TodayScreen() {
   const [settings, setSettings] = useState<Record<string, string>>({});
   /** Rappel de sauvegarde (lot 36a) : calculé une fois les réglages lus, pour ne pas s'afficher à tort au lancement. */
   const [backupLine, setBackupLine] = useState<string | null>(null);
+  const [settingsRead, setSettingsRead] = useState(false);
   const applySettings = useCallback((s: Record<string, string>) => {
     setSettings(s);
+    setSettingsRead(true);
     setBackupLine(backupReminder(s.last_backup));
   }, []);
   useEffect(() => {
@@ -189,6 +198,13 @@ export default function TodayScreen() {
     };
   }, [data, day, db, reload]);
 
+  // Lot 44a : la routine d'aujourd'hui est gardée avec le jour (Analyse, jours passés), et suit les réglages ce jour-là.
+  useEffect(() => {
+    if (!data || !settingsRead) return;
+    const steps = routineSnapshot(morningChecklist(data, today, parseMorningSettings(settings)));
+    if (JSON.stringify(steps) !== JSON.stringify(data.routineDays[today] ?? [])) void saveRoutineDay(db, today, steps).then(reload);
+  }, [data, settings, settingsRead, today, db, reload]);
+
   // Bloc demandé par le widget : ouvert dès qu'il existe (une répétition est créée au chargement du jour).
   const widgetSlot = data && widgetBlock && widgetBlock.day === day ? findWidgetBlock(data.slots[day] ?? [], widgetBlock.key) : undefined;
   useOnChange(widgetSlot?.id ?? '', () => {
@@ -236,12 +252,16 @@ export default function TodayScreen() {
   const lastYear = data.journal[lyKey];
 
   const morning = parseMorningSettings(settings);
-  const steps = morning.enabled ? morningChecklist(data, day, morning) : [];
-  const routine = steps.filter((i) => !!i.habitId);
+  /** Routine du matin (lot 44a) ; vide : pas de routine, le check-in est une activité du Matin. */
+  const routine = settingsRead ? dayRoutine(data, day, today, morning) : [];
+  const checkInInRoutine = routine.some((i) => i.kind === 'checkin');
+  const routineCurrent = isRoutineCurrent(data, { day, today, now, items: routine, journalDone: eveningWritten });
   /** Nuit et énergie notées, quels que soient les réglages du matin (lot 43). */
   const checkInDone = isMorningEntryDone(data, day);
   const wake = dayArc(data, day, now, morning).wake;
-  const moments = dayMoments(data, { day, today, now, wake, checkInDone, routine, journalDone: eveningWritten });
+  const moments = dayMoments(data, { day, today, now, wake, checkInDone, checkInInRoutine, journalDone: eveningWritten })
+    // Le check-in est dans la routine : un Matin sans autre activité n'a rien à montrer.
+    .filter((m) => !(checkInInRoutine && m.key === 'matin' && !m.items.length));
 
   // Challenge terminé depuis moins de 14 jours, dont le bilan n'a pas encore été ouvert.
   const endedChallenges = isToday
@@ -249,8 +269,8 @@ export default function TodayScreen() {
     : [];
   const showReview = isToday && fromKey(today).getDay() === 0 && !data.reviews[mondayOf(today)]?.change;
 
-  /** Habitudes sans heure à cocher (celles de la routine du matin sont des ronds du Matin) */
-  const habitsLeft = todo.flatMap((i) => (i.kind === 'habit' && !morning.habits.includes(i.habit.id) ? [i] : []));
+  /** Habitudes sans heure à cocher (celles de la routine du matin sont des étapes de la routine) */
+  const habitsLeft = todo.flatMap((i) => (i.kind === 'habit' && !routine.some((r) => r.habitId === i.habit.id) ? [i] : []));
   const planHabit = (h: Habit) => setEditor({ mode: 'new', day, prefill: { title: h.name, habitId: h.id, repeat: 'daily' } });
 
   // ——— Contenu du check-in et du journal, déplié dans son temps (gardé tel quel jusqu'au lot 16b) ———
@@ -300,11 +320,19 @@ export default function TodayScreen() {
   };
 
   // ——— Actions des activités : toucher un rond, le bouton jaune, le détail ———
-  const launchRoutine = (item: MorningItem) => {
-    const habitId = item.habitId!;
-    if (item.preset) return router.navigate({ pathname: '/intervalles', params: { habit: habitId } });
-    if (item.durationMin) return router.navigate({ pathname: '/meditation', params: { habit: habitId } });
-    return void run(() => setHabitChecked(db, day, habitId, true));
+  /** Ouvre une étape de la routine avec son écran ; elle n'est cochée qu'à la fin de l'activité (lot 44a). */
+  const openStep = (item: MorningItem) => {
+    if (item.kind === 'checkin') return toggleOpen('checkin');
+    if (item.kind === 'practice') {
+      const p = practicePreset(tiles, item.practice);
+      if (p) router.navigate({ pathname: presetScreen(p.preset), params: { tile: p.tile, p: p.preset.id, etape: item.key } });
+      return;
+    }
+    if (item.kind === 'session') return void openRoutineSession(db, day, { key: item.key, label: item.label, programId: item.programId! }).then(async (id) => {
+      await reload();
+      openSession(id);
+    });
+    router.navigate({ pathname: item.preset ? '/intervalles' : '/meditation', params: { habit: item.habitId! } });
   };
   const toggleOpen = (key: string) => {
     setOpenKey(openKey === key ? null : key);
@@ -312,12 +340,10 @@ export default function TodayScreen() {
   };
   const onTap = (a: Activity) => {
     if (a.kind === 'checkin' || a.kind === 'journal') return toggleOpen(a.key);
-    if (a.kind === 'routine') return a.done ? void run(() => setHabitChecked(db, day, a.item.habitId!, false)) : launchRoutine(a.item);
     return openSlot(a.slot);
   };
   const onGo = (a: Activity) => {
     if (a.kind === 'checkin' || a.kind === 'journal') return setOpenKey(a.key);
-    if (a.kind === 'routine') return launchRoutine(a.item);
     if (opensSession(a.slot)) return openSession(a.slot.id);
     if (a.slot.practice && !a.slot.done) return launchPractice(a.slot);
     return void run(() => setSlotDone(db, a.slot, true));
@@ -325,7 +351,6 @@ export default function TodayScreen() {
   const goLabel = (a: Activity) => {
     if (a.kind === 'checkin') return 'Commencer';
     if (a.kind === 'journal') return 'Écrire';
-    if (a.kind === 'routine') return a.item.preset || a.item.durationMin ? 'Lancer' : 'Fait';
     if (opensSession(a.slot)) return 'Commencer';
     if (a.slot.practice && !a.slot.done) return 'Lancer';
     return a.slot.start <= now ? 'Terminé' : 'Fait';
@@ -333,8 +358,6 @@ export default function TodayScreen() {
   const detail = (a: Activity) => {
     if (a.kind === 'checkin') return checkInDone ? checkInSummary(sleepText, energyText) : 'Nuit et énergie · 30 s';
     if (a.kind === 'journal') return eveningWritten ? (evening!.mood != null ? `Fait · ${MoodLabels[evening!.mood].toLowerCase()}` : 'Fait') : 'Comment s’est passée ta journée ?';
-    if (a.kind === 'routine')
-      return a.item.preset ? (presetById(a.item.preset)?.name ?? 'Intervalles') : a.item.durationMin ? `${a.item.durationMin} min` : 'Habitude du matin';
     // Lot 37 : heures et temps restant seulement, pour tenir sans être coupé ; le reste est dans la fiche du bloc.
     return [`${a.slot.start} – ${a.slot.end}`, remainingLabel(a.slot.start, a.slot.end, isToday ? now : '')].filter(Boolean).join(' · ');
   };
@@ -422,6 +445,19 @@ export default function TodayScreen() {
         ) : null}
 
         {/* Lot 16a : trois temps (Matin, Journée, Soir) à la place de l'arc, de Volt et de la frise. */}
+        {routine.length ? (
+          <RoutineView
+            key={`routine-${day}`}
+            items={routine}
+            current={routineCurrent}
+            canOpen={(i) => i.kind === 'checkin' || (isToday && stepOpens(i))}
+            onOpen={openStep}
+            onMark={(i, on) => void run(() => setRoutineStepDone(db, day, i, on))}
+            checkInOpen={openKey === 'checkin'}
+            checkInBody={checkInBody}
+            quiet={typing}
+          />
+        ) : null}
         <MomentsView
           key={`temps-${day}`}
           moments={moments}
@@ -434,6 +470,8 @@ export default function TodayScreen() {
           detail={detail}
           openKey={openKey}
           busy={typing}
+          routineCurrent={routineCurrent}
+          quietAll={typing && checkInInRoutine && openKey === 'checkin'}
           renderOpen={renderOpen}
           onToggleSlot={(s) => run(() => setSlotDone(db, s, !s.done))}
           onPlanSlot={planSlot}

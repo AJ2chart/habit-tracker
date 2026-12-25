@@ -26,7 +26,7 @@ export default function SettingsScreen() {
   return (
     <Screen title="Réglages" back="/">
       <SettingsGroup title="MA JOURNÉE">
-        <SettingsRow icon="wb_twilight" title="Matin" help="Rappel et routine à cocher" value={s.loaded ? reminderStatus(s.morning.enabled, s.morning.time) : ''} onPress={() => router.push('/reglages/matin')} />
+        <SettingsRow icon="wb_twilight" title="Matin" help="Routine et rappel" value={s.loaded ? reminderStatus(s.morning.enabled, s.morning.time) : ''} onPress={() => router.push('/reglages/matin')} />
         <SettingsRow icon="bedtime" title="Soir" help="Rappel tant que la journée n’est pas remplie" value={s.loaded ? reminderStatus(s.reminder.enabled, s.reminder.time) : ''} onPress={() => router.push('/reglages/soir')} />
         <SettingsRow icon="palette" title="Catégories" help="Couleurs des blocs du planning" value={<ColorDots colors={colors} />} onPress={() => router.push('/reglages/categories')} />
         <SettingsRow icon="repeat" title="Tâches répétées" help="Voir et arrêter une répétition" value={String(rules)} onPress={() => router.push('/reglages/repetitions')} />

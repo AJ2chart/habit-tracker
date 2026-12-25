@@ -17,7 +17,7 @@ export type Comparison<T = number> =
 
 const mean = (list: number[]) => list.reduce((x, y) => x + y, 0) / list.length;
 
-function compare<S, T>(a: S[], b: S[], value: (list: S[]) => T): Comparison<T> {
+export function compare<S, T>(a: S[], b: S[], value: (list: S[]) => T): Comparison<T> {
   const [needA, needB] = a.length >= b.length ? [FACTOR_MIN_DAYS, MOOD_MIN_WITHOUT] : [MOOD_MIN_WITHOUT, FACTOR_MIN_DAYS];
   if (a.length < needA || b.length < needB) return { ready: false, missing: [Math.max(0, needA - a.length), Math.max(0, needB - b.length)] };
   return { ready: true, a: { days: a.length, value: value(a) }, b: { days: b.length, value: value(b) } };

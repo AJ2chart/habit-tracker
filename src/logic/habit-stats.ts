@@ -1,6 +1,6 @@
 import { addDays, mondayOf, range } from "./dates";
 import { FACTOR_MIN_DAYS, moodDays, periodStart, type AnalysisTile, type Period } from "./days";
-import { countChecked, isChecked } from "./habits";
+import { isChecked } from "./habits";
 import type { Data, DayKey, Habit } from "./types";
 
 // ——— Analyse : habitudes dans le temps (lot 34) ———
@@ -48,27 +48,31 @@ export function habitStart(data: Data, habit: Habit, today: DayKey): DayKey {
   return first < today ? first : today;
 }
 
-export function habitStats(data: Data, habit: Habit, period: Period, today: DayKey): HabitStats {
-  const start = habitStart(data, habit, today);
+export const habitStats = (data: Data, habit: Habit, period: Period, today: DayKey): HabitStats =>
+  heldStats(data, habit, habitStart(data, habit, today), (k) => isChecked(data, k, habit.id), period, today);
+
+/** Calcul commun à une habitude et à la routine du matin (lot 44a) : `isHeld` dit si un jour est tenu, à partir de `start`. */
+export function heldStats(data: Data, habit: Habit, start: DayKey, isHeld: (k: DayKey) => boolean, period: Period, today: DayKey): HabitStats {
+  const countHeld = (a: DayKey, b: DayKey) => range(a, b).filter(isHeld).length;
   // « Tout » part du début de l'habitude, même si rien d'autre n'était encore noté dans l'appli.
   const periodFrom = period === "all" ? start : periodStart(data, period, today);
   const from = periodFrom > start ? periodFrom : start;
   const thisWeek = mondayOf(today);
   const weeks: HabitWeek[] = [];
   for (let week = mondayOf(from); week <= thisWeek; week = addDays(week, 7)) {
-    const count = countChecked(data, habit.id, week, addDays(week, 6));
+    const count = countHeld(week, addDays(week, 6));
     weeks.push({ week, count, reached: count >= habit.perWeek, current: week === thisWeek });
   }
   // Semaine complète : finie, et entièrement dans la période (une semaine entamée ferait croire à une baisse).
   const full = weeks.filter((w) => !w.current && w.week >= from).map((w) => w.count);
   const avg = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
   const moods = moodDays(data, from, today);
-  const evenings = (on: boolean) => moods.filter((k) => isChecked(data, k, habit.id) === on).map((k) => data.journal[k].mood! + 1);
+  const evenings = (on: boolean) => moods.filter((k) => isHeld(k) === on).map((k) => data.journal[k].mood! + 1);
   const withMood = evenings(true);
   const withoutMood = evenings(false);
   return {
     habit,
-    held: countChecked(data, habit.id, from, today),
+    held: countHeld(from, today),
     total: range(from, today).length,
     weeks: weeks.slice(-HABIT_WEEKS),
     delta: full.length < TREND_MIN_WEEKS ? null : avg(full.slice(-2)) - avg(full.slice(0, -2)),

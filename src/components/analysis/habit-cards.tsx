@@ -5,7 +5,7 @@ import { DashedLine, fr1, ValueLine } from '@/components/analysis/compare';
 import { Card, Muted } from '@/components/ui';
 import { MoodTextColors, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { FACTOR_MIN_DAYS, formatDayShort, habitTrend, MOOD_MIN_WITHOUT, plural, type HabitStats, type HabitTrend, type HabitWeek, type Period } from '@/logic';
+import { FACTOR_MIN_DAYS, formatDayShort, habitTrend, missingLine, MOOD_MIN_WITHOUT, plural, ROUTINE_ID, type HabitStats, type HabitTrend, type HabitWeek, type Period, type RoutineStats } from '@/logic';
 
 /** Hauteur d'un jour dans les barres : 7 jours = toute la hauteur. */
 const DAY_H = 16;
@@ -151,7 +151,39 @@ export function HabitMoodCard({ stats }: { stats: HabitStats }) {
           <Muted>Un lien, pas forcément une cause.</Muted>
         </>
       ) : (
-        <Muted>{`Pas encore assez de soirs notés pour comparer\u00a0: il en faut ${FACTOR_MIN_DAYS} avec l’habitude et ${MOOD_MIN_WITHOUT} sans.`}</Muted>
+        <Muted>{`Pas encore assez de soirs notés pour comparer\u00a0: il en faut ${FACTOR_MIN_DAYS} avec ${stats.habit.id === ROUTINE_ID ? 'la routine' : 'l’habitude'} et ${MOOD_MIN_WITHOUT} sans.`}</Muted>
+      )}
+    </Card>
+  );
+}
+
+/** Routine du matin (lot 44a) : l'étape la plus souvent sautée. Un constat, jamais une question. */
+export function RoutineSkippedCard({ routine }: { routine: RoutineStats }) {
+  const m = routine.mostSkipped;
+  return (
+    <Card title="Étape la plus souvent sautée">
+      {m ? (
+        <ValueLine label={m.label} value={`${m.skipped} fois sur ${m.days}`} />
+      ) : (
+        <Muted>{routine.known >= FACTOR_MIN_DAYS ? 'Aucune étape sautée sur la période.' : `Pas encore assez de matins\u00a0: il en faut ${FACTOR_MIN_DAYS}.`}</Muted>
+      )}
+    </Card>
+  );
+}
+
+/** Routine tenue après une nuit de 6 h ou plus, et après une nuit plus courte. */
+export function RoutineNightCard({ routine }: { routine: RoutineStats }) {
+  const n = routine.byNight;
+  return (
+    <Card title="Après une nuit courte">
+      {n.ready ? (
+        <>
+          <ValueLine label="Nuits de 6 h ou plus" value={`tenue ${n.a.value} fois sur ${n.a.days}`} />
+          <ValueLine label="Moins de 6 h" value={`tenue ${n.b.value} fois sur ${n.b.days}`} />
+          <Muted>Un lien, pas forcément une cause.</Muted>
+        </>
+      ) : (
+        <Muted>{missingLine(n.missing, 'matin', ['après une nuit de 6 h ou plus', 'après une nuit de moins de 6 h'])}</Muted>
       )}
     </Card>
   );

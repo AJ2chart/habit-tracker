@@ -66,8 +66,11 @@ import {
   updateNotepadNote,
   setNotepadPinned,
   deleteNotepadNote,
+  saveRoutineDay,
+  openRoutineSession,
+  setRoutineStepDone,
 } from "../src/db/actions";
-import { isFreeSession, undoTypeId, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { ROUTINE_ID, isRoutineHeld, routineStats, isFreeSession, undoTypeId, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -2620,6 +2623,101 @@ async function main() {
     } finally {
       rmSync(dir, { recursive: true });
     }
+  });
+
+  await t("lot 44a : routine du matin (migration v22 → v23, étapes, séance quittée en route, jour gardé, sauvegardes)", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    await addHabit(db as never, "Boire un verre", 7);
+    const program = await saveProgram(db as never, { name: "Push ups", exercises: [{ name: "Pompes", kind: "reps", sets: 2, target: 10, restSec: 60 }] });
+    // Base et sauvegarde d'avant le lot : ni tables, ni colonne.
+    db.raw.exec("DROP TABLE routine_checks; DROP TABLE routine_days; ALTER TABLE slots DROP COLUMN routine_step; PRAGMA user_version = 22;");
+    const dump22 = await dumpDatabase(db as never);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    assert.ok(columns(db, "slots").includes("routine_step"));
+    const load = () => loadData(db as never);
+    let data = await load();
+    assert.deepEqual([data.habits.length, data.routineChecks, data.routineDays], [1, {}, {}]);
+    const habitId = data.habits[0].id;
+    const day = "2026-12-23";
+
+    // Jour gardé : réécrit sans doublon, effacé quand il n'y a plus de routine.
+    const steps = [
+      { id: "practice-mal-de-tête", kind: "practice" as const, label: "Étirements" },
+      { id: `session-${program}`, kind: "session" as const, label: "Push ups" },
+      { id: `habit-${habitId}`, kind: "habit" as const, label: "Boire un verre", habitId },
+    ];
+    await saveRoutineDay(db as never, day, steps.slice(0, 1));
+    await saveRoutineDay(db as never, day, steps);
+    assert.deepEqual((await load()).routineDays, { [day]: steps });
+
+    // Pratique finie : l'étape est cochée (une seule fois), sans habitude ni bloc.
+    for (let i = 0; i < 2; i++) await saveTimedStep(db as never, { date: day, time: "07:00", habitId: null, name: "Étirements", seconds: 60, routineStep: steps[0].id });
+    assert.deepEqual((await load()).routineChecks, { [day]: [steps[0].id] });
+
+    // Séance ouverte puis quittée : l'étape reste à faire ; la rouvrir reprend le même bloc.
+    const step = { key: steps[1].id, label: "Push ups", programId: program };
+    const slotId = await openRoutineSession(db as never, day, step);
+    assert.equal(await openRoutineSession(db as never, day, step), slotId);
+    data = await load();
+    assert.deepEqual(data.slots[day].map((s) => [s.id, s.done, s.routineStep, s.kind, s.untimed]), [[slotId, false, step.key, "seance", true]]);
+    assert.equal(isRoutineHeld(data, day), false);
+
+    // Séance finie : étape faite, séance dans l'historique, avec ses séries.
+    const slot = data.slots[day][0];
+    const t0 = new Date(2026, 11, 23, 7, 5).getTime();
+    const ex = data.programs.find((p) => p.id === program)!.exercises[0];
+    await addMeasure(db as never, { typeId: ex.measureTypeId!, date: day, time: "07:10", value: 10, slotId });
+    await startWorkout(db as never, { id: slotId, date: day, programId: program }, t0);
+    await finishWorkout(db as never, slotId, t0 + 600_000);
+    await setSlotDone(db as never, slot, true);
+    await setRoutineStepDone(db as never, day, { key: steps[2].id, kind: "habit", label: "Boire un verre", habitId }, true);
+    data = await load();
+    assert.equal(data.slots[day][0].done, true);
+    assert.deepEqual(sessionHistory(data).map((h) => h.id), [slotId]);
+    assert.equal(isRoutineHeld(data, day), true);
+    const stats = routineStats(data, "all", "2026-12-24")!;
+    assert.deepEqual([stats.stats.habit.id, stats.stats.held, stats.known], [ROUTINE_ID, 1, 1]);
+
+    // « Pas fait » puis « Fait » pour chaque genre ; séance pas encore ouverte : son bloc est créé, coché.
+    const marks = [
+      { key: steps[0].id, kind: "practice" as const, label: "Étirements" },
+      { key: step.key, kind: "session" as const, label: "Push ups" },
+      { key: steps[2].id, kind: "habit" as const, label: "Boire un verre", habitId },
+    ];
+    for (const m of marks) await setRoutineStepDone(db as never, day, m, false);
+    data = await load();
+    assert.deepEqual([data.routineChecks[day] ?? [], data.checks[day] ?? [], data.slots[day][0].done], [[], [], false]);
+    for (const m of marks) await setRoutineStepDone(db as never, day, m, true);
+    assert.equal(isRoutineHeld(await load(), day), true);
+    await setRoutineStepDone(db as never, "2026-12-22", marks[1], true);
+    data = await load();
+    assert.deepEqual(data.slots["2026-12-22"].map((s) => [s.done, s.programId, s.routineStep]), [[true, program, step.key]]);
+
+    // Bloc répété en double arrêté : plus rien à venir, ce qui est fait reste.
+    const rule = await addRule(db as never, { title: "Étirements", start: "07:00", end: "07:10", habitId: null, type: "daily", days: [], from: day });
+    await ensureOccurrences(db as never, await load(), day);
+    data = await load();
+    await setSlotDone(db as never, data.slots[day].find((s) => s.ruleId === rule)!, true);
+    await ensureOccurrences(db as never, await load(), "2026-12-24");
+    await stopRule(db as never, rule, "2026-12-24");
+    data = await load();
+    assert.equal(data.slots[day].find((s) => s.ruleId === rule)?.done, true);
+    assert.equal((data.slots["2026-12-24"] ?? []).length, 0);
+
+    // Sauvegardes : tout revient ; celle d'avant le lot reste lisible, sans routine passée.
+    const dump23 = await dumpDatabase(db as never);
+    await restoreDatabase(db as never, dump22);
+    data = await load();
+    assert.deepEqual([data.habits.length, data.routineChecks, data.routineDays], [1, {}, {}]);
+    await restoreDatabase(db as never, dump23);
+    data = await load();
+    assert.deepEqual(data.routineDays, { [day]: steps });
+    assert.equal(isRoutineHeld(data, day), true);
+    // Jour abîmé dans la base : ignoré, sans planter.
+    db.raw.exec("UPDATE routine_days SET steps = '{abîmé'");
+    assert.deepEqual((await load()).routineDays, {});
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);
