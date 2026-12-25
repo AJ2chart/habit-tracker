@@ -2132,7 +2132,6 @@ async function voltPass(browser) {
     if (yellow.length > 1) report(where.current, 'plusieurs boutons jaunes', yellow.join(', '));
     const label = yellow[0] ?? '';
     if (label === 'Enregistrer' || label === null) await btn('Enregistrer').first().click();
-    else if (label === 'Valider le planning') await btn('Valider le planning').click();
     else if (label === 'Commencer : Check-in') await btn(label).click();
     else if (/^Lancer : /.test(label)) {
       await btn(label).click();
@@ -2158,16 +2157,10 @@ async function voltPass(browser) {
   if (!(await page.getByRole('button', { name: /^Check-in, \d\d:\d\d, fait$/ }).count())) report(where.current, 'check-in non coché', 'le rond du check-in n’est pas marqué fait une fois la routine faite');
   if (!sequenceSeen) report(where.current, 'intervalles jamais ouverts', '« Lancer » sur l’étape avec préréglage (Stretching) n’a pas ouvert les intervalles');
   if (!meditationHabit) report(where.current, 'méditation jamais ouverte', '« Lancer » sur l’étape minutée n’a pas ouvert l’écran Méditation');
-  // Planning validé (dernière étape du check-in) : on peut annuler la validation depuis le check-in déplié.
+  // Lot 43 : plus de validation du planning, alors que le réglage de ces données contient encore l'étape « plan ».
   await openTile(page, 'Check-in');
-  const cancel = btn('Annuler la validation du planning');
-  if (!(await cancel.count())) report(where.current, 'annulation absente', '« Annuler » la validation du planning absent du check-in déplié');
-  else {
-    await check(page, `${where.current} · annuler la validation`);
-    await cancel.click();
-    await page.waitForTimeout(900);
-    if (!(await btn('Valider le planning').count())) report(where.current, 'validation non annulée', '« Annuler » n’a pas retiré la validation (« Ta journée te va ? Valider » attendu)');
-  }
+  await btn('Modifier le check-in').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'check-in non déplié', '« Modifier » absent du check-in fait'));
+  if (await page.getByText(/Ta journée te va|Planning validé/).count()) report(where.current, 'validation du planning', '« Ta journée te va ? » ou « Planning validé » est encore affiché');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/routine-faite.png` });
 
@@ -2176,6 +2169,7 @@ async function voltPass(browser) {
   await page.goto(`${BASE}/reglages/matin`);
   const none = page.getByRole('button', { name: /^Minuteur de Méditation du matin.*: aucun$/ });
   await none.waitFor({ timeout: 60_000 });
+  if (await page.getByText('Planning validé').count()) report(where.current, 'réglage en trop', '« Planning validé » est encore proposé dans Réglages › Matin');
   const ten = page.getByRole('button', { name: /^Minuteur de Méditation du matin.*: 10 min$/ });
   if ((await ten.getAttribute('aria-selected')) !== 'true') report(where.current, 'réglage absent', 'le minuteur de 10 min de l’étape n’est pas affiché comme choisi dans Réglages');
   const stretch = page.getByRole('button', { name: /^Séquence de Habitude numéro 6.*: Stretching 8 postures × 45 s$/ });
@@ -2343,11 +2337,11 @@ async function aujourdhuiPass(browser) {
 }
 
 /**
- * Lot 37 : check-in oublié. Le Matin passé, la ligne repliée le dit en rouge léger, tient en entier et ouvre la saisie d'un
- * seul toucher ; un jour passé aussi. Pendant une saisie, « Enregistrer » est le seul bouton jaune, puis il revient.
+ * Lot 37 : check-in oublié. Le Matin passé, la ligne repliée le dit (en gris depuis le lot 43), tient en entier et ouvre la saisie
+ * d'un seul toucher ; un jour passé aussi. Aucun oubli ne porte de « ! » ni de rouge (lot 43). Pendant une saisie, « Enregistrer » est le seul bouton jaune, puis il revient.
  */
 async function checkInOubliePass(browser) {
-  const RED = 'rgb(255, 138, 117)';
+  const GREY = 'rgb(166, 169, 176)';
   for (const vp of ['maquette', 'petit']) {
     const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
@@ -2359,14 +2353,25 @@ async function checkInOubliePass(browser) {
       const t = fold().getByText(text, { exact: true });
       if (!(await t.count())) return report(where.current, 'check-in oublié', `« ${text} » absent de la ligne repliée`);
       const s = await t.evaluate((e) => ({ color: getComputedStyle(e).color, cut: e.scrollWidth > e.clientWidth + 1 }));
-      if (s.color !== RED) report(where.current, 'check-in oublié', `« ${text} » pas en rouge léger : ${s.color}`);
+      if (s.color !== GREY) report(where.current, 'check-in oublié', `« ${text} » pas en gris : ${s.color}`);
       if (s.cut) report(where.current, 'texte coupé', `« ${text} »`);
+    };
+    /** Aucun « ! » ni texte rouge léger dans l'écran (lot 43). */
+    const calm = async () => {
+      const loud = await page.locator('div, span').evaluateAll((els) =>
+        els
+          .filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && e.checkVisibility())
+          .filter((e) => e.textContent.trim() === '!' || getComputedStyle(e).color === 'rgb(255, 138, 117)')
+          .map((e) => e.textContent.trim().slice(0, 40)),
+      );
+      for (const x of loud) report(where.current, 'oubli marqué', `« ${x} » en rouge ou pastille « ! »`);
     };
     const opened = async () => {
       await fold().click();
       await nights().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'saisie fermée', 'un toucher sur la ligne n’ouvre pas la saisie du check-in'));
       const tile = page.getByRole('button', { name: /^Check-in, \d\d:\d\d, non fait$/ }).filter({ visible: true });
       if (!(await tile.count()) || !(await tile.getByText('non fait', { exact: true }).count())) report(where.current, 'rond sans marque', 'le rond du check-in ne porte pas « non fait »');
+      await calm();
       const y = await yellowButtons(page);
       if (y.length !== 1 || y[0] !== 'Enregistrer') report(where.current, 'bouton jaune', `« Enregistrer » attendu seul : ${y.join(', ') || 'aucun'}`);
     };
@@ -2422,10 +2427,36 @@ async function checkInOubliePass(browser) {
     await openCheckInEdit(page);
     await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await page.waitForTimeout(1000);
-    await only('Valider le planning', 'dernière étape du check-in');
-    await page.getByRole('button', { name: 'Valider le planning', exact: true }).click();
-    await page.waitForTimeout(1000);
+    // Lot 43 : nuit et énergie notées, le check-in est fait et se referme, même si le réglage contient encore « plan ».
     await only(now[0], 'check-in fini');
+    await page.getByRole('button', { name: /^Check-in, \d\d:\d\d, fait$/ }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'check-in non fait', 'nuit et énergie notées, le check-in n’est pas fait'));
+    await calm(); // d'autres activités du Matin déplié sont manquées
+    await check(page, `${where.current} · oublis en gris`);
+    await page.screenshot({ path: `${OUT}/oublis-gris-${VIEWPORTS[vp].width}.png`, fullPage: true });
+
+    // c) Le soir (vu sur le téléphone le 25 déc. 2026 à 21:23) : check-in noté, plus de « non fait », « Écrire » seul bouton jaune.
+    where.current = `check-in noté, le soir · ${VIEWPORTS[vp].width} px`;
+    await page.clock.setFixedTime(new Date('2026-11-25T21:23:00'));
+    await page.goto(`${BASE}/?seed=empty`);
+    await waitReady(page);
+    await fold().waitFor({ timeout: 60_000 });
+    const evening = async (when) => {
+      const y = await yellowButtons(page);
+      if (y.length !== 1 || y[0] !== 'Écrire : Journal') report(where.current, 'bouton jaune', `${when} : « Écrire » attendu seul, trouvé ${y.join(', ') || 'aucun'}`);
+    };
+    await evening('check-in oublié');
+    await opened();
+    await page.getByRole('button', { name: 'Énergie bonne', exact: true }).click();
+    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await page.getByRole('button', { name: /^Check-in, \d\d:\d\d, fait$/ }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'check-in non fait', 'le check-in reste « non fait » une fois enregistré'));
+    await page.waitForTimeout(600);
+    await evening('check-in noté');
+    await page.getByRole('button', { name: 'Matin : replier', exact: true }).click();
+    await page.waitForTimeout(400);
+    if (await page.getByText(/non fait/).filter({ visible: true }).count()) report(where.current, 'oubli à tort', '« non fait » affiché alors que nuit et énergie sont notées');
+    await evening('Matin replié');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/checkin-note-soir-${VIEWPORTS[vp].width}.png` });
     await context.close();
   }
 }

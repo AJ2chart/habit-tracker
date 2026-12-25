@@ -11,7 +11,7 @@ import { NotesSheet } from '@/components/today/notes-card';
 import { PracticeSheet } from '@/components/today/practice-sheet';
 import { HabitsSection, NotesFold, TasksSection } from '@/components/today/day-lists';
 import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
-import { Button, Muted, Screen, TextButton, type ScreenScroll } from '@/components/ui';
+import { Screen, TextButton, type ScreenScroll } from '@/components/ui';
 import { EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
 import {
   addHabit,
@@ -26,7 +26,6 @@ import {
   saveMorning,
   saveSleep,
   setHabitChecked,
-  setPlanValidated,
   setSlotDone,
   updateHabit,
   updateNote,
@@ -48,6 +47,7 @@ import {
   findWidgetBlock,
   fromKey,
   isChallengeEnded,
+  isMorningEntryDone,
   mondayOf,
   morningChecklist,
   opensSession,
@@ -234,14 +234,12 @@ export default function TodayScreen() {
   const notes = data.notes[day] ?? [];
   const lyKey = sameDayLastYear(day);
   const lastYear = data.journal[lyKey];
-  const morningDone = morningEntry?.energy != null || morningEntry?.mood != null;
 
   const morning = parseMorningSettings(settings);
   const steps = morning.enabled ? morningChecklist(data, day, morning) : [];
-  /** Étapes du check-in lui-même (nuit et énergie, validation du planning) ; les habitudes du matin sont des ronds. */
-  const checkInSteps = steps.filter((i) => i.key === 'sleep' || i.key === 'plan');
   const routine = steps.filter((i) => !!i.habitId);
-  const checkInDone = checkInSteps.length ? checkInSteps.every((i) => i.done) : !!sleep && morningDone;
+  /** Nuit et énergie notées, quels que soient les réglages du matin (lot 43). */
+  const checkInDone = isMorningEntryDone(data, day);
   const wake = dayArc(data, day, now, morning).wake;
   const moments = dayMoments(data, { day, today, now, wake, checkInDone, routine, journalDone: eveningWritten });
 
@@ -250,7 +248,6 @@ export default function TodayScreen() {
     ? data.goals.filter((g) => isChallengeEnded(g, today) && g.endDate! >= addDays(today, -14) && !settings[`challenge_${g.id}`])
     : [];
   const showReview = isToday && fromKey(today).getDay() === 0 && !data.reviews[mondayOf(today)]?.change;
-  const validated = !!data.plans[day];
 
   /** Habitudes sans heure à cocher (celles de la routine du matin sont des ronds du Matin) */
   const habitsLeft = todo.flatMap((i) => (i.kind === 'habit' && !morning.habits.includes(i.habit.id) ? [i] : []));
@@ -268,6 +265,8 @@ export default function TodayScreen() {
       startEditing={startEditing}
       onSave={(d) => {
         after?.();
+        // Check-in fini : il se referme, le bouton jaune passe à l'activité suivante (lot 43).
+        if (d.energy != null) setOpenKey(null);
         void run(async () => {
           // La qualité d'une nuit notée avant le lot 8 est gardée.
           await saveSleep(db, { date: day, bed: d.bed, wake: d.wake, awakenings: d.awakenings, quality: sleep?.quality ?? null });
@@ -284,12 +283,10 @@ export default function TodayScreen() {
   // Énergie du matin ; avant déc. 2026, l'humeur du matin en tient lieu.
   const energyText = morningEntry?.energy != null ? `Énergie ${morningEntry.energy + 1}/5` : moodLabel;
   const sleepText = sleep ? formatDuration(sleepMinutes(sleep.bed, sleep.wake)) : null;
-  const stepLeft = checkInSteps.find((i) => !i.done);
 
   const checkInBody = () => {
     if (checkInEditing) return morningEntryCard(true, () => setCheckInEditing(false));
-    const sleepLeft = checkInSteps.length ? checkInSteps.some((i) => i.key === 'sleep' && !i.done) : !checkInDone;
-    if (sleepLeft) return morningEntryCard(false);
+    if (!checkInDone) return morningEntryCard(false);
     return (
       <View style={styles.facts}>
         <Fact label="Nuit" value={sleep ? `${sleep.bed} → ${sleep.wake} · ${sleepText}` : 'À noter'} />
@@ -297,24 +294,7 @@ export default function TodayScreen() {
         {moodLabel ? <Fact label="Humeur" value={moodLabel} /> : null}
         <View style={styles.stepRow}>
           <TextButton label="Modifier" onPress={() => setCheckInEditing(true)} accessibilityLabel="Modifier le check-in" />
-          {validated ? (
-            <>
-              <Muted style={styles.flex}>Planning validé ✓</Muted>
-              <TextButton label="Annuler" onPress={() => run(() => setPlanValidated(db, day, false))} accessibilityLabel="Annuler la validation du planning" />
-            </>
-          ) : null}
         </View>
-        {stepLeft?.key === 'plan' ? (
-          // Lot 16b : dernière étape du check-in, à la place du ✓ du planning.
-          <View style={styles.stepRow}>
-            <Text style={[styles.stepTitle, styles.flex, { color: c.text }]}>Ta journée te va ?</Text>
-            <Button label="Valider" accessibilityLabel="Valider le planning" style={styles.smallGo} onPress={() => {
-              // Dernière étape du check-in : il se referme, le bouton jaune passe à l'activité suivante.
-              setOpenKey(null);
-              void run(() => setPlanValidated(db, day, true));
-            }} />
-          </View>
-        ) : null}
       </View>
     );
   };
@@ -453,7 +433,7 @@ export default function TodayScreen() {
           goLabel={goLabel}
           detail={detail}
           openKey={openKey}
-          busy={typing || (openKey === 'checkin' && stepLeft?.key === 'plan')}
+          busy={typing}
           renderOpen={renderOpen}
           onToggleSlot={(s) => run(() => setSlotDone(db, s, !s.done))}
           onPlanSlot={planSlot}
@@ -618,7 +598,6 @@ const styles = StyleSheet.create({
   gear: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
   openBody: { gap: Spacing.two },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 },
-  stepTitle: { fontSize: 15 },
   facts: { gap: 8 },
   fact: { flexDirection: 'row', gap: Spacing.two },
   factLabel: { width: 64, fontSize: 13, paddingTop: 1 },
@@ -630,6 +609,5 @@ const styles = StyleSheet.create({
   lastYear: { gap: 6, paddingTop: 8, minHeight: 44 },
   lyKicker: { fontSize: 11, letterSpacing: 0.66 },
   lyRow: { flexDirection: 'row', gap: Spacing.two, alignItems: 'flex-start' },
-  smallGo: { minHeight: 36, paddingVertical: 0, paddingHorizontal: 14 },
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 6 },
 });

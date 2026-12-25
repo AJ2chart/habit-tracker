@@ -24,7 +24,7 @@ export interface MomentsActions {
   detail: (a: Activity) => string;
   /** Activité dépliée (check-in, journal) : son contenu remplace le bouton dans la bande */
   openKey: string | null;
-  /** L'activité dépliée porte un bouton jaune (saisie, « Valider ») : celui de l'activité en cours passe en contour */
+  /** L'activité dépliée porte un bouton jaune (saisie) : celui de l'activité en cours passe en contour */
   busy: boolean;
   renderOpen: (a: Activity) => ReactNode;
   /** Appui long sur un bloc : Fait / Planifier / Retirer */
@@ -67,7 +67,7 @@ export function MomentsView({ moments, day, today, now, ...a }: MomentsActions &
   );
 }
 
-/** Temps passé replié : « MATIN 06:00 – 08:00 ✓ 4 faits ⌄ » ; en rouge léger, « Check-in non fait › » s'il est oublié. */
+/** Temps passé replié : « MATIN 06:00 – 08:00 ✓ 4 faits ⌄ » ; « Check-in non fait › » s'il est oublié, en gris aussi (lot 43). */
 function FoldRow({ m, first, onPress }: { m: Moment; first: boolean; onPress: () => void }) {
   const c = useTheme();
   const summary = foldSummary(m);
@@ -82,11 +82,11 @@ function FoldRow({ m, first, onPress }: { m: Moment; first: boolean; onPress: ()
       style={({ pressed }) => [styles.fold, !first && { borderTopWidth: 1, borderTopColor: RULE }, pressed && { opacity: 0.6 }]}>
       <Text style={[styles.name, { color: c.textSecondary }]}>{m.label.toUpperCase()}</Text>
       {m.range ? <Text style={[styles.range, NUM, { color: c.textSecondary }]}>{m.range}</Text> : null}
-      <Text style={[styles.state, { color: forgotten ? c.miss : c.textSecondary }]} numberOfLines={1}>
+      <Text style={[styles.state, { color: c.textSecondary }]} numberOfLines={1}>
         {!forgotten && m.items.some((x) => x.done) ? '✓ ' : ''}
         {summary}
       </Text>
-      <Text style={[styles.chevron, { color: forgotten ? c.miss : c.textSecondary }]}>{forgotten ? '›' : '⌄'}</Text>
+      <Text style={[styles.chevron, { color: c.textSecondary }]}>{forgotten ? '›' : '⌄'}</Text>
     </Pressable>
   );
 }
@@ -146,12 +146,12 @@ function MomentSection({
         accessibilityLabel={`${single.title}, ${single.time} à ${single.end}${single.done ? ', fait' : missed ? ', non fait' : ''}. Ouvrir`}
         accessibilityHint="Appui long : fait, planifier, retirer"
         style={styles.line}>
-        <Ring icon={single.icon} on={isCur} done={single.done} missed={missed} />
+        <Ring icon={single.icon} on={isCur} done={single.done} />
         <View style={styles.lineMain}>
           <Text style={[styles.lineTitle, { color: single.done ? c.textSecondary : c.text }]} numberOfLines={1}>
             {single.title}
           </Text>
-          <Text style={[styles.sub, NUM, { color: missed ? c.miss : c.textSecondary }]} numberOfLines={1}>
+          <Text style={[styles.sub, NUM, { color: c.textSecondary }]} numberOfLines={1}>
             {[`${single.time} – ${single.end}`, missed ? 'non fait' : left].filter(Boolean).join(' · ')}
           </Text>
           {isCur && left ? (
@@ -246,30 +246,27 @@ function Tile({ x, on, opened, missed, onPress, onLongPress }: { x: Activity; on
       accessibilityState={x.kind === 'checkin' || x.kind === 'journal' ? { expanded: opened } : undefined}
       accessibilityHint={onLongPress ? 'Appui long : fait, planifier, retirer' : undefined}
       style={({ pressed }) => [styles.tile, pressed && { opacity: 0.6 }]}>
-      <Ring icon={x.icon} on={on} done={x.done} missed={missed} />
+      <Ring icon={x.icon} on={on} done={x.done} />
       <Text style={[styles.tileLabel, { color: on ? c.accent : x.done ? c.textSecondary : c.text }]} numberOfLines={3}>
         {x.title}
       </Text>
-      <Text style={[styles.tileTime, NUM, { color: missed ? c.miss : c.textSecondary }]} numberOfLines={1}>
+      <Text style={[styles.tileTime, NUM, { color: c.textSecondary }]} numberOfLines={1}>
         {missed ? 'non fait' : x.time}
       </Text>
     </Pressable>
   );
 }
 
-function Ring({ icon, on, done, missed }: { icon: ActivityIcon; on: boolean; done: boolean; missed: boolean }) {
+/** Rond : coche si fait ; un oubli ne porte pas de marque, « non fait » est écrit dessous (lot 43). */
+function Ring({ icon, on, done }: { icon: ActivityIcon; on: boolean; done: boolean }) {
   const c = useTheme();
-  const color = on ? c.accent : done ? c.textSecondary : c.textSecondary;
+  const color = on ? c.accent : c.textSecondary;
   return (
     <View style={[styles.ring, on ? { borderWidth: 1.5, borderColor: c.accent, backgroundColor: `${c.accent}14` } : { borderColor: done ? 'rgba(255,255,255,0.07)' : RING }]}>
       <Glyph icon={icon} color={color} />
       {done ? (
         <View style={[styles.badge, { backgroundColor: c.textSecondary, boxShadow: `0 0 0 2px ${c.background}` }]}>
           <Text style={[styles.badgeText, { color: c.background }]}>✓</Text>
-        </View>
-      ) : missed ? (
-        <View style={[styles.badge, { backgroundColor: '#5a2f27', boxShadow: `0 0 0 2px ${c.background}` }]}>
-          <Text style={[styles.badgeText, { color: c.miss }]}>!</Text>
         </View>
       ) : null}
     </View>
