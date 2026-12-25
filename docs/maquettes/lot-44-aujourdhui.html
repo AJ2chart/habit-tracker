@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Aube, le lever du jour</title>
-<meta name="claude:search" content="Maquette interactive de l'écran Aujourd'hui de l'appli Aube. Le soleil se lève derrière des collines à chaque étape de la routine du matin ; on touche les étapes, on lance la respiration, on coche tâches et habitudes, et on passe du réveil à la journée puis au soir. La barre d'onglets ouvre aussi l'écran Séances. Sombre, noir et jaune, prototype d'appli mobile de routine et de journal.">
+<meta name="claude:search" content="Maquette interactive de l'écran Aujourd'hui de l'appli Aube. Le soleil se lève derrière des collines à chaque étape de la routine du matin ; on touche les étapes, on lance la respiration, on coche tâches et habitudes, et on passe du réveil au travail, au temps libre puis au soir, et d'un jour à l'autre. La barre d'onglets ouvre aussi l'écran Séances. Sombre, noir et jaune, prototype d'appli mobile de routine et de journal.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.31.0/dist/tabler-icons.min.css">
 <style>
@@ -35,6 +35,13 @@ main{max-width:440px;margin:auto;position:relative;padding-bottom:70px}
 .now p{margin:0;color:#D5D1C7;font-size:15px}
 .now h1{font-size:42px;line-height:1.05;margin-top:4px;letter-spacing:-.02em}
 .go{position:absolute;left:24px;right:24px;bottom:14px;height:52px;border-radius:16px;background:var(--sun);color:#0B0B0C;font-weight:600;text-align:center;font-size:17px}
+.ci{display:none;position:absolute;left:24px;right:24px;top:156px}
+.hrs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.hrs label{font-size:14px;color:var(--soft)}
+.hrs input{display:block;width:100%;height:52px;background:none;border:0;border-bottom:1px solid #6B675F;color:var(--ink);font:500 24px "Space Grotesk",sans-serif;border-radius:0;padding:0}
+.ci p{margin:8px 0 0;color:var(--soft);font-size:15px}.ci h2{font-size:15px;color:var(--soft);font-weight:400;margin:20px 0 8px}
+.seg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}.seg button{min-height:48px;border-radius:12px;border:1px solid #55514A;text-align:center;font-size:13px;display:grid;place-content:center;justify-items:center;gap:3px}
+.seg.en button{min-height:66px}.seg i{font-size:24px}.seg [aria-pressed=true]{border-color:var(--sun);color:var(--sun)}
+.form .ci{display:block}.form #disc{opacity:0}
 .quit{position:absolute;right:24px;top:16px;min-height:44px;color:var(--soft);display:none}
 @keyframes breathe{0%,100%{transform:scale(.62)}25%,50%{transform:scale(1.25)}75%{transform:scale(.62)}}
 .breath #puls{animation:breathe 16s ease-in-out infinite;transform-origin:200px 0}
@@ -56,8 +63,10 @@ main{max-width:440px;margin:auto;position:relative;padding-bottom:70px}
 <g id="disc"><g id="puls"><circle id="hal" cx="200" cy="0" r="150" fill="url(#halo)"/><circle id="sun" cx="200" cy="0" r="46" fill="#FFD23F"/><path id="moon" d="M214 -34a38 38 0 1 0 20 56a32 32 0 0 1-20-56z" fill="#F4F2EC" opacity="0"/></g></g>
 <g id="hills"><path d="M0 292C60 262 112 262 168 282S280 306 400 258V392H0z" fill="#2B2216"/><path d="M0 318C80 292 150 320 214 312S330 280 400 300V392H0z" fill="#191612"/><path d="M0 344C90 326 160 346 240 340S350 326 400 336V392H0z" fill="#0B0B0C"/></g>
 </svg>
-<div class="bar"><button aria-label="Jour précédent"><i class="ti ti-chevron-left"></i></button><b>Lundi 28 décembre</b><button aria-label="Jour suivant"><i class="ti ti-chevron-right"></i></button><button class="far" aria-label="Ajouter un bloc"><i class="ti ti-plus"></i></button><button aria-label="Réglages"><i class="ti ti-settings"></i></button></div>
+<div class="bar"><button id="dm" aria-label="Jour précédent"><i class="ti ti-chevron-left"></i></button><b id="dt"></b><button id="dp" aria-label="Jour suivant"><i class="ti ti-chevron-right"></i></button><button class="far" aria-label="Ajouter un bloc"><i class="ti ti-plus"></i></button><button aria-label="Réglages"><i class="ti ti-settings"></i></button></div>
 <div class="now" aria-live="polite"><p id="sub"></p><h1 id="ttl"></h1></div>
+<div class="ci" id="ci"><div class="hrs"><label>Coucher<input id="bed" type="time" value="22:45"></label><label>Lever<input id="wake" type="time" value="06:05"></label></div><p id="dur"></p>
+<h2>Réveils</h2><div class="seg" id="wk"></div><h2>Énergie</h2><div class="seg en" id="en"></div></div>
 <button class="quit" id="quit">Quitter</button>
 <button class="go" id="go"></button>
 </section>
@@ -71,7 +80,7 @@ main{max-width:440px;margin:auto;position:relative;padding-bottom:70px}
 .day button{display:flex;align-items:center;gap:14px;width:100%;min-height:44px}
 .day i{font-size:20px;color:var(--soft);width:24px;text-align:center}
 .day .num{margin-left:auto;color:var(--soft);font-size:15px;font-weight:400}
-.day .past{color:var(--soft)}
+.day .past{color:var(--soft)}.day small{display:block;font-size:14px;color:var(--soft)}.day .tall{min-height:58px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding:16px 24px 0}
 .two h2{font-size:15px;color:var(--soft);font-weight:400}
 .two button{display:flex;align-items:center;gap:10px;min-height:44px;width:100%;font-size:15px}
@@ -90,7 +99,7 @@ main{max-width:440px;margin:auto;position:relative;padding-bottom:70px}
 <div class="two"><div><h2>Tâches</h2><div id="tasks"></div></div><div><h2>Habitudes</h2><div id="habits"></div></div></div>
 <div class="day"><button><i class="ti ti-pencil" aria-hidden="true"></i>Notes<span class="num">1</span></button></div>
 </div>
-<div class="see"><span>Maquette, voir</span><button data-t="reveil">Réveil</button><button data-t="midi">Journée</button><button data-t="soir">Soir</button></div>
+<div class="see"><span>Maquette, voir</span><button data-t="reveil">Réveil</button><button data-t="midi">8 h 30</button><button data-t="libre">17 h 45</button><button data-t="soir">Soir</button></div>
 </div>
 <style>
 .tabs{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:440px;height:70px;background:#0B0B0C;border-top:1px solid #242322;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));z-index:2}
@@ -123,34 +132,53 @@ main{max-width:440px;margin:auto;position:relative;padding-bottom:70px}
 const $=i=>document.getElementById(i);
 const S=[['Check-in','sunrise','Nuit et énergie, 30 s'],['Respiration','wind','Carré 4-4-4-4'],['Étirements','stretching','Cou, matin'],['Push ups','barbell','5 séries']];
 const D=[['Pull A','barbell','07:00'],['Travail','briefcase','08:30'],['TSSR','device-desktop','18:30'],['Journal','moon','21:00']];
-let s={v:'auj',t:'reveil',done:[0,0,0,0],act:-1,ck:{}};
+let s={v:'auj',t:'reveil',done:[0,0,0,0],act:-1,ck:{},d:0,open:0,wk:1,en:-1};
 const next=()=>s.done.indexOf(0);
 const ic=n=>`<i class="ti ti-${n}" aria-hidden="true"></i>`;
+function dur(){const m=i=>{const[a,b]=$(i).value.split(':');return a*60+ +b},v=(m('wake')-m('bed')+1440)%1440;$('dur').textContent=v?`${Math.floor(v/60)} h ${String(v%60).padStart(2,'0')} de sommeil`:''}
+['bed','wake'].forEach(i=>$(i).addEventListener('input',dur));
 function draw(){
   const o=s.v!=='auj'&&s.v!=='sea';$('app').classList.toggle('sea',s.v==='sea');$('app').classList.toggle('oth',o);if(o)$('oh').textContent=s.v;
   document.querySelectorAll('[data-v]').forEach(b=>b.dataset.v===s.v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
-  const n=next(),k=s.done.filter(Boolean).length,act=s.act>=0,soir=s.t==='soir',midi=s.t==='midi';
-  $('app').classList.toggle('act',act);
-  $('sky').classList.toggle('breath',act&&s.act===1);
-  const y=act?200:soir?234:midi?238:[338,310,284,260,238][k];
-  $('disc').style.transform=`translateY(${y}px)`;
-  $('l1').style.opacity=soir||act?0:midi?1:Math.min(1,k/2);
-  $('l2').style.opacity=soir||act?0:midi?1:Math.max(0,(k-2)/2);
-  $('l3').style.opacity=soir?1:0;
-  $('stars').style.opacity=act?0:soir?.9:midi?0:Math.max(0,.8-k*.3);
+  const n=next(),k=s.done.filter(Boolean).length,act=s.act>=0,d=s.d,T=d?'':s.t,soir=T==='soir',midi=T==='midi',libre=T==='libre',rev=T==='reveil';
+  const A=$('app').classList;A.toggle('act',act);A.toggle('form',s.act===0);
+  $('sky').classList.toggle('breath',s.act===1);
+  $('dt').textContent=['Dimanche 27 décembre','Lundi 28 décembre','Mardi 29 décembre'][d+1];
+  $('dm').style.visibility=d<0?'hidden':'';$('dp').style.visibility=d>0?'hidden':'';
+  const y=act?200:d?272:soir?234:libre?282:[338,310,284,260,238][k],x=act?0:-d*178;
+  $('disc').style.transform=`translate(${x}px,${y}px)`;
+  $('l1').style.opacity=soir||act||d>0?0:libre||d<0?1:Math.min(1,k/2);
+  $('l2').style.opacity=soir||act||d?0:libre?.35:Math.max(0,(k-2)/2);
+  $('l3').style.opacity=soir||d>0?1:0;
+  $('stars').style.opacity=act||midi||libre||d<0?0:soir||d>0?.9:Math.max(0,.8-k*.3);
   $('sun').style.opacity=soir?0:1;$('moon').style.opacity=soir?1:0;$('hal').style.opacity=soir?.12:1;
-  let sub,ttl,go;
-  if(act){sub=S[s.act][2];ttl=S[s.act][0];go='Terminer'}
+  let sub,ttl,go='';
+  if(act){sub=S[s.act][2];ttl=S[s.act][0];go=s.act?'Terminer':'Enregistrer'}
+  else if(d<0){sub='Routine 4 sur 4, humeur bien';ttl='Hier'}
+  else if(d>0){sub='5 activités prévues';ttl='Demain';go='Ajouter une activité'}
   else if(soir){sub="Comment s'est passée ta journée ?";ttl='Journal';go='Écrire'}
+  else if(libre){sub='TSSR à 18:30';ttl='Temps libre'}
   else if(midi){sub="Jusqu'à 17:00";ttl='Travail';go='Terminé'}
   else if(n<0){sub='Routine faite, à 07:00';ttl='Pull A';go='Commencer'}
   else{sub=k?`Routine du matin, ${k} sur 4`:'Routine du matin';ttl=S[n][0];go=k?'Continuer':'Commencer'}
-  $('sub').textContent=sub;$('ttl').textContent=ttl;$('go').textContent=go;
-  const hide=soir||midi||n<0;
-  $('steps').style.display=hide?'none':'';
+  $('sub').textContent=sub;$('ttl').textContent=ttl;$('go').textContent=go;$('go').style.display=go?'':'none';
+  const steps=rev&&n>=0;
+  $('steps').style.display=steps?'':'none';
   $('steps').innerHTML=S.map((x,i)=>`<button data-s="${i}" class="${s.done[i]?'ok':i===n?'cur':''}" aria-label="${x[0]}${s.done[i]?', fait':', ouvrir'}">${ic(s.done[i]?'check':x[1])}${x[0]}</button>`).join('');
-  const from=soir?3:midi?1:n<0?0:-1;
-  $('day').innerHTML=(hide?`<button class="past">${ic('check')}Routine du matin<span class="num">faite</span></button>`:'')+D.map((x,i)=>i===from?'':`<button class="${i<from?'past':''}">${ic(i<from?'check':x[1])}${x[0]}<span class="num">${i<from?'fait':x[2]}</span></button>`).join('');
+  const now=d<0?4:d>0?0:soir?3:libre?2:midi?1:0;
+  const L=D.slice(0,now).map(x=>x[0]);if(d<0||!d&&n<0)L.unshift('Routine du matin');
+  const row=(x,e,c='')=>`<button class="${c}">${ic(x[1])}${x[0]}<span class="num">${e}</span></button>`;
+  let h='';
+  if(!d&&!rev&&n>=0)h+=`<button id="fin" class="tall">${ic('sunrise')}<span>Routine du matin<small>Reste ${S.filter((_,i)=>!s.done[i]).map(x=>x[0]).join(', ')}</small></span><span class="num">${k} sur 4</span></button>`;
+  if(L.length>1&&!s.open)h+=`<button id="opn" class="past" aria-expanded="false">${ic('check')}${L.length} activités faites<span class="num">${ic('chevron-down')}</span></button>`;
+  else h+=L.map(x=>row([x,'check'],x[0]==='R'?'faite':'fait','past')).join('')+(L.length>1?`<button id="opn" class="past" aria-expanded="true">${ic('chevron-up')}Replier</button>`:'');
+  const cur=!d&&(soir||midi||rev&&n<0)?1:0;
+  if(d>0)h+=row(['Routine du matin','sunrise'],'06:05');
+  h+=D.slice(now+cur).map(x=>row(x,x[2])).join('');
+  $('day').innerHTML=h;
+  $('wk').innerHTML=['0','1','2','3','4+'].map((x,i)=>`<button data-w="${i}" aria-pressed="${s.wk===i}">${x}</button>`).join('');
+  $('en').innerHTML=['Vide','Basse','Moyenne','Bonne','Pleine'].map((x,i)=>`<button data-n="${i}" aria-pressed="${s.en===i}">${ic('battery'+(i?'-'+i:''))}${x}</button>`).join('');
+  dur();
   const box=a=>a.map(x=>`<button role="checkbox" aria-checked="${!!s.ck[x]}" data-c="${x}"><s>${s.ck[x]?ic('check'):''}</s>${x}</button>`).join('');
   $('tasks').innerHTML=box(['Stocks research']);$('habits').innerHTML=box(['Lire 20 pages','NFP']);
   document.querySelectorAll('[data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===s.t));
@@ -160,9 +188,15 @@ $('app').addEventListener('click',e=>{
   if(b.dataset.c)s.ck[b.dataset.c]=!s.ck[b.dataset.c];
   else if(b.dataset.v){s.v=b.dataset.v;scrollTo(0,0)}
   else if(b.dataset.s)s.act=+b.dataset.s;
-  else if(b.dataset.t)s={...s,t:b.dataset.t,act:-1,done:[0,0,0,0]};
+  else if(b.dataset.w)s.wk=+b.dataset.w;
+  else if(b.dataset.n)s.en=+b.dataset.n;
+  else if(b.id==='dm'){s.d--;s.open=0}
+  else if(b.id==='dp'){s.d++;s.open=0}
+  else if(b.id==='opn')s.open=!s.open;
+  else if(b.id==='fin')s.act=next();
+  else if(b.dataset.t)s={...s,t:b.dataset.t,act:-1,d:0,open:0,done:{reveil:[0,0,0,0],midi:[1,1,0,0]}[b.dataset.t]||[1,1,1,1]};
   else if(b.id==='quit')s.act=-1;
-  else if(b.id==='go'){if(s.act>=0){s.done[s.act]=1;s.act=-1}else if(s.t==='reveil'&&next()>=0)s.act=next();else return}
+  else if(b.id==='go'){if(s.act>=0){s.done[s.act]=1;s.act=-1}else if(!s.d&&s.t==='reveil'&&next()>=0)s.act=next();else return}
   else return;
   draw();
 });
