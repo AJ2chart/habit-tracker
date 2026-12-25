@@ -152,7 +152,7 @@ export interface MomentsInput {
   now: string;
   /** Heure du réveil (check-in) */
   wake: string;
-  /** Check-in fait (nuit et énergie, et planning validé s'il fait partie de la routine) */
+  /** Check-in fait : nuit et énergie notées, rien d'autre (lot 43, `isMorningEntryDone`) */
   checkInDone: boolean;
   /** Étapes « habitude » de la routine du matin (méditation, stretching…), ronds du Matin */
   routine: MorningItem[];

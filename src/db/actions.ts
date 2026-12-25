@@ -591,7 +591,7 @@ export function saveMorning(db: SQLiteDatabase, date: DayKey, patch: MorningPatc
   return serial(run);
 }
 
-/** Valide (ou dé-valide) le planning du jour. */
+/** Valide (ou dé-valide) le planning du jour. Plus proposé dans l'appli depuis le lot 43 : sert aux tests et aux données de test, les validations déjà enregistrées restent. */
 export async function setPlanValidated(db: SQLiteDatabase, date: DayKey, on: boolean) {
   if (on) await db.runAsync("INSERT OR REPLACE INTO day_plans (date, validated_at) VALUES (?, datetime('now', 'localtime'))", date);
   else await db.runAsync('DELETE FROM day_plans WHERE date = ?', date);
