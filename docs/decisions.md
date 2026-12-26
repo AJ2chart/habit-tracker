@@ -279,3 +279,6 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 26 déc. 2026 — Lot 51b : les étapes faites de la routine passent en coche grise (remplace les coches jaunes du lot 44d), parce que le jaune veut dire « maintenant » et que tout ce qui est fait se grise depuis le lot 51.
 - 26 déc. 2026 — Lot 51b : Tâches et Notes prennent le style du planning (mêmes colonnes, un « + » à droite de chaque titre, sans compteur ni ligne « Ajouter une tâche »), parce que cette zone, pas refaite avec le reste, jurait.
 - 26 déc. 2026 — Couleurs jugées sur le téléphone : le réglage Android « texte à contraste élevé » était activé et affichait les textes gris en blanc ; à vérifier avant de toucher aux couleurs.
+- 26 déc. 2026 — Lot 51b : le soir, la ligne au-dessus de « Bonne nuit » dit ce qui n'est pas fait au lieu de l'humeur et des habitudes, parce qu'elle félicitait alors qu'une activité était ratée. « Planning tenu » plutôt que « Tout est fait », qui serait faux s'il reste une tâche sans heure.
+- 26 déc. 2026 — Lot 51b : un rond vide remplace l'icône de liste des activités non reconnues, parce qu'une icône qui sert à tout ne repère rien (précise le lot 44d).
+- 26 déc. 2026 — Après le lot 51b, une semaine d'usage avant toute nouvelle retouche de design d'Aujourd'hui ; hauteur du ciel le soir à revoir à ce moment-là.
