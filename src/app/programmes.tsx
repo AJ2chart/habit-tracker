@@ -9,7 +9,7 @@ import { SettingsGroup } from '@/components/settings/settings-list';
 import { Screen } from '@/components/ui';
 import { removePlan, setPlanTimes } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
-import { buildXlsx, exercisesLabel, planDays, planHoursSummary, planSheetFileName, planUpcoming, planWorkbook, sessionModels, XLSX_MIME } from '@/logic';
+import { buildXlsx, climbFinished, exercisesLabel, heldLabel, planClimb, planDays, planHoursSummary, planSheetFileName, planUpcoming, planWorkbook, sessionModels, XLSX_MIME } from '@/logic';
 
 /** Programmes importés (S1b : déplacés de Réglages vers l'onglet Séances) ; P1 : « Heures » de chaque programme ;
  * P2a : « Exporter en tableau » (.xlsx partagé). */
@@ -19,6 +19,13 @@ export default function PlansScreen() {
   const plans = data ? data.imports.filter((p) => !p.removed) : [];
   const upcoming = Object.fromEntries(plans.map((p) => [p.id, data ? planUpcoming(data, p.id, today) : []]));
   const hours = Object.fromEntries(plans.filter((p) => upcoming[p.id].length).map((p) => [p.id, planHoursSummary(planDays(upcoming[p.id]))]));
+  // Bilan d'un programme fini (lot 48c), toujours accessible ici après les 7 jours de l'onglet Séances.
+  const reviews = Object.fromEntries(
+    plans.flatMap((p) => {
+      const climb = data && !upcoming[p.id].length ? planClimb(data, p, today) : null;
+      return climb && climbFinished(climb) ? [[p.id, `${heldLabel(climb)} séances tenues`]] : [];
+    }),
+  );
   const plan = plans.find((p) => p.id === editing);
   return (
     <Screen title="Programmes" back="/seances">
@@ -27,6 +34,7 @@ export default function PlansScreen() {
           imports={data.imports}
           hours={hours}
           onHours={setEditing}
+          reviews={reviews}
           onExport={async (id) => {
             const p = plans.find((x) => x.id === id);
             if (!p) return null;

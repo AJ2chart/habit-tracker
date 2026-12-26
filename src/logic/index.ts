@@ -48,3 +48,4 @@ export * from "./plan-weeks";
 export * from "./climb";
 export * from "./relief";
 export * from "./move";
+export * from "./bilan";

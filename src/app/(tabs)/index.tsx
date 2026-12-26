@@ -54,6 +54,7 @@ import { useTheme } from '@/hooks/use-theme';
 import {
   addDays,
   backupReminder,
+  canCatchUp,
   dayArc,
   dayHero,
   dayItems,
@@ -93,7 +94,6 @@ import {
   type MorningItem,
   type Slot,
   notepadOfDay,
-  sessionDone,
 } from '@/logic';
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -374,7 +374,12 @@ export default function TodayScreen() {
     });
     router.navigate({ pathname: item.preset ? '/intervalles' : '/meditation', params: { habit: item.habitId! } });
   };
-  const slotMenu = (s: Slot) => setMenu(slotPanel(s, () => void run(() => setSlotDone(db, s, !s.done))));
+  /** Séance ratée d'un jour passé : elle passe à aujourd'hui et s'ouvre. */
+  const doNow = async (id: string) => {
+    await run(() => updateSlotBlock(db, id, { date: today }));
+    openSession(id);
+  };
+  const slotMenu = (s: Slot) => setMenu(slotPanel(s, () => void run(() => setSlotDone(db, s, !s.done)), () => void doNow(s.id)));
   const stepMenu = (i: MorningItem) =>
     setMenu({ title: i.label, actions: [{ icon: i.done ? 'refaire' : 'coche', label: i.done ? 'Pas fait' : 'Fait', onPress: () => void run(() => setRoutineStepDone(db, day, i, !i.done)) }] });
   const toggleOpen = (key: string) => {
@@ -691,14 +696,11 @@ export default function TodayScreen() {
           setTimeout(() => planSlot(s), 350);
         }}
         onDoNow={
-          sessionSlot && sessionSlot.date < today && !sessionDone(data, sessionSlot)
+          sessionSlot && canCatchUp(data, sessionSlot, today)
             ? () => {
                 const { id } = sessionSlot;
                 setSessionId(null);
-                void updateSlotBlock(db, id, { date: today }).then(async () => {
-                  await reload();
-                  openSession(id);
-                });
+                void doNow(id);
               }
             : undefined
         }

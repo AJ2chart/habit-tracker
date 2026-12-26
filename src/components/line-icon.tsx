@@ -34,6 +34,8 @@ const IMAGES = {
   historique: require('@/assets/images/icones/historique.png'),
   refaire: require('@/assets/images/icones/refaire.png'),
   progres: require('@/assets/images/icones/progres.png'),
+  moins: require('@/assets/images/icones/moins.png'),
+  liste: require('@/assets/images/icones/liste.png'),
   drapeau: require('@/assets/images/icones/drapeau.png'),
   exporter: require('@/assets/images/icones/exporter.png'),
   importer: require('@/assets/images/icones/importer.png'),

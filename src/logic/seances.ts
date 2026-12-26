@@ -4,13 +4,16 @@ import { planTotalSec } from "./intervals";
 import { formatDuration } from "./sleep";
 import { exerciseKey } from "./exercises";
 import { formatClock, formatSeconds } from "./timer";
-import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, parseCount, parseDecimal, parseDuration } from "./workout";
+import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, opensSession, parseCount, parseDecimal, parseDuration } from "./workout";
 import type { Data, DayKey, Exercise, Measure, Plan, Program, Slot, Workout } from "./types";
 
 const isSession = (s: Slot) => s.kind === "seance" && !s.skipped;
 
 /** Séance faite : bloc coché, ou séance finie (durée enregistrée). */
 export const sessionDone = (data: Data, s: Slot) => s.done || data.workouts.some((w) => w.slotId === s.id && w.durationSec != null);
+
+/** « Faire maintenant » (lot 52) : séance avec modèle, d'un jour passé, pas faite. Elle passe à aujourd'hui, sans copie. */
+export const canCatchUp = (data: Data, s: Slot, today: DayKey) => opensSession(s) && s.date < today && !sessionDone(data, s);
 
 /** Une valeur de série : répétitions, durée ou distance. */
 function setValue(kind: Exercise["kind"], v: number): string {

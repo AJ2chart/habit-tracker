@@ -32,6 +32,7 @@ import { requestReminderPermission } from '@/notifications/reminders';
 import { useTheme } from '@/hooks/use-theme';
 import {
   addDays,
+  canCatchUp,
   copyMoment,
   movesAsCopy,
   moveTarget,
@@ -166,11 +167,13 @@ export function useBlockEditor() {
   };
 
   /** Appui long sur un bloc ou une tâche (lot 52). « Fait » seulement pour ce que l'appui simple ouvre (séance, pratique). */
-  const slotPanel = (s: Slot, onToggle: () => void): Panel => {
+  const slotPanel = (s: Slot, onToggle: () => void, onDoNow: () => void): Panel => {
     const now = nowHM();
     const tonight = moveTarget(s, 'soir', today, now);
     const tomorrow = moveTarget(s, 'demain', today, now);
     const actions: PanelAction[] = [];
+    // Déplacée et non copiée, sinon le programme compterait un échec et une séance de trop.
+    if (canCatchUp(data, s, today)) actions.push({ icon: 'haltere', label: 'Faire maintenant', opens: true, onPress: onDoNow });
     if (opensSession(s) || s.practice) actions.push({ icon: s.done ? 'refaire' : 'coche', label: s.done ? 'Pas fait' : 'Fait', onPress: onToggle });
     if (tonight) actions.push({ icon: 'lune', label: 'Ce soir', hint: tonight.start, onPress: () => void move(s, 'soir') });
     if (tomorrow) actions.push({ icon: 'reveil', label: 'Demain', hint: tomorrow.start || undefined, onPress: () => void move(s, 'demain') });
