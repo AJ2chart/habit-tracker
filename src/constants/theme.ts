@@ -43,6 +43,8 @@ export const Gradients = {
   skyGlow: 'linear-gradient(180deg, #121110 0%, #33240F 45%, #A5641B 82%)',
   skyDay: 'linear-gradient(180deg, #211A10 0%, #5E3F14 40%, #E39A2B 82%)',
   skyNight: 'linear-gradient(180deg, #0B0B0C 0%, #15161B 60%, #2A2B33 82%)',
+  /** Ciel de la montagne du programme (lot 48a) */
+  skyClimb: 'linear-gradient(180deg, #121110 0%, #33240F 42%, #C97F22 74%)',
   /** Lumière rasante sous l'activité du moment (lot 44f) : jaune à 16 % à gauche, transparent à droite */
   now: 'linear-gradient(90deg, rgba(255,210,63,0.16) 0%, rgba(255,210,63,0.04) 60%, rgba(255,210,63,0) 100%)',
   /** Carte façon métal brossé */

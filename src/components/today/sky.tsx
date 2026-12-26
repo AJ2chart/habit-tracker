@@ -27,16 +27,16 @@ const STARS: [number, number, number][] = [
 ];
 
 /** Suit `to` en douceur ; aussitôt si Android demande de réduire les animations (réglage suivi par `withTiming`). */
-function useEased(to: number): SharedValue<number> {
+export function useEased(to: number, duration = 900): SharedValue<number> {
   const v = useSharedValue(to);
   useEffect(() => {
-    v.set(withTiming(to, { duration: 900, easing: Easing.out(Easing.cubic) }));
-  }, [to, v]);
+    v.set(withTiming(to, { duration, easing: Easing.out(Easing.cubic) }));
+  }, [to, duration, v]);
   return v;
 }
 
-function Fade({ value, children, image }: { value: number; children?: ReactNode; image?: string }) {
-  const v = useEased(value);
+export function Fade({ value, duration, children, image }: { value: number; duration?: number; children?: ReactNode; image?: string }) {
+  const v = useEased(value, duration);
   const style = useAnimatedStyle(() => ({ opacity: v.get() }));
   return <Animated.View style={[StyleSheet.absoluteFill, image ? { backgroundImage: image } : null, style]}>{children}</Animated.View>;
 }
