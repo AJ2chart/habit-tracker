@@ -148,7 +148,7 @@ export default function TodayScreen() {
 
   // Jour demandé depuis un autre onglet (Journal) : ?day=YYYY-MM-DD, t = horodatage pour rouvrir le même jour.
   // Widgets Android : « + Note » (?note=1) ouvre la saisie d'une note du jour, clavier sorti ; « + Tâche » (?task=1)
-  // ouvre le jour même, curseur dans « Ajouter une tâche » ; toucher un bloc (?day=…&block=…) ouvre ce bloc
+  // ouvre le jour même et le champ « Ajouter une tâche », curseur dedans ; toucher un bloc (?day=…&block=…) ouvre ce bloc
   // (w=1 : lien venu d'un widget). Lot 19d, widget Journée étroit : « + » (?add=1) ouvre la fiche « Nouveau bloc »
   // sur le jour même ; une habitude (?habits=1) ouvre le journal du soir du jour même (lot 45a3). Effacés une fois lus,
   // pour qu'un même toucher rouvre.

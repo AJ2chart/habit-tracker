@@ -22,6 +22,7 @@ const IMAGES = {
   calendrier: require('@/assets/images/icones/calendrier.png'),
   coche: require('@/assets/images/icones/coche.png'),
   'pas-fait': require('@/assets/images/icones/pas-fait.png'),
+  rond: require('@/assets/images/icones/rond.png'),
   croix: require('@/assets/images/icones/croix.png'),
   gauche: require('@/assets/images/icones/gauche.png'),
   droite: require('@/assets/images/icones/droite.png'),

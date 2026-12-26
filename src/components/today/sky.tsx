@@ -17,15 +17,22 @@ const BASE_H = 392;
 const HILLS_TOP = 252;
 const SUN = 92;
 const HALO = 300;
+/** Bas de l'en-tête (6 + 44) et marge au-dessus du titre ; puis petite ligne (20) et titre sur deux lignes (68). */
+const TITLE_TOP = 54;
+const TITLE_H = 88;
+/**
+ * Étoiles : place en largeur (sur 400), distance sous le plus long des titres (px), rayon. La date, les boutons du haut et
+ * le titre changent chaque jour : aucune étoile à leur hauteur (lot 51b). Le milieu est à la lune.
+ */
 const STARS: [number, number, number][] = [
-  [318, 92, 1.3],
-  [356, 148, 1],
-  [274, 168, 1],
-  [60, 188, 1.2],
-  [136, 206, 0.9],
-  [372, 214, 1.2],
-  [150, 150, 1],
-  [96, 232, 0.8],
+  [26, 18, 1],
+  [62, 34, 1.2],
+  [98, 9, 0.9],
+  [134, 26, 0.8],
+  [270, 11, 1],
+  [302, 36, 1.2],
+  [340, 19, 1],
+  [376, 7, 1.3],
 ];
 
 /** Suit `to` en douceur ; aussitôt si Android demande de réduire les animations (réglage suivi par `withTiming`). */
@@ -51,9 +58,10 @@ export function Fade({ value, duration, children, image }: { value: number; dura
 export function Sky({ state, bar, children, button }: { state: SkyState; bar: ReactNode; children: ReactNode; button?: ReactNode }) {
   const c = useTheme();
   const { top } = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const height = SKY_HEIGHT + top;
   const k = Math.min(width / BASE_W, 1.1);
+  const starsTop = top + TITLE_TOP + TITLE_H * Math.max(1, fontScale);
   const x = useEased(state.side);
   const y = useEased(state.y);
   const disc = useAnimatedStyle(() => ({
@@ -69,7 +77,7 @@ export function Sky({ state, bar, children, button }: { state: SkyState; bar: Re
         <Fade value={state.night} image={Gradients.skyNight} />
         <Fade value={state.stars}>
           {STARS.map(([sx, sy, r]) => (
-            <View key={sx} style={[styles.star, { left: (sx / BASE_W) * width - r, top: height - (BASE_H - sy) * k - r, width: r * 2, height: r * 2, borderRadius: r }]} />
+            <View key={sx} style={[styles.star, { left: (sx / BASE_W) * width - r, top: starsTop + sy - r, width: r * 2, height: r * 2, borderRadius: r }]} />
           ))}
         </Fade>
         <Animated.View style={[styles.disc, { left: width / 2 }, disc]}>

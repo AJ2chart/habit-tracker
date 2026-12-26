@@ -555,6 +555,47 @@ async function openTile(page, title) {
   await page.waitForTimeout(400);
 }
 
+/** Lot 51b : activités, tâches, titres « Tâches » et « Notes » sur les mêmes colonnes (icône, titre, valeur à droite). */
+async function alignedRows(page, where) {
+  const m = await page.evaluate(() => {
+    const shown = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.checkVisibility());
+    const box = (e) => e.getBoundingClientRect();
+    const mid = (e) => box(e).left + box(e).width / 2;
+    const font = (e) => `${getComputedStyle(e).fontSize} ${getComputedStyle(e).lineHeight} ${getComputedStyle(e).color}`;
+    const acts = shown('[role=button]').filter((e) => / à \d\d:\d\d(, |\. )/.test(e.getAttribute('aria-label') ?? '') && e.children.length >= 2);
+    const tasks = shown('[role=button]').filter((e) => /, sans horaire\. Ouvrir$/.test(e.getAttribute('aria-label') ?? ''));
+    const head = (name) => shown('div').find((e) => !e.children.length && e.textContent === name);
+    const plus = (name) => box(shown('[role=button]').find((e) => e.getAttribute('aria-label') === name).querySelector('img')).right - 3.75; // marge du dessin
+    return {
+      acts: acts.map((e) => ({ icon: mid(e.children[0]), title: box(e.children[1]).left, right: e.children[2] && box(e.children[2]).right, size: getComputedStyle(e.children[1].firstElementChild).fontSize })),
+      tasks: tasks.map((e) => ({ icon: mid(e.previousElementSibling), title: box(e.children[0]).left, right: e.children[1] && box(e.children[1]).right, size: getComputedStyle(e.children[0]).fontSize, tall: box(e.parentElement).height, age: e.children[1]?.textContent, label: e.getAttribute('aria-label') })),
+      heads: ['Tâches', 'Notes'].map((n) => ({ font: font(head(n)), left: box(head(n)).left })),
+      plus: [plus('Nouvelle tâche'), plus('Écrire une note')],
+    };
+  });
+  const spread = (what, list) => {
+    const xs = list.filter((x) => x != null);
+    if (!xs.length || Math.max(...xs) - Math.min(...xs) > 1) report(where.current, 'colonnes pas alignées', `${what} : ${[...new Set(xs.map((x) => Math.round(x)))].join(', ') || 'rien à mesurer'}`);
+  };
+  const rows = [...m.acts, ...m.tasks];
+  if (!m.acts.length || !m.tasks.some((x) => x.age)) report(where.current, 'colonnes pas vérifiées', `${m.acts.length} activités, ${m.tasks.filter((x) => x.age).length} tâches avec ancienneté`);
+  spread('icônes et cases', rows.map((x) => x.icon));
+  spread('titres', rows.map((x) => x.title));
+  spread('valeurs et « + »', [...rows.map((x) => x.right), ...m.plus]);
+  if (new Set(rows.map((x) => x.size)).size > 1) report(where.current, 'tailles différentes', [...new Set(rows.map((x) => x.size))].join(', '));
+  for (const x of m.tasks) if (x.tall < 44) report(where.current, 'ligne trop basse', `${x.label} : ${x.tall} px`);
+  for (const x of m.tasks) if (x.age && (!/^\d+ j$/.test(x.age) || !/, depuis \d+ jours?, sans horaire/.test(x.label))) report(where.current, 'ancienneté', `« ${x.age} », lu « ${x.label} »`);
+  if (m.heads[0].font !== m.heads[1].font || m.heads[0].left !== m.heads[1].left) report(where.current, 'titres différents', JSON.stringify(m.heads));
+}
+
+/** Champ « Ajouter une tâche », ouvert par le « + » de Tâches s'il ne l'est pas déjà (lot 51b). */
+async function taskField(page) {
+  const field = page.getByLabel('Ajouter une tâche', { exact: true }).filter({ visible: true });
+  if (!(await field.count())) await page.getByRole('button', { name: 'Nouvelle tâche', exact: true }).filter({ visible: true }).click();
+  await field.waitFor({ timeout: 10_000 });
+  return field;
+}
+
 /** Ferme le check-in ouvert en plein écran, sans rien enregistrer. */
 async function closeCheckIn(page) {
   await page.getByRole('button', { name: 'Quitter le check-in' }).click();
@@ -696,8 +737,9 @@ async function visualPass(browser, data) {
     // Écran Aujourd'hui : chaque partie et chaque texte qui n'apparaît que dans certains cas.
     where.current = `${data} · petit · dark · Aujourd'hui`;
     // Lot 44b : activités du jour, tâches, notes (dépliées par openFolds).
-    for (const text of ['Tâches', 'Notes', 'Routine du matin', 'Ajouter une tâche', 'depuis 2 j', 'Check-in', 'Journal'])
+    for (const text of ['Tâches', 'Notes', 'Routine du matin', '2 j', 'Check-in', 'Journal'])
       if (!(await page.getByText(text, { exact: true }).count()) && !(await page.getByPlaceholder(text, { exact: true }).count())) report(where.current, 'texte absent', `« ${text} » absent d'Aujourd'hui`);
+    await alignedRows(page, where);
     if (!(await page.getByText(/^IL Y A UN AN · /).count())) report(where.current, 'texte absent', '« Il y a un an » absent des notes dépliées');
     for (const text of ['Habitudes', 'MATIN', 'JOURNÉE', 'SOIR', 'PLANNING DU JOUR', 'VOLT · ROUTINE', 'CHECK-IN DU MATIN', 'NOTES DU JOUR', 'Tout voir'])
       if (await page.getByText(text, { exact: true }).count()) report(where.current, 'reste de l’ancien écran', `« ${text} » encore affiché (retiré au lot 16)`);
@@ -1109,9 +1151,10 @@ async function timedPass(browser, slow) {
     if (y.length > 1) report(where.current, 'plusieurs boutons jaunes', `${what} : ${y.join(', ')}`);
     return y;
   };
-  // Lot 16 : journée vide = « Rien de prévu · Planifier un bloc » en pointillés ; tâches : champ « Ajouter une tâche » sur place.
+  // Lot 16 : journée vide = « Rien de prévu · Planifier un bloc » en pointillés ; tâches : « + » à droite du titre (lot 51b).
   await expectText('+ Rien de prévu · Planifier un bloc', 'Journée vide');
-  if (!(await page.getByLabel('Ajouter une tâche', { exact: true }).count())) report(where.current, 'ajout rapide absent', 'champ « Ajouter une tâche » absent');
+  if (await page.getByLabel('Ajouter une tâche', { exact: true }).count()) report(where.current, 'champ en trop', '« Ajouter une tâche » visible sans avoir touché le « + » (lot 51b)');
+  if (!(await page.getByRole('button', { name: 'Nouvelle tâche', exact: true }).count())) report(where.current, 'ajout rapide absent', '« + » de Tâches absent');
   for (const gone of ['SANS HORAIRE', 'Rien de prévu pour l’instant.', 'PLANNING DU JOUR'])
     if (await page.getByText(gone).count()) report(where.current, 'texte en trop', `« ${gone} » est encore affiché`);
   await page.getByRole('button', { name: 'Rien de prévu · Planifier un bloc' }).click();
@@ -1129,7 +1172,6 @@ async function timedPass(browser, slow) {
   await page.waitForTimeout(1200);
   const task = page.getByRole('button', { name: /^Tâche éclair, sans horaire\. Ouvrir$/ });
   if (!(await task.count())) report(where.current, 'bloc absent', '« Tâche éclair » absent des tâches');
-  if (!(await page.getByText('Tâches', { exact: true }).filter({ visible: true }).locator('xpath=..').getByText('1', { exact: true }).count())) report(where.current, 'compteur des tâches', 'le nombre de tâches (1) est absent de l’en-tête « Tâches »');
 
   // Bloc répété : type RDV (rappel 30 min par défaut), lié au travail.
   await page.getByRole('button', { name: 'Ajouter un bloc' }).click();
@@ -1256,8 +1298,7 @@ async function timedPass(browser, slow) {
       throw e;
     });
   };
-  const quick = page.getByLabel('Ajouter une tâche', { exact: true });
-  await quick.click();
+  const quick = await taskField(page);
   await quick.fill('Tâche rapide 1');
   await quick.press('Enter');
   await page.getByRole('button', { name: 'Tâche rapide 1, sans horaire. Ouvrir' }).waitFor({ timeout: 30_000 });
@@ -1271,6 +1312,7 @@ async function timedPass(browser, slow) {
   await page.waitForTimeout(600);
   if (await page.getByRole('button', { name: /^\s*, sans horaire\. Ouvrir$/ }).count()) report(where.current, 'ajout rapide', 'un titre vide crée une tâche');
   await quick.fill('');
+  await quick.focus();
   {
     // Ordre de la page : les activités du jour, puis Tâches sur toute la largeur (lot 45a3), puis Notes.
     const box = async (loc) => (await loc.filter({ visible: true }).first().boundingBox()) ?? { x: 0, y: 0, width: 0 };
@@ -1280,6 +1322,15 @@ async function timedPass(browser, slow) {
     if (field.width < wide * 0.7) report(where.current, 'largeur des tâches', `« Ajouter une tâche » : ${Math.round(field.width)} px sur ${wide} (toute la largeur attendue)`);
   }
   await check(page, `${where.current} · ajout rapide`);
+  // Lot 51b : quitté vide, le champ disparaît ; quitté avec un texte, il reste.
+  await quick.fill('Brouillon');
+  await quick.blur();
+  await page.waitForTimeout(500);
+  if ((await quick.count()) !== 1) report(where.current, 'texte perdu', 'le champ quitté avec un texte a disparu');
+  await quick.fill('');
+  await quick.focus();
+  await quick.blur();
+  await quick.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => report(where.current, 'champ resté', '« Ajouter une tâche » vide et quitté reste affiché'));
   // Appui long : « Choisir un moment » apparaît, et le relâcher n'ouvre pas l'éditeur.
   const t1 = page.getByRole('button', { name: 'Tâche rapide 1, sans horaire. Ouvrir' });
   await longPress(page, t1);
@@ -1315,7 +1366,7 @@ async function timedPass(browser, slow) {
   // Sur un autre jour, le champ ajoute la tâche au jour affiché (pas à aujourd'hui).
   await page.getByRole('button', { name: 'Jour suivant' }).click();
   await page.waitForTimeout(1200);
-  await quick.fill('Tâche de demain');
+  await (await taskField(page)).fill('Tâche de demain');
   await quick.press('Enter');
   await page.getByRole('button', { name: 'Tâche de demain, sans horaire. Ouvrir' }).waitFor({ timeout: 30_000 });
   await page.getByRole('button', { name: "Revenir à aujourd'hui" }).click();
@@ -2768,7 +2819,9 @@ async function journalPass(browser) {
     step('enregistré');
     await button('Enregistrer ce soir').click();
     await page.getByRole('heading', { name: 'Bonne nuit' }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'fin de journée', '« Bonne nuit » absent une fois le journal enregistré'));
-    if (!(await page.getByText('Super, habitudes 1 sur 3', { exact: true }).filter({ visible: true }).count())) report(where.current, 'résumé du soir', '« Super, habitudes 1 sur 3 » absent du ciel');
+    // Lot 51b : ce qui manque, jamais l'humeur.
+    const line = await page.getByRole('heading', { name: 'Bonne nuit' }).evaluate((e) => e.previousElementSibling?.textContent);
+    if (line !== 'Habitudes 1 sur 3') report(where.current, 'résumé du soir', `lu « ${line} » au-dessus de « Bonne nuit »`);
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/journal-bonne-nuit-${VIEWPORTS[vp].width}.png` });
 
@@ -3018,7 +3071,7 @@ async function clavierPass(browser) {
     return box && box.y >= 0 && box.y + box.height <= kb.height + 2;
   };
   const cases = [
-    ['Ajouter une tâche', '2026-11-25T09:42:00', null, async (page) => page.getByPlaceholder('Ajouter une tâche', { exact: true })],
+    ['Ajouter une tâche', '2026-11-25T09:42:00', null, (page) => taskField(page)],
     ['note du journal', '2026-11-25T20:10:00', 'Journal', async (page) => page.getByLabel('Ce soir : note', { exact: true })],
     ['saisie du check-in', '2026-11-25T05:52:00', 'Check-in', async (page) => page.getByRole('button', { name: /^Lever : \d\d:\d\d$/ })],
     // Lot 45a2 : champ qui apparaît sous un échec.
@@ -3368,10 +3421,46 @@ async function cielPass(browser) {
       await page.screenshot({ path: `${OUT}/ciel-${viewport.width}-${name}.png` });
     };
 
+    /** Lot 51b : aucune étoile à hauteur de la date, des boutons du haut ou du titre, même sur deux lignes ; ni hors du ciel. */
+    const stars = async () => {
+      const bad = await page.locator('[data-decor="ciel"]').filter({ visible: true }).first().evaluate((sky) => {
+        const title = [...document.querySelectorAll('[role=heading], h1, h2')].find((e) => e.checkVisibility()).getBoundingClientRect();
+        const all = [...sky.querySelectorAll('div')].filter((e) => e.offsetWidth > 0 && e.offsetWidth <= 3).map((e) => e.getBoundingClientRect());
+        const bottom = Math.max(title.bottom, title.top + 68);
+        return all.length === 8 ? all.filter((r) => r.top < bottom || r.bottom > sky.getBoundingClientRect().bottom).map((r) => `${Math.round(r.left)}, ${Math.round(r.top)} (titre jusqu’à ${Math.round(bottom)})`) : [`${all.length} étoiles au lieu de 8`];
+      });
+      for (const b of bad) report(where.current, 'étoile mal placée', b);
+    };
+    /** Lot 51b : rangée des étapes dans les marges, faites en coche grise, une seule en jaune (`on`), nom inconnu en rond vide. */
+    const stepsRow = async (on) => {
+      const cells = await page.getByRole('button', { name: /^(Check-in|Respiration|Push ups|Boire un verre d’eau)(, fait|, en cours)?$/ }).filter({ visible: true }).evaluateAll((els) =>
+        els.map((e) => ({
+          name: e.getAttribute('aria-label'),
+          icon: /\/icones\/([a-z-]+)/.exec(e.querySelector('img')?.src ?? '')?.[1],
+          color: e.querySelector('feFlood')?.getAttribute('flood-color')?.toUpperCase(),
+          left: e.getBoundingClientRect().left,
+          right: e.getBoundingClientRect().right,
+          // Largeur du plus long mot, comparée à celle de la case.
+          cut: e.lastElementChild.scrollWidth > e.lastElementChild.clientWidth + 1 || e.lastElementChild.scrollHeight > e.lastElementChild.clientHeight + 1,
+        })),
+      );
+      if (cells.length !== 4) return report(where.current, 'étapes', `${cells.length} étapes lues au lieu de 4`);
+      const yellow = cells.filter((x) => x.color === '#FFD23F').map((x) => x.name).join(', ');
+      if (yellow !== on) report(where.current, 'étape en jaune', `« ${on} » attendu seul, lu « ${yellow} »`);
+      for (const x of cells) {
+        if (x.name.endsWith(', fait') && x.icon !== 'coche') report(where.current, 'étape faite', `« ${x.name} » : icône « ${x.icon} »`);
+        if (x.name.startsWith('Boire') && !x.name.endsWith(', fait') && x.icon !== 'rond') report(where.current, 'icône par défaut', `« ${x.name} » : « ${x.icon} » (rond vide attendu)`);
+        if (x.left < 23.5 || x.right > viewport.width - 23.5) report(where.current, 'étapes hors des marges', `« ${x.name} » de ${Math.round(x.left)} à ${Math.round(x.right)}`);
+        if (x.cut) report(where.current, 'nom d’étape coupé', x.name);
+      }
+    };
+
     // a) La routine, étape par étape : le soleil monte à chaque fois.
     step('lever');
     await load('06:40', 'routine');
     await hero('Check-in', 'Routine du matin', 'Commencer : Check-in');
+    await stars();
+    await stepsRow('Check-in, en cours');
     await shot('nuit');
     const heights = [(await sun()).y];
     await button('Commencer : Check-in').click();
@@ -3391,6 +3480,7 @@ async function cielPass(browser) {
       await hero(name, `Routine du matin, ${i + 1} sur 4`, `${i === 2 ? 'Fait' : 'Continuer'} : ${name}`);
       await page.waitForTimeout(1200);
       heights.push((await sun()).y);
+      await stepsRow(`${name}, en cours`);
       if (i === 1) await shot('milieu');
       await longPress(page, button(new RegExp(`^${name}(, en cours)?$`)));
       await button(`Fait : ${name}`).last().click();
@@ -3470,6 +3560,7 @@ async function cielPass(browser) {
     await mark(button('Routine du matin, faite'), 'coche', hex(GREY), GREY, '');
     await button('Routine du matin, faite').click();
     await button('Push ups, fait').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'étapes absentes', 'toucher la routine finie ne montre pas ses étapes'));
+    await stepsRow('');
     await shot('etapes');
     await button('Routine du matin, faite').click();
     await button('Push ups, fait').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => report(where.current, 'étapes restées', 'toucher de nouveau ne les replie pas'));
@@ -3499,7 +3590,21 @@ async function cielPass(browser) {
     await hero('Journal', 'Fais le point sur ta journée.', 'Écrire : Journal');
     await lit('Journal 21:00');
     await fits();
+    await stars();
     await shot('soir');
+    // Lot 51b : au-dessus de « Bonne nuit », ce qui n'est pas fait d'abord.
+    step('bonne nuit');
+    await button('Écrire : Journal').click();
+    await button('Humeur bien').click();
+    await button('Enregistrer ce soir').click();
+    await hero('Bonne nuit', /^Planning tenu(, habitudes \d+ sur \d+)?$/, null);
+    await stars();
+    await shot('bonne-nuit');
+    await work.click();
+    await hero('Bonne nuit', 'Pas fait\u00a0: Travail au bureau', null);
+    await shot('bonne-nuit-pas-fait');
+    await button('Respiration, 07:00 à 07:10, fait. Décocher').click();
+    await hero('Bonne nuit', '2 activités pas faites', null);
 
     // e) Autres jours : le soleil est du côté d'aujourd'hui.
     step('hier');
@@ -3516,6 +3621,7 @@ async function cielPass(browser) {
     await button('Jour suivant').click();
     await page.waitForTimeout(1300);
     await hero('Demain', '5 activités prévues', 'Ajouter une activité : Demain');
+    await stars();
     await lit(null);
     if ((await sun()).x > viewport.width * 0.2) report(where.current, 'soleil', `pas au bord gauche (${(await sun()).x} px)`);
     if (!(await page.getByText('4 étapes', { exact: true }).filter({ visible: true }).count())) report(where.current, 'texte absent', '« Routine du matin · 4 étapes » absent de demain');
