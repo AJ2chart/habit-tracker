@@ -126,7 +126,6 @@ export function dayFinding(d: Pick<DaySummary, "sleepMin" | "mood">): string | n
 // ——— Analyse : période ———
 
 export type Period = "30" | "90" | "all";
-export const PERIOD_LABELS: Record<Period, string> = { "30": "30 j", "90": "90 j", all: "Tout" };
 /** Sous ce nombre de jours notés, les tendances restent fragiles (bandeau). */
 export const RELIABLE_DAYS = 21;
 

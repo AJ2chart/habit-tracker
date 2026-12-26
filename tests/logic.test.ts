@@ -4581,3 +4581,70 @@ t("lot 47 : lignes de la semaine (séance, habitudes) et le jour en une ligne", 
   assert.deepEqual(L.weekView(r, mon, k(1)).columns.slice(0, 3).map((c) => `${c.session} ${c.fact}`.replace(/\u00a0/g, " ")), ["echec Course : pas faite.", "prevue 0 sur 1 pour l’instant.", "prevue 1 activité prévue."]);
 });
 console.log(`${passed} groupes au total (avec lot 47)`);
+
+// ——— Lot 49 : accueil de l'Analyse ———
+t("lot 49 : relief de l'humeur (moyenne sur 3 jours, trous reliés, longue période réduite)", () => {
+  const d = empty();
+  const note = (k: string, mood: number) => (d.journal[k] = { mood, energy: null, text: "" } as never);
+  assert.deepEqual(L.moodRelief(d, "2026-11-01", "2026-11-30"), []);
+  note("2026-11-05", 4);
+  assert.deepEqual(L.moodRelief(d, "2026-11-01", "2026-11-30"), []); // un seul soir : pas de relief
+  note("2026-11-06", 1);
+  note("2026-11-07", 1);
+  assert.deepEqual(L.moodRelief(d, "2026-11-01", "2026-11-30"), [2.5, 2, 1]); // du premier au dernier soir noté
+  note("2026-11-13", 4); // 8 au 12 pas notés : pente entre 1 et 4, jamais un creux
+  const r = L.moodRelief(d, "2026-11-01", "2026-11-30");
+  assert.equal(r.length, 9);
+  assert.deepEqual(r.slice(2), [1, 1, 1.75, 2.5, 3.25, 4, 4]);
+  assert.deepEqual([0, 0.5, 1].map((x) => L.reliefAt([0, 4], x)), [0, 2, 4]);
+  assert.equal(L.reliefAt(r, 1), 4);
+  for (const k of L.range("2025-01-01", "2026-11-30")) note(k, 3);
+  const long = L.moodRelief(d, "2025-01-01", "2026-11-30");
+  assert.equal(long.length, L.RELIEF_POINTS);
+  assert.ok(long.every((v) => v === 3));
+});
+
+t("lot 49 : titre du ciel (nuit, séance, habitude, étiquette, pas assez de soirs, rien de net)", () => {
+  const f = (key: string, label: string, delta: number) => L.heaviest([{ key, label, delta, days: [] }], 30);
+  assert.deepEqual(f("short-night", "Nuit de moins de 6 h", -1.2), { title: "Nuits courtes", line: "Humeur −1,2 après moins de 6 h" });
+  assert.deepEqual(f("sport", "Séance faite", 0.8), { title: "Séances", line: "Humeur +0,8 les jours de séance" });
+  assert.deepEqual(f("habit:h", "Lecture", 0.5), { title: "Lecture", line: "Humeur +0,5 les jours où c’est fait" });
+  assert.deepEqual(f("tag:mal-de-tête", "#mal-de-tête", -2), { title: "#mal-de-tête", line: "Humeur −2,0 les jours avec cette étiquette" });
+  assert.equal(L.heaviest([], 20).title, "Trop peu de soirs notés");
+  assert.equal(f("tag:x", "#x", 0.1).title, "Rien de marquant");
+  assert.equal(f("tag:x", "#x", -0.2).title, "#x");
+  assert.equal(L.heaviest([], 21).title, "Rien de marquant");
+});
+
+t("lot 49 : lignes de l'Analyse (chiffre clé, pas noté distinct d'un zéro ou d'un échec)", () => {
+  const today = "2026-11-25";
+  const d = empty();
+  const values = () => {
+    const x = L.analysisLines(d, "30", today);
+    return [x.habits.value, x.sport.value, x.sleep.value, x.mood.value];
+  };
+  assert.deepEqual(values(), ["aucune suivie", "aucune séance", "pas noté", "pas notée"]);
+  const habit = (id: string) => d.habits.push({ id, name: id, perWeek: 5, createdOn: "2026-11-01" } as never);
+  habit("lire");
+  habit("nfp");
+  assert.equal(values()[0], "pas notées");
+  d.checks["2026-11-20"] = ["lire"];
+  let x = L.analysisLines(d, "30", today).habits;
+  assert.deepEqual([x.value, x.bad, x.focus?.habit.id], ["aucun échec noté", false, "lire"]);
+  d.causes = ["a", "b", "c", "e"].map((id, position) => ({ id, name: id, position, settledOn: null })) as never;
+  d.fails["2026-11-21"] = ["nfp"];
+  d.failCauses["2026-11-21"] = { nfp: ["a", "b", "c", "e"] };
+  x = L.analysisLines(d, "30", today).habits;
+  assert.deepEqual([x.value, x.bad, x.focus?.habit.id, x.causes.length], ["1 échec", true, "nfp", 3]);
+  d.fails["2026-11-22"] = ["nfp", "lire"];
+  assert.equal(values()[0], "3 échecs");
+  d.journal["2026-11-20"] = { mood: 3, energy: null, text: "" } as never;
+  assert.equal(values()[3], "aucun jour difficile");
+  d.journal["2026-11-21"] = { mood: 0, energy: null, text: "" } as never;
+  const mood = L.analysisLines(d, "30", today).mood;
+  assert.deepEqual([mood.value, mood.facts[0]], ["1 jour difficile", "Le dernier : sam. 21."]);
+  d.sleep["2026-11-20"] = { bed: "00:00", wake: "05:30", awakenings: null, quality: null } as never;
+  const sleep = L.analysisLines(d, "30", today).sleep;
+  assert.deepEqual([sleep.value, sleep.facts], ["5 h 30 par nuit", ["1 nuit de moins de 6 h."]]); // pas assez de soirs : aucune comparaison
+});
+console.log(`${passed} groupes au total (avec lot 49)`);
