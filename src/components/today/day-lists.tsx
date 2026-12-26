@@ -1,33 +1,49 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Display, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { noteTitle, taskAgeLabel, type DayNote, type NotepadNote, type Slot } from '@/logic';
+import { noteTitle, taskAgeLabel, taskAgeSpoken, type DayNote, type NotepadNote, type Slot } from '@/logic';
 
 import { LineIcon } from '@/components/line-icon';
 import { NoteSymbol } from '@/components/notepad/note-icon';
 
+import { rowStyles } from './activity-parts';
 import { Box } from './habit-box';
 
 const NUM = { fontFamily: Display.medium, fontVariant: ['tabular-nums' as const] };
 
-/** En-tête : « Tâches  2 ». */
-function Head({ title, extra }: { title: string; extra?: string }) {
+/** Titre de Tâches ou de Notes (lot 51b) : petit et gris, un « + » à droite, aligné sur les heures du planning. */
+function Head({ title, addLabel, onAdd, fold }: { title: string; addLabel: string; onAdd: () => void; fold?: { open: boolean; label: string; onPress: () => void } }) {
   const c = useTheme();
+  const text = <Text style={[styles.kicker, { color: c.textSecondary }]}>{title}</Text>;
   return (
     <View style={styles.head}>
-      <Text style={[styles.kicker, { color: c.textSecondary }]}>{title}</Text>
-      {extra ? <Text style={[styles.extra, NUM, { color: c.textSecondary }]}>{extra}</Text> : null}
+      {fold ? (
+        <Pressable
+          onPress={fold.onPress}
+          accessibilityRole="button"
+          aria-expanded={fold.open}
+          accessibilityState={{ expanded: fold.open }}
+          accessibilityLabel={fold.label}
+          style={({ pressed }) => [styles.headMain, pressed && { opacity: 0.6 }]}>
+          {text}
+        </Pressable>
+      ) : (
+        <View style={styles.headMain}>{text}</View>
+      )}
+      <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel={addLabel} style={({ pressed }) => [styles.round, pressed && { opacity: 0.6 }]}>
+        <LineIcon name="plus" size={18} color={c.textSecondary} />
+      </Pressable>
     </View>
   );
 }
 
 /**
- * Tâches sans heure (lot 16b), sur toute la largeur depuis le lot 45a3 : « Tâches  N » ; toutes les tâches pas faites toujours visibles en
- * entier (l'écran défile plutôt que d'en cacher une) ; champ « Ajouter une tâche » sur place ; tâches faites
- * repliées (« 2 faites ⌄ »). Toucher le titre = fiche ; appui long → menu (lot 52).
+ * Tâches sans heure (lot 16b), en lignes comme celles du planning (lot 51b) ; toutes les tâches pas faites toujours
+ * visibles en entier (l'écran défile plutôt que d'en cacher une) ; « + » ouvre le champ « Ajouter une tâche » sur place,
+ * qui disparaît quitté vide ; tâches faites repliées (« 2 faites ⌄ »). Toucher le titre = fiche ; appui long → menu (lot 52).
  */
 export function TasksSection({
   slots,
@@ -50,6 +66,9 @@ export function TasksSection({
 }) {
   const c = useTheme();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const [adding, setAdding] = useState(focus);
+  const [draft, setDraft] = useState('');
+  if (focus && !adding) setAdding(true);
   useEffect(() => {
     if (!focus) return;
     // Laisse l'écran se dessiner (retour au jour même) avant de donner le focus.
@@ -59,8 +78,23 @@ export function TasksSection({
     }, 150);
     return () => clearTimeout(t);
   }, [focus, onFocused]);
+  // Champ vide et quitté : il disparaît. Un court délai laisse l'appui en cours finir avant que la page ne bouge.
+  const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const empty = !draft.trim();
+  const leave = () => {
+    if (empty) closing.current = setTimeout(() => setAdding(false), 200);
+  };
+  // Sur Android, le bouton retour ferme le clavier sans que le champ perde le curseur.
+  useEffect(() => {
+    if (!adding || !empty) return;
+    const hide = Keyboard.addListener('keyboardDidHide', () => setAdding(false));
+    return () => hide.remove();
+  }, [adding, empty]);
+  const openField = () => {
+    setAdding(true);
+    input.current?.focus();
+  };
   const [doneOpen, setDoneOpen] = useState(false);
-  const [draft, setDraft] = useState('');
   const todo = slots.filter((s) => !s.done);
   const done = slots.filter((s) => s.done);
   const add = () => {
@@ -72,7 +106,7 @@ export function TasksSection({
   const row = (s: Slot) => {
     const age = taskAgeLabel(s.carried);
     return (
-        <View key={s.id} style={styles.task}>
+        <View key={s.id} style={rowStyles.line}>
           <Pressable
             onPress={() => onToggle(s)}
             accessibilityRole="checkbox"
@@ -80,48 +114,64 @@ export function TasksSection({
             aria-checked={s.done}
             accessibilityLabel={`Marquer ${s.title} comme fait`}
             hitSlop={8}
-            style={styles.boxHit}>
+            style={rowStyles.icon}>
             <Box state={s.done ? 'fait' : null} />
           </Pressable>
           <Pressable
             onPress={() => onOpen(s)}
             onLongPress={() => onMenu(s)}
             accessibilityRole="button"
-            accessibilityLabel={`${s.title}, sans horaire. Ouvrir`}
+            accessibilityLabel={`${[s.title, taskAgeSpoken(s.carried), 'sans horaire'].filter(Boolean).join(', ')}. Ouvrir`}
             accessibilityHint="Appui long : déplacer, modifier, supprimer"
             style={({ pressed }) => [styles.taskMain, pressed && { opacity: 0.6 }]}>
-            <Text style={[styles.taskTitle, { color: s.done ? c.textSecondary : c.text, textDecorationLine: s.done ? 'line-through' : 'none' }]}>{s.title}</Text>
-            {age ? <Text style={[styles.age, { color: c.textSecondary }]}>{age}</Text> : null}
+            <Text style={[rowStyles.title, styles.taskTitle, { color: s.done ? c.textSecondary : c.text, textDecorationLine: s.done ? 'line-through' : 'none' }]}>{s.title}</Text>
+            {age ? <Text style={[rowStyles.value, NUM, { color: c.textSecondary }]}>{age}</Text> : null}
           </Pressable>
         </View>
     );
   };
   return (
     <View style={styles.section}>
-      <Head title="Tâches" extra={todo.length ? String(todo.length) : undefined} />
+      <Head title="Tâches" addLabel="Nouvelle tâche" onAdd={openField} />
       {todo.map(row)}
-      <View style={styles.task}>
-        <Text style={[styles.plus, { color: c.textSecondary }]}>+</Text>
-        <TextInput
-          ref={input}
-          value={draft}
-          onChangeText={setDraft}
-          onSubmitEditing={add}
-          submitBehavior="submit"
-          // La version web ne connaît que l’ancien nom : sans lui, Entrée ferait perdre le curseur.
-          {...({ blurOnSubmit: false } as object)}
-          returnKeyType="done"
-          placeholder="Ajouter une tâche"
-          placeholderTextColor={c.textSecondary}
-          accessibilityLabel="Ajouter une tâche"
-          style={[styles.input, { color: c.text }]}
-        />
-        {draft.trim() ? (
-          <Pressable onPress={add} accessibilityRole="button" accessibilityLabel="Valider la tâche" hitSlop={8} style={[styles.addBtn, { backgroundColor: c.backgroundSelected }]}>
-            <Text style={[styles.addText, { color: c.text }]}>OK</Text>
-          </Pressable>
-        ) : null}
-      </View>
+      {adding ? (
+        <View style={rowStyles.line}>
+          <View style={rowStyles.icon}>
+            <Box state={null} />
+          </View>
+          <TextInput
+            ref={input}
+            // Ouvert par le widget, il prend le curseur un peu plus tard (effet ci-dessus).
+            autoFocus={!focus}
+            value={draft}
+            onChangeText={setDraft}
+            onFocus={() => clearTimeout(closing.current)}
+            onBlur={leave}
+            onSubmitEditing={add}
+            submitBehavior="submit"
+            // La version web ne connaît que l’ancien nom : sans lui, Entrée ferait perdre le curseur.
+            {...({ blurOnSubmit: false } as object)}
+            returnKeyType="done"
+            placeholder="Ajouter une tâche"
+            placeholderTextColor={c.textSecondary}
+            accessibilityLabel="Ajouter une tâche"
+            style={[styles.input, { color: c.text }]}
+          />
+          {empty ? null : (
+            <Pressable
+              onPress={() => {
+                add();
+                input.current?.focus();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Valider la tâche"
+              hitSlop={8}
+              style={[styles.addBtn, { backgroundColor: c.backgroundSelected }]}>
+              <Text style={[styles.addText, { color: c.text }]}>OK</Text>
+            </Pressable>
+          )}
+        </View>
+      ) : null}
       {done.length ? (
         <Pressable
           onPress={() => setDoneOpen(!doneOpen)}
@@ -139,8 +189,8 @@ export function TasksSection({
 }
 
 /**
- * Notes (lot 16b) : une ligne repliée en bas (« Notes ⌄  2 » et « + ») ; déplier montre les notes du jour
- * puis « Il y a un an ». « + » ouvre la saisie d'une note.
+ * Notes (lot 16b) : repliées sous leur titre, le même que celui des tâches (lot 51b) ; le toucher montre les notes du jour,
+ * « Il y a un an » et le bloc-notes. « + » ouvre la saisie d'une note.
  */
 export function NotesFold({
   notes,
@@ -160,33 +210,13 @@ export function NotesFold({
   const c = useTheme();
   const [open, setOpen] = useState(false);
   const count = notes.length + notepad.length;
-  const label = count ? `Notes : ${count}` : 'Notes';
   // Notes du jour et du bloc-notes mêlées par heure, la plus récente d'abord.
   const items = [...notes.map((n) => ({ day: n, time: n.time })), ...notepad.map((p) => ({ pad: p.note, time: p.time }))].sort((a, b) =>
     a.time < b.time ? 1 : a.time > b.time ? -1 : 0,
   );
   return (
     <View>
-      <View style={styles.notesRow}>
-        <Pressable
-          onPress={() => setOpen(!open)}
-          accessibilityRole="button"
-          aria-expanded={open}
-          accessibilityState={{ expanded: open }}
-          accessibilityLabel={label}
-          style={({ pressed }) => [styles.notesHit, pressed && { opacity: 0.6 }]}>
-          <View style={styles.notesIcon}>
-            <LineIcon name="crayon" color={c.textSecondary} />
-          </View>
-          <Text style={[styles.notesTitle, { color: c.text }]}>Notes</Text>
-          <LineIcon name={open ? 'haut' : 'bas'} size={18} color={c.textSecondary} />
-          <View style={styles.flex} />
-          {count ? <Text style={[styles.count, NUM, { color: c.textSecondary }]}>{count}</Text> : null}
-        </Pressable>
-        <Pressable onPress={onNew} accessibilityRole="button" accessibilityLabel="Écrire une note" style={({ pressed }) => [styles.round, pressed && { opacity: 0.6 }]}>
-          <LineIcon name="plus" size={18} color={c.textSecondary} />
-        </Pressable>
-      </View>
+      <Head title="Notes" addLabel="Écrire une note" onAdd={onNew} fold={{ open, label: count ? `Notes : ${count}` : 'Notes', onPress: () => setOpen(!open) }} />
       {open ? (
         <View style={styles.notesBody}>
           {items.length ? (
@@ -237,32 +267,23 @@ export function NotesFold({
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
   section: { paddingTop: 8 },
-  head: { flexDirection: 'row', alignItems: 'baseline', gap: 8, minHeight: 28 },
+  head: { flexDirection: 'row', alignItems: 'center' },
+  headMain: { flex: 1, minHeight: 44, justifyContent: 'center' },
   kicker: { fontSize: 15, lineHeight: 20 },
-  extra: { fontSize: 14 },
+  // Zone de 44 px qui dépasse dans la marge : le trait du « + » finit au bord droit, comme les heures.
+  round: { width: 44, height: 44, marginRight: -17, alignItems: 'center', justifyContent: 'center' },
   link: { fontSize: 13 },
   padIcon: { paddingTop: 2 },
   notepadLink: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   hint: { fontSize: 12, paddingVertical: 4 },
-  task: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
-  boxHit: { width: 20, alignItems: 'center' },
-  taskMain: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center', paddingVertical: 4 },
-  taskTitle: { fontSize: 15, lineHeight: 20 },
-  age: { fontSize: 12 },
-  plus: { width: 20, textAlign: 'center', fontSize: 18 },
-  input: { flex: 1, minWidth: 0, fontSize: 15, paddingVertical: 8, paddingHorizontal: 0 },
+  taskMain: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 4 },
+  taskTitle: { flex: 1, minWidth: 0 },
+  input: { flex: 1, minWidth: 0, fontSize: 16, paddingVertical: 8, paddingHorizontal: 0 },
   addBtn: { height: 36, paddingHorizontal: 8, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
   addText: { fontSize: 13 },
   doneLine: { minHeight: 34, justifyContent: 'center' },
   doneText: { fontSize: 13 },
-  notesRow: { flexDirection: 'row', alignItems: 'center' },
-  notesHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
-  notesIcon: { width: 24, alignItems: 'center' },
-  notesTitle: { fontSize: 16, lineHeight: 21, marginLeft: 4 },
-  count: { fontSize: 15 },
-  round: { width: 44, height: 44, marginRight: -12, alignItems: 'center', justifyContent: 'center' },
   notesBody: { gap: 4, paddingBottom: 4 },
   note: { flexDirection: 'row', gap: 12, minHeight: 40, alignItems: 'flex-start', paddingVertical: 6 },
   noteTime: { width: 40, fontSize: 12, paddingTop: 2 },

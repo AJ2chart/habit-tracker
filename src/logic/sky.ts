@@ -22,7 +22,7 @@ export interface HeroInput {
   routine: MorningItem[];
   /** La routine est l'action du moment (`isRoutineCurrent`) */
   routineCurrent: boolean;
-  /** Humeur du soir en toutes lettres (jour passé, ou journal écrit) */
+  /** Humeur du soir en toutes lettres (jour passé) */
   moodLabel?: string | null;
   /** Habitudes du journal du soir : faites et total */
   habits?: { done: number; total: number };
@@ -111,11 +111,25 @@ export function dayHero(data: Data, moments: Moment[], input: HeroInput): Hero {
   const written = items.some((a) => a.kind === "journal" && a.done);
   const night = !next && now >= EVENING_TIME && written;
   // Lot 51 : tant qu'une activité du jour n'est pas faite, ce n'est pas du « temps libre » (une séance commencée n'est pas un oubli).
-  const missed = night ? undefined : items.find((a) => isMissed(a, day, today, now) && !isSessionRunning(data, a));
-  if (missed) return { kind: "free", title: missed.title, sub: next ? `Pas fait. ${next.title} à ${next.time}` : "Pas fait." };
+  const missed = items.filter((a) => isMissed(a, day, today, now) && !isSessionRunning(data, a));
+  if (night) return { kind: "free", title: "Bonne nuit", sub: nightLine(items, missed, input.habits) };
+  if (missed.length) return { kind: "free", title: missed[0].title, sub: next ? `Pas fait. ${next.title} à ${next.time}` : "Pas fait." };
   if (next) return { kind: "free", title: "Temps libre", sub: `${next.title} à ${next.time}` };
-  const tally = [input.moodLabel, input.habits?.total ? `${input.moodLabel ? "h" : "H"}abitudes ${input.habits.done} sur ${input.habits.total}` : ""].filter(Boolean).join(", ");
-  return night ? { kind: "free", title: "Bonne nuit", sub: tally || "Ta journée est écrite" } : { kind: "free", title: "Temps libre", sub: "Rien d’autre de prévu" };
+  return { kind: "free", title: "Temps libre", sub: "Rien d’autre de prévu" };
+}
+
+/**
+ * Ligne au-dessus de « Bonne nuit » (lot 51b) : d'abord ce qui n'est pas fait, puis les habitudes s'il en manque.
+ * « Planning tenu » seulement si tout ce qui était prévu à une heure est fait (une séance laissée en route ne l'est pas).
+ */
+function nightLine(items: Activity[], missed: Activity[], habits: HeroInput["habits"]): string {
+  if (missed.length) return missed.length > 1 ? `${missed.length} activités pas faites` : `Pas fait\u00a0: ${missed[0].title}`;
+  const slots = items.filter((a) => a.kind === "slot");
+  const held = slots.length > 0 && slots.every((a) => a.done);
+  const lacking = !!habits && habits.done < habits.total;
+  if (!lacking) return held ? "Planning tenu" : "Ta journée est écrite";
+  const tally = `abitudes ${habits.done} sur ${habits.total}`;
+  return held ? `Planning tenu, h${tally}` : `H${tally}`;
 }
 
 /** Le ciel, dans l'espace de la maquette (400 × 392) ; opacités de 0 à 1. */

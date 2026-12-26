@@ -1,11 +1,16 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { LineIcon, type LineIconName } from '@/components/line-icon';
-import { Glyph } from '@/components/today/activity-parts';
-import { Display, Gradients } from '@/constants/theme';
+import { Glyph, rowStyles } from '@/components/today/activity-parts';
+import { Display, Gradients, MaxContentWidth } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { currentLabel, isMissed, isMorningOver, isSessionRunning, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, tapChecks, type Activity, type ActivityIcon, type Data, type MorningItem, type Slot } from '@/logic';
+
+/** Marge de l'écran, de chaque côté. */
+const EDGE = 24;
+/** Largeur prudente d'une lettre des noms d'étapes (13 px). */
+const LETTER = 6.8;
 
 const NUM = { fontFamily: Display.regular, fontVariant: ['tabular-nums' as const] };
 
@@ -59,10 +64,10 @@ function Line({
       accessibilityHint={hint}
       aria-expanded={expanded}
       accessibilityState={expanded == null ? undefined : { expanded }}
-      style={({ pressed }) => [styles.line, !!sub && styles.tall, lit && styles.lit, pressed && styles.pressed]}>
-      <View style={styles.icon}>{mark ? <LineIcon name={mark} color={miss && !sub ? c.miss : soft} /> : <Glyph icon={icon!} color={soft} />}</View>
+      style={({ pressed }) => [rowStyles.line, !!sub && styles.tall, lit && styles.lit, pressed && styles.pressed]}>
+      <View style={rowStyles.icon}>{mark ? <LineIcon name={mark} color={miss && !sub ? c.miss : soft} /> : <Glyph icon={icon!} color={soft} />}</View>
       <View style={styles.main}>
-        <Text style={[styles.title, { color: lit ? c.accent : dim ? c.textSecondary : c.text }]} numberOfLines={2}>
+        <Text style={[rowStyles.title, { color: lit ? c.accent : dim ? c.textSecondary : c.text }]} numberOfLines={2}>
           {title}
         </Text>
         {sub ? (
@@ -71,7 +76,7 @@ function Line({
           </Text>
         ) : null}
       </View>
-      {value ? <Text style={[styles.value, NUM, { color: soft }]}>{value}</Text> : null}
+      {value ? <Text style={[rowStyles.value, NUM, { color: soft }]}>{value}</Text> : null}
     </Pressable>
   );
 }
@@ -123,8 +128,11 @@ export function DayActivities({
   const next = routine.find((i) => !i.done);
   const held = routine.length > 0 && !next;
   const tapStep = (i: MorningItem) => (canOpenStep(i) ? onStep(i) : onStepMenu(i));
+  // Quatre étapes par rangée, dans les marges de l'écran (lot 51b) ; un peu plus large si un mot serait coupé.
+  const cell = (Math.min(useWindowDimensions().width, MaxContentWidth) - 2 * EDGE) / 4;
+  const wide = routine.some((i) => i.label.split(/\s+/).some((w) => w.length * LETTER > cell));
   const steps = (
-    <View style={styles.steps}>
+    <View style={[styles.steps, wide && styles.stepsWide]}>
       {routine.map((i) => {
         const on = routineCurrent && i.key === next?.key;
         return (
@@ -136,7 +144,7 @@ export function DayActivities({
             accessibilityLabel={`${i.label}${i.done ? ', fait' : on ? ', en cours' : ''}`}
             accessibilityHint={i.kind === 'checkin' ? undefined : 'Appui long : fait ou pas fait'}
             style={({ pressed }) => [styles.step, pressed && styles.pressed]}>
-            <View style={styles.stepIcon}>{i.done ? <LineIcon name="coche" size={24} color={c.accent} /> : <Glyph icon={routineIcon(i)} size={24} color={on ? c.accent : c.textSecondary} />}</View>
+            <View style={styles.stepIcon}>{i.done ? <LineIcon name="coche" size={24} color={c.textSecondary} /> : <Glyph icon={routineIcon(i)} size={24} color={on ? c.accent : c.textSecondary} />}</View>
             <Text style={[styles.stepLabel, { color: on ? c.text : c.textSecondary }]} numberOfLines={3}>
               {i.label}
             </Text>
@@ -198,7 +206,7 @@ export function DayActivities({
       {plannedSteps ? <Line icon="checkin" title={ROUTINE_NAME} value={`${plannedSteps} étapes`} label={`${ROUTINE_NAME}, ${plannedSteps} étapes`} /> : null}
       {items.map(row)}
       {day === today && !items.some((a) => a.kind === 'slot') ? (
-        <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Rien de prévu · Planifier un bloc" style={({ pressed }) => [styles.line, pressed && styles.pressed]}>
+        <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Rien de prévu · Planifier un bloc" style={({ pressed }) => [rowStyles.line, pressed && styles.pressed]}>
           <Text style={[styles.sub, { color: c.textSecondary }]}>+ Rien de prévu · Planifier un bloc</Text>
         </Pressable>
       ) : null}
@@ -208,20 +216,16 @@ export function DayActivities({
 
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 44 },
   tall: { minHeight: 58 },
-  // Déborde des marges de l'écran (24), sans carte ni coins.
-  lit: { marginHorizontal: -24, paddingHorizontal: 24, backgroundImage: Gradients.now },
-  icon: { width: 24, alignItems: 'center' },
+  // Déborde des marges de l'écran, sans carte ni coins.
+  lit: { marginHorizontal: -EDGE, paddingHorizontal: EDGE, backgroundImage: Gradients.now },
   main: { flex: 1, minWidth: 0 },
-  title: { fontSize: 16, lineHeight: 21 },
   sub: { fontSize: 14, lineHeight: 18 },
-  value: { fontSize: 15 },
   routineLine: { flexDirection: 'row', alignItems: 'center' },
   chevron: { width: 36, height: 44, alignItems: 'flex-end', justifyContent: 'center' },
-  // Quatre étapes par rangée, un peu plus larges que les lignes pour que les noms longs tiennent.
-  steps: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -12, paddingBottom: 4 },
-  step: { width: '25%', alignItems: 'center', gap: 5, minHeight: 64, paddingHorizontal: 2, paddingTop: 4 },
+  steps: { flexDirection: 'row', flexWrap: 'wrap', paddingBottom: 4 },
+  stepsWide: { marginHorizontal: -12 },
+  step: { width: '25%', alignItems: 'center', gap: 5, minHeight: 64, paddingTop: 4 },
   stepIcon: { height: 28, alignItems: 'center', justifyContent: 'center' },
   stepLabel: { fontSize: 13, lineHeight: 16, textAlign: 'center' },
   pressed: { opacity: 0.6 },

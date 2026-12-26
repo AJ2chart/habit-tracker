@@ -3285,9 +3285,8 @@ t("lot 16a : Aujourd'hui en trois temps (bornes, jour sans travail, bloc à chev
   assert.equal(L.remainingLabel("08:15", "18:00", "10:42"), "reste 7 h 18");
   assert.equal(L.remainingLabel("08:15", "18:00", "17:35"), "reste 25 min");
   assert.equal(L.remainingLabel("08:15", "18:00", "07:00"), "");
-  assert.equal(L.taskAgeLabel(1), "d’hier");
-  assert.equal(L.taskAgeLabel(3), "depuis 3 j");
-  assert.equal(L.taskAgeLabel(0), "");
+  assert.deepEqual([undefined, 0, 1, 7].map(L.taskAgeLabel), ["", "", "1 j", "7 j"]); // lot 51b
+  assert.deepEqual([0, 1, 7].map(L.taskAgeSpoken), ["", "depuis 1 jour", "depuis 7 jours"]);
   assert.ok(Math.abs(L.slotProgress("08:15", "18:00", "10:42") - 147 / 585) < 1e-9);
 });
 t("lot 17 : signaux des chronos, une catégorie Android par cas", () => {
@@ -4109,7 +4108,7 @@ t("lot 44b : l'action du moment, du réveil au coucher (routine, activité, temp
   d.slots[skyDay][2].done = true;
   assert.deepEqual(heroAt(d, "20:10", { routine: steps44b(4) }), ["free", "Journal à 21:00", "Temps libre"]);
   assert.deepEqual(heroAt(d, "21:10", { routine: steps44b(4) }), ["activity", "Fais le point sur ta journée.", "Journal"]);
-  assert.deepEqual(heroAt(d, "21:10", { routine: steps44b(4), journalDone: true }), ["free", "Ta journée est écrite", "Bonne nuit"]);
+  assert.deepEqual(heroAt(d, "21:10", { routine: steps44b(4), journalDone: true }), ["free", "Planning tenu", "Bonne nuit"]);
   assert.deepEqual(heroAt(empty(), "18:00", { checkInDone: true, journalDone: true }), ["free", "Rien d’autre de prévu", "Temps libre"]);
   // Sans routine : le check-in est l'activité du matin ; oublié, il ne prend pas la place l'après-midi.
   assert.deepEqual(heroAt(empty(), "07:00"), ["activity", "Nuit et énergie · 30 s", "Check-in"]);
@@ -4131,7 +4130,7 @@ t("lot 51 : une activité pas faite passe avant « Temps libre », la plus ancie
   assert.deepEqual(at("20:10"), ["free", "Pas fait. Journal à 21:00", "TSSR"]);
   assert.deepEqual(at("20:10", { journalDone: true }), ["free", "Pas fait.", "TSSR"]); // plus rien ensuite
   assert.deepEqual(at("21:10"), ["activity", "Fais le point sur ta journée.", "Journal"]);
-  assert.deepEqual(at("21:10", { journalDone: true }), ["free", "Ta journée est écrite", "Bonne nuit"]);
+  assert.deepEqual(at("21:10", { journalDone: true }), ["free", "Pas fait\u00a0: TSSR", "Bonne nuit"]);
   // Le matin, la routine garde la place ; un autre jour, le titre reste celui du jour.
   pull.done = false;
   work.done = false;
@@ -4285,7 +4284,7 @@ t("lot 45a1 : fait, échec, pas noté ; un échec ne compte jamais comme fait ; 
   assert.equal(L.habitState(d, "2026-12-20", "NFP"), null); // ancien jour : pas noté
 });
 
-t("lot 45a1 : texte gris de la note (échecs d'abord, puis humeur) et résumé du soir", () => {
+t("lot 45a1 : texte gris de la note (échecs d'abord, puis humeur)", () => {
   // Espaces insécables avant « ? » et « : », ramenés ici à des espaces simples.
   const failed = (names: string[]) => names.map((name) => ({ kind: "habitude" as const, name, causes: [] }));
   assert.match(L.eveningPrompt(4, failed(["NFP"])), /^NFP\u00a0: pourquoi as-tu échoué\u00a0\?\nQue changes-tu demain\u00a0\?$/);
@@ -4296,12 +4295,36 @@ t("lot 45a1 : texte gris de la note (échecs d'abord, puis humeur) et résumé d
   assert.equal(prompt(0, ["a", "b", "c"]), `3 habitudes : pourquoi as-tu échoué ?${next}`);
   assert.equal(prompt(0, ["x".repeat(41)]), `1 habitude : pourquoi as-tu échoué ?${next}`);
   assert.deepEqual(([null, 0, 1, 2, 3, 4] as const).map((m) => prompt(m, [])), ["Une note sur ta journée…", ...Array(3).fill("Qu’aurais-tu pu faire mieux ?"), ...Array(2).fill("Qu’as-tu bien fait ?")]);
-  const night = (o: object) => heroAt(skyData(), "21:10", { routine: steps44b(4), journalDone: true, ...o })[1];
-  assert.equal(night({ moodLabel: "Bien", habits: { done: 2, total: 3 } }), "Bien, habitudes 2 sur 3");
-  assert.equal(night({ habits: { done: 0, total: 1 } }), "Habitudes 0 sur 1");
-  assert.equal(night({ moodLabel: "Bof", habits: { done: 0, total: 0 } }), "Bof");
 });
 console.log(`${passed} groupes au total (avec lot 45a1)`);
+
+// ——— Lot 51b : la ligne au-dessus de « Bonne nuit » ———
+t("lot 51b : le soir, d'abord ce qui n'est pas fait, puis les habitudes qui manquent, jamais l'humeur", () => {
+  const night = (d: Data, habits?: { done: number; total: number }) => {
+    const [, sub, title] = heroAt(d, "21:10", { routine: steps44b(4), journalDone: true, moodLabel: "Bien", habits });
+    assert.equal(title, "Bonne nuit");
+    return sub.replace(/\u00a0/g, " ");
+  };
+  const [part, all] = [{ done: 1, total: 2 }, { done: 2, total: 2 }];
+  const d = skyData();
+  const [pull, work, tssr] = d.slots[skyDay];
+  // Trois, deux, une, puis aucune activité ratée.
+  assert.equal(night(d, part), "3 activités pas faites");
+  pull.done = true;
+  assert.equal(night(d, part), "2 activités pas faites");
+  work.done = true;
+  assert.equal(night(d, part), "Pas fait : TSSR");
+  tssr.done = true;
+  assert.equal(night(d, part), "Planning tenu, habitudes 1 sur 2");
+  assert.deepEqual([night(d, all), night(d, { done: 0, total: 0 }), night(d)], Array(3).fill("Planning tenu"));
+  // Séance laissée en route : pas un oubli, mais le planning n'est pas « tenu » pour autant.
+  Object.assign(pull, { done: false, kind: "seance", programId: "p" });
+  d.workouts = [{ slotId: pull.id } as never];
+  assert.deepEqual([night(d, all), night(d, part)], ["Ta journée est écrite", "Habitudes 1 sur 2"]);
+  // Rien au planning ce jour-là.
+  assert.deepEqual([night(empty(), part), night(empty(), all), night(empty())], ["Habitudes 1 sur 2", "Ta journée est écrite", "Ta journée est écrite"]);
+});
+console.log(`${passed} groupes au total (avec lot 51b)`);
 
 // ——— Lot 44f : l'activité du moment reste dans la liste ———
 t("lot 44f : « en cours » si l'activité du moment a commencé, sinon son heure ; une séance, à sa première série", () => {
