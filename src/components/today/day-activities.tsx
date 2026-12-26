@@ -5,7 +5,7 @@ import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { GhostMenu, Glyph, SlotMenu, type RemoveMode } from '@/components/today/activity-parts';
 import { Display, Gradients } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { currentLabel, isMissed, isSessionRunning, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, type Activity, type ActivityIcon, type Data, type MorningItem, type Slot } from '@/logic';
+import { currentLabel, isMissed, isMorningOver, isSessionRunning, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, type Activity, type ActivityIcon, type Data, type MorningItem, type Slot } from '@/logic';
 
 const NUM = { fontFamily: Display.regular, fontVariant: ['tabular-nums' as const] };
 
@@ -20,6 +20,7 @@ function Line({
   mark,
   title,
   sub,
+  miss,
   value,
   fold,
   dim,
@@ -35,6 +36,8 @@ function Line({
   mark?: LineIconName;
   title: string;
   sub?: string;
+  /** Pas fait : la petite ligne passe en rouge clair (lot 45c) */
+  miss?: boolean;
   value?: string;
   /** Flèche à droite : la ligne se déplie */
   fold?: LineIconName;
@@ -66,7 +69,7 @@ function Line({
           {title}
         </Text>
         {sub ? (
-          <Text style={[styles.sub, { color: c.textSecondary }]} numberOfLines={2}>
+          <Text style={[styles.sub, { color: miss ? c.miss : c.textSecondary }]} numberOfLines={2}>
             {sub}
           </Text>
         ) : null}
@@ -193,13 +196,15 @@ export function DayActivities({
     );
   };
 
+  const over = isMorningOver(data, day, today, now);
+
   return (
     <View>
       {routineCurrent ? steps : null}
       {next && !routineCurrent ? (
         <View style={styles.routineLine}>
           <View style={styles.flex}>
-            <Line icon="checkin" title={ROUTINE_NAME} sub={routineLeft(routine)} value={routineProgress(routine)} label={`${ROUTINE_NAME}, ${routineProgress(routine)}. ${routineLeft(routine)}. Ouvrir ${next.label}`} onPress={() => tapStep(next)} />
+            <Line icon="checkin" title={ROUTINE_NAME} sub={routineLeft(routine, over)} miss={over} value={routineProgress(routine)} label={`${ROUTINE_NAME}, ${routineProgress(routine)}. ${routineLeft(routine, over)}. Ouvrir ${next.label}`} onPress={() => tapStep(next)} />
           </View>
           <Pressable
             onPress={() => setStepsOpen(!stepsOpen)}
