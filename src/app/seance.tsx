@@ -40,6 +40,7 @@ import {
   parseDuration,
   planSummary,
   positionAfter,
+  previousNote,
   remainingSec,
   restEndSeenLive,
   restAfter,
@@ -365,6 +366,8 @@ export default function SessionScreen() {
   const left = rest ? remainingSec(rest, now) : 0;
   const pace = ex.kind === 'distance' ? paceSecPerKm(val.seconds, val.value) : null;
   const lastLabel = lastSetLabel(ex, last, pos.set);
+  /** Note de la dernière fois : à l'ouverture seulement, avant la première série (lot 48a). */
+  const lastNote = done === 0 ? previousNote(data, slot) : '';
 
   // En séance, le haut de l'écran ouvre la liste de tous les exercices (où on en est, ce qui reste).
   const listButton = (
@@ -402,6 +405,12 @@ export default function SessionScreen() {
           {ex.kind === 'intervalles' ? 'Intervalles' : resting || restOver ? `Prochaine série : ${pos.set + 1} sur ${ex.sets}` : `Série ${pos.set + 1} sur ${ex.sets}`}
           {ex.note ? ` · ${ex.note}` : ''}
         </Text>
+        {lastNote ? (
+          <Text style={[styles.hint, styles.lastNote, { color: c.text }]} numberOfLines={4}>
+            <Text style={{ color: c.textSecondary }}>Note de la dernière fois : </Text>
+            {lastNote}
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.center}>
@@ -760,6 +769,7 @@ const styles = StyleSheet.create({
   dots: { flexDirection: 'row', gap: 10, flexWrap: 'wrap', justifyContent: 'center' },
   dot: { width: 8, height: 8, borderRadius: 4 },
   hint: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
+  lastNote: { marginTop: Spacing.two },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
   kicker: { fontSize: 13, letterSpacing: 1.3, fontWeight: '500' },
   doneHead: { alignItems: 'center', gap: 6, marginTop: Spacing.two },

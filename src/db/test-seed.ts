@@ -27,6 +27,7 @@ import {
   setFailCause,
   setHabitState,
   setSessionState,
+  setWorkoutNote,
   settleCause,
   setPlanValidated,
   setRoutineStepDone,
@@ -63,6 +64,7 @@ export function failForTests(kind: string) {
  * `?seed=routine` : routine du matin en quatre étapes, blocs en double, 12 matins passés (lot 44a) ; `?seed=routine-tenue` : tous tenus.
  * `?seed=sommeil` : nuits courtes et normales, réveils et séances choisis, pour l'écran Sommeil et « Effet sur le reste » (lot 35).
  * `?seed=semaine` : la semaine de la maquette, à ouvrir un vendredi (lot 47).
+ * `?seed=programme` : programme de 4 semaines en 3e semaine, échecs avec et sans cause (lot 48a) ; `?seed=programme-long` : 12 semaines.
  * Sans paramètre, rien ne se passe.
  * N'est jamais appelé dans l'appli installée sur le téléphone.
  */
@@ -82,6 +84,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'sommeil') return seedSommeil(db);
   if (kind === 'semaine') return seedSemaine(db);
   if (kind === 'matin') return seedMatin(db);
+  if (kind === 'programme' || kind === 'programme-long') return seedProgramme(db, kind === 'programme-long' ? 12 : 4);
   if (kind === 'routine' || kind === 'routine-tenue') return seedRoutine(db, kind === 'routine-tenue');
   if (kind !== 'extreme' && kind !== 'sans-routine') return;
 
@@ -553,6 +556,74 @@ async function seedRoutine(db: SQLiteDatabase, tenue: boolean) {
   await addRule(db, { title: 'Travail au bureau', start: '09:00', end: '17:00', habitId: null, type: 'weekdays', days: [], from, work: true, kind: 'tache' });
   data = await loadData(db);
   await ensureOccurrences(db, data, today);
+}
+
+/**
+ * `?seed=programme` (lot 48a) : la maquette de l'onglet Séances. Six séances par semaine depuis deux semaines, du lundi
+ * au samedi ; quatre échecs (deux causes et une note du soir, une cause seule, rien de noté, une séance commencée), la
+ * dernière semaine en deload, et ce soir une séance hors programme.
+ */
+async function seedProgramme(db: SQLiteDatabase, weeks: number) {
+  const today = toKey(new Date());
+  const monday = mondayOf(today);
+  const start = addDays(monday, -14);
+  const reps = (nom: string, series: number, n: number, charge?: number) => ({ nom, mode: 'reps', series, reps: n, repos: 90, ...(charge ? { charge } : {}) });
+  const days = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  const order = ['pusha', 'jambes', 'pulla', 'pushb', 'pullb', 'course'];
+  const plan = parseProgram(
+    JSON.stringify({
+      version: 1,
+      nom: 'Force',
+      semaines: weeks,
+      modeles: [
+        { id: 'pusha', nom: 'Push A', exercices: [reps('Développé couché', 4, 8, 50), reps('Dips', 3, 10), reps('Pompes', 3, 20)] },
+        { id: 'jambes', nom: 'Jambes', exercices: [reps('Squat', 4, 8, 60), reps('Fentes', 3, 12), reps('Mollets', 4, 15)] },
+        { id: 'pulla', nom: 'Pull A', exercices: [reps('Tractions', 4, 8), reps('Rowing barre', 4, 10, 40), reps('Curl', 3, 12, 12), reps('Face pull', 3, 15, 15), { nom: 'Gainage', mode: 'duree', series: 3, duree: 45, repos: 60 }] },
+        { id: 'pushb', nom: 'Push B', exercices: [reps('Développé militaire', 4, 8, 30), reps('Pompes', 3, 20)] },
+        { id: 'pullb', nom: 'Pull B', exercices: [reps('Tirage vertical', 4, 10, 45), reps('Curl', 3, 12, 12)] },
+        { id: 'course', nom: 'Sortie longue et renforcement', exercices: [{ nom: 'Footing', mode: 'distance', series: 1, distance: 6 }, reps('Mollets', 2, 15)] },
+      ],
+      seances: Array.from({ length: weeks }, (_, w) => days.map((jour, i) => ({ semaine: w + 1, jour, modele: order[i], heure: i === 5 ? '10:00' : '07:00' }))).flat(),
+    }),
+  );
+  if (!plan.ok) throw new Error(plan.errors.join(' '));
+  const planId = await importPlan(db, plan.program, start);
+  await db.runAsync('UPDATE program_plans SET deload_weeks = ? WHERE id = ?', JSON.stringify([weeks]), planId);
+  await db.runAsync('UPDATE slots SET deload = 1 WHERE plan_id = ? AND date >= ?', planId, addDays(start, (weeks - 1) * 7));
+  const data = await loadData(db);
+  const past = Object.values(data.slots)
+    .flat()
+    .filter((s) => s.planId === planId && s.date < today)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const failed = [3, 8, 10, 13];
+  for (const [i, s] of past.entries()) {
+    const exercises = data.programs.find((p) => p.id === s.programId)!.exercises;
+    const t0 = fromKey(s.date).getTime() + 7 * 3600_000;
+    const sets = (e: (typeof exercises)[number], n: number): MeasureInput[] => Array.from({ length: n }, () => ({ date: s.date, typeId: e.measureTypeId!, value: Math.max(1, e.target - (e.kind === 'reps' ? 1 : 0)), time: '07:10', slotId: s.id, load: e.load ?? undefined }));
+    if (failed.includes(i)) {
+      if (i !== 10) continue;
+      // Commencée, une série, puis laissée.
+      await startWorkout(db, { id: s.id, date: s.date, programId: s.programId! }, t0);
+      await addMeasures(db, sets(exercises[0], 1));
+      continue;
+    }
+    await startWorkout(db, { id: s.id, date: s.date, programId: s.programId! }, t0);
+    await addMeasures(db, exercises.flatMap((e) => sets(e, e.sets)));
+    await finishWorkout(db, s.id, t0 + 35 * 60_000);
+    await setSlotDone(db, s, true);
+  }
+  const fail = async (i: number, causes: string[], note: string) => {
+    const s = past[i];
+    if (!s) return;
+    await setSessionState(db, s, 'echec');
+    for (const x of causes) await addFailCause(db, s.date, s.id, x);
+    if (note) await saveJournal(db, s.date, { mood: 1, energy: 1, text: note });
+  };
+  await fail(3, ['fatigue', 'téléphone'], 'Couché avant 23 h, téléphone hors de la chambre.');
+  await fail(8, ['flemme'], '');
+  const pull = past.filter((s) => s.title === 'Pull A' && !failed.includes(past.indexOf(s))).at(-1);
+  if (pull) await setWorkoutNote(db, pull.id, 'Prise plus large aux tractions.');
+  await addSlot(db, { date: today, start: '18:20', end: '18:50', habitId: null, kind: 'seance', title: 'Séance libre du soir', programId: past[0]?.programId ?? null }, await loadData(db));
 }
 
 /**
