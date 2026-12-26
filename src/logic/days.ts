@@ -1,11 +1,9 @@
 // Lot 5 : « qu'est-ce qui fait mes bons et mes mauvais jours ? »
-// Résumé d'un jour (partagé par Semaine, Analyse et Journal), grille et constats de la semaine,
+// Résumé et constat d'un jour (partagés par Semaine, Analyse et Journal),
 // facteurs qui pèsent sur l'humeur du soir, jours difficiles, 30 jours, sport, filtres du Journal.
 // Humeur et énergie sont notées de 0 à 4 (affichées de 1 à 5).
 import { addDays, fromKey, mondayOf, range, weekday } from "./dates";
 import { habitState } from "./evening";
-import { goalProgress, isActiveAt } from "./goals";
-import { plannedOccurrences } from "./recurring";
 import { fold, search, tagsOf } from "./search";
 import { isDayNoted } from "./reminders";
 import { sleepMinutes } from "./sleep";
@@ -112,79 +110,17 @@ export function dayActivityLine(s: DaySummary): string {
   return parts.join(" · ");
 }
 
-// ——— Semaine ———
-
-export interface WeekDay extends DaySummary {
-  isToday: boolean;
-  future: boolean;
-}
-
-/** Les 7 jours de la semaine (du lundi au dimanche). */
-export function weekGrid(data: Data, monday: DayKey, today: DayKey): WeekDay[] {
-  return range(monday, addDays(monday, 6)).map((k) => ({ ...daySummary(data, k), isToday: k === today, future: k > today }));
-}
-
-export interface Finding {
-  day: DayKey;
-  /** Couleur de l'étiquette du jour : niveau 0 (rouge) à 4 (vert) */
-  level: number;
-  text: string;
-  /** Plus fort = plus marquant */
-  weight: number;
-}
+// ——— Constat d'un jour (Semaine) ———
 
 const NIGHT = (min: number) => compactDuration(min).replace("h", " h ").replace(/ $/, "").replace("'", " min");
 
-/**
- * « Ce que la semaine montre » : les 3 constats les plus marquants (règles simples), dans l'ordre des jours.
- * - nuit de moins de 6 h suivie d'une humeur du soir ≤ 2 ;
- * - bon jour (humeur ≥ 4) après une nuit de 7 h ou plus.
- */
-export function weekFindings(data: Data, monday: DayKey, today: DayKey): Finding[] {
-  const out: Finding[] = [];
-  for (const d of weekGrid(data, monday, today)) {
-    if (d.future) continue;
-    if (d.sleepMin != null && d.sleepMin < SHORT_NIGHT_MIN && isHardMood(d.mood))
-      out.push({ day: d.day, level: d.mood!, weight: 30 + (SHORT_NIGHT_MIN - d.sleepMin) / 10, text: `Nuit de ${NIGHT(d.sleepMin)}, puis une soirée difficile.` });
-    if (d.mood != null && d.mood >= 3 && d.sleepMin != null && d.sleepMin >= 7 * 60)
-      out.push({ day: d.day, level: d.mood, weight: 10, text: `Bonne nuit (${NIGHT(d.sleepMin)}) et une soirée ${d.mood === 4 ? "super" : "bien"}.` });
-  }
-  // Les 3 plus marquants, affichés dans l'ordre des jours.
-  return out
-    .sort((a, b) => b.weight - a.weight || a.day.localeCompare(b.day))
-    .slice(0, 3)
-    .sort((a, b) => a.day.localeCompare(b.day) || b.weight - a.weight);
-}
-
-export interface WeekBar {
-  label: string;
-  done: number;
-  target: number;
-  /** Détail facultatif (« Suivi via … ») */
-  hint?: string;
-}
-
-/** Objectifs de la semaine en barres : séances faites / prévues, habitudes, objectifs hebdomadaires. */
-export function weekBars(data: Data, monday: DayKey, newId: () => string): WeekBar[] {
-  const days = range(monday, addDays(monday, 6));
-  let planned = 0;
-  let done = 0;
-  for (const k of days) {
-    const sessions = [...(data.slots[k] ?? []), ...plannedOccurrences(data, k, newId)].filter(isSession);
-    planned += sessions.length;
-    done += daySummary(data, k).sessionsDone;
-  }
-  const habits = data.habits.filter((h) => !h.archived);
-  const checks = days.reduce((a, k) => a + habits.filter((h) => (data.checks[k] ?? []).includes(h.id)).length, 0);
-  const bars: WeekBar[] = [];
-  if (planned) bars.push({ label: "Séances", done, target: planned });
-  if (habits.length) bars.push({ label: "Habitudes", done: checks, target: habits.reduce((a, h) => a + h.perWeek, 0) });
-  for (const g of data.goals.filter((x) => x.level === "hebdo" && isActiveAt(x, monday))) {
-    const p = goalProgress(data, g, monday);
-    const habit = g.habitId ? data.habits.find((h) => h.id === g.habitId) : undefined;
-    bars.push({ label: g.title, done: p.current, target: p.target, hint: habit ? `Suivi via « ${habit.name} »` : undefined });
-  }
-  return bars;
+/** Constat d'un jour (règles simples) : nuit de moins de 6 h puis humeur du soir ≤ 2, ou nuit de 7 h et plus puis humeur ≥ 4 ; sinon la nuit courte seule. */
+export function dayFinding(d: Pick<DaySummary, "sleepMin" | "mood">): string | null {
+  if (d.sleepMin == null) return null;
+  const night = NIGHT(d.sleepMin);
+  if (d.sleepMin < SHORT_NIGHT_MIN) return isHardMood(d.mood) ? `Nuit de ${night}, puis une soirée difficile` : `Nuit de ${night}`;
+  if (d.mood != null && d.mood >= 3 && d.sleepMin >= 7 * 60) return `Bonne nuit (${night}) et une soirée ${d.mood === 4 ? "super" : "bien"}`;
+  return null;
 }
 
 // ——— Analyse : période ———

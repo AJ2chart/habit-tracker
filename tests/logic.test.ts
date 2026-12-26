@@ -1680,45 +1680,15 @@ t("lot 5 : résumé d'un jour (sommeil, énergie, humeur, sport, habitudes, éti
   assert.ok(L.isHardMood(1) && L.isHardMood(0) && !L.isHardMood(2) && !L.isHardMood(null));
 });
 
-t("lot 5 : grille et constats de la semaine, objectifs en barres", () => {
-  const d = empty();
-  const mon = "2026-11-30";
-  const today = "2026-12-03"; // jeudi
-  // Lundi : nuit de 5 h 20 puis humeur difficile.
-  d.sleep[mon] = night(mon, "01:00", "06:20");
-  d.journal[mon] = evening(mon, 0, null);
-  // Mardi : énergie 5/5 → 2/5 (ancienne énergie du soir) : plus de constat depuis le lot 37.
-  const tue = L.addDays(mon, 1);
-  d.morning[tue] = morningOf(tue, 4);
-  d.journal[tue] = evening(tue, 2, 1, "#réunions #Stress");
-  // Mercredi : bonne nuit, soirée « bien ».
-  const wed = L.addDays(mon, 2);
-  d.sleep[wed] = night(wed, "22:30", "06:30");
-  d.journal[wed] = evening(wed, 3, 3);
-  // Samedi (à venir) : nuit courte notée par erreur, ignorée.
-  d.sleep["2026-12-05"] = night("2026-12-05", "02:00", "06:00");
-  d.journal["2026-12-05"] = evening("2026-12-05", 0, null);
-  const grid = L.weekGrid(d, mon, today);
-  assert.equal(grid.length, 7);
-  assert.ok(grid[3].isToday && !grid[3].future && grid[4].future);
-  const f = L.weekFindings(d, mon, today);
-  assert.deepEqual(f.map((x) => x.day), [mon, wed]);
-  assert.equal(f[0].text, "Nuit de 5 h 20, puis une soirée difficile.");
-  assert.equal(f[0].level, 0);
-  assert.equal(f[1].text, "Bonne nuit (8 h) et une soirée bien.");
-  assert.deepEqual(L.weekFindings(empty(), mon, today), []);
-  // Barres : séances (prévues, dont une répétée à venir), habitudes, objectifs hebdo.
-  d.slots[tue] = [seance("a", tue, true)];
-  d.rules = [{ id: "r", title: "Course", start: "18:00", end: "19:00", habitId: null, type: "custom", days: [6], from: "2026-11-01", kind: "seance" }];
-  d.habits = [{ id: "h", name: "Lecture", perWeek: 5 }];
-  d.checks[mon] = ["h"];
-  d.checks[tue] = ["h"];
-  d.goals = [{ id: "g", level: "hebdo", parentId: null, title: "Lire 3 fois", kind: "habit", habitId: "h", target: 3, periodStart: mon }];
-  let n = 0;
-  const bars = L.weekBars(d, mon, () => `v${n++}`);
-  assert.deepEqual(bars.map((b) => [b.label, b.done, b.target]), [["Séances", 1, 2], ["Habitudes", 2, 5], ["Lire 3 fois", 2, 3]]);
-  assert.equal(bars[2].hint, "Suivi via « Lecture »");
-  assert.deepEqual(L.weekBars(empty(), mon, () => "x"), []);
+t("lot 5 : constat d'un jour (nuit et humeur du soir)", () => {
+  const f = (sleepMin: number | null, mood: L.Mood | null) => L.dayFinding({ sleepMin, mood });
+  assert.equal(f(320, 0), "Nuit de 5 h 20, puis une soirée difficile");
+  assert.equal(f(300, 3), "Nuit de 5 h"); // nuit courte, soirée bonne : la nuit seule
+  assert.equal(f(480, 3), "Bonne nuit (8 h) et une soirée bien");
+  assert.equal(f(480, 4), "Bonne nuit (8 h) et une soirée super");
+  assert.equal(f(480, null), null);
+  assert.equal(f(400, 0), null);
+  assert.equal(f(null, 0), null);
 });
 
 t("lot 5 : ce qui pèse sur l'humeur (facteurs ≥ 4 jours, top 6, écart signé)", () => {
@@ -4317,6 +4287,76 @@ t("lot 45a2 : séances pas faites, causes les plus utilisées d'abord sans bouge
   assert.match(prompt([f("a"), f("b"), f("Push A", [], "seance")]), /^3 échecs : /);
   assert.match(prompt([f("a", [], "seance"), f("b", [], "seance"), f("c", [], "seance")]), /^3 séances : /);
 });
+
+t("lot 47 : planning tenu de la semaine", () => {
+  const mon = "2026-12-21";
+  const thu = "2026-12-24"; // aujourd'hui
+  const s = (id: string, date: string, extra: Partial<Slot> = {}): Slot => ({ id, date, start: "09:00", end: "10:00", title: id, habitId: null, ruleId: null, done: false, ...extra });
+  const d = empty();
+  d.habits = [{ id: "soir", name: "Lire", perWeek: 7 }]; // habitude du soir : ne compte pas
+  d.checks["2026-12-21"] = ["soir"];
+  d.slots = {
+    "2026-12-21": [
+      s("a", mon, { done: true }),
+      s("b", mon, { kind: "seance", done: true }),
+      s("c", mon, { habitId: "h", done: true }), // habitude à une heure
+      s("d", mon),
+      s("e", mon, { skipped: true }),
+      s("f", mon, { routineStep: "etape", done: true }),
+    ],
+    "2026-12-22": [s("g", "2026-12-22", { done: true }), s("h", "2026-12-22"), s("i", "2026-12-22")],
+    [thu]: [s("j", thu, { done: true }), s("k", thu), s("l", thu), s("m", thu)],
+    "2026-12-26": [s("n", "2026-12-26")],
+  };
+  const w = L.weekPlan(d, mon, thu);
+  assert.deepEqual(w.days.map((x) => x.state), ["passe", "passe", "vide", "aujourdhui", "avenir", "avenir", "avenir"]);
+  assert.deepEqual(w.days.map((x) => x.pct), [75, 33, null, 25, null, null, null]);
+  // Rouge clair : un jour passé sous 50 %, jamais aujourd'hui même à 25 %.
+  assert.deepEqual(w.days.map((x) => x.low), [false, true, false, false, false, false, false]);
+  // Total fait / total prévu des jours passés (4 sur 7), pas la moyenne des jours (54 %) ; aujourd'hui n'y est pas.
+  assert.equal(w.pct, 57);
+  // Le lendemain, le même jour compte (5 sur 11) et peut devenir rouge.
+  const next = L.weekPlan(d, mon, "2026-12-25");
+  assert.equal(next.pct, 45);
+  assert.equal(next.days[3].low, true);
+  // Exactement 50 % : pas rouge.
+  const half = empty();
+  half.slots[mon] = [s("a", mon, { done: true }), s("b", mon)];
+  assert.equal(L.weekPlan(half, mon, thu).days[0].low, false);
+  // Rien à compter : pas de pourcentage, plutôt que 0 %.
+  assert.equal(L.weekPlan(d, mon, mon).pct, null);
+  assert.equal(L.weekPlan(empty(), mon, thu).pct, null);
+});
+
+t("lot 47 : une tâche reportée est non tenue chaque jour manqué", () => {
+  const mon = "2026-12-21";
+  const task = (date: string, carried: number, done: boolean): Slot => ({ id: "x", date, start: "", end: "", title: "Stocks", habitId: null, ruleId: null, untimed: true, done, carried });
+  const totals = (d: Data, monday: string, today: string) => L.weekPlan(d, monday, today).days.map((x) => `${x.done}/${x.total}`);
+  // Prévue lundi, faite jeudi : manquée lundi, mardi et mercredi, tenue jeudi.
+  const d = empty();
+  d.slots["2026-12-24"] = [task("2026-12-24", 3, true)];
+  assert.deepEqual(totals(d, mon, "2026-12-25").slice(0, 5), ["0/1", "0/1", "0/1", "1/1", "0/0"]);
+  assert.equal(L.weekPlan(d, mon, "2026-12-25").pct, 25);
+  // Le jour même, elle ne compte qu'une fois.
+  assert.equal(totals(d, mon, "2026-12-24")[3], "1/1");
+  // Report à cheval sur deux semaines (et sur le changement d'année) : chaque semaine garde ses jours.
+  const y = empty();
+  y.slots["2027-01-05"] = [task("2027-01-05", 3, false)];
+  assert.deepEqual(totals(y, "2026-12-28", "2027-01-05"), ["0/0", "0/0", "0/0", "0/0", "0/0", "0/1", "0/1"]);
+  assert.deepEqual(totals(y, "2027-01-04", "2027-01-05").slice(0, 2), ["0/1", "0/1"]);
+});
+
+t("lot 47 : bloc répété un jour où l'appli est restée fermée", () => {
+  const mon = "2026-12-21";
+  const d = empty();
+  d.rules = [{ id: "r", title: "Travail", start: "09:00", end: "17:00", habitId: null, type: "daily", days: [], from: "2026-12-22", work: true }];
+  d.slots["2026-12-22"] = [{ id: "s", date: "2026-12-22", start: "09:00", end: "17:00", title: "Travail", habitId: null, ruleId: "r", done: true }]; // déjà créé : pas en double
+  d.skipped["2026-12-23"] = [{ id: "z", date: "2026-12-23", start: "", end: "", title: "Travail", habitId: null, ruleId: "r", done: false, skipped: true }]; // retiré ce jour-là
+  d.daysOff["2026-12-24"] = "off";
+  const w = L.weekPlan(d, mon, "2026-12-26");
+  assert.deepEqual(w.days.map((x) => `${x.state} ${x.done}/${x.total}`), ["vide 0/0", "passe 1/1", "vide 0/0", "vide 0/0", "passe 0/1", "aujourdhui 0/1", "avenir 0/1"]);
+  assert.equal(w.pct, 50);
+});
 console.log(`${passed} groupes au total (avec lot 45a2)`);
 
 // ——— Lot 45b1 : le lendemain matin ———
@@ -4343,6 +4383,63 @@ t("lot 45b1 : soir oublié à rattraper, note d'un soir d'échec, question « au
   assert.equal(L.eveningPrompt(1, [{ kind: "habitude", name: "NFP", causes: ["a"] }], true).replace(/\u00a0/g, " "), "Que changes-tu aujourd’hui ?");
 });
 console.log(`${passed} groupes au total (avec lot 45b1)`);
+
+t("lot 47 : hauteur des soleils", () => {
+  assert.equal(L.sunHeight(0), 0);
+  assert.equal(L.sunHeight(100), 1);
+  // Sous 50 %, posé sur l'horizon : nettement plus bas qu'un jour à 50 %.
+  assert.ok(L.sunHeight(49) <= 0.1 && L.sunHeight(50) >= 0.3);
+  for (let p = 1; p <= 100; p++) assert.ok(L.sunHeight(p) > L.sunHeight(p - 1));
+});
+
+t("lot 47 : lignes de la semaine (séance, habitudes) et le jour en une ligne", () => {
+  const mon = "2026-12-21";
+  const today = "2026-12-25"; // vendredi
+  const k = (i: number) => L.addDays(mon, i);
+  const s = (id: string, i: number, extra: Partial<Slot> = {}): Slot => ({ id, date: k(i), start: "09:00", end: "10:00", title: id, habitId: null, ruleId: null, done: false, ...extra });
+  const d = empty();
+  d.habits = [{ id: "a", name: "Lire", perWeek: 7 }, { id: "b", name: "NFP", perWeek: 7 }, { id: "z", name: "Ancienne", perWeek: 7, archived: true }];
+  d.slots = {
+    [k(0)]: [s("Pull A", 0, { kind: "seance", done: true }), s("x", 0, { done: true })],
+    [k(1)]: [s("Push B", 1, { kind: "seance" }), s("x", 1), s("y", 1)],
+    [k(2)]: [s("Jambes", 2, { kind: "seance" }), s("Pull B", 2, { kind: "seance", done: true })],
+    [k(3)]: [s("Push ups", 3, { kind: "seance", done: true, routineStep: "p" })], // routine du matin : hors de la ligne Séance
+    [k(4)]: [s("Push A", 4, { kind: "seance" }), s("x", 4, { done: true })],
+    [k(5)]: [s("Course", 5, { kind: "seance" }), s("x", 5)],
+  };
+  d.sessionFails[k(1)] = ["Push B"];
+  d.checks = { [k(0)]: ["a", "b"], [k(1)]: ["a"] };
+  d.fails = { [k(1)]: ["b"], [k(3)]: ["a", "b"], [k(4)]: ["z"] };
+  d.sleep[k(1)] = night(k(1), "00:50", "06:00");
+  d.journal[k(1)] = evening(k(1), 0, null);
+  const { columns, pct } = L.weekView(d, mon, today);
+  assert.equal(pct, 43); // 3 sur 7
+  // ✕ : échec noté, ou séance pas faite un jour passé ; aujourd'hui et à venir, seulement « prévue ».
+  assert.deepEqual(columns.map((c) => c.session), ["faite", "echec", "echec", null, "prevue", "prevue", null]);
+  // Rien de noté : null (« – »), jamais 0/2 ; un échec seul compte comme noté ; une habitude archivée ne compte pas.
+  assert.deepEqual(columns.map((c) => c.habits && `${c.habits.done}/${c.habits.total} ${c.habits.failed}`), ["2/2 0", "1/2 1", null, "0/2 2", null, null, null]);
+  const facts = columns.map((c) => c.fact.replace(/\u00a0/g, " "));
+  assert.deepEqual(facts, [
+    "Tout le planning est tenu.",
+    "Push B : échec. NFP : échec.", // le constat (« Nuit de 5 h 10, puis… ») ne tient pas dans la ligne, le suivant si
+    "Jambes : pas faite.",
+    "Rien de prévu. 2 habitudes en échec.",
+    "1 sur 2 pour l’instant.",
+    "2 activités prévues.",
+    "Rien de prévu.",
+  ]);
+  // Séance notée en échec aujourd'hui : ✕ tout de suite. Séance libre finie, sans bloc : ✓.
+  d.sessionFails[today] = ["Push A"];
+  d.workouts = [{ date: k(3), durationSec: 1800, slotId: null } as unknown as Data["workouts"][number]];
+  const again = L.weekView(d, mon, today).columns;
+  assert.equal(again[4].session, "echec");
+  assert.equal(again[3].session, "faite");
+  // Séance répétée, un jour où l'appli est restée fermée : pas faite.
+  const r = empty();
+  r.rules = [{ id: "r", title: "Course", start: "18:00", end: "19:00", habitId: null, type: "daily", days: [], from: mon, kind: "seance" }];
+  assert.deepEqual(L.weekView(r, mon, k(1)).columns.slice(0, 3).map((c) => `${c.session} ${c.fact}`.replace(/\u00a0/g, " ")), ["echec Course : pas faite.", "prevue 0 sur 1 pour l’instant.", "prevue 1 activité prévue."]);
+});
+console.log(`${passed} groupes au total (avec lot 47)`);
 
 // ——— Lot 49 : accueil de l'Analyse ———
 t("lot 49 : relief de l'humeur (moyenne sur 3 jours, trous reliés, longue période réduite)", () => {

@@ -26,6 +26,7 @@ import {
   setHabitChecked,
   setFailCause,
   setHabitState,
+  setSessionState,
   settleCause,
   setPlanValidated,
   setRoutineStepDone,
@@ -61,6 +62,7 @@ export function failForTests(kind: string) {
  * `?seed=sans-routine` : les données extrêmes, sans routine du matin (le check-in est alors une activité du Matin).
  * `?seed=routine` : routine du matin en quatre étapes, blocs en double, 12 matins passés (lot 44a) ; `?seed=routine-tenue` : tous tenus.
  * `?seed=sommeil` : nuits courtes et normales, réveils et séances choisis, pour l'écran Sommeil et « Effet sur le reste » (lot 35).
+ * `?seed=semaine` : la semaine de la maquette, à ouvrir un vendredi (lot 47).
  * Sans paramètre, rien ne se passe.
  * N'est jamais appelé dans l'appli installée sur le téléphone.
  */
@@ -78,6 +80,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'sport') return seedSport(db);
   if (kind === 'habitudes') return seedHabitudes(db);
   if (kind === 'sommeil') return seedSommeil(db);
+  if (kind === 'semaine') return seedSemaine(db);
   if (kind === 'matin') return seedMatin(db);
   if (kind === 'routine' || kind === 'routine-tenue') return seedRoutine(db, kind === 'routine-tenue');
   if (kind !== 'extreme' && kind !== 'sans-routine') return;
@@ -479,6 +482,46 @@ async function seedSommeil(db: SQLiteDatabase) {
     const id = await addSlot(db, { date: day(i), start: '18:00', end: '19:00', habitId: null, kind: 'seance', title: 'Séance' }, data);
     if (done) await setSlotDone(db, { id, date: day(i), habitId: null }, true);
   }
+}
+
+/**
+ * `?seed=semaine` (lot 47), un vendredi : lundi, une tâche reportée au lendemain ; mardi tenu ; mercredi sans rien de
+ * prévu, jeudi sous 50 % (séance en échec, nuit courte, soir difficile), vendredi en cours, samedi prévu.
+ * Semaine dernière : une tâche faite sur deux le lundi, et son bilan.
+ */
+async function seedSemaine(db: SQLiteDatabase) {
+  const today = toKey(new Date());
+  const monday = mondayOf(today);
+  const day = (i: number) => addDays(monday, i);
+  for (const name of ['Lire 20 pages', 'Méditation', 'NFP']) await addHabit(db, name, 7);
+  const data = await loadData(db);
+  const add = async (i: number, title: string, done: boolean, kind: BlockKind = 'tache', start = '09:00', end = '10:00') => {
+    const id = await addSlot(db, { date: day(i), start, end, habitId: null, title, kind }, data);
+    if (done) await setSlotDone(db, { id, date: day(i), habitId: null }, true);
+    return id;
+  };
+  await add(-7, 'Courses', true);
+  await add(-7, 'Ménage', false);
+  await add(0, 'Travail', true);
+  await add(0, 'Pull A', true, 'seance', '18:00', '19:00');
+  await add(1, 'Travail', true);
+  await add(1, 'Courses', true, 'tache', '12:00', '12:30');
+  const push = await add(3, 'Push B', false, 'seance', '18:00', '19:00');
+  await add(3, 'TSSR', false, 'tache', '20:00', '21:00');
+  // Prévue lundi, reportée à mardi, où elle est faite : non tenue lundi.
+  const task = await addSlot(db, { date: day(1), start: '', end: '', untimed: true, habitId: null, title: 'Stocks research' }, data);
+  await db.runAsync('UPDATE slots SET carried = 1, done = 1 WHERE id = ?', task);
+  await add(4, 'Travail', true);
+  await add(4, 'Push A', false, 'seance', '18:00', '19:00');
+  await add(5, 'Course', false, 'seance');
+  await setSessionState(db, { id: push, date: day(3), habitId: null }, 'echec');
+  const ids = data.habits.map((h) => h.id);
+  for (const [i, done] of [3, 2, 3, 1].entries()) for (const id of ids.slice(0, done)) await setHabitChecked(db, day(i), id, true);
+  await setHabitState(db, day(3), ids[1], 'echec');
+  await setHabitState(db, day(3), ids[2], 'echec');
+  for (const [i, bed, wake] of [[0, '23:10', '06:00'], [1, '23:00', '06:10'], [2, '23:00', '06:20'], [3, '00:50', '06:00'], [4, '23:00', '05:40']] as const) await saveSleep(db, { date: day(i), bed, wake, quality: null, awakenings: null });
+  for (const [i, mood] of ([3, 3, 4, 0] as Mood[]).entries()) await saveJournal(db, day(i), { mood, energy: 2, text: '' });
+  await saveReview(db, day(-7), { good: '', hard: '', change: 'Téléphone hors de la chambre' });
 }
 
 /**

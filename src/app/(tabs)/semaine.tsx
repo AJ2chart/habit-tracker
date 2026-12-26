@@ -1,230 +1,223 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { DayDetailSheet, LevelDot, longDay, useQuestionLabels } from '@/components/day/day-detail';
-import { Card, IconButton, Muted, Screen, TextButton } from '@/components/ui';
-import { ReviewCard } from '@/components/week/review-card';
-import { MoodColors, Spacing } from '@/constants/theme';
+import { DayDetailSheet, longDay, useQuestionLabels } from '@/components/day/day-detail';
+import { LineIcon } from '@/components/line-icon';
+import { SkyTitle } from '@/components/today/sky';
+import { Screen, Sheet } from '@/components/ui';
+import { WeekReview } from '@/components/week/week-review';
+import { WeekSky } from '@/components/week/week-sky';
+import { Display, MoodColors, MoodLabels } from '@/constants/theme';
 import { saveReview } from '@/db/actions';
-import { newId } from '@/db/repo';
 import { useAppData } from '@/hooks/use-app-data';
+import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
-import {
-  addDays,
-  compactDuration,
-  formatDuration,
-  fromKey,
-  mondayOf,
-  sleepLevel,
-  weekBars,
-  weekFindings,
-  weekGrid,
-  type WeekDay,
-} from '@/logic';
+import { addDays, formatDuration, mondayOf, SHORT_NIGHT_MIN, weekRange, weekRelative, weekView, type WeekColumn } from '@/logic';
 
 const DAY_LETTERS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
-const short = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-const dayTag = (k: string) => {
-  const s = fromKey(k).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' }).replace('.', '');
-  return s.charAt(0).toUpperCase() + s.slice(1);
-};
-/** « · semaine dernière », « · dans 3 semaines »… (vide pour la semaine en cours). */
-const relative = (monday: string, current: string) => {
-  const n = Math.round((fromKey(monday).getTime() - fromKey(current).getTime()) / (7 * 86_400_000));
-  if (n === 0) return '';
-  if (n === -1) return ' · semaine dernière';
-  if (n === 1) return ' · semaine prochaine';
-  return n < 0 ? ` · il y a ${-n} semaines` : ` · dans ${n} semaines`;
-};
-/** Texte sombre sur les cases colorées (lisible sur toute la palette et sur le jaune). */
-const ON_COLOR = '#141414';
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const clock = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
+const SESSIONS = { faite: 'faite', echec: 'échec', prevue: 'prévue' } as const;
 
-/** Une ligne de la grille : ce qu'elle affiche pour un jour (valeur et couleur), ou rien (case en pointillés). */
-type RowDef = { key: string; label: string; cell: (d: WeekDay, accent: string) => { text: string; bg: string; opacity?: number; spoken: string } | null };
+/** Une ligne de la grille, alignée sous les soleils : son titre, puis une case par jour. */
+function Line({ title, columns, cell }: { title: ReactNode; columns: WeekColumn[]; cell: (d: WeekColumn) => { spoken: string; node: ReactNode } }) {
+  const c = useTheme();
+  return (
+    <View>
+      {typeof title === 'string' ? <Text style={[styles.rowTitle, { color: c.textSecondary }]}>{title}</Text> : title}
+      <View style={styles.row}>
+        {columns.map((d) => {
+          const { spoken, node } = cell(d);
+          return (
+            <View key={d.day} accessible accessibilityLabel={`${longDay(d.day)} : ${spoken}`} style={styles.cell}>
+              {node}
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
 
-const ROWS: RowDef[] = [
-  {
-    key: 'sommeil',
-    label: 'Sommeil',
-    cell: (d) => (d.sleepMin != null ? { text: compactDuration(d.sleepMin), bg: MoodColors[sleepLevel(d.sleepMin)], spoken: formatDuration(d.sleepMin) } : null),
-  },
-  { key: 'matin', label: 'Énergie matin', cell: (d) => (d.energyAm != null ? { text: String(d.energyAm + 1), bg: MoodColors[d.energyAm], spoken: `${d.energyAm + 1} sur 5` } : null) },
-  { key: 'humeur', label: 'Humeur', cell: (d) => (d.mood != null ? { text: String(d.mood + 1), bg: MoodColors[d.mood], spoken: `${d.mood + 1} sur 5` } : null) },
-  {
-    key: 'sport',
-    label: 'Sport',
-    cell: (d, accent) => (d.sport ? { text: d.sportMin ? compactDuration(d.sportMin) : '✓', bg: accent, spoken: d.sportMin ? `séance de ${formatDuration(d.sportMin)}` : 'séance faite' } : null),
-  },
-  {
-    key: 'habitudes',
-    label: 'Habitudes',
-    // Intensité du jaune selon la part d'habitudes cochées.
-    cell: (d, accent) =>
-      d.habitsTotal && (d.habitsDone || !d.future)
-        ? { text: `${d.habitsDone}/${d.habitsTotal}`, bg: accent, opacity: 0.18 + 0.82 * (d.habitsDone / d.habitsTotal), spoken: `${d.habitsDone} sur ${d.habitsTotal}` }
-        : null,
-  },
-];
-
+/** Onglet Semaine (lot 47) : un soleil par jour, ce qui l'explique dessous, puis le jour choisi en deux lignes. */
 export default function WeekScreen() {
   const c = useTheme();
   const { db, data, today, reload } = useAppData();
   const questions = useQuestionLabels(db, data);
-  const [picked, setPicked] = useState<string | null>(null);
-  /** Jour dont le détail est ouvert */
+  const params = useLocalSearchParams<{ bilan?: string; t?: string }>();
+  /** Lundi de la semaine affichée ; null : la semaine en cours */
+  const [week, setWeek] = useState<string | null>(null);
+  /** Jour choisi ; null : aujourd'hui, ou le lundi d'une autre semaine */
+  const [chosen, setChosen] = useState<string | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
-
-  const monday = picked ?? mondayOf(today);
-  const isCurrent = monday === mondayOf(today);
-  const future = monday > today;
+  const [reviewOpen, setReviewOpen] = useState(false);
+  // « Dimanche : revue de la semaine › Faire » (Aujourd'hui) ouvre directement le bilan de la semaine en cours.
+  useOnChange(`${params.bilan ?? ''}|${params.t ?? ''}`, () => {
+    if (!params.bilan) return;
+    setWeek(null);
+    setChosen(null);
+    setReviewOpen(true);
+  });
 
   if (!data) return <Screen title="Semaine" subtitle="Chargement…" />;
 
-  const run = async (fn: () => Promise<unknown>) => {
-    await fn();
-    await reload();
+  const monday = week ?? mondayOf(today);
+  const isCurrent = monday === mondayOf(today);
+  const future = monday > today;
+  const show = (m: string | null) => {
+    setWeek(m === mondayOf(today) ? null : m);
+    setChosen(null);
   };
+  const { pct, columns } = weekView(data, monday, today);
+  const selected = columns.find((d) => d.day === (chosen ?? (isCurrent ? today : monday))) ?? columns[0];
+  const range = weekRange(monday);
+  const relative = isCurrent ? '' : weekRelative(monday, today);
+  const review = data.reviews[monday];
+  const dayTitle = capitalize(longDay(selected.day).split(' ')[0]);
 
-  const grid = weekGrid(data, monday, today);
-  const findings = weekFindings(data, monday, today);
-  const bars = weekBars(data, monday, newId);
+  const text = (value: string, bad = false) => <Text style={[styles.num, { color: bad ? c.miss : value === '–' ? c.textSecondary : c.text }]}>{value}</Text>;
+  /** Pas noté : « – » ; un jour à venir n'a rien à montrer. */
+  const none = (d: WeekColumn) => ({ spoken: d.day > today ? 'à venir' : 'pas noté', node: d.day > today ? null : text('–') });
+
+  const bar = (
+    <View style={styles.bar}>
+      <Pressable onPress={() => show(addDays(monday, -7))} accessibilityRole="button" accessibilityLabel="Semaine précédente" style={({ pressed }) => [styles.arrow, styles.arrowLeft, pressed && styles.pressed]}>
+        <LineIcon name="gauche" size={20} color="#D5D1C7" />
+      </Pressable>
+      <Pressable
+        onPress={() => show(null)}
+        disabled={isCurrent}
+        accessibilityRole="button"
+        accessibilityLabel={isCurrent ? `${range}, cette semaine` : `${range}, ${relative}. Revenir à cette semaine`}
+        style={({ pressed }) => [styles.date, pressed && styles.pressed]}>
+        <Text style={styles.dateText}>{range}</Text>
+      </Pressable>
+      <Pressable onPress={() => show(addDays(monday, 7))} accessibilityRole="button" accessibilityLabel="Semaine suivante" style={({ pressed }) => [styles.arrow, styles.arrowRight, pressed && styles.pressed]}>
+        <LineIcon name="droite" size={20} color="#D5D1C7" />
+      </Pressable>
+    </View>
+  );
 
   return (
     <Screen
-      // Titre court (il tient entre les deux flèches sur petit écran) ; la précision passe dans le sous-titre.
-      title={isCurrent ? 'Cette semaine' : 'Semaine'}
-      subtitle={`${short(monday)} – ${short(addDays(monday, 6))}${relative(monday, mondayOf(today))}`}
-      left={<IconButton label="Semaine précédente" glyph="‹" onPress={() => setPicked(addDays(monday, -7))} />}
-      right={<IconButton label="Semaine suivante" glyph="›" onPress={() => setPicked(addDays(monday, 7))} />}>
-      {!isCurrent ? (
-        <View style={{ alignItems: 'center' }}>
-          <TextButton label="Revenir à cette semaine" onPress={() => setPicked(null)} />
-        </View>
-      ) : null}
-
-      <Card>
+      hero={
+        <WeekSky
+          bar={bar}
+          title={<SkyTitle sub={relative ? `Planning tenu, ${relative}` : 'Planning tenu'} title={pct != null ? `${pct}\u00a0%` : future ? 'À venir' : isCurrent ? 'Pas encore' : 'Rien de prévu'} />}
+          days={columns}
+          selected={selected.day}
+          onSelect={setChosen}
+        />
+      }>
+      <View>
         <View style={styles.row}>
-          <View style={styles.labelCol} />
-          {grid.map((d, i) => (
-            <View key={d.day} style={styles.headCell}>
-              <Text style={[styles.headLetter, { color: d.isToday ? c.accent : c.textSecondary }]}>{DAY_LETTERS[i]}</Text>
-              <Text style={[styles.headNum, { color: d.isToday ? c.accent : c.text, fontWeight: d.isToday ? '800' : '500' }]}>{Number(d.day.slice(8))}</Text>
-            </View>
-          ))}
-        </View>
-        {ROWS.map((r) => (
-          <View key={r.key} style={styles.row}>
-            <Text style={[styles.rowLabel, { color: c.textSecondary }]} numberOfLines={2}>
-              {r.label}
-            </Text>
-            {grid.map((d) => {
-              const v = r.cell(d, c.accent);
-              return (
-                <Pressable
-                  key={d.day}
-                  onPress={() => setDetail(d.day)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${r.label}, ${longDay(d.day)} : ${v ? v.spoken : 'non rempli'}. Ouvrir le détail du jour`}
-                  style={({ pressed }) => [styles.cellHit, pressed && { opacity: 0.6 }]}>
-                  {v ? (
-                    <View style={[styles.cell, { borderColor: d.isToday ? c.accent : 'transparent' }]}>
-                      <View style={[StyleSheet.absoluteFill, { backgroundColor: v.bg, opacity: v.opacity ?? 1, borderRadius: 7 }]} />
-                      <Text style={[styles.cellText, { color: (v.opacity ?? 1) < 0.5 ? c.text : ON_COLOR }]} numberOfLines={1}>
-                        {v.text}
-                      </Text>
-                    </View>
-                  ) : (
-                    <View style={[styles.cell, styles.empty, { borderColor: d.isToday ? c.accent : c.faint, opacity: d.future ? 0.45 : 1 }]} />
-                  )}
-                </Pressable>
-              );
-            })}
-          </View>
-        ))}
-        <View style={styles.legend}>
-          <Muted>Difficile</Muted>
-          {MoodColors.map((col) => (
-            <View key={col} style={[styles.swatch, { backgroundColor: col }]} />
-          ))}
-          <Muted>Bien</Muted>
-        </View>
-        <Muted>Touche une case pour voir le détail du jour.</Muted>
-      </Card>
-
-      <Card title="Ce que la semaine montre">
-        {findings.length ? (
-          findings.map((f) => (
-            <Pressable
-              key={`${f.day}-${f.text}`}
-              onPress={() => setDetail(f.day)}
-              accessibilityRole="button"
-              accessibilityLabel={`${longDay(f.day)} : ${f.text}. Ouvrir le détail du jour`}
-              style={({ pressed }) => [styles.finding, pressed && { opacity: 0.6 }]}>
-              <View style={[styles.dayTag, { borderColor: MoodColors[f.level] }]}>
-                <LevelDot level={f.level} size={7} />
-                <Text style={[styles.dayTagText, { color: c.text }]}>{dayTag(f.day)}</Text>
+          {columns.map((d, i) => {
+            const color = d.day === selected.day ? c.text : d.day === today ? c.accent : c.textSecondary;
+            return (
+              <View key={d.day} style={styles.cell}>
+                <Text style={[styles.letter, { color }]}>{DAY_LETTERS[i]}</Text>
+                <Text style={[styles.dayNum, { color }]}>{Number(d.day.slice(8))}</Text>
               </View>
-              <Text style={[styles.findingText, { color: c.text }]}>{f.text}</Text>
+            );
+          })}
+        </View>
+        <Line
+          title="Séance"
+          columns={columns}
+          cell={(d) => ({
+            spoken: `séance ${d.session ? SESSIONS[d.session] : 'aucune'}`,
+            node: d.session === 'faite' ? <LineIcon name="coche" size={18} color={c.text} /> : d.session === 'echec' ? <LineIcon name="croix" size={18} color={c.miss} /> : null,
+          })}
+        />
+        <Line
+          title="Nuit"
+          columns={columns}
+          cell={(d) => (d.sleepMin == null ? none(d) : { spoken: `nuit de ${formatDuration(d.sleepMin)}`, node: text(clock(d.sleepMin), d.sleepMin < SHORT_NIGHT_MIN) })}
+        />
+        <Line
+          title={
+            <Pressable onPress={() => router.navigate('/analyse-habitudes')} hitSlop={{ top: 12, bottom: 12, left: 10, right: 20 }} accessibilityRole="button" accessibilityLabel="Habitudes. Ouvrir le suivi" style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
+              <Text style={[styles.rowTitle, { color: c.text }]}>Habitudes</Text>
+              <LineIcon name="droite" size={15} color={c.text} />
             </Pressable>
-          ))
-        ) : (
-          <Muted>{future ? 'Semaine à venir.' : 'Rien de marquant pour l’instant. Note ta nuit, ton énergie et ton humeur : les liens entre elles apparaîtront ici.'}</Muted>
-        )}
-      </Card>
+          }
+          columns={columns}
+          cell={(d) =>
+            d.habits
+              ? { spoken: `habitudes ${d.habits.done} sur ${d.habits.total}${d.habits.failed ? `, ${d.habits.failed} en échec` : ''}`, node: text(`${d.habits.done}/${d.habits.total}`, d.habits.failed > 0) }
+              : none(d)
+          }
+        />
+        <Line
+          title="Humeur du soir"
+          columns={columns}
+          cell={(d) =>
+            d.mood != null
+              ? { spoken: `humeur ${MoodLabels[d.mood].toLowerCase()}`, node: <View style={[styles.mood, { backgroundColor: MoodColors[d.mood] }]} /> }
+              : { spoken: d.day > today ? 'à venir' : 'soir pas écrit', node: d.day > today ? null : <View style={[styles.mood, styles.moodEmpty, { borderColor: c.textSecondary }]} /> }
+          }
+        />
+      </View>
 
-      <Card title="Objectifs de la semaine" right={<TextButton label="Tous ›" onPress={() => router.navigate('/objectifs')} accessibilityLabel="Tous les objectifs" />}>
-        {!bars.length ? <Muted>Aucun objectif pour cette semaine. Séances, habitudes et objectifs se fixent dans le planning et dans « Tous les objectifs ».</Muted> : null}
-        {bars.map((b) => {
-          const pct = b.target ? Math.min(100, Math.round((b.done / b.target) * 100)) : 0;
-          return (
-            <View key={b.label} style={styles.goal} accessibilityLabel={`${b.label} : ${b.done} sur ${b.target}`}>
-              <View style={styles.goalTop}>
-                <Text style={[styles.goalTitle, { color: c.text }]}>{b.label}</Text>
-                <Text style={[styles.goalNums, { color: b.done >= b.target ? c.accent : c.textSecondary }]}>{`${b.done}/${b.target}`}</Text>
-              </View>
-              <View style={[styles.progress, { backgroundColor: c.goalSoft }]}>
-                <View style={{ width: `${pct}%` as `${number}%`, height: '100%', backgroundColor: c.goal, borderRadius: 4 }} />
-              </View>
-              {b.hint ? <Muted>{b.hint}</Muted> : null}
-            </View>
-          );
-        })}
-      </Card>
+      <Pressable onPress={() => setDetail(selected.day)} accessibilityRole="button" accessibilityLabel={`${longDay(selected.day)}. ${selected.fact} Ouvrir le détail du jour`} style={({ pressed }) => [styles.day, pressed && styles.pressed]}>
+        <View style={styles.dayText}>
+          <Text style={[styles.dayTitle, { color: c.text }]}>{selected.pct != null ? `${dayTitle}, ${selected.pct}\u00a0%` : dayTitle}</Text>
+          <Text style={[styles.fact, { color: c.textSecondary }]} numberOfLines={2}>
+            {selected.fact}
+          </Text>
+        </View>
+        <LineIcon name="droite" size={20} color={c.textSecondary} />
+      </Pressable>
 
-      <ReviewCard
-        weekStart={monday}
-        review={data.reviews[monday]}
-        previous={data.reviews[addDays(monday, -7)]}
-        future={future}
-        onSave={(f) => run(() => saveReview(db, monday, f))}
-      />
+      <View style={styles.duo}>
+        <Pressable onPress={() => setReviewOpen(true)} accessibilityRole="button" style={({ pressed }) => [styles.half, pressed && styles.pressed]}>
+          <LineIcon name="crayon" size={20} color={c.textSecondary} />
+          <Text style={[styles.halfText, { color: c.text }]}>{future ? 'Bilan à venir' : review?.change.trim() ? 'Bilan écrit' : 'Bilan à écrire'}</Text>
+        </Pressable>
+        <Pressable onPress={() => router.navigate('/objectifs')} accessibilityRole="button" style={({ pressed }) => [styles.half, pressed && styles.pressed]}>
+          <LineIcon name="objectif" size={20} color={c.textSecondary} />
+          <Text style={[styles.halfText, { color: c.text }]}>Objectifs</Text>
+        </Pressable>
+      </View>
 
+      <Sheet visible={reviewOpen} onClose={() => setReviewOpen(false)} title="Bilan de la semaine">
+        <WeekReview
+          weekStart={monday}
+          review={review}
+          previous={data.reviews[addDays(monday, -7)]}
+          future={future}
+          onSave={(f) => void saveReview(db, monday, f).then(reload)}
+        />
+      </Sheet>
       <DayDetailSheet data={data} day={detail} questions={questions} onClose={() => setDetail(null)} />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  labelCol: { width: 62 },
-  rowLabel: { width: 62, fontSize: 11, lineHeight: 13 },
-  headCell: { flex: 1, alignItems: 'center', paddingBottom: 2 },
-  headLetter: { fontSize: 11, fontWeight: '600' },
-  headNum: { fontSize: 13, fontVariant: ['tabular-nums'] },
-  cellHit: { flex: 1, paddingVertical: 2 },
-  cell: { height: 30, borderRadius: 7, borderWidth: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  empty: { borderStyle: 'dashed' },
-  cellText: { fontSize: 10, fontWeight: '700', fontVariant: ['tabular-nums'], letterSpacing: -0.3 },
-  legend: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: Spacing.one },
-  swatch: { width: 18, height: 8, borderRadius: 3 },
-  finding: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two, paddingVertical: 2 },
-  dayTag: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
-  dayTagText: { fontSize: 12, fontWeight: '600' },
-  findingText: { flex: 1, fontSize: 14, lineHeight: 20, paddingTop: 1 },
-  goal: { gap: 6, paddingVertical: Spacing.one },
-  goalTop: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.two },
-  goalTitle: { fontSize: 15, fontWeight: '500', flexShrink: 1 },
-  goalNums: { fontSize: 13, fontVariant: ['tabular-nums'], fontWeight: '600' },
-  progress: { height: 8, borderRadius: 4, overflow: 'hidden' },
+  pressed: { opacity: 0.6 },
+  bar: { flexDirection: 'row', alignItems: 'center', minHeight: 44, marginTop: 14 },
+  arrow: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
+  // La flèche s'aligne sur la marge de l'écran, sa zone de toucher déborde dans la marge.
+  arrowLeft: { marginLeft: -12 },
+  arrowRight: { marginRight: -12 },
+  date: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  dateText: { fontSize: 16, color: '#D5D1C7' },
+  row: { flexDirection: 'row', minHeight: 28, alignItems: 'center' },
+  cell: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  letter: { fontSize: 14, lineHeight: 18 },
+  dayNum: { fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'] },
+  rowTitle: { fontSize: 14, lineHeight: 18, marginTop: 4 },
+  link: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 2 },
+  num: { fontFamily: Display.medium, fontSize: 14, lineHeight: 18 },
+  mood: { width: 18, height: 18, borderRadius: 9 },
+  moodEmpty: { borderWidth: 1.5 },
+  day: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64 },
+  dayText: { flex: 1, gap: 2 },
+  dayTitle: { fontSize: 17, lineHeight: 23, fontWeight: '500' },
+  fact: { fontSize: 15, lineHeight: 20 },
+  duo: { flexDirection: 'row', gap: 12 },
+  half: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
+  halfText: { fontSize: 16, flexShrink: 1 },
 });
