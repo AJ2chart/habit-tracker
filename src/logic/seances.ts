@@ -103,6 +103,7 @@ export function sessionHistory(data: Data): HistoryItem[] {
         kind: "seance",
         untimed: !slot?.start,
         programId: w.programId,
+        routineStep: slot?.routineStep,
         removed: true,
       };
     });

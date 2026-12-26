@@ -9,9 +9,9 @@ import { useOnChange } from '@/hooks/use-on-change';
 
 type Fields = { good: string; hard: string; change: string };
 const QUESTIONS: [keyof Fields, string][] = [
-  ['good', "Qu'est-ce qui a bien marché ?"],
-  ['hard', "Qu'est-ce qui a coincé ?"],
-  ['change', 'Une chose à changer la semaine prochaine'],
+  ['good', "Qu'as-tu bien fait ?"],
+  ['hard', "Où as-tu échoué ?"],
+  ['change', 'Que changes-tu la semaine prochaine ?'],
 ];
 
 /** Bilan de la semaine en trois questions (feuille ouverte depuis Semaine, lot 47), enregistrée 0,6 s après la dernière frappe et en quittant un champ. */

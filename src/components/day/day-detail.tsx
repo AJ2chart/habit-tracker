@@ -53,12 +53,13 @@ export function DayDetail({ data, day, questions, onTag }: { data: Data; day: Da
   const answers = Object.entries(m?.answers ?? {}).filter(([, t]) => t.trim());
   const notes = data.notes[day] ?? [];
   const checked = data.habits.filter((h) => (data.checks[day] ?? []).includes(h.id));
+  const future = day > toKey(new Date());
   const morningEmpty = !night && m?.energy == null && m?.mood == null && !prio && !answers.length;
 
   return (
     <View style={styles.wrap}>
       <Section title="CHECK-IN DU MATIN">
-        {morningEmpty ? <Muted>Pas de check-in ce jour-là.</Muted> : null}
+        {morningEmpty ? <Muted>{future ? 'Pas de check-in ce jour-là.' : 'Check-in non fait.'}</Muted> : null}
         {night ? (
           <Line label="Nuit">
             <View style={styles.inline}>
@@ -102,7 +103,7 @@ export function DayDetail({ data, day, questions, onTag }: { data: Data; day: Da
             {j.text ? <TaggedText text={j.text} onTag={onTag} /> : null}
           </>
         ) : (
-          <Muted>Pas d’entrée du soir.</Muted>
+          <Muted>{future ? 'Pas d’entrée du soir.' : 'Journal non rempli.'}</Muted>
         )}
       </Section>
 
@@ -118,7 +119,7 @@ export function DayDetail({ data, day, questions, onTag }: { data: Data; day: Da
       ) : null}
 
       <Section title="SÉANCE ET HABITUDES">
-        <Line label="Séance">{s.sport ? (s.sportMin ? `Faite · ${compactDuration(s.sportMin)}` : 'Faite') : s.sessionsPlanned ? (day > toKey(new Date()) ? 'Prévue' : 'Prévue, pas faite') : 'Aucune'}</Line>
+        <Line label="Séance">{s.sport ? (s.sportMin ? `Faite · ${compactDuration(s.sportMin)}` : 'Faite') : s.sessionsPlanned ? (future ? 'Prévue' : 'Prévue, pas faite') : 'Aucune'}</Line>
         {s.habitsTotal ? <Line label="Habitudes">{`${s.habitsDone}/${s.habitsTotal}${checked.length ? ` · ${checked.map((h) => h.name).join(', ')}` : ''}`}</Line> : null}
       </Section>
 

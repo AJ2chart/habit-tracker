@@ -127,7 +127,7 @@ export function morningMessage(data: Data, day: DayKey, m: MorningSettings): { t
   const first = slotsForDay(data, day).find((s) => !s.untimed);
   const plan = first ? ` · 1er créneau à ${first.start} ${first.title}` : '';
   const todo = left.length ? `À faire : ${left.map((i) => i.label.charAt(0).toLowerCase() + i.label.slice(1)).join(', ')}.` : '';
-  return { title: 'Bonjour ! Ta routine du matin', body: `${todo}${plan}`.trim() || 'Prends une minute pour préparer ta journée.' };
+  return { title: 'Routine du matin. Commence maintenant.', body: `${todo}${plan}`.trim() || 'Prépare ta journée.' };
 }
 
 /** Rappel du matin qui s'impose : reposté toutes les 20 min pendant 2 h tant que le check-in n'est pas fait. */

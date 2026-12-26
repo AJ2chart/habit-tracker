@@ -187,7 +187,9 @@ export default function SessionsScreen() {
   const compose = () => router.push('/seance-libre');
   const next = climb?.sessions[climb.current]?.slot;
   const aim = next ? nextAim(data, next) : null;
-  const last = sessionHistory(data)[0];
+  // Une séance de la routine du matin reste dans l'Historique, mais n'est pas nommée ici (lot 44a).
+  const history = sessionHistory(data);
+  const last = history.find((s) => !s.routineStep);
   const lastLabel = (s: Slot) => `${s.title}, ${dayWord(s.date, today)}`;
   const redo = climb ? undefined : lastToRedo(data);
   const coming = comingPlan(data, today);
@@ -267,7 +269,7 @@ export default function SessionsScreen() {
                 <ClimbLine icon="calendrier" label={coming ? 'Programme' : 'Lancer un programme'} value={coming ? `commence ${dayWord(coming.start, today)}` : undefined} onPress={() => router.push('/programmes')} />
               </>
             )}
-            <ClimbLine icon="historique" label="Historique" value={!last ? 'rien encore' : relief?.sessions.length ? `${relief.sessions.length} en 30 jours` : lastLabel(last)} onPress={() => router.push('/historique')} />
+            <ClimbLine icon="historique" label="Historique" value={!last ? (history.length ? undefined : 'rien encore') : relief?.sessions.length ? `${relief.sessions.length} en 30 jours` : lastLabel(last)} onPress={() => router.push('/historique')} />
             {climb ? freeLine : null}
           </>
         )}

@@ -487,8 +487,8 @@ export default function TodayScreen() {
         ))}
         {showReview ? (
           <View style={[styles.alert, { borderColor: c.line, borderLeftColor: c.accent }]}>
-            <Text style={[styles.alertText, { color: c.text }]}>Dimanche : revue de la semaine</Text>
-            <TextButton label="Faire" onPress={() => router.navigate({ pathname: '/semaine', params: { bilan: '1', t: String(Date.now()) } })} accessibilityLabel="Faire la revue de la semaine" />
+            <Text style={[styles.alertText, { color: c.text }]}>Bilan de la semaine à écrire</Text>
+            <TextButton label="Faire" onPress={() => router.navigate({ pathname: '/semaine', params: { bilan: '1', t: String(Date.now()) } })} accessibilityLabel="Faire le bilan de la semaine" />
           </View>
         ) : null}
 
@@ -580,7 +580,7 @@ export default function TodayScreen() {
         <JournalScreen
           key={eveningDay}
           day={eveningDay}
-          sub={openKey === 'hier' ? 'Pas rempli. Fais-le maintenant.' : isToday ? 'Comment s’est passée ta journée ?' : dayTitle}
+          sub={openKey === 'hier' ? 'Pas rempli. Fais-le maintenant.' : isToday ? 'Fais le point sur ta journée.' : dayTitle}
           late={eveningDay === addDays(today, -1)}
           caught={openKey === 'hier'}
           entry={data.journal[eveningDay]}

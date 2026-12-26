@@ -102,14 +102,6 @@ export function compactDuration(min: number): string {
   return m ? `${h}h${String(m).padStart(2, "0")}` : `${h}h`;
 }
 
-/** « Séance 45' · Habitudes 4/5 » : ligne de résumé du Journal (vide s'il n'y a rien à dire). */
-export function dayActivityLine(s: DaySummary): string {
-  const parts: string[] = [];
-  if (s.sport) parts.push(s.sportMin ? `Séance ${compactDuration(s.sportMin)}` : "Séance faite");
-  if (s.habitsTotal) parts.push(`Habitudes ${s.habitsDone}/${s.habitsTotal}`);
-  return parts.join(" · ");
-}
-
 // ——— Constat d'un jour (Semaine) ———
 
 const NIGHT = (min: number) => compactDuration(min).replace("h", " h ").replace(/ $/, "").replace("'", " min");
@@ -139,7 +131,7 @@ export function periodStart(data: Data, period: Period, today: DayKey): DayKey {
 /** Jours de la période dont l'humeur du soir est notée. */
 export const moodDays = (data: Data, from: DayKey, to: DayKey) => range(from, to).filter((k) => data.journal[k]?.mood != null);
 
-// ——— Analyse : ce qui pèse sur tes journées ———
+// ——— Analyse : tes écarts d’humeur ———
 
 /** Un facteur ne compte qu'à partir de 4 jours (et 2 jours sans lui pour comparer). */
 export const FACTOR_MIN_DAYS = 4;
@@ -408,8 +400,9 @@ export function frequentTags(data: Data, today: DayKey, n = 4): string[] {
 /** Jours qui ont quelque chose à montrer dans le Journal (notés ou avec une séance), jusqu'à aujourd'hui. */
 function journalDayKeys(data: Data, today: DayKey): DayKey[] {
   const keys = new Set([...Object.keys(data.journal), ...Object.keys(data.morning), ...Object.keys(data.notes), ...Object.keys(data.slots), ...data.workouts.map((w) => w.date)]);
-  return [...keys].filter((k) => k <= today && (isDayNoted(data, k) || daySummary(data, k).sport));
+  return [...keys].filter((k) => k <= today && isJournalDay(data, k));
 }
+const isJournalDay = (data: Data, k: DayKey) => isDayNoted(data, k) || daySummary(data, k).sport;
 
 /**
  * Jours du Journal, du plus récent au plus ancien, selon la recherche et le filtre (les deux s'ajoutent).
@@ -447,6 +440,8 @@ export interface JournalMonth {
   /** « 2026-12 » */
   month: string;
   days: DayKey[];
+  /** Jours consignés parmi `days` (la liste du Journal montre aussi les jours vides, lot 50) */
+  noted: number;
   /** Jours d'humeur ≤ 2 et jours avec une séance faite, parmi `days` */
   hard: number;
   sport: number;
@@ -458,8 +453,9 @@ export function journalMonths(data: Data, keys: DayKey[]): JournalMonth[] {
   for (const k of keys) {
     const m = k.slice(0, 7);
     let g = out[out.length - 1];
-    if (!g || g.month !== m) out.push((g = { month: m, days: [], hard: 0, sport: 0 }));
+    if (!g || g.month !== m) out.push((g = { month: m, days: [], noted: 0, hard: 0, sport: 0 }));
     g.days.push(k);
+    if (isJournalDay(data, k)) g.noted++;
     if (isHardMood(data.journal[k]?.mood ?? null)) g.hard++;
     if (daySummary(data, k).sport) g.sport++;
   }
@@ -468,7 +464,7 @@ export function journalMonths(data: Data, keys: DayKey[]): JournalMonth[] {
 
 /** « 18 jours · 3 difficiles · 7 avec sport » : résumé d'un mois du Journal. */
 export function journalMonthLine(g: JournalMonth): string {
-  const parts = [`${g.days.length} jour${g.days.length > 1 ? "s" : ""}`];
+  const parts = [`${g.noted} jour${g.noted > 1 ? "s" : ""}`];
   if (g.hard) parts.push(`${g.hard} difficile${g.hard > 1 ? "s" : ""}`);
   if (g.sport) parts.push(`${g.sport} avec sport`);
   return parts.join(" · ");

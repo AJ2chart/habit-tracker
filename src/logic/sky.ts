@@ -95,11 +95,11 @@ export function dayHero(data: Data, moments: Moment[], input: HeroInput): Hero {
       activity.kind === "checkin"
         ? "Nuit et énergie · 30 s"
         : activity.kind === "journal"
-          ? "Comment s’est passée ta journée ?"
+          ? "Fais le point sur ta journée."
           : isSessionRunning(data, activity)
             ? "Séance en cours"
             : isMissed(activity, day, today, now)
-              ? `Prévue à ${activity.time}`
+              ? `Pas faite, prévue à ${activity.time}`
               : activity.time > now
             ? ready
               ? `Routine faite, à ${activity.time}`

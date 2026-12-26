@@ -193,10 +193,10 @@ export function routineProgress(items: Pick<MorningItem, "done">[]): string {
   return done === items.length ? "faite" : `${done} sur ${items.length}`;
 }
 
-/** « Reste Étirements, Push ups » ; "" quand tout est fait. */
-export function routineLeft(items: Pick<MorningItem, "done" | "label">[]): string {
+/** « Reste Étirements, Push ups », ou « Pas fait : … » une fois le matin passé (`over`, lot 45c) ; "" quand tout est fait. */
+export function routineLeft(items: Pick<MorningItem, "done" | "label">[], over = false): string {
   const left = items.filter((i) => !i.done).map((i) => i.label);
-  return left.length ? `Reste ${left.join(", ")}` : "";
+  return left.length ? `${over ? "Pas fait\u00a0:" : "Reste"} ${left.join(", ")}` : "";
 }
 
 /** L'étape a un écran à elle (minuteur, respiration, intervalles, séance, saisie) ; sinon, une habitude à cocher. */

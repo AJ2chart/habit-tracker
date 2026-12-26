@@ -52,7 +52,7 @@ export default function WeekScreen() {
   const [chosen, setChosen] = useState<string | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
-  // « Dimanche : revue de la semaine › Faire » (Aujourd'hui) ouvre directement le bilan de la semaine en cours.
+  // « Bilan de la semaine à écrire › Faire » (Aujourd'hui) ouvre directement le bilan de la semaine en cours.
   useOnChange(`${params.bilan ?? ''}|${params.t ?? ''}`, () => {
     if (!params.bilan) return;
     setWeek(null);
