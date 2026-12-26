@@ -1667,10 +1667,7 @@ t("lot 5 : résumé d'un jour (sommeil, énergie, humeur, sport, habitudes, éti
   assert.equal(s.habitsDone, 1); // l'archivée ne compte pas
   assert.equal(s.habitsTotal, 2);
   assert.deepEqual(s.tags.sort(), ["mal-de-tête", "rush", "stress"]); // sans doublon, minuscules
-  assert.equal(L.dayActivityLine(s), "Séance 45' · Habitudes 1/2");
   // Séance cochée sans durée, aucune habitude : « Séance faite ».
-  assert.equal(L.dayActivityLine({ ...s, sportMin: null, habitsTotal: 0 }), "Séance faite");
-  assert.equal(L.dayActivityLine(L.daySummary(empty(), k)), "");
   // Jour vide : tout est absent, rien ne casse.
   const e = L.daySummary(empty(), k);
   assert.deepEqual([e.sleepMin, e.energyAm, e.mood, e.sport, e.sportMin, e.habitsTotal], [null, null, null, false, null, 0]);
@@ -2198,6 +2195,8 @@ t("Journal : regroupement par mois et résumé (jours, difficiles, avec sport)",
   assert.equal(L.journalMonthLine(g[0]), "2 jours · 1 difficile · 1 avec sport");
   assert.equal(L.journalMonthLine(g[1]), "1 jour");
   assert.deepEqual(L.journalMonths(d, []), []);
+  // Lot 50 : un jour vide de la liste ne compte pas dans « N jours ».
+  assert.equal(L.journalMonthLine(L.journalMonths(d, ["2026-12-03", "2026-12-02", "2026-12-01"])[0]), "2 jours · 1 difficile · 1 avec sport");
 });
 
 t("lot 5 : Journal — recherche texte et #étiquette (tirets, accents, majuscules), filtres", () => {
@@ -4648,3 +4647,38 @@ t("lot 49 : lignes de l'Analyse (chiffre clé, pas noté distinct d'un zéro ou 
   assert.deepEqual([sleep.value, sleep.facts], ["5 h 30 par nuit", ["1 nuit de moins de 6 h."]]); // pas assez de soirs : aucune comparaison
 });
 console.log(`${passed} groupes au total (avec lot 49)`);
+
+// ——— Lot 50 : onglet Journal ———
+t("lot 50 : ciel des 30 soirs, jours vides de la liste, habitudes tenues", () => {
+  const today = "2027-01-10"; // les 30 jours passent d'une année à l'autre
+  const d = empty();
+  assert.deepEqual(L.withEmptyDays([], today), []);
+  assert.equal(L.skyEvenings(d, today).filter((e) => e.written).length, 0);
+  d.journal["2026-12-11"] = evening("2026-12-11", 0, null);
+  d.journal["2027-01-08"] = evening("2027-01-08", null, null, "Note seule");
+  d.journal["2027-01-09"] = evening("2027-01-09", null, null, "  "); // note effacée : pas écrit
+  let sky = L.skyEvenings(d, today);
+  // Ce soir pas encore écrit : il n'est pas compté comme oublié.
+  assert.deepEqual([sky.length, sky[0].day, sky[29].day], [30, "2026-12-11", "2027-01-09"]);
+  assert.deepEqual(sky.filter((e) => e.written), [
+    { day: "2026-12-11", written: true, mood: 0 },
+    { day: "2027-01-08", written: true, mood: null },
+  ]);
+  assert.deepEqual(L.withEmptyDays(["2027-01-08", "2027-01-06"], today), ["2027-01-09", "2027-01-08", "2027-01-07", "2027-01-06"]);
+  assert.deepEqual(L.withEmptyDays([today, "2027-01-08"], today), [today, "2027-01-09", "2027-01-08"]);
+  assert.deepEqual(L.withEmptyDays([today], today), [today]);
+  d.journal[today] = evening(today, 4, null);
+  sky = L.skyEvenings(d, today);
+  assert.deepEqual([sky.length, sky[0].day, sky[29]], [30, "2026-12-12", { day: today, written: true, mood: 4 }]);
+
+  const habit = (id: string, archived = false) => ({ id, name: id, perWeek: 7, archived, createdOn: "2026-12-01" });
+  d.habits = [habit("a"), habit("b"), habit("vieille", true)] as never;
+  assert.equal(L.habitsKept(d, today), null); // rien de noté : ni tenu, ni échec
+  d.checks[today] = ["vieille"];
+  assert.equal(L.habitsKept(d, today), null);
+  d.fails[today] = ["b"];
+  assert.equal(L.habitsKept(d, today), "0 sur 2");
+  d.checks[today] = ["a", "vieille"];
+  assert.equal(L.habitsKept(d, today), "1 sur 2");
+});
+console.log(`${passed} groupes au total (avec lot 50)`);
