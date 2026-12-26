@@ -3,6 +3,7 @@ export * from "./dates";
 export * from "./recurring";
 export * from "./habits";
 export * from "./evening";
+export * from "./journal";
 export * from "./goals";
 export * from "./search";
 export * from "./insights";

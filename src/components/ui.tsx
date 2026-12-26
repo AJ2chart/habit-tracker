@@ -128,9 +128,15 @@ export function ListScreen<T>({
   renderItem,
   footer,
   back,
+  right,
+  hero,
 }: {
   title: string;
   subtitle?: string;
+  /** Bouton à droite du titre (fermer la recherche du Journal) */
+  right?: ReactNode;
+  /** Bandeau pleine largeur derrière la barre d'état, à la place du titre (ciel du Journal, lot 50), comme `Screen` */
+  hero?: ReactNode;
   /** Écran ouvert par-dessus (Historique) : flèche retour, titre centré, comme `Screen` */
   back?: Href;
   top?: ReactNode;
@@ -141,30 +147,37 @@ export function ListScreen<T>({
 }) {
   const c = useTheme();
   return (
-    <SafeAreaView edges={['top']} style={[styles.flex, { backgroundColor: c.background, backgroundImage: Gradients.screen }]}>
+    <SafeAreaView edges={hero ? [] : ['top']} style={[styles.flex, { backgroundColor: c.background, backgroundImage: hero ? undefined : Gradients.screen }]}>
       <FlatList
         data={items}
         keyExtractor={keyOf}
-        renderItem={({ item }) => <>{renderItem(item)}</>}
+        renderItem={({ item }) => (hero ? <View style={styles.heroItem}>{renderItem(item)}</View> : <>{renderItem(item)}</>)}
         renderScrollComponent={(props) => <KeyboardAwareScrollView {...props} bottomOffset={Spacing.five} />}
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={hero ? styles.heroList : styles.scroll}
         keyboardShouldPersistTaps="handled"
         initialNumToRender={3}
         windowSize={7}
         ListHeaderComponent={
-          <View style={styles.listTop}>
-            <View style={[styles.header, back && styles.headerRow]}>
-              {back ? <BackButton fallback={back} /> : null}
-              <View style={[styles.flex, back && styles.center]}>
-                <Text style={[styles.title, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>
-                  {title}
-                </Text>
-                {subtitle ? <Text style={[styles.subtitle, { color: c.textSecondary }]}>{subtitle}</Text> : null}
+          hero ? (
+            <>
+              {hero}
+              {top ? <View style={[styles.heroItem, styles.heroTop]}>{top}</View> : null}
+            </>
+          ) : (
+            <View style={styles.listTop}>
+              <View style={[styles.header, !!(back || right) && styles.headerRow]}>
+                {back ? <BackButton fallback={back} /> : null}
+                <View style={[styles.flex, back && styles.center]}>
+                  <Text style={[styles.title, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>
+                    {title}
+                  </Text>
+                  {subtitle ? <Text style={[styles.subtitle, { color: c.textSecondary }]}>{subtitle}</Text> : null}
+                </View>
+                {right ?? (back ? <View style={styles.backSpacer} /> : null)}
               </View>
-              {back ? <View style={styles.backSpacer} /> : null}
+              {top}
             </View>
-            {top}
-          </View>
+          )
         }
         ListFooterComponent={footer ? <>{footer}</> : undefined}
       />
@@ -536,6 +549,9 @@ const styles = StyleSheet.create({
   scrollAboveFooter: { paddingBottom: Spacing.four },
   footer: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: Spacing.three, paddingTop: Spacing.two, gap: Spacing.two },
   header: { paddingTop: Spacing.two, gap: Spacing.half },
+  heroList: { paddingBottom: BottomTabInset + Spacing.four, gap: Spacing.three },
+  heroItem: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: Spacing.four },
+  heroTop: { paddingTop: Spacing.three },
   listTop: { gap: Spacing.three },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   backSpacer: { width: 44 },
