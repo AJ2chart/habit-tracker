@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { BlockEditor, type BlockDraft, type EditorTarget, type EditScope } from '@/components/today/block-sheet';
+import { CatchUpSheet } from '@/components/session/catch-up-sheet';
 import type { RemoveMode } from '@/components/today/activity-parts';
 import { UndoBar, type Undo } from '@/components/undo-bar';
 import type { Panel, PanelAction } from '@/components/action-panel';
@@ -33,13 +34,16 @@ import { useTheme } from '@/hooks/use-theme';
 import {
   addDays,
   canCatchUp,
+  caughtProgram,
   copyMoment,
+  missedTwin,
   movesAsCopy,
   moveTarget,
   nowHM,
   opensSession,
   parseTiles,
   recordsLabel,
+  sessionType,
   ruleShape,
   slotNote,
   slotRecords,
@@ -94,6 +98,18 @@ export async function writeBlock(db: SQLiteDatabase, data: Data, today: DayKey, 
   return s.id;
 }
 
+/** Rattrape une séance ratée (lot 48d) : elle passe au jour et à l'heure choisis, rien n'est créé. */
+export const catchUp = (db: SQLiteDatabase, data: Data, missed: Slot, b: Pick<BlockDraft, 'date' | 'start' | 'end' | 'untimed' | 'programId'> & { reminderMin?: number | null }) => {
+  const programId = caughtProgram(data, missed, b.programId);
+  return updateSlotBlock(db, missed.id, {
+    date: b.date,
+    untimed: b.untimed,
+    ...(b.untimed ? {} : { start: b.start, end: b.end }),
+    ...(b.reminderMin !== undefined ? { reminderMin: b.reminderMin } : {}),
+    ...(programId ? { programId } : {}),
+  });
+};
+
 /**
  * Éditeur de bloc partagé (Aujourd'hui, onglet Séances) : état de la feuille, enregistrement (ponctuel ou
  * répété), retrait, duplication. Sorti de l'écran Aujourd'hui tel quel pour que l'onglet Séances ouvre le
@@ -120,6 +136,9 @@ export function useBlockEditor() {
   const [askRemove, setAskRemove] = useState<{ slot: Slot; mode: RemoveMode; label: string } | null>(null);
   /** S5 : nouvelle séance à heure fixe un jour qui a déjà une séance sans heure — on propose de planifier celle-ci */
   const [askPlan, setAskPlan] = useState<{ draft: BlockDraft; existing: Slot } | null>(null);
+
+  /** Lot 48d : la même séance vient d'être ratée — on propose de la rattraper plutôt que d'en ajouter une */
+  const [askCatchUp, setAskCatchUp] = useState<{ draft: BlockDraft; missed: Slot; deload: boolean } | null>(null);
 
   /** Lot 52 : ce qui vient d'être supprimé ou déplacé, annulable quelques secondes (bandeau `UndoBar`) */
   const [undo, setUndo] = useState<Undo | null>(null);
@@ -198,17 +217,21 @@ export function useBlockEditor() {
   };
 
   /** Enregistre l'éditeur (`writeBlock`). */
-  const saveBlock = (b: BlockDraft, scope: EditScope, force = false) =>
+  const saveBlock = (b: BlockDraft, scope: EditScope, force = false, asDeload = false) =>
     run(async () => {
       // Un rappel demandé : l'autorisation d'envoyer des notifications est demandée si besoin (une seule fois).
       if (b.reminderMin != null && !b.untimed) await requestReminderPermission();
       const s = editingSlot;
-      const deload = editor?.mode === 'new' && editor.deload && editor.prefill?.programId === b.programId;
+      const deload = asDeload || (editor?.mode === 'new' && !!editor.deload && editor.prefill?.programId === b.programId);
       setEditor(null);
-      if (!s && !ruleShape(b.repeat, b.days, b.date) && !force && b.kind === 'seance' && !b.untimed) {
-        // Une séance sans heure est déjà prévue ce jour-là : proposer de la planifier plutôt qu'en ajouter une 2ᵉ.
+      if (!s && !ruleShape(b.repeat, b.days, b.date) && !force && b.kind === 'seance') {
+        // Une seule question : la même séance ratée ces derniers jours (lot 48d), sauf si elle est aussi prévue ce jour-là
+        // sans heure ; sinon, une séance sans heure déjà prévue : la planifier plutôt qu'en ajouter une 2ᵉ.
         await ensureOccurrences(db, data, b.date);
-        const existing = untimedSession(await loadData(db), b.date);
+        const fresh = await loadData(db);
+        const existing = b.untimed ? undefined : untimedSession(fresh, b.date);
+        const missed = existing && sessionType(fresh, existing) === sessionType(fresh, b) ? null : missedTwin(fresh, b, today);
+        if (missed) return void setTimeout(() => setAskCatchUp({ draft: b, missed, deload }), 350);
         if (existing) return void setTimeout(() => setAskPlan({ draft: b, existing }), 350);
       }
       const id = await writeBlock(db, data, today, b, scope, s);
@@ -277,6 +300,23 @@ export function useBlockEditor() {
           </View>
         </Sheet>
       ) : null}
+      {askCatchUp ? (
+        <CatchUpSheet
+          missed={askCatchUp.missed}
+          today={today}
+          onClose={() => setAskCatchUp(null)}
+          onYes={() => {
+            const a = askCatchUp;
+            setAskCatchUp(null);
+            void run(() => catchUp(db, data, a.missed, a.draft));
+          }}
+          onNo={() => {
+            const a = askCatchUp;
+            setAskCatchUp(null);
+            void saveBlock(a.draft, 'one', true, a.deload);
+          }}
+        />
+      ) : null}
       {askPlan ? (
         <Sheet visible onClose={() => setAskPlan(null)} title="Séance déjà prévue">
           <Text style={[styles.text, { color: c.text }]}>
@@ -334,7 +374,7 @@ export function useBlockEditor() {
     />
   ) : null;
 
-  return { editor, setEditor, editingSlot, slotPanel, sheet, undoBar };
+  return { editor, setEditor, editingSlot, slotPanel, remove, sheet, undoBar };
 }
 
 const styles = StyleSheet.create({

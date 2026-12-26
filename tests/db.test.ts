@@ -2941,6 +2941,14 @@ async function main() {
       await skipSlot(db as never, await find(gym));
     }, async () => assert.deepEqual([dump()[2].length, dump()[3].length], [0, 0]));
 
+    // Déplacée (lot 48d) : ses séries la suivent ; pas finie, son début est oublié pour ne pas compter les jours entre deux.
+    await undone(gym, async () => updateSlotBlock(db as never, gym, { date: next }), async () => {
+      const d = await load();
+      assert.deepEqual([d.measures[next]?.filter((m) => m.slotId === gym).length, d.measures[day]?.filter((m) => m.slotId === gym).length ?? 0], [1, 0]);
+      const w = (await db.getFirstAsync("SELECT date, started_ms, duration_sec FROM workouts WHERE slot_id = ?", gym)) as Record<string, unknown>;
+      assert.deepEqual({ ...w }, { date: next, started_ms: 0, duration_sec: null });
+    });
+
     // Ce qui est coché entre l'action et « Annuler » reste coché.
     const back = await undoable(db as never, await find(one), async () => moveSlot(db as never, await find(one), to, false, await load()));
     await setSlotDone(db as never, await find(one), true);

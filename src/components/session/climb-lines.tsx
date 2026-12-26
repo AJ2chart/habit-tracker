@@ -91,6 +91,7 @@ export function ClimbDetail({
   onView,
   onDoNow,
   onMove,
+  onRemove,
 }: {
   data: Data;
   session: ClimbSession;
@@ -99,7 +100,10 @@ export function ClimbDetail({
   onView: () => void;
   onDoNow: () => void;
   onMove: () => void;
+  /** Séance ratée en trop : « Supprimer » */
+  onRemove?: () => void;
 }) {
+  const c = useTheme();
   const { slot, state } = session;
   const program = sessionProgram(data, slot);
   const lines: ReactNode[] = [];
@@ -130,6 +134,11 @@ export function ClimbDetail({
     <>
       {lines}
       <View style={styles.buttons}>{buttons}</View>
+      {state === 'echec' && onRemove ? (
+        <Pressable onPress={onRemove} accessibilityRole="button" accessibilityLabel={`Supprimer ${slot.title}`} style={({ pressed }) => [styles.remove, pressed && styles.pressed]}>
+          <Text style={[styles.label, { color: c.miss }]}>Supprimer</Text>
+        </Pressable>
+      ) : null}
     </>
   );
 }
@@ -145,5 +154,6 @@ const styles = StyleSheet.create({
   launchText: { fontSize: 14, lineHeight: 18 },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 8 },
   half: { flexGrow: 1 },
+  remove: { minHeight: 44, alignSelf: 'center', paddingHorizontal: 16, justifyContent: 'center' },
   pressed: { opacity: 0.6 },
 });

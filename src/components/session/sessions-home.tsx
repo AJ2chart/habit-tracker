@@ -63,7 +63,7 @@ const REST_MS = 200;
 export function SessionsHome({ planId }: { planId?: string }) {
   const { width } = useWindowDimensions();
   const { db, data, today, reload } = useAppData();
-  const { setEditor, sheet: blockSheet } = useBlockEditor();
+  const { setEditor, remove, sheet: blockSheet, undoBar } = useBlockEditor();
   /** Fiche « Voir la séance » ouverte */
   const [sheetId, setSheetId] = useState<string | null>(null);
   /** Séance faite en cours de correction (« Modifier », S2b) */
@@ -230,10 +230,12 @@ export function SessionsHome({ planId }: { planId?: string }) {
       onView={() => setSheetId(s.slot.id)}
       onDoNow={() => void doNow(s.slot)}
       onMove={() => void move(s.slot)}
+      onRemove={'removed' in s.slot ? undefined : () => void realId(s.slot).then((id) => remove({ ...s.slot, id }, 'today'))}
     />
   );
 
   return (
+    <View style={styles.page}>
     <Screen
       hero={
         <ClimbSky
@@ -317,9 +319,12 @@ export function SessionsHome({ planId }: { planId?: string }) {
       </View>
       {sheets}
     </Screen>
+    {undoBar}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  page: { flex: 1 },
   waiting: { opacity: 0.25 },
 });
