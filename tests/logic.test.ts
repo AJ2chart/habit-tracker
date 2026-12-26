@@ -3982,7 +3982,7 @@ t("lot 44a : étapes faites selon leur genre, avancement, ce qui reste ; le chec
   // Séance quittée en route : commencée, pas faite.
   d.workouts = [{ id: "w", slotId: "s", date: day, programId: "pu", planId: null, durationSec: null, rpe: null }];
   assert.equal(L.routineProgress(items()), "2 sur 5");
-  assert.equal(L.routineLeft(items()), "Reste Étirements, Push ups, Eau");
+  assert.equal(L.routineLeft(items()), "Pas fait\u00a0: Étirements, Push ups, Eau");
   d.slots[day] = [{ ...push, done: true }];
   d.checks[day] = ["h"];
   d.routineChecks[day].push("practice-stretching:stretching-8");
@@ -4343,3 +4343,19 @@ t("lot 45b1 : soir oublié à rattraper, note d'un soir d'échec, question « au
   assert.equal(L.eveningPrompt(1, [{ kind: "habitude", name: "NFP", causes: ["a"] }], true).replace(/\u00a0/g, " "), "Que changes-tu aujourd’hui ?");
 });
 console.log(`${passed} groupes au total (avec lot 45b1)`);
+
+t("lot 45c : ton direct (bilans, rappel du matin)", () => {
+  const d = empty();
+  d.habits = [{ id: "m", name: "Méditation", perWeek: 5 }];
+  // Mois : accord au masculin ; un seul mois sur trois réussi, cible 2 → repartir sur 1 (« tiens-la »).
+  const g = { id: "c", level: "mensuel" as const, parentId: null, title: "Méditer", kind: "habit" as const, habitId: "m", target: 2, periodStart: "2026-08-01", endDate: "2026-10-31" };
+  for (const k of ["2026-08-03", "2026-08-04"]) d.checks[k] = ["m"];
+  const texts = L.challengeReview(d, g, "2026-11-23")!.suggestions.map((s) => s.text);
+  assert.equal(texts[0], "Échec : 1 mois réussi sur 3. Repars sur 1 fois par mois et tiens-la.");
+  assert.deepEqual([L.wonWord("mensuel", 2), L.wonWord("hebdo", 1), L.wonWord("annuel", 2)], ["réussis", "réussie", "réussies"]);
+  // Rappel répété : la routine n'est toujours pas finie.
+  const m = { ...L.DEFAULT_MORNING, enabled: true };
+  assert.equal(L.morningMessage(d, "2026-11-23", m).title, "Routine du matin. Commence.");
+  assert.equal(L.morningMessage(d, "2026-11-23", m, true).title, "Routine du matin pas finie. Fais-la maintenant.");
+});
+console.log(`${passed} groupes au total (avec lot 45c)`);

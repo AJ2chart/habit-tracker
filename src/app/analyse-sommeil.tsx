@@ -19,7 +19,7 @@ export default function AnalyseSommeilScreen() {
         </>
       ) : data ? (
         <Card>
-          <Muted>Aucune nuit notée sur la période : elle se note le matin, dans Aujourd’hui.</Muted>
+          <Muted>Aucune nuit notée sur la période. Note-la chaque matin, dans Aujourd’hui.</Muted>
         </Card>
       ) : null}
     </Screen>

@@ -46,6 +46,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export function DayDetail({ data, day, questions, onTag }: { data: Data; day: DayKey; questions: Record<string, string>; onTag?: (tag: string) => void }) {
   const c = useTheme();
   const s = daySummary(data, day);
+  /** Jour à venir : rien n'est encore « non fait » */
+  const future = day > toKey(new Date());
   const night = data.sleep[day];
   const m = data.morning[day];
   const j = data.journal[day];
@@ -58,7 +60,7 @@ export function DayDetail({ data, day, questions, onTag }: { data: Data; day: Da
   return (
     <View style={styles.wrap}>
       <Section title="CHECK-IN DU MATIN">
-        {morningEmpty ? <Muted>Pas de check-in ce jour-là.</Muted> : null}
+        {morningEmpty ? <Muted>{future ? 'Pas de check-in ce jour-là.' : 'Check-in non fait.'}</Muted> : null}
         {night ? (
           <Line label="Nuit">
             <View style={styles.inline}>
@@ -102,7 +104,7 @@ export function DayDetail({ data, day, questions, onTag }: { data: Data; day: Da
             {j.text ? <TaggedText text={j.text} onTag={onTag} /> : null}
           </>
         ) : (
-          <Muted>Pas d’entrée du soir.</Muted>
+          <Muted>{future ? 'Pas d’entrée du soir.' : 'Journal du soir non rempli.'}</Muted>
         )}
       </Section>
 

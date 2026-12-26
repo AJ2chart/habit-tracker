@@ -4,7 +4,7 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Muted, Row, Sheet, TextButton } from '@/components/ui';
 import { EnergyLabels, MoodLabels, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDuration, type ChallengeAction, type ChallengeReview } from '@/logic';
+import { formatDuration, wonWord, type ChallengeAction, type ChallengeReview } from '@/logic';
 import { useOnChange } from '@/hooks/use-on-change';
 
 export type Reflection = { helped: string; hindered: string };
@@ -30,7 +30,7 @@ function Line({ label, missed, done }: { label: string; missed: string; done: st
   );
 }
 
-/** Bilan d'un challenge terminé : chiffres, ce qui change les jours manqués, axes d'amélioration, ressenti. */
+/** Bilan d'un challenge terminé : chiffres, les jours d'échec, ce que tu changes, ton bilan. */
 export function ChallengeSheet({
   review,
   reflection,
@@ -64,13 +64,13 @@ export function ChallengeSheet({
     onClose();
   };
   const trendText =
-    r.trend === 'ancrage' ? 'De mieux en mieux au fil du challenge : ça s’est ancré.' : r.trend === 'essoufflement' ? 'Plus difficile en fin de challenge : ça s’est essoufflé.' : 'Un rythme assez constant du début à la fin.';
+    r.trend === 'ancrage' ? 'Plus de réussites à la fin qu’au début. Continue.' : r.trend === 'essoufflement' ? 'Tu as lâché en fin de challenge : moins de réussites qu’au début.' : 'À peu près autant de réussites au début qu’à la fin.';
   const m = r.missedVsDone;
 
   return (
     <Sheet visible onClose={close} title={`Bilan · ${r.goal.title}`}>
       <View style={{ gap: 4 }}>
-        <Text style={[styles.big, { color: c.text }]}>{`${r.succeeded}/${r.total} ${r.total > 1 ? many : one} réussie${r.succeeded > 1 ? 's' : ''}`}</Text>
+        <Text style={[styles.big, { color: c.text }]}>{`${r.succeeded}/${r.total} ${r.total > 1 ? many : one} ${wonWord(r.goal.level, r.succeeded)}`}</Text>
         <Muted>
           {[`${r.rate} %`, r.bestRun > 1 ? `meilleure série : ${r.bestRun} ${many} d’affilée` : '', r.previousRate != null ? `challenge précédent : ${r.previousRate} %` : '']
             .filter(Boolean)
@@ -78,7 +78,7 @@ export function ChallengeSheet({
         </Muted>
       </View>
 
-      <View style={styles.periods} accessibilityLabel={`Périodes : ${r.periods.map((p) => (p.success ? 'réussie' : 'manquée')).join(', ')}`}>
+      <View style={styles.periods} accessibilityLabel={`Périodes : ${r.periods.map((p) => (p.success ? 'réussie' : 'échec')).join(', ')}`}>
         {r.periods.map((p, i) => (
           <View key={p.start} style={styles.periodCol}>
             <View style={[styles.periodBar, { backgroundColor: p.success ? '#2C7A68' : c.warn, height: 12 + Math.min(1, p.count / Math.max(1, r.goal.target)) * 36 }]} />
@@ -86,15 +86,15 @@ export function ChallengeSheet({
           </View>
         ))}
       </View>
-      <Muted>{trendText}</Muted>
+      {r.total > 1 ? <Muted>{trendText}</Muted> : null}
 
       {m || r.missedTags.length || r.worstWeekday ? (
-        <Section title="Les jours manqués">
+        <Section title="Les jours d’échec">
           {m ? (
             <View style={{ gap: 2 }}>
               <View style={styles.line}>
                 <Text style={[styles.lineLabel, { color: c.textSecondary }]} />
-                <Text style={[styles.lineHead, { color: c.warn }]}>manqués</Text>
+                <Text style={[styles.lineHead, { color: c.warn }]}>échecs</Text>
                 <Text style={[styles.lineHead, { color: c.textSecondary }]}>faits</Text>
               </View>
               {m.mood ? <Line label="Humeur" missed={MoodLabels[Math.round(m.mood[0])]} done={MoodLabels[Math.round(m.mood[1])]} /> : null}
@@ -108,7 +108,7 @@ export function ChallengeSheet({
       ) : null}
 
       {r.suggestions.length ? (
-        <Section title="Axes d’amélioration">
+        <Section title="Ce que tu changes">
           {r.suggestions.map((s, i) => (
             <View key={i} style={[styles.suggestion, { borderColor: c.line }]}>
               <Text style={[styles.sugText, { color: c.text }]}>{s.text}</Text>
@@ -130,12 +130,12 @@ export function ChallengeSheet({
         </Section>
       ) : null}
 
-      <Section title="Ton ressenti">
+      <Section title="Ton bilan">
         <TextInput
           value={helped}
           onChangeText={setHelped}
           multiline
-          placeholder="Qu’est-ce qui t’a aidé ?"
+          placeholder="Qu’as-tu bien fait ?"
           placeholderTextColor={c.textSecondary}
           style={[styles.input, { color: c.text, backgroundColor: c.background, borderColor: c.line }]}
         />
@@ -143,7 +143,7 @@ export function ChallengeSheet({
           value={hindered}
           onChangeText={setHindered}
           multiline
-          placeholder="Qu’est-ce qui t’a freiné ?"
+          placeholder="Où as-tu lâché, et pourquoi ?"
           placeholderTextColor={c.textSecondary}
           style={[styles.input, { color: c.text, backgroundColor: c.background, borderColor: c.line }]}
         />

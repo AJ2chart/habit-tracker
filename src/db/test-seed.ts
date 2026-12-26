@@ -58,6 +58,7 @@ export function failForTests(kind: string) {
  * `?seed=humeur` : jours difficiles choisis, pour les points communs de l'écran Humeur (lot 31).
  * `?seed=sport` : un exercice par sorte de progression, pour l'écran Sport (lot 32).
  * `?seed=habitudes` : habitudes en hausse, stable, en baisse et toute récente, pour l'écran Habitudes (lot 34).
+ * `?seed=bilans` : quatre challenges finis qui font apparaître toutes les phrases des bilans (lot 45c).
  * `?seed=sans-routine` : les données extrêmes, sans routine du matin (le check-in est alors une activité du Matin).
  * `?seed=routine` : routine du matin en quatre étapes, blocs en double, 12 matins passés (lot 44a) ; `?seed=routine-tenue` : tous tenus.
  * `?seed=sommeil` : nuits courtes et normales, réveils et séances choisis, pour l'écran Sommeil et « Effet sur le reste » (lot 35).
@@ -78,6 +79,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'sport') return seedSport(db);
   if (kind === 'habitudes') return seedHabitudes(db);
   if (kind === 'sommeil') return seedSommeil(db);
+  if (kind === 'bilans') return seedBilans(db);
   if (kind === 'matin') return seedMatin(db);
   if (kind === 'routine' || kind === 'routine-tenue') return seedRoutine(db, kind === 'routine-tenue');
   if (kind !== 'extreme' && kind !== 'sans-routine') return;
@@ -634,4 +636,29 @@ async function seedYears(db: SQLiteDatabase) {
   await addSlot(db, { date: today, start: '18:00', end: '18:45', habitId: null, kind: 'seance', title: 'Séance force', programId: program, categoryId: 'cat-sport' }, data);
   await addRule(db, { title: 'Lecture', start: '21:30', end: '22:00', habitId: habits[0].id, type: 'daily', days: [], from: addDays(today, -days) });
   await saveSettings(db, { reminder_enabled: '1', morning_enabled: '1', morning_time: '07:30' });
+}
+
+/**
+ * Lot 45c : quatre challenges de 4 semaines, finis dimanche dernier. « Lâché » : raté le lundi puis de plus en plus, nuits
+ * courtes et énergie basse ces jours-là ; « Après » : échec le lendemain d'un jour difficile ; « Avant » : échec la veille ;
+ * « Ancré » : raté au début, puis tenu.
+ */
+async function seedBilans(db: SQLiteDatabase) {
+  const today = toKey(new Date());
+  const start = addDays(mondayOf(today), -28);
+  const names = ['Lâché', 'Après', 'Avant', 'Ancré'];
+  for (const n of names) await addHabit(db, n, 5);
+  const { habits } = await loadData(db);
+  const id = (n: string) => habits.find((h) => h.name === n)!.id;
+  for (let i = 0; i < 28; i++) {
+    const k = addDays(start, i);
+    const week = Math.floor(i / 7);
+    const wd = i % 7;
+    const dropped = wd === 0 || (week >= 1 && wd >= 3);
+    await saveJournal(db, k, { mood: i % 4 === 0 ? 0 : 3, energy: dropped ? 0 : 3, text: dropped ? '#réunions' : '' });
+    await saveSleep(db, { date: k, bed: dropped ? '01:30' : '22:30', wake: '06:30', quality: 2, awakenings: 0 });
+    const failed: Record<string, boolean> = { Lâché: dropped, Après: i % 4 === 1, Avant: i % 4 === 3, Ancré: week < 2 && wd < 4 };
+    for (const n of names) await setHabitState(db, k, id(n), failed[n] ? 'echec' : 'fait');
+  }
+  for (const n of names) await addGoal(db, { level: 'hebdo', parentId: null, title: n, kind: 'habit', habitId: id(n), target: 5, periodStart: start, endDate: addDays(start, 27) });
 }

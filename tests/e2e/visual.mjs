@@ -1033,7 +1033,7 @@ async function timedPass(browser, slow) {
   // Navigation par les onglets (comme sur le téléphone), pas par rechargement de la page.
   await page.getByRole('link', { name: 'Semaine' }).first().click();
   await page.waitForTimeout(800);
-  const good = page.getByLabel("Qu'est-ce qui a bien marché ?");
+  const good = page.getByLabel('Qu’as-tu bien fait ?');
   if (await good.count()) {
     await good.first().fill('Revue tapée vite');
     await page.getByRole('link', { name: /Aujourd.hui/ }).first().click();
@@ -1041,7 +1041,7 @@ async function timedPass(browser, slow) {
     await page.getByRole('link', { name: 'Semaine' }).first().click();
     await page.waitForTimeout(800);
     if ((await good.first().inputValue()) !== 'Revue tapée vite') report(where.current, 'revue perdue', 'le texte tapé juste avant de changer d’onglet a disparu');
-  } else report(where.current, 'champ introuvable', 'champ « Qu’est-ce qui a bien marché ? » absent de Semaine');
+  } else report(where.current, 'champ introuvable', 'champ « Qu’as-tu bien fait ? » absent de Semaine');
 
   // e) Nouveau bloc, bouton jaune de l'activité en cours, appui long, répétition (base vide, routine du matin désactivée).
   where.current = `interactions ${tag} · nouveau bloc et activité en cours`;
@@ -1094,6 +1094,11 @@ async function timedPass(browser, slow) {
   await page.getByRole('button', { name: /^Plus : / }).click();
   await page.getByRole('checkbox', { name: 'Lié au travail' }).click();
   await check(page, `${where.current} · Plus`);
+  // Lot 45c : sans habitude, l'aide dit où en créer une.
+  await page.getByRole('button', { name: /^Habitude/ }).filter({ visible: true }).click();
+  await expectText('Aucune habitude. Crée-la avec le « + » du journal du soir.', 'du choix d’habitude d’un bloc');
+  await check(page, `${where.current} · choix d’habitude`);
+  await btn(page, 'Retour').click();
   await btn(page, 'Retour').click();
   await page.waitForTimeout(300);
   await plusIs('Aucune habitude · lié au travail');
@@ -2439,7 +2444,7 @@ async function routineAt(browser, vp) {
   await button('Enregistrer').click();
   await yellow('Continuer : Respiration');
   await load('09:30', '/');
-  const line = (n, left, next) => `Routine du matin, ${n} sur 4. Reste ${left}. Ouvrir ${next}`;
+  const line = (n, left, next) => `Routine du matin, ${n} sur 4. Pas fait\u00a0: ${left}. Ouvrir ${next}`;
   await wait(button(line(1, `Respiration, Push ups, ${Water}`, 'Respiration')), 'ligne « 1 sur 4 »');
   await wait(seen('1 sur 4'), '« 1 sur 4 » au bout de la ligne');
   if ((await yellowButtons(page)).some((y) => /^(Commencer|Continuer|Fait) : (Respiration|Push ups|Boire)/.test(y ?? ''))) report(where.current, 'bouton jaune', 'la routine garde le bouton jaune pendant le travail');
@@ -3292,11 +3297,11 @@ async function cielPass(browser) {
 }
 
 /**
- * Lot 37 : check-in oublié. Le matin passé, sa ligne dit « non fait » (en gris depuis le lot 43) et ouvre la saisie
- * d'un seul toucher ; un jour passé aussi. Aucun oubli ne porte de « ! » ni de rouge (lot 43). Pendant une saisie, « Enregistrer » est le seul bouton jaune, puis il revient.
+ * Lot 37 : check-in oublié. Le matin passé, sa ligne dit « non fait » (en rouge clair depuis le lot 45c) et ouvre la saisie
+ * d'un seul toucher ; un jour passé aussi. Aucun oubli ne porte de « ! » (lot 43) ; seul « non fait » / « Pas fait » est rouge. Pendant une saisie, « Enregistrer » est le seul bouton jaune, puis il revient.
  */
 async function checkInOubliePass(browser) {
-  const GREY = 'rgb(166, 169, 176)';
+  const RED = 'rgb(255, 138, 117)';
   for (const vp of ['maquette', 'petit']) {
     const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
@@ -3308,15 +3313,15 @@ async function checkInOubliePass(browser) {
       const t = fold().getByText(text, { exact: true });
       if (!(await t.count())) return report(where.current, 'check-in oublié', `« ${text} » absent de la ligne du check-in`);
       const s = await t.evaluate((e) => ({ color: getComputedStyle(e).color, cut: e.scrollWidth > e.clientWidth + 1 }));
-      if (s.color !== GREY) report(where.current, 'check-in oublié', `« ${text} » pas en gris : ${s.color}`);
+      if (s.color !== RED) report(where.current, 'check-in oublié', `« ${text} » pas en rouge clair : ${s.color}`);
       if (s.cut) report(where.current, 'texte coupé', `« ${text} »`);
     };
-    /** Aucun « ! » ni texte rouge léger dans l'écran (lot 43). */
+    /** Aucun « ! », et rien d'autre en rouge que « non fait » et « Pas fait : … » (lots 43 et 45c). */
     const calm = async () => {
       const loud = await page.locator('div, span').evaluateAll((els) =>
         els
           .filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && e.checkVisibility())
-          .filter((e) => e.textContent.trim() === '!' || getComputedStyle(e).color === 'rgb(255, 138, 117)')
+          .filter((e) => e.textContent.trim() === '!' || (getComputedStyle(e).color === 'rgb(255, 138, 117)' && !/^(non fait$|Pas fait\s:)/.test(e.textContent.trim())))
           .map((e) => e.textContent.trim().slice(0, 40)),
       );
       for (const x of loud) report(where.current, 'oubli marqué', `« ${x} » en rouge ou pastille « ! »`);
@@ -3381,15 +3386,15 @@ async function checkInOubliePass(browser) {
     await unfoldDone(page);
     await page.getByRole('button', { name: /^Check-in, \d\d:\d\d, fait$/ }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'check-in non fait', 'nuit et énergie notées, le check-in n’est pas fait'));
     await calm(); // d'autres activités sont manquées
-    await check(page, `${where.current} · oublis en gris`);
-    await page.screenshot({ path: `${OUT}/oublis-gris-${VIEWPORTS[vp].width}.png`, fullPage: true });
+    await check(page, `${where.current} · oublis en rouge clair`);
+    await page.screenshot({ path: `${OUT}/oublis-${VIEWPORTS[vp].width}.png`, fullPage: true });
 
     // b2) Lot 44a : mêmes données avec la routine : la ligne dit ce qui reste, la toucher ouvre la saisie du check-in.
     where.current = `check-in de la routine · données extrêmes · ${VIEWPORTS[vp].width} px`;
     await page.goto(`${BASE}/?seed=extreme`);
     await waitReady(page);
-    const routine = page.getByRole('button', { name: /^Routine du matin, 1 sur 9\. Reste Check-in, .*\. Ouvrir Check-in$/ }).filter({ visible: true });
-    if (await routine.waitFor({ timeout: 60_000 }).then(() => true, () => (report(where.current, 'routine', 'ligne « 1 sur 9 · Reste Check-in… » absente'), false))) {
+    const routine = page.getByRole('button', { name: /^Routine du matin, 1 sur 9\. Pas fait\u00a0: Check-in, .*\. Ouvrir Check-in$/ }).filter({ visible: true });
+    if (await routine.waitFor({ timeout: 60_000 }).then(() => true, () => (report(where.current, 'routine', 'ligne « 1 sur 9 · Pas fait : Check-in… » absente'), false))) {
       await calm();
       if (await fold().count()) report(where.current, 'check-in en double', 'une ligne « Check-in, non fait » s’ajoute à la routine');
       await routine.click();
@@ -3453,6 +3458,55 @@ async function openAnalysisTile(page, where, name, subtitle) {
   await page.getByText(subtitle, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'période perdue', `l’écran ${name} n’affiche pas « ${subtitle} »`));
   await page.waitForTimeout(500);
   return label;
+}
+
+/** Lot 45c : bilans de challenge, chaque phrase affichée au moins une fois ; aide « crée d'abord une habitude » d'un nouvel objectif. */
+async function bilansPass(browser) {
+  const BILANS = {
+    Lâché: [
+      'Tu as lâché en fin de challenge : moins de réussites qu’au début.', 'Les jours d’échec', 'échecs', 'Ce que tu changes', 'Ton bilan',
+      'Échec : 1 semaine réussie sur 4. Repars sur 4 fois par semaine et tiens-les.', 'Le lundi : 4 échecs sur 4. Bloque un créneau ce jour-là.',
+      'Les jours d’échec, ton énergie est plus basse. Fais l’habitude plus tôt dans la journée.', 'Les jours d’échec suivent des nuits plus courtes. Couche-toi plus tôt.',
+      '#réunions revient les jours d’échec. Décide à l’avance ce que tu fais ces jours-là.', 'Tu as lâché avant la fin. Repars sur un challenge plus court et tiens-le jusqu’au bout.',
+    ],
+    Après: ['À peu près autant de réussites au début qu’à la fin.', 'Challenge réussi à 100 %. Garde l’habitude, sans limite de durée.', 'Tu lâches l’habitude après une journée difficile. Fixe une version courte et tiens-la.'],
+    Avant: ['Le lendemain d’un échec est plus souvent difficile que la veille. Fais au moins une version courte, chaque jour.'],
+    Ancré: ['Plus de réussites à la fin qu’au début. Continue.'],
+  };
+  for (const vp of ['maquette', 'petit']) {
+    const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+    const page = await context.newPage();
+    const where = { current: `bilans · ${VIEWPORTS[vp].width} px` };
+    watchConsole(page, where);
+    await page.clock.setFixedTime(new Date(MORNING));
+    await page.goto(`${BASE}/?seed=bilans`);
+    await waitReady(page);
+    await page.goto(`${BASE}/objectifs`);
+    for (const [name, texts] of Object.entries(BILANS)) {
+      where.current = `bilan « ${name} » · ${VIEWPORTS[vp].width} px`;
+      const open = page.getByRole('button', { name: `Voir le bilan de ${name}`, exact: true }).filter({ visible: true });
+      await open.waitFor({ timeout: 60_000 });
+      await open.click();
+      await page.getByText(`Bilan · ${name}`, { exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(600);
+      for (const t of texts) if (!(await page.getByText(t, { exact: true }).filter({ visible: true }).count())) report(where.current, 'texte absent', `« ${t} »`);
+      for (const p of ['Qu’as-tu bien fait ?', 'Où as-tu lâché, et pourquoi ?']) if (!(await page.getByPlaceholder(p).count())) report(where.current, 'texte absent', `champ « ${p} »`);
+      await check(page, where.current);
+      if (name === 'Lâché') await page.screenshot({ path: `${OUT}/bilan-${VIEWPORTS[vp].width}.png` });
+      await page.getByRole('button', { name: 'Terminé', exact: true }).filter({ visible: true }).click();
+      await page.getByText(`Bilan · ${name}`, { exact: true }).waitFor({ state: 'detached', timeout: 15_000 });
+    }
+    where.current = `objectif sans habitude · ${VIEWPORTS[vp].width} px`;
+    await page.goto(`${BASE}/?seed=empty`);
+    await waitReady(page);
+    await page.goto(`${BASE}/objectifs`);
+    await page.getByRole('button', { name: '+ Nouvel objectif', exact: true }).click({ timeout: 60_000 });
+    await page.getByText('Avec une de mes habitudes', { exact: true }).click();
+    await page.waitForTimeout(400);
+    await expectText(page, where, 'Crée d’abord une habitude, avec le « + » du journal du soir.', 'de la fiche d’objectif');
+    await check(page, where.current);
+    await context.close();
+  }
 }
 
 /** Lot 31 : points communs des jours difficiles (30 j), rien en commun (90 j), extrait de la note du soir sur deux lignes au plus. */
@@ -3656,11 +3710,11 @@ async function suiviPass(browser) {
     await rowOf('Boire').click();
     await visible('Par semaine').waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
-    await expectAll([['1 fait', 1], ['0 échec', 1], ['4 pas notés', 1], ['Aucune cause notée. Elle se choisit dans le journal du soir, sous un échec.', 1], ['La tendance apparaît après 3 semaines complètes.', 1], ['Pas encore assez de soirs notés pour comparer\u00a0: il en faut 4 avec l’habitude faite et 2 avec un échec noté.', 1]]);
+    await expectAll([['1 fait', 1], ['0 échec', 1], ['4 pas notés', 1], ['Aucune cause notée. Choisis-en une dans le journal du soir, sous chaque échec.', 1], ['La tendance apparaît après 3 semaines complètes.', 1], ['Pas encore assez de soirs notés pour comparer\u00a0: il en faut 4 avec l’habitude faite et 2 avec un échec noté.', 1]]);
     await check(page, `${where.current} · récente`);
     await page.screenshot({ path: `${OUT}/habitude-recente-${size}.png`, fullPage: true });
     await back('Étirements');
-    await back('Ce qui pèse sur tes journées');
+    await back('Liens avec ton humeur du soir');
   }
   // 90 jours : 12 barres au plus, à la même période que l'accueil.
   where.current = 'lot 34 · 90 j';
@@ -3702,7 +3756,7 @@ async function suiviPass(browser) {
   await context.close();
 }
 
-/** Lot 35 : écran Sommeil (un toucher depuis l'Analyse) et « Effet sur le reste » de l'écran Sport, avec puis sans assez de jours. */
+/** Lot 35 : écran Sommeil (un toucher depuis l'Analyse) et « Sport, nuit et énergie » de l'écran Sport, avec puis sans assez de jours. */
 async function sommeilPass(browser) {
   const context = await browser.newContext({ viewport: VIEWPORTS.maquette, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
   const page = await context.newPage();
@@ -3739,7 +3793,7 @@ async function sommeilPass(browser) {
   };
   const back = async () => {
     await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
-    await visible('Ce qui pèse sur tes journées').waitFor({ timeout: 15_000 });
+    await visible('Liens avec ton humeur du soir').waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
   };
   const LINK = 'Un lien, pas forcément une cause.';
@@ -3755,7 +3809,7 @@ async function sommeilPass(browser) {
     await page.screenshot({ path: `${OUT}/sommeil-${size}.png`, fullPage: true });
     await back();
     await openAnalysisTile(page, where, 'Sport', '30 derniers jours');
-    await expectAll(['Effet sur le reste', LINK]);
+    await expectAll(['Sport, nuit et énergie', LINK]);
     // La nuit qui compte est celle qui suit la séance ; la séance d'aujourd'hui, pas encore faite, ne compte pas.
     await expectLines([['Séance la veille (6 jours)', '6 h 30'], ['Pas de séance la veille (21 jours)', '7 h 43'], ['Séance la veille (4 jours)', '2,0/5'], ['Pas de séance la veille (4 jours)', '4,0/5'], ['Après 6 h ou plus (6 jours)', '5 sur 6'], ['Après moins de 6 h (3 jours)', '1 sur 3']]);
     await check(page, `${where.current} · Sport`);
@@ -3801,11 +3855,11 @@ async function lot5Pass(browser) {
   await page.getByText('Ce que la semaine montre', { exact: true }).waitFor({ timeout: 60_000 });
   for (const t of [/^Rien de marquant pour l’instant/, /^Aucun objectif pour cette semaine/]) await expectText(page, where, t, 'de la Semaine vide');
   await page.goto(`${BASE}/analyse`);
-  await page.getByText('Ce qui pèse sur tes journées', { exact: true }).waitFor({ timeout: 60_000 });
+  await page.getByText('Liens avec ton humeur du soir', { exact: true }).waitFor({ timeout: 60_000 });
   for (const t of ['Les tendances se fiabilisent après 3–4 semaines', /^Pas encore assez de jours notés/, 'aucune sur la période', 'aucun sur la période'])
     await expectText(page, where, t, 'de l’Analyse vide');
   await openAnalysisTile(page, where, 'Humeur', '30 derniers jours');
-  for (const t of [/^Aucun jour difficile/, /^Rien de noté ces 30 derniers jours/]) await expectText(page, where, t, 'de l’écran Humeur vide');
+  for (const t of [/^Aucun jour difficile/, /^Rien de noté depuis 30 jours\. Remplis/]) await expectText(page, where, t, 'de l’écran Humeur vide');
   if (await page.getByText('Points communs de tes jours difficiles', { exact: true }).count()) report(where.current, 'carte en trop', 'points communs affichés avec moins de 4 jours difficiles');
   await check(page, `${where.current} · Humeur`);
   await page.goto(`${BASE}/analyse`);
@@ -3835,7 +3889,7 @@ async function lot5Pass(browser) {
   await page.goto(`${BASE}/semaine`);
   await page.getByText('Ce que la semaine montre', { exact: true }).waitFor({ timeout: 60_000 });
   await page.getByRole('button', { name: /^Humeur, Mercredi 25 novembre : / }).click();
-  await checkDaySheet(page, where, 'aujourd’hui', ['Pas d’entrée du soir.', 'Prévue, pas faite']);
+  await checkDaySheet(page, where, 'aujourd’hui', ['Journal du soir non rempli.', 'Prévue, pas faite']);
   await page.getByRole('button', { name: /^Sommeil, Dimanche 29 novembre : non rempli/ }).click();
   await page.waitForTimeout(500);
   await checkDaySheet(page, where, 'jour à venir', ['Pas de check-in ce jour-là.', 'Aucune']);
@@ -3876,7 +3930,7 @@ async function lot5Pass(browser) {
   // c) Analyse : facteurs et leurs jours, périodes, tuiles (lot 30), jours difficiles, curseur glissé (sans toucher au relâcher), sport.
   where.current = 'lot 5 · Analyse';
   await page.goto(`${BASE}/analyse`);
-  await page.getByText('Ce qui pèse sur tes journées', { exact: true }).waitFor({ timeout: 60_000 });
+  await page.getByText('Liens avec ton humeur du soir', { exact: true }).waitFor({ timeout: 60_000 });
   await page.waitForTimeout(500);
   if (await page.getByText('Les tendances se fiabilisent après 3–4 semaines').count()) report(where.current, 'bandeau en trop', 'bandeau « 3–4 semaines » affiché avec un an de données');
   const before = await page.getByRole('button', { name: DETAIL_BTN }).count();
@@ -3923,7 +3977,7 @@ async function lot5Pass(browser) {
   await page.waitForTimeout(400);
   await openAnalysisTile(page, where, 'Sport', '30 derniers jours');
   where.current = 'lot 30 · Sport';
-  for (const t of ['SÉANCES PAR SEMAINE', 'PROGRESSION', 'Effet sur le reste', 'NUIT SUIVANTE', 'ÉNERGIE DU LENDEMAIN MATIN', 'SÉANCES FAITES SUR PRÉVUES', /la période précédente/]) await expectText(page, where, t, 'de l’écran Sport');
+  for (const t of ['SÉANCES PAR SEMAINE', 'PROGRESSION', 'Sport, nuit et énergie', 'NUIT SUIVANTE', 'ÉNERGIE DU LENDEMAIN MATIN', 'SÉANCES FAITES SUR PRÉVUES', /la période précédente/]) await expectText(page, where, t, 'de l’écran Sport');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/analyse-sport.png`, fullPage: true });
   await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
@@ -4058,7 +4112,7 @@ async function partagePass(browser) {
   if (!before) report(where.current, 'mesure absente', 'aucun repère « aube:loadData » : le test des relectures ne vérifierait rien');
   for (const [href, ready] of [
     ['/semaine', page.getByText('Ce que la semaine montre', { exact: true })],
-    ['/analyse', page.getByText('Ce qui pèse sur tes journées', { exact: true })],
+    ['/analyse', page.getByText('Liens avec ton humeur du soir', { exact: true })],
     ['/journal', journalSearch],
     ['/', page.getByRole('button', { name: 'Écrire une note' }).first()],
   ]) {
@@ -5804,7 +5858,7 @@ async function secoursPass(browser) {
     await field('Confirmer le mot de passe').fill(PASSWORD);
     await btn(page, 'Enregistrer').click();
   };
-  const NEVER = 'Aucune sauvegarde pour l’instant. Tes données n’existent que sur ce téléphone.';
+  const NEVER = 'Aucune sauvegarde. Tes données n’existent que sur ce téléphone. Fais-en une maintenant.';
 
   where.current = 'Sauvegarde · dossier annulé';
   await page.evaluate(() => { window.dossier = 'annule'; });
@@ -5824,7 +5878,7 @@ async function secoursPass(browser) {
   await check(page, where.current);
   await shot('question');
   await btn(page, 'Non').click();
-  await expectSeen('Sauvegarde non notée : tu peux recommencer quand tu veux.', 'réponse « Non »');
+  await expectSeen('Sauvegarde non notée. Refais-la.', 'réponse « Non »');
   if (!(await text(NEVER).count())) report(where.current, 'date changée', '« Non » note quand même la sauvegarde');
   await check(page, where.current);
 
@@ -6456,6 +6510,7 @@ try {
   if (run('lot5') || run('sport')) await sportPass(browser);
   if (run('lot5') || run('suivi')) await suiviPass(browser);
   if (run('lot5') || run('sommeil')) await sommeilPass(browser);
+  if (run('lot5') || run('bilans')) await bilansPass(browser);
   if (run('partage')) await partagePass(browser);
   if (run('liste')) await listePass(browser);
   if (run('widget')) await widgetPass(browser);

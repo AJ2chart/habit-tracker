@@ -24,7 +24,7 @@ export default function AnalyseScreen() {
   const noted = moodDays(data, from, today).length;
 
   return (
-    <Screen title="Analyse" subtitle="Ce qui fait tes bons et tes mauvais jours">
+    <Screen title="Analyse" subtitle="Tes bons et tes mauvais jours, en chiffres">
       <Row>
         {PERIODS.map((p) => (
           <Chip key={p} label={PERIOD_LABELS[p]} selected={period === p} onPress={() => setPeriod(p)} accessibilityLabel={`Période : ${PERIOD_LABELS[p]}`} style={{ flex: 1 }} />

@@ -170,7 +170,7 @@ export function HabitCausesCard({ causes, onSettle }: { causes: HabitCauses; onS
   const max = Math.max(1, ...lines.filter((x) => !x.settled).map((x) => x.count));
   return (
     <Card title="Causes des échecs">
-      {lines.length ? lines.map((x) => <CauseItem key={x.id} cause={x} max={max} onSettle={onSettle} />) : <Muted>Aucune cause notée. Elle se choisit dans le journal du soir, sous un échec.</Muted>}
+      {lines.length ? lines.map((x) => <CauseItem key={x.id} cause={x} max={max} onSettle={onSettle} />) : <Muted>Aucune cause notée. Choisis-en une dans le journal du soir, sous chaque échec.</Muted>}
       {lines.length && comparedOn ? <Muted>{`Comparaison avec la période d’avant à partir du ${formatDayShort(comparedOn)}`}</Muted> : null}
     </Card>
   );

@@ -121,13 +121,13 @@ export function isMorningDone(data: Data, day: DayKey, m: MorningSettings): bool
   return morningChecklist(data, day, m).every((i) => i.done);
 }
 
-/** Texte de la notification du matin : ce qui reste à faire, puis le premier créneau du jour. */
-export function morningMessage(data: Data, day: DayKey, m: MorningSettings): { title: string; body: string } {
+/** Texte de la notification du matin : ce qui reste à faire, puis le premier créneau du jour. `again` : rappel répété, la routine n'est toujours pas finie. */
+export function morningMessage(data: Data, day: DayKey, m: MorningSettings, again = false): { title: string; body: string } {
   const left = morningChecklist(data, day, m).filter((i) => !i.done);
   const first = slotsForDay(data, day).find((s) => !s.untimed);
   const plan = first ? ` · 1er créneau à ${first.start} ${first.title}` : '';
   const todo = left.length ? `À faire : ${left.map((i) => i.label.charAt(0).toLowerCase() + i.label.slice(1)).join(', ')}.` : '';
-  return { title: 'Bonjour ! Ta routine du matin', body: `${todo}${plan}`.trim() || 'Prends une minute pour préparer ta journée.' };
+  return { title: again ? 'Routine du matin pas finie. Fais-la maintenant.' : 'Routine du matin. Commence.', body: `${todo}${plan}`.trim() || 'Prends une minute pour préparer ta journée.' };
 }
 
 /** Rappel du matin qui s'impose : reposté toutes les 20 min pendant 2 h tant que le check-in n'est pas fait. */

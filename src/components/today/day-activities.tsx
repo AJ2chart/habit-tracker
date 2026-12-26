@@ -23,6 +23,7 @@ function Line({
   value,
   fold,
   dim,
+  missed,
   lit,
   label,
   expanded,
@@ -39,6 +40,8 @@ function Line({
   /** Flèche à droite : la ligne se déplie */
   fold?: LineIconName;
   dim?: boolean;
+  /** Oubli : « non fait », « Pas fait : … » en rouge clair (lot 45c) */
+  missed?: boolean;
   /** Activité du moment (lot 44f) : tout en jaune, sur une lumière rasante d'un bord à l'autre de l'écran */
   lit?: boolean;
   label: string;
@@ -66,12 +69,12 @@ function Line({
           {title}
         </Text>
         {sub ? (
-          <Text style={[styles.sub, { color: c.textSecondary }]} numberOfLines={2}>
+          <Text style={[styles.sub, { color: missed ? c.miss : c.textSecondary }]} numberOfLines={2}>
             {sub}
           </Text>
         ) : null}
       </View>
-      {value ? <Text style={[styles.value, NUM, { color: soft }]}>{value}</Text> : null}
+      {value ? <Text style={[styles.value, NUM, { color: missed && !sub ? c.miss : soft }]}>{value}</Text> : null}
       {fold ? <LineIcon name={fold} color={c.textSecondary} /> : null}
     </Pressable>
   );
@@ -182,6 +185,7 @@ export function DayActivities({
           title={a.title}
           value={state || a.time}
           dim={a.done}
+          missed={state === 'non fait'}
           lit={lit}
           label={activityLabel(a, state && `, ${state}`)}
           hint={a.kind === 'slot' ? 'Appui long : fait, planifier, retirer' : undefined}
@@ -199,7 +203,7 @@ export function DayActivities({
       {next && !routineCurrent ? (
         <View style={styles.routineLine}>
           <View style={styles.flex}>
-            <Line icon="checkin" title={ROUTINE_NAME} sub={routineLeft(routine)} value={routineProgress(routine)} label={`${ROUTINE_NAME}, ${routineProgress(routine)}. ${routineLeft(routine)}. Ouvrir ${next.label}`} onPress={() => tapStep(next)} />
+            <Line icon="checkin" missed title={ROUTINE_NAME} sub={routineLeft(routine)} value={routineProgress(routine)} label={`${ROUTINE_NAME}, ${routineProgress(routine)}. ${routineLeft(routine)}. Ouvrir ${next.label}`} onPress={() => tapStep(next)} />
           </View>
           <Pressable
             onPress={() => setStepsOpen(!stepsOpen)}

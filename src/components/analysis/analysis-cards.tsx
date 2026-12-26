@@ -51,7 +51,7 @@ function DayChip({ day, level, onOpen }: { day: string; level: number | null; on
   );
 }
 
-// ——— Ce qui pèse sur tes journées ———
+// ——— Liens avec ton humeur du soir ———
 
 /** Écart moyen de l'humeur du soir par facteur, en barres divergentes ; toucher un facteur liste ses jours. */
 export function FactorsCard({ factors, moodOf, onOpen }: { factors: MoodFactor[]; moodOf: (k: string) => number | null; onOpen: (k: string) => void }) {
@@ -59,7 +59,7 @@ export function FactorsCard({ factors, moodOf, onOpen }: { factors: MoodFactor[]
   const [open, setOpen] = useState<string | null>(null);
   const max = Math.max(1, ...factors.map((f) => Math.abs(f.delta)));
   return (
-    <Card title="Ce qui pèse sur tes journées">
+    <Card title="Liens avec ton humeur du soir">
       {factors.length ? (
         <Muted>Humeur du soir les jours avec chaque élément, comparée aux autres jours notés (en points sur 5). Un lien, pas forcément une cause.</Muted>
       ) : (
@@ -254,7 +254,7 @@ export function GlanceCard({ points, onOpen }: { points: GlancePoint[]; onOpen: 
 
   return (
     <Card title="30 jours en un coup d’œil">
-      {!any ? <Muted>Rien de noté ces 30 derniers jours : humeur du soir, nuit et séances s’afficheront ici.</Muted> : null}
+      {!any ? <Muted>Rien de noté depuis 30 jours. Remplis le check-in et le journal du soir.</Muted> : null}
       <Pressable
         onPress={() => onOpen(p.day)}
         accessibilityRole="button"
