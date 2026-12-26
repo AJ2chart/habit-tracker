@@ -21,6 +21,7 @@ export function SkyScreen({
   title,
   sub,
   quitLabel,
+  quit = 'Quitter',
   night,
   onClose,
   children,
@@ -31,6 +32,8 @@ export function SkyScreen({
   sub: string;
   /** « Quitter le check-in » : lu à la place de « Quitter » */
   quitLabel: string;
+  /** « Passer » : saisie proposée, pas demandée (lot 45b1) */
+  quit?: string;
   night?: boolean;
   onClose: () => void;
   children: ReactNode;
@@ -57,7 +60,7 @@ export function SkyScreen({
           contentContainerStyle={[styles.content, { paddingTop: insets.top + 12, paddingBottom: footer ? 8 : insets.bottom + 16 }]}
           keyboardShouldPersistTaps="handled">
           <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={quitLabel} hitSlop={8} style={({ pressed }) => [styles.quit, pressed && { opacity: 0.6 }]}>
-            <Text style={[styles.quitText, { color: c.textSecondary }]}>Quitter</Text>
+            <Text style={[styles.quitText, { color: c.textSecondary }]}>{quit}</Text>
           </Pressable>
           <SkyTitle sub={sub} title={title} />
           <View style={styles.body}>{children}</View>

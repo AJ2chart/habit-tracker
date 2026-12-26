@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import { LineIcon } from '@/components/line-icon';
 import { SessionSheet } from '@/components/session/session-sheet';
 import { JournalScreen } from '@/components/today/journal-screen';
+import { LastNote } from '@/components/today/last-note';
 import { GhostMenu } from '@/components/today/activity-parts';
 import { DayActivities } from '@/components/today/day-activities';
 import { MorningEntryCard } from '@/components/today/morning-entry-card';
@@ -61,7 +62,9 @@ import {
   findWidgetBlock,
   fromKey,
   isChallengeEnded,
+  isEveningWritten,
   isMorningEntryDone,
+  lastEvening,
   isRoutine,
   isRoutineCurrent,
   mondayOf,
@@ -111,7 +114,7 @@ export default function TodayScreen() {
   const [practiceId, setPracticeId] = useState<string | null>(null);
   const [addingHabit, setAddingHabit] = useState(false);
   const [managing, setManaging] = useState(false);
-  /** Check-in ou journal ouvert en plein écran */
+  /** Ouvert en plein écran : 'checkin', 'journal', ou 'hier' (journal de la veille, oublié, après le check-in ; lot 45b1) */
   const [openKey, setOpenKey] = useState<string | null>(null);
   /** Check-in ouvert en modification (lien « Modifier ») */
   const [checkInEditing, setCheckInEditing] = useState(false);
@@ -177,6 +180,8 @@ export default function TodayScreen() {
 
   const day = picked ?? today;
   const isToday = day === today;
+  /** Jour du journal ouvert : celui affiché, ou la veille à rattraper */
+  const eveningDay = openKey === 'hier' ? addDays(today, -1) : day;
   useOnChange(day, () => {
     setOpenKey(null);
     setCheckInEditing(false);
@@ -198,18 +203,18 @@ export default function TodayScreen() {
     })();
   }, [data, today, db, reload]);
 
-  // Crée les occurrences des blocs répétés du jour affiché, puis recharge.
+  // Crée les occurrences des blocs répétés du jour affiché (et de la veille à rattraper : ses séances), puis recharge.
   useEffect(() => {
     if (!data) return;
     let cancelled = false;
     void (async () => {
-      const n = await ensureOccurrences(db, data, day);
+      const n = await ensureOccurrences(db, data, eveningDay);
       if (n && !cancelled) await reload();
     })();
     return () => {
       cancelled = true;
     };
-  }, [data, day, db, reload]);
+  }, [data, eveningDay, db, reload]);
 
   // Lot 44a : la routine d'aujourd'hui est gardée avec le jour (Analyse, jours passés), et suit les réglages ce jour-là.
   useEffect(() => {
@@ -261,7 +266,8 @@ export default function TodayScreen() {
   const sleep = data.sleep[day];
   const morningEntry = data.morning[day];
   const evening = data.journal[day];
-  const eveningWritten = !!evening && (evening.mood != null || !!evening.text.trim());
+  const eveningWritten = isEveningWritten(data, day);
+  const last = lastEvening(data, today);
   const notes = data.notes[day] ?? [];
   const lyKey = sameDayLastYear(day);
   const lastYear = data.journal[lyKey];
@@ -283,6 +289,11 @@ export default function TodayScreen() {
   const plannedSteps = isRoutine(plannedRoutine) ? plannedRoutine.length : 0;
   /** Habitudes du journal du soir : sans heure ce jour-là, hors routine du matin (lot 45a1) */
   const evenHabits = eveningHabits(data, day, routine.flatMap((r) => r.habitId ?? []));
+  const journalOpen = openKey === 'journal' || openKey === 'hier';
+  const journalLines = () => {
+    const habits = openKey === 'hier' ? eveningHabits(data, eveningDay, dayRoutine(data, eveningDay, today, morning).flatMap((r) => r.habitId ?? [])) : evenHabits;
+    return [...habits, ...eveningSessions(data, eveningDay)];
+  };
   const hero = dayHero(data, moments, {
     day,
     today,
@@ -316,7 +327,8 @@ export default function TodayScreen() {
       onSave={(d) => {
         after?.();
         // Enregistré : l'écran se referme, le soleil monte (sans énergie, le check-in reste à finir).
-        setOpenKey(null);
+        // Lot 45b1 : check-in fait pour la première fois et journal de la veille vide, « Hier soir » s'ouvre à la place.
+        setOpenKey(isToday && !checkInDone && d.energy != null && last.missing ? 'hier' : null);
         void run(async () => {
           // La qualité d'une nuit notée avant le lot 8 est gardée.
           await saveSleep(db, { date: day, bed: d.bed, wake: d.wake, awakenings: d.awakenings, quality: sleep?.quality ?? null });
@@ -474,7 +486,7 @@ export default function TodayScreen() {
         {showReview ? (
           <View style={[styles.alert, { borderColor: c.line, borderLeftColor: c.accent }]}>
             <Text style={[styles.alertText, { color: c.text }]}>Dimanche : revue de la semaine</Text>
-            <TextButton label="Faire" onPress={() => router.navigate('/semaine')} accessibilityLabel="Faire la revue de la semaine" />
+            <TextButton label="Faire" onPress={() => router.navigate({ pathname: '/semaine', params: { bilan: '1', t: String(Date.now()) } })} accessibilityLabel="Faire la revue de la semaine" />
           </View>
         ) : null}
 
@@ -559,23 +571,26 @@ export default function TodayScreen() {
           setOpenKey(null);
           setCheckInEditing(false);
         }}>
+        {openKey === 'checkin' && isToday && last.note ? <LastNote text={last.note} /> : null}
         {openKey === 'checkin' ? checkInBody() : null}
       </SkyScreen>
-      {openKey === 'journal' ? (
+      {journalOpen ? (
         <JournalScreen
-          key={day}
-          day={day}
-          sub={isToday ? 'Comment s’est passée ta journée ?' : dayTitle}
-          entry={evening}
-          lines={[...evenHabits, ...eveningSessions(data, day)]}
-          causes={eveningCauses(data, day)}
+          key={eveningDay}
+          day={eveningDay}
+          sub={openKey === 'hier' ? 'Pas rempli. Fais-le maintenant.' : isToday ? 'Comment s’est passée ta journée ?' : dayTitle}
+          late={eveningDay === addDays(today, -1)}
+          caught={openKey === 'hier'}
+          entry={data.journal[eveningDay]}
+          lines={journalLines()}
+          causes={eveningCauses(data, eveningDay)}
           onState={(l, state) => {
-            const slot = l.kind === 'seance' ? slots.find((s) => s.id === l.id) : null;
-            void run(() => (slot ? setSessionState(db, slot, state) : setHabitState(db, day, l.id, state)));
+            const slot = l.kind === 'seance' ? data.slots[eveningDay]?.find((s) => s.id === l.id) : null;
+            void run(() => (slot ? setSessionState(db, slot, state) : setHabitState(db, eveningDay, l.id, state)));
           }}
-          onCause={(id, cause, on) => void run(() => setFailCause(db, day, id, cause, on))}
+          onCause={(id, cause, on) => void run(() => setFailCause(db, eveningDay, id, cause, on))}
           onAddCause={async (id, text) => {
-            const cause = await addFailCause(db, day, id, text);
+            const cause = await addFailCause(db, eveningDay, id, text);
             await reload();
             return cause;
           }}
@@ -614,7 +629,7 @@ export default function TodayScreen() {
             />
             </>
           }
-          onSave={(e) => void run(() => saveJournal(db, day, e))}
+          onSave={(e) => void run(() => saveJournal(db, eveningDay, e))}
           onClose={() => setOpenKey(null)}
         />
       ) : null}
@@ -633,7 +648,7 @@ export default function TodayScreen() {
           setTimeout(() => router.push({ pathname: '/note', params: draft ? { text: draft } : {} }), 300);
         }}
       />
-      {openKey === 'journal' ? null : blockSheet}
+      {journalOpen ? null : blockSheet}
       <PracticeSheet
         slot={practiceSlot}
         practice={practiceSlot ? practicePreset(tiles, practiceSlot.practice) : null}

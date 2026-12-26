@@ -140,7 +140,7 @@ main{max-width:440px;margin:auto;position:relative;padding-bottom:70px}
 .suns b{position:absolute;left:50%;width:28px;height:28px;margin-left:-14px;border-radius:50%;background:var(--sun)}.suns .lo b{background:#FF8A75}.suns [aria-pressed=true] b{outline:2px solid var(--ink);outline-offset:3px}
 .grid{padding:4px 24px 0}.grid .g7{align-items:center;text-align:center;min-height:36px;font-size:14px}.grid h2{font-size:14px;color:var(--soft);font-weight:400;margin-top:8px}
 .grid i{font-size:18px;color:var(--soft)}.grid .bad{color:#FF8A75}.grid .on{color:var(--ink)}.grid s{width:18px;height:18px;border-radius:50%;justify-self:center}
-.fact{margin:8px 24px 0;min-height:64px}.tab .fact b{font-weight:500;font-size:17px}.fact p{margin:2px 0 0;color:var(--soft);font-size:15px}
+.grid .lk{font-size:14px;color:var(--ink);display:inline-flex;align-items:center;min-height:18px;position:relative}.grid .lk::after{content:"";position:absolute;inset:-12px -20px -12px -10px}.grid .lk i{font-size:15px}.grid small{display:block;font-size:13px;color:var(--soft)}.grid .g7+h2,.grid h2{margin-top:4px;line-height:18px}.grid .g7:not(:first-child){min-height:28px}.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 24px}.duo button{display:flex;align-items:center;gap:10px;min-height:48px}.duo i{font-size:20px;color:var(--soft)}.fact{display:flex;align-items:center;gap:12px;margin:8px 24px 0;min-height:64px}.fact div{flex:1}.fact>i{color:var(--soft);font-size:20px}.tab .fact b{font-weight:500;font-size:17px}.fact p{margin:2px 0 0;color:var(--soft);font-size:15px}
 .hz .go{bottom:16px}
 .ln{padding:4px 24px 0}.ln>button{display:flex;align-items:center;gap:14px;width:100%;min-height:50px}.ln>button>i:first-child{font-size:20px;color:var(--soft);width:24px;text-align:center}.ln .num{margin-left:auto;color:var(--soft);font-weight:400;font-size:15px}.ln .bad{color:#FF8A75}
 .det{padding:0 0 12px 38px}.det p{margin:8px 0 0;color:var(--soft);font-size:15px}
@@ -154,7 +154,7 @@ main{max-width:440px;margin:auto;position:relative;padding-bottom:70px}
 </style>
 <section id="sem" class="tab"><div class="hz day1"><header><button aria-label="Semaine précédente"><i class="ti ti-chevron-left"></i></button><span>21 – 27 décembre</span><button aria-label="Semaine suivante"><i class="ti ti-chevron-right"></i></button></header><p>Planning tenu</p><h1>71 %</h1><svg class="hl" viewBox="0 0 400 110" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40C60 10 112 10 168 30S280 54 400 6V110H0z" fill="#2B2216"/><path d="M0 66C80 40 150 68 214 60S330 28 400 48V110H0z" fill="#191612"/><path d="M0 92C90 74 160 94 240 88S350 74 400 84V110H0z" fill="#0B0B0C"/></svg><div class="suns g7" id="suns"></div></div>
 <div class="grid" id="grid"></div><div class="fact" id="fact" aria-live="polite"></div>
-<div class="ln"><button><i class="ti ti-pencil" aria-hidden="true"></i>Bilan : que changes-tu lundi ?<span class="num">à écrire</span></button></div></section>
+<div class="duo"><button><i class="ti ti-pencil" aria-hidden="true"></i>Bilan à écrire</button><button><i class="ti ti-target-arrow" aria-hidden="true"></i>Objectifs</button></div></section>
 <style>
 .hz.mt{height:380px;background:linear-gradient(#121110,#33240F 42%,#C97F22 74%)}.mt{touch-action:pan-y;user-select:none;-webkit-user-select:none}.mt .back{background:#45464C;color:var(--ink)}.mt svg{position:absolute;inset:0;width:100%;height:100%}.mt text{font:13px "Space Grotesk",system-ui,sans-serif;fill:#B0ADA6}
 #me{transition:transform .9s cubic-bezier(.3,.7,.2,1)}.drag #me{transition-duration:.16s}#ms{transition:fill .35s,stroke .35s}#mh,#mr{transition:opacity .35s}#pts [data-i]{transition:transform .45s,opacity .45s;transform-box:fill-box;transform-origin:center}#sl{transition:opacity .3s}.tt{position:relative;display:flex;align-items:center;gap:4px;width:max-content}#sam{width:44px;height:44px;display:grid;place-items:center;font-size:21px;color:#D5D1C7}#sam[aria-pressed=true]{color:var(--sun)}#sl.w{opacity:.25}
@@ -172,6 +172,20 @@ main{max-width:440px;margin:auto;position:relative;padding-bottom:70px}
 <section id="ana" class="tab"><div class="hz"><header><span>Analyse</span><span>chiffres d'exemple</span></header><p>Ce qui pèse le plus sur tes journées</p><h1>Nuits courtes</h1><p>Humeur −1,2 après moins de 6 h</p><svg class="ridge" id="ridge" viewBox="0 0 400 170" preserveAspectRatio="none" role="img" aria-label="Ton humeur sur 30 jours, dessinée en relief"></svg></div>
 <div class="per"><button aria-pressed="true">30 jours</button><button aria-pressed="false">90 jours</button><button aria-pressed="false">Tout</button></div><div class="ln" id="lines"></div></section>
 <section id="jou" class="tab"><div class="hz nit"><header><span>Journal</span><button aria-label="Rechercher"><i class="ti ti-search"></i></button></header><p>Soirs écrits en 30 jours</p><h1 id="jn"></h1><div class="sky30" id="st" role="img" aria-label="Un point par soir, de la couleur de ton humeur ; cercle vide : pas écrit"></div><svg class="hl" viewBox="0 0 400 110" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40C60 10 112 10 168 30S280 54 400 6V110H0z" fill="#2B2216"/><path d="M0 66C80 40 150 68 214 60S330 28 400 48V110H0z" fill="#191612"/><path d="M0 92C90 74 160 94 240 88S350 74 400 84V110H0z" fill="#0B0B0C"/></svg></div><div id="ents"></div></section>
+<style>
+#hab{display:none}.v-hab #hab{display:block}.v-hab #day0{display:none}#hab{padding:14px 24px 20px}
+.hh{display:flex;align-items:center;gap:4px;min-height:44px;margin-left:-14px;font-size:17px;font-weight:500}.hh button{width:44px;height:44px;display:grid;place-items:center;font-size:22px;color:var(--soft)}
+#hab .per{padding:4px 0 6px;gap:20px}#hab .per button{padding:0;min-width:44px}
+.hw{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;font-size:13px;color:var(--soft);margin-top:6px}
+.hr{display:block;width:100%;padding:12px 0}.hr>span{display:flex;align-items:baseline;gap:8px}.hr b{font-weight:500;font-size:17px}.hr em{margin-left:auto;font-style:normal;color:var(--soft);font-size:15px}.hr em u{text-decoration:none;color:#FF8A75}
+.dots{display:grid;gap:6px 0;justify-items:center;margin-top:10px}.d7{grid-template-columns:repeat(7,minmax(0,1fr))}.d30{grid-template-columns:repeat(15,minmax(0,1fr))}
+.dots s{text-decoration:none;border-radius:50%;width:22px;height:22px;border:1.5px solid #55565C;display:grid;place-items:center;font-size:13px;font-style:normal;color:#F4F2EC}.d30 s{width:13px;height:13px}.dots .y{background:var(--sun);border-color:var(--sun);color:#0B0B0C}.dots .k{background:#FF8A75;border-color:#FF8A75;color:#0B0B0C}
+.y12{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;height:66px;margin-top:8px;font-size:13px;color:var(--soft);text-align:center}.y12 i,.w12 i{display:flex;flex-direction:column;justify-content:flex-end;gap:3px;font-style:normal}.y12 b,.w12 b{border-radius:4px;background:#55565C}.y12 .on,.w12 .on{background:var(--sun)}
+.cal s{width:34px;height:34px;font-size:14px}.cal{gap:7px 0}.cal .v{border-color:transparent;color:var(--soft)}
+.w12{position:relative;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;height:78px;margin-top:6px;font-size:13px;color:var(--soft);text-align:center}.w12 hr{position:absolute;left:0;right:0;margin:0;border:0;border-top:1.5px dashed #A8A49B}
+#hab h2{font-size:14px;color:var(--soft);font-weight:400;margin-top:16px}.keys{display:flex;gap:16px;font-size:14px;color:var(--soft);margin-top:10px}.keys span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;border:1.5px solid #55565C;box-sizing:border-box}.keys .y::before{background:var(--sun);border-color:var(--sun)}.keys .k::before{background:#FF8A75;border-color:#FF8A75}
+.hbig{font:500 34px/1.1 "Space Grotesk",system-ui,sans-serif;margin-top:2px}.hbig small{font-size:15px;color:var(--soft);font-weight:400}
+</style><section id="hab"></section>
 <section id="oth"><h1 id="oh"></h1><p>Cet onglet ne change pas.</p></section>
 <nav class="tabs" aria-label="Onglets"><button data-v="auj"><i class="ti ti-sun" aria-hidden="true"></i>Aujourd'hui</button><button data-v="Semaine"><i class="ti ti-calendar" aria-hidden="true"></i>Semaine</button><button data-v="sea"><i class="ti ti-barbell" aria-hidden="true"></i>Séances</button><button data-v="Analyse"><i class="ti ti-chart-bar" aria-hidden="true"></i>Analyse</button><button data-v="Journal"><i class="ti ti-notebook" aria-hidden="true"></i>Journal</button></nav>
 </main>
@@ -188,7 +202,7 @@ function dur(){const m=i=>{const[a,b]=$(i).value.split(':');return a*60+ +b},v=(
 $('txt').addEventListener('input',e=>s.mot=e.target.value);
 ['bed','wake'].forEach(i=>$(i).addEventListener('input',dur));
 function draw(){
-  for(const[k,v]of[['sem','Semaine'],['sea','sea'],['ana','Analyse'],['jou','Journal']])$('app').classList.toggle('v-'+k,s.v===v);
+  for(const[k,v]of[['hab','hab'],['sem','Semaine'],['sea','sea'],['ana','Analyse'],['jou','Journal']])$('app').classList.toggle('v-'+k,s.v===v);
   document.querySelectorAll('[data-v]').forEach(b=>b.dataset.v===s.v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   const n=next(),k=s.done.filter(Boolean).length,act=s.act>=0,d=s.d,T=d?'':s.t,soir=T==='soir',midi=T==='midi',libre=T==='libre',rev=T==='reveil';
   const A=$('app').classList;A.toggle('act',act);A.toggle('form',s.act===0);A.toggle('jform',s.act>3);
@@ -273,11 +287,11 @@ let wd=3,op='Habitudes';
 function sem(){
   $('suns').innerHTML=W.map((x,i)=>`<button data-j="${i}" class="${x[2]<50?'lo':''}" aria-pressed="${i===wd}" aria-label="${x[1]}, ${x[2]} %"><b style="bottom:${Math.round((x[2]-35)*1.7)+4}px"></b></button>`).join('');
   const row=(t,f)=>`<h2>${t}</h2><div class="g7">${W.map(f).join('')}</div>`;
-  $('grid').innerHTML=`<div class="g7">${W.map((x,i)=>`<span style="color:var(--${i===wd?'ink':'soft'})">${x[0]}</span>`).join('')}</div>`+row('Séance',x=>x[5]?`<i class="ti ti-${x[5]>1?'x bad':'check on'}"></i>`:'<span></span>')+row('Nuit',x=>`<span class="num ${parseInt(x[4])<6?'bad':''}">${x[4]}</span>`)+row('Humeur du soir',x=>`<s style="${x[3]<0?'border:1.5px solid #6B6C74':'background:'+M[x[3]][1]}"></s>`);
-  $('fact').innerHTML=`<b>${W[wd][1]}, ${W[wd][2]} %</b><p>${W[wd][6]}</p>`;
+  $('grid').innerHTML=`<div class="g7">${W.map((x,i)=>`<span style="color:var(--${i===wd?'ink':'soft'})">${x[0]}<small>${21+i}</small></span>`).join('')}</div>`+row('Séance',x=>x[5]?`<i class="ti ti-${x[5]>1?'x bad':'check on'}"></i>`:'<span></span>')+row('Nuit',x=>`<span class="num ${parseInt(x[4])<6?'bad':''}">${x[4]}</span>`)+row('<button data-hab="1" class="lk">Habitudes '+ic('chevron-right')+'</button>',(x,i)=>{const h=[[3,0],[2,0],[3,0],[1,2],[3,0],[2,1],[0,0]][i];return `<span class="num ${h[1]?'bad':''}">${h[0]||h[1]?h[0]+'/3':'–'}</span>`})+row('Humeur du soir',x=>`<s style="${x[3]<0?'border:1.5px solid #6B6C74':'background:'+M[x[3]][1]}"></s>`);
+  $('fact').innerHTML=`<div><b>${W[wd][1]}, ${W[wd][2]} %</b><p>${W[wd][6]}</p></div>${ic('chevron-right')}`;
 }
 const DAYS=[['L',80],['M',75],['M',85],['J',48],['V',70],['S',78],['D',68]];
-const LN=[['Habitudes','checkbox','6 échecs','bad',`<p>Lire 20 pages</p><div class="mix" aria-hidden="true"><b style="flex:18;background:var(--sun)"></b><b style="flex:6;background:#FF8A75"></b><b style="flex:6;background:#45464C"></b></div><div class="leg"><span>18 faits</span><span class="bad">6 échecs</span><span style="color:var(--soft)">6 pas notés</span></div>${[['téléphone',4,'7 avant'],['fatigue',2,'2 avant'],['flemme',1,'3 avant']].map(x=>`<div class="ca">${x[0]}<b style="width:${x[1]*25}%"></b><span>${x[1]} <small>${x[2]}</small></span></div>`).join('')}<div class="ca ok">séries tard<span>réglée, 0 fois en 30 jours</span>${ic('check')}</div>`],
+const LN=[['Habitudes','checkbox','6 échecs','bad',`<p>Lire 20 pages</p><div class="mix" aria-hidden="true"><b style="flex:18;background:var(--sun)"></b><b style="flex:6;background:#FF8A75"></b><b style="flex:6;background:#45464C"></b></div><div class="leg"><span>18 faits</span><span class="bad">6 échecs</span><span style="color:var(--soft)">6 pas notés</span></div>${[['téléphone',4,'7 avant'],['fatigue',2,'2 avant'],['flemme',1,'3 avant']].map(x=>`<div class="ca">${x[0]}<b style="width:${x[1]*25}%"></b><span>${x[1]} <small>${x[2]}</small></span></div>`).join('')}<div class="ca ok">séries tard<span>réglée, 0 fois en 30 jours</span>${ic('check')}</div><button data-hab="1" class="num" style="min-height:44px;color:var(--ink)">Toutes les habitudes ${ic('chevron-right')}</button>`],
 ['Planning','calendar','72 % tenu','',`<div class="g7 dy">${DAYS.map(x=>`<div class="${x[1]<50?'lo':''}">${x[1]}<b style="height:${Math.round(x[1]*.75)}px"></b>${x[0]}</div>`).join('')}</div><p>Jeudi, ton point faible. Le plus repoussé : Stocks research, 5 fois.</p>`],
 ['Engagements','flag','3 sur 7 tenus','','<p>Pas tenu 3 fois : téléphone hors de la chambre.</p>'],['Sport','barbell','18 séances','','<p>2 de plus que les 30 jours d\'avant.</p>'],['Sommeil','bed','6 h 50 par nuit','','<p>5 nuits de moins de 6 h.</p>'],['Humeur','mood-smile','3 jours difficiles','','<p>Points communs : nuit courte 2 fois sur 3.</p>']];
 const lin=()=>$('lines').innerHTML=LN.map(x=>`<button data-o="${x[0]}" aria-expanded="${op===x[0]}">${ic(x[1])}${x[0]}<span class="num ${x[3]}">${x[2]}</span>${ic('chevron-'+(op===x[0]?'up':'down'))}</button>${op===x[0]?`<div class="det">${x[4]}</div>`:''}`).join('');
@@ -329,6 +343,26 @@ addEventListener('pointermove',e=>{if(drag)pick(e)});for(const n of['pointerup',
 $('sgo').addEventListener('click',()=>{if(sel>=0){sel=-1;sea()}else if(!np){fini=1;sea()}});
 $('sea').addEventListener('click',e=>{const m=e.target.closest('#sam');if(m){const o=m.getAttribute('aria-pressed')!=='true';m.setAttribute('aria-pressed',o);glow(o?$('sh').textContent:'');return}const b=e.target.closest('[data-p]');if(b){np=+b.dataset.p;fini=0;sel=-1;sea()}});
 document.querySelector('[data-v=sea]').addEventListener('click',()=>{fini=0;sel=-1;sea()});
+const HB=[['Lire 20 pages',5,'11021112110112101121101'+'1012120',[0,0,0,0,30,45,52,48,60,55,58,62],[3,4,3,4,4,5,4,3,5,4,5,3]],
+['Méditation',7,'11111011111101111111011'+'1111110',[0,20,40,55,60,70,72,80,78,84,86,88],[5,6,6,5,7,6,7,6,7,6,7,6]],
+['NFP',6,'11011110111011101111011'+'1112110',[0,0,0,0,0,0,50,62,66,70,76,78],[4,5,5,4,6,5,6,5,6,5,6,5]]];
+let hp='Semaine',hd=-1,hb='Semaine';
+const cl=c=>c==='1'?'y':c==='2'?'k':'',nb=(t,c)=>[...t].filter(x=>x===c).length;
+function hab(){
+  const h=HB[hd];
+  if(!h){const t=x=>hp==='Semaine'?x[2].slice(-7):x[2];
+    $('hab').innerHTML=`<div class="hh"><button data-hx="back" aria-label="Retour">${ic('chevron-left')}</button>Habitudes</div><div class="per">${['Semaine','Mois','Année'].map(p=>`<button data-hp="${p}" aria-pressed="${p===hp}">${p}</button>`).join('')}</div>`
+    +(hp==='Semaine'?`<div class="hw">${['L','M','M','J','V','S','D'].map(x=>`<span>${x}</span>`).join('')}</div>`:'')
+    +HB.map((x,i)=>{const T=t(x),k=nb(T,'2');return `<button class="hr" data-hd="${i}"><span><b>${x[0]}</b><em>${hp==='Année'?x[3][11]+' % en décembre':nb(T,'1')+' sur '+(hp==='Semaine'?x[1]:30)+(k?`, <u>${k} échec${k>1?'s':''}</u>`:'')}</em></span>${hp==='Année'?`<div class="y12">${x[3].map((v,m)=>`<i><b class="${v>=70?'on':''}" style="height:${Math.max(2,v*.44)}px"></b>${'JFMAMJJASOND'[m]}</i>`).join('')}</div>`:`<div class="dots ${hp==='Semaine'?'d7':'d30'}">${[...T].map(c=>`<s class="${cl(c)}">${hp==='Semaine'?c==='1'?ic('check'):c==='2'?ic('x'):'':''}</s>`).join('')}</div>`}</button>`}).join('')
+    +(hp==='Année'?'':'<div class="keys"><span class="y">fait</span><span class="k">échec</span><span>pas noté</span></div>');return}
+  const T=h[2].slice(-27),mx=7,g=62;
+  $('hab').innerHTML=`<div class="hh"><button data-hx="list" aria-label="Retour">${ic('chevron-left')}</button>${h[0]}</div><div class="hbig">${nb(h[2],'1')} jours <small>sur 30${nb(h[2],'2')?`, ${nb(h[2],'2')} échec${nb(h[2],'2')>1?'s':''}`:''}</small></div>
+  <h2>Décembre</h2><div class="dots d7 cal"><span></span>${Array.from({length:31},(_,i)=>`<s class="${i<27?cl(T[i]):'v'}">${i+1}</s>`).join('')}</div>
+  <h2>Par semaine, objectif ${h[1]}</h2><div class="w12"><hr style="bottom:${h[1]/mx*g}px">${h[4].map((v,i)=>`<i><b class="${v>=h[1]?'on':''}" style="height:${v/mx*g}px"></b></i>`).join('')}</div>
+  <div class="ln" style="padding:6px 0 0"><button>${ic('alert-circle')}Cause principale<span class="num">${hd?'fatigue':'téléphone, 4 fois'}</span></button><button>${ic('moon')}Humeur du soir<span class="num">3,4 avec, 2,6 sans</span></button></div>`;
+}
+$('app').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.hab){hb=s.v;hd=-1;s.v='hab'}else if(d.hp)hp=d.hp;else if(d.hd)hd=+d.hd;else if(d.hx==='list')hd=-1;else if(d.hx)s.v=hb;else return;hab();draw();scrollTo(0,0)});
 sem();lin();sea();const h=window.claude?.hot;h?.snapshot?.(()=>s);
 const start=d=>{if(d?.done)s={...s,...d};draw()};
 h?.ready?h.ready(start):start(h?.data);
