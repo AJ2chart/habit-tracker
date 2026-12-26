@@ -157,7 +157,7 @@ main{max-width:440px;margin:auto;position:relative;padding-bottom:70px}
 <div class="ln"><button><i class="ti ti-pencil" aria-hidden="true"></i>Bilan : que changes-tu lundi ?<span class="num">à écrire</span></button></div></section>
 <style>
 .hz.mt{height:380px;background:linear-gradient(#121110,#33240F 42%,#C97F22 74%)}.mt{touch-action:pan-y;user-select:none;-webkit-user-select:none}.mt .back{background:#45464C;color:var(--ink)}.mt svg{position:absolute;inset:0;width:100%;height:100%}.mt text{font:13px "Space Grotesk",system-ui,sans-serif;fill:#B0ADA6}
-#me{transition:transform .9s cubic-bezier(.3,.7,.2,1)}.drag #me{transition-duration:.16s}#ms{transition:fill .35s,stroke .35s}#mh,#mr{transition:opacity .35s}#pts [data-i]{transition:transform .45s,opacity .45s;transform-box:fill-box;transform-origin:center}#sl{transition:opacity .3s}#sl>button{min-height:46px}#sl [aria-pressed=true]{color:var(--sun)}#sl [aria-pressed=true]>i{color:var(--sun)}#sl.w{opacity:.25}
+#me{transition:transform .9s cubic-bezier(.3,.7,.2,1)}.drag #me{transition-duration:.16s}#ms{transition:fill .35s,stroke .35s}#mh,#mr{transition:opacity .35s}#pts [data-i]{transition:transform .45s,opacity .45s;transform-box:fill-box;transform-origin:center}#sl{transition:opacity .3s}.tt{position:relative;display:flex;align-items:center;gap:4px;width:max-content}#sam{width:44px;height:44px;display:grid;place-items:center;font-size:21px;color:#D5D1C7}#sam[aria-pressed=true]{color:var(--sun)}#sl.w{opacity:.25}
 .lan{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:12px 24px 0}.lan button{display:grid;justify-items:center;gap:6px;font-size:14px;color:var(--soft);min-height:62px}.lan i{font-size:23px;color:var(--ink)}
 </style><section id="sea" class="tab"><div class="hz mt"><svg viewBox="0 0 400 380" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Ton programme en montagne : un point par séance, le soleil marque où tu en es, le drapeau est la fin">
 <defs><radialGradient id="hr"><stop offset="0" stop-color="#FF8A75" stop-opacity=".5"/><stop offset="1" stop-color="#FF8A75" stop-opacity="0"/></radialGradient><radialGradient id="hs"><stop offset="0" stop-color="#FFD23F" stop-opacity=".55"/><stop offset="1" stop-color="#FFB02E" stop-opacity="0"/></radialGradient></defs><g id="gp" transform="translate(0 30)">
@@ -166,7 +166,7 @@ main{max-width:440px;margin:auto;position:relative;padding-bottom:70px}
 <path d="M0 218.4 C40 217 58 203.2 92 201.8 S140 197.7 166 179.8 S208 172.9 234 152.2 S282 138.4 322 108 C340 124.6 352 127.3 362 143.9 S386 159.1 400 164.6 V325.8 H0 z" fill="#1D1812"/>
 
 <path d="M322 108V82M322 83l18 6l-18 6" fill="none" stroke="#F4F2EC" stroke-width="2" stroke-linejoin="round"/></g><g id="gn"><path id="rn" fill="#1D1812"/><path id="rl" fill="none" stroke="#6B6354" stroke-width="1.5"/></g><path d="M0 324C90 308 160 326 240 320S350 308 400 316V380H0z" fill="#0B0B0C"/><g id="pts"></g><g id="me"><circle id="mh" r="44" fill="url(#hs)"/><circle id="mr" r="44" fill="url(#hr)" opacity="0"/><circle id="ms" r="13" fill="#FFD23F" stroke-width="2"/></g></svg>
-<header><span>Séances</span><span id="sn"></span></header><p id="sp"></p><h1 id="sh"></h1><button class="go" id="sgo">Commencer</button></div>
+<header><span>Séances</span><span id="sn"></span></header><p id="sp"></p><div class="tt"><h1 id="sh"></h1><button id="sam" aria-pressed="false"><i class="ti ti-timeline" aria-hidden="true"></i></button></div><button class="go" id="sgo">Commencer</button></div>
 <div class="lan"><button><i class="ti ti-stretching" aria-hidden="true"></i>Stretching</button><button><i class="ti ti-yoga" aria-hidden="true"></i>Méditation</button><button><i class="ti ti-stopwatch" aria-hidden="true"></i>Fractionné</button></div>
 <div class="ln" id="sl"></div><div class="see" style="padding:2px 16px 0"><button data-p="0">Avec programme</button><button data-p="1">Sans programme</button></div></section>
 <section id="ana" class="tab"><div class="hz"><header><span>Analyse</span><span>chiffres d'exemple</span></header><p>Ce qui pèse le plus sur tes journées</p><h1>Nuits courtes</h1><p>Humeur −1,2 après moins de 6 h</p><svg class="ridge" id="ridge" viewBox="0 0 400 170" preserveAspectRatio="none" role="img" aria-label="Ton humeur sur 30 jours, dessinée en relief"></svg></div>
@@ -291,7 +291,6 @@ let fini=0,np=0,sel=-1,pk='',lt=0;const NM=['Pull A','Push A','Jambes','Push B',
 const dat=n=>{const t=new Date(2026,11,28+n).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});return t[0].toUpperCase()+t.slice(1)};
 const KO=[4,9,10],DO=[0,1,3,5,6,8,10,19,21,23,24,26,28];
 const AL=d=>DO.reduce((a,x)=>a+Math.exp(-((d-x)**2)/18),0),NX=d=>14+d*338/29,NY=d=>262-AL(d)*17;
-const samb=(n,k)=>`<button data-same="${n}" aria-pressed="false">${ic('sparkles')}<span>Voir les autres ${n}</span><span class="num">${k}</span></button>`;
 const glow=n=>$('pts').querySelectorAll('[data-i]').forEach(e=>{const o=n&&NM[e.dataset.i%6]===n;e.style.transform=o?'scale(1.5)':'';e.style.opacity=n&&!o?.4:1});
 function sea(){
   const R=$('rg'),T=R.getTotalLength(),at=i=>{const p=R.getPointAtLength(T*(.03+.92*i/23));return{x:p.x,y:p.y+30}},cur=12+fini;
@@ -305,20 +304,21 @@ function sea(){
   $('sh').textContent=np?'Séance libre':'Pull A';$('sgo').textContent=np?'Composer':'Commencer';
   $('sp').textContent=np?'Aucun programme en cours':fini?'Faite. Prochaine : Push A, demain 07:00':'07:00, 35 min, 5 exercices';$('sgo').style.display=fini?'none':'';
   if(sel<0){clearTimeout(lt);glow('');$('sl').classList.remove('w')}
-  if(sel<0)$('sl').innerHTML=(np?'':samb('Pull A',3))+(np?[['repeat','Refaire la dernière','Pull B, samedi'],['calendar-plus','Lancer un programme','4 semaines'],['history','Historique','13 en 30 jours']]:[['trending-up','Tractions, dernière fois 4 × 7','vise 4 × 8'],['calendar','Programme','semaine 3 sur 4'],['history','Historique','Push A, samedi'],['plus','Séance libre','']]).map(x=>`<button>${ic(x[0])}${x[1]}<span class="num">${x[2]}</span></button>`).join('');
+  if(sel<0)$('sl').innerHTML=(np?[['repeat','Refaire la dernière','Pull B, samedi'],['calendar-plus','Lancer un programme','4 semaines'],['history','Historique','13 en 30 jours']]:[['trending-up','Tractions, dernière fois 4 × 7','vise 4 × 8'],['calendar','Programme','semaine 3 sur 4'],['history','Historique','Push A, samedi'],['plus','Séance libre','']]).map(x=>`<button>${ic(x[0])}${x[1]}<span class="num">${x[2]}</span></button>`).join('');
   $('sgo').classList.toggle('back',sel>=0);$('ms').setAttribute('fill','#FFD23F');$('ms').setAttribute('stroke','none');$('mh').style.opacity=1;$('mr').style.opacity=0;
   if(sel>=0){
     const q=np?{x:NX(DO[sel]),y:NY(DO[sel])}:at(sel),ko=!np&&KO.includes(sel),fu=!np&&sel>=cur,n=NM[sel%6];
     $('me').style.transform=`translate(${q.x}px,${q.y}px)`;
-    const same=[...Array(np?DO.length:24).keys()].filter(i=>NM[i%6]===n);
+    
     $('pts').insertAdjacentHTML('beforeend',`<circle id="rng" cx="${p.x}" cy="${p.y}" r="7" fill="#1D1812" stroke="#FFD23F" stroke-width="2"/>`);
     $('ms').setAttribute('fill',ko?'#FF8A75':fu?'#1D1812':'#FFD23F');$('ms').setAttribute('stroke',fu?'#F4F2EC':'none');$('mh').style.opacity=ko?0:fu?.35:1;$('mr').style.opacity=ko?1:0;
     $('sp').textContent=dat(np?DO[sel]-29:(Math.floor(sel/6)-2)*7+sel%6)+(ko?', échec':fu?', à venir':', faite');$('sh').textContent=n;
     if(!np)$('sn').textContent=`séance ${sel+1} sur 24`;
     $('sgo').textContent="Revenir à aujourd'hui";$('sgo').style.display='';
-    const list=samb(n,same.length-1)+(ko?[['x','Cause',WHY[sel][0]],['flag','Ta décision',WHY[sel][1]]]:EX[n.slice(0,4)].map(x=>['barbell',x[0],x[1]])).map(x=>`<button>${ic(x[0])}${x[1]}<span class="num">${x[2]}</span></button>`).join('');
+    const list=(ko?[['x','Cause',WHY[sel][0]],['flag','Ta décision',WHY[sel][1]]]:EX[n.slice(0,4)].map(x=>['barbell',x[0],x[1]])).map(x=>`<button>${ic(x[0])}${x[1]}<span class="num">${x[2]}</span></button>`).join('');
     glow('');$('sl').classList.add('w');clearTimeout(lt);lt=setTimeout(()=>{$('sl').innerHTML=list;$('sl').classList.remove('w')},200);
   }
+  $('sam').setAttribute('aria-pressed',false);$('sam').setAttribute('aria-label','Montrer les autres '+$('sh').textContent);$('sam').style.display=np&&sel<0?'none':'';
   document.querySelectorAll('[data-p]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.p===np));
 }
 const mt=document.querySelector('.mt');let drag=0;
@@ -327,7 +327,7 @@ const pick=e=>{const v=mt.querySelector('svg'),m=v.getScreenCTM().inverse(),p=ne
 mt.addEventListener('pointerdown',e=>{if(!e.target.closest('button'))pick(e)});
 addEventListener('pointermove',e=>{if(drag)pick(e)});for(const n of['pointerup','pointercancel'])addEventListener(n,()=>{drag=0;mt.classList.remove('drag')});
 $('sgo').addEventListener('click',()=>{if(sel>=0){sel=-1;sea()}else if(!np){fini=1;sea()}});
-$('sea').addEventListener('click',e=>{const m=e.target.closest('[data-same]');if(m){const o=m.getAttribute('aria-pressed')!=='true';m.setAttribute('aria-pressed',o);m.children[1].textContent=(o?'Masquer':'Voir')+' les autres '+m.dataset.same;glow(o?m.dataset.same:'');return}const b=e.target.closest('[data-p]');if(b){np=+b.dataset.p;fini=0;sel=-1;sea()}});
+$('sea').addEventListener('click',e=>{const m=e.target.closest('#sam');if(m){const o=m.getAttribute('aria-pressed')!=='true';m.setAttribute('aria-pressed',o);glow(o?$('sh').textContent:'');return}const b=e.target.closest('[data-p]');if(b){np=+b.dataset.p;fini=0;sel=-1;sea()}});
 document.querySelector('[data-v=sea]').addEventListener('click',()=>{fini=0;sel=-1;sea()});
 sem();lin();sea();const h=window.claude?.hot;h?.snapshot?.(()=>s);
 const start=d=>{if(d?.done)s={...s,...d};draw()};
