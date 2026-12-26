@@ -15,7 +15,7 @@ mkdirSync(OUT, { recursive: true });
 const TABS = [
   { name: 'Aujourd’hui', href: '/', ready: (p) => p.getByText('PLANNING DU JOUR').first() },
   { name: 'Semaine', href: '/semaine', ready: (p) => p.getByText('Ce que la semaine montre', { exact: true }).first() },
-  { name: 'Analyse', href: '/analyse', ready: (p) => p.getByText('Ce qui pèse sur tes journées', { exact: true }).first() },
+  { name: 'Analyse', href: '/analyse', ready: (p) => p.getByText('Ce qui pèse le plus sur tes journées', { exact: true }).first() },
   { name: 'Journal', href: '/journal', ready: (p) => p.getByLabel("Rechercher dans le journal, l'emploi du temps et les revues").first() },
 ];
 

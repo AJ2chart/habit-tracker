@@ -26,6 +26,7 @@ export * from "./habit-stats";
 export * from "./causes";
 export * from "./sleep-stats";
 export * from "./routine-stats";
+export * from "./analysis-home";
 export * from "./widgets";
 export * from "./changes";
 export * from "./sheet-close";
