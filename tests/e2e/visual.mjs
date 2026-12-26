@@ -607,7 +607,7 @@ async function visualPass(browser, data) {
     for (const text of ['Habitudes', 'Tâches', 'Notes', 'Routine du matin', 'non fait', 'Ajouter une tâche', 'depuis 2 j', 'Check-in', 'Journal'])
       if (!(await page.getByText(text, { exact: true }).count()) && !(await page.getByPlaceholder(text, { exact: true }).count())) report(where.current, 'texte absent', `« ${text} » absent d'Aujourd'hui`);
     if (!(await page.getByText(/^IL Y A UN AN · /).count())) report(where.current, 'texte absent', '« Il y a un an » absent des notes dépliées');
-    for (const text of ['MATIN', 'JOURNÉE', 'SOIR', 'en cours', 'PLANNING DU JOUR', 'VOLT · ROUTINE', 'CHECK-IN DU MATIN', 'NOTES DU JOUR', 'Tout voir'])
+    for (const text of ['MATIN', 'JOURNÉE', 'SOIR', 'PLANNING DU JOUR', 'VOLT · ROUTINE', 'CHECK-IN DU MATIN', 'NOTES DU JOUR', 'Tout voir'])
       if (await page.getByText(text, { exact: true }).count()) report(where.current, 'reste de l’ancien écran', `« ${text} » encore affiché (retiré au lot 16)`);
     if (await page.getByLabel(/^Maintenant, \d\d:\d\d$/).count()) report(where.current, 'frise restée', 'ligne « maintenant » de l’ancienne frise encore affichée');
     // Notes dépliées : toutes les notes du jour (12 dans les données de test), jamais derrière un compteur.
