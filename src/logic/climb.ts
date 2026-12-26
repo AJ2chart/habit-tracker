@@ -23,8 +23,13 @@ export interface Climb {
   plan: Plan;
   /** Toutes les séances du programme, dans l'ordre des dates */
   sessions: ClimbSession[];
-  /** Où en est le soleil : la première séance à faire ; `sessions.length` = au drapeau, plus rien à faire */
+  /**
+   * Où en est le soleil : la séance du jour, même faite, jusqu'à minuit (lot 48d) ; sinon la prochaine ;
+   * `sessions.length` = au drapeau, plus rien à faire.
+   */
   current: number;
+  /** La prochaine séance à faire ; null s'il n'y en a plus */
+  next: Slot | null;
   /** Semaine d'aujourd'hui dans le programme */
   week: number;
   weeks: number;
@@ -55,8 +60,11 @@ export function planClimb(data: Data, plan: Plan, today: DayKey, slots = planSlo
     return { slot, state: sessionDone(data, slot) ? "faite" : failed ? "echec" : "avenir", week: Math.max(1, planWeekOf(plan, slot.date)), type: sessionType(data, slot) };
   });
   const next = sessions.findIndex((s) => s.state === "avenir");
+  // Séance du jour faite ou notée ✕ : le soleil reste sur elle, sauf s'il en reste une à faire ce jour-là, ou plus aucune (bilan).
+  const last = sessions.findLastIndex((s) => s.slot.date === today);
+  const current = next < 0 ? sessions.length : last >= 0 && sessions[next].slot.date !== today ? last : next;
   // Une séance déplacée après la dernière semaine prolonge le programme.
-  return { plan, sessions, current: next < 0 ? sessions.length : next, week: planWeekOf(plan, today), weeks: Math.max(plan.weeks, planWeekOf(plan, slots[slots.length - 1].date)) };
+  return { plan, sessions, current, next: sessions[next]?.slot ?? null, week: planWeekOf(plan, today), weeks: Math.max(plan.weeks, planWeekOf(plan, slots[slots.length - 1].date)) };
 }
 
 /** Plus aucune séance à venir : le soleil est au drapeau (lot 48c). */
@@ -183,7 +191,8 @@ export function dayWord(day: DayKey, today: DayKey): string {
   if (day > addDays(today, -7) && day < addDays(today, 7)) return fromKey(day).toLocaleDateString("fr-FR", { weekday: "long" });
   return `le ${fromKey(day).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`;
 }
-const when = (s: Slot, today: DayKey) => [dayWord(s.date, today), s.untimed ? "" : s.start].filter(Boolean).join(" ");
+/** « lundi 07:00 » */
+export const slotWhen = (s: Slot, today: DayKey) => [dayWord(s.date, today), s.untimed ? "" : s.start].filter(Boolean).join(" ");
 
 /** Programme tel qu'il se fait : « 07:00, 35 min, 5 exercices ». */
 export function plannedLine(data: Data, s: Slot): string {
@@ -210,15 +219,15 @@ export interface ClimbHead {
 
 /** Titre de l'onglet, soleil à sa place : la séance du jour, ou la prochaine un jour de repos. */
 export function climbHead(data: Data, climb: Climb, today: DayKey): ClimbHead {
-  const next = climb.sessions[climb.current]?.slot;
+  const { next } = climb;
   if (!next) return { title: heldLabel(climb), sub: "Programme fini, séances tenues", slot: null, start: false };
   if (next.date === today) return { title: next.title, sub: plannedLine(data, next), slot: next, start: true };
-  const done = climb.sessions.filter((s) => s.slot.date === today).at(-1);
-  if (done) {
+  const done = climb.sessions[climb.current];
+  if (done.slot.date === today) {
     const word = done.state === "faite" ? "Faite" : "Échec";
-    return { title: done.slot.title, sub: `${word}. Prochaine\u00a0: ${next.title}, ${when(next, today)}`, slot: done.slot, start: false };
+    return { title: done.slot.title, sub: `${word}. Prochaine\u00a0: ${next.title}, ${slotWhen(next, today)}`, slot: done.slot, start: false };
   }
-  return { title: next.title, sub: `Repos aujourd’hui. ${capital(when(next, today))}`, slot: next, start: false };
+  return { title: next.title, sub: `Repos aujourd’hui. ${capital(slotWhen(next, today))}`, slot: next, start: false };
 }
 
 /** « Samedi 5 décembre » */
@@ -236,7 +245,10 @@ export function failNotes(data: Data, s: Slot): { causes: string | null; decisio
   return { causes: causes.length ? causes.join(", ") : null, decision: data.journal[s.date]?.text.trim() || null };
 }
 
-/** « Tractions, dernière fois 4 × 7, vise 4 × 8 » : premier exercice de la séance déjà fait ; « vise » = le prévu du modèle. */
+/**
+ * « Tractions, dernière fois 4 × 7, vise 4 × 8 » : premier exercice de la séance déjà fait ; « vise » = le prévu du modèle.
+ * Séance deload : « deload : 3 × 8 », sinon l'allègement se lit comme un recul (lot 48d).
+ */
 export function nextAim(data: Data, s: Slot): { typeId: string; name: string; last: string; aim: string } | null {
   const program = sessionProgram(data, s);
   for (const e of program?.exercises ?? []) {
@@ -244,10 +256,10 @@ export function nextAim(data: Data, s: Slot): { typeId: string; name: string; la
     const sets = lastSets(data, s, e.measureTypeId);
     if (!sets.length) continue;
     const last = doneSummary(e, sets);
-    const load = e.load ? formatLoad(e.load) : "";
+    const load = e.load ? ` à ${formatLoad(e.load)}` : "";
     // Même charge des deux côtés : la dire une fois suffit, la ligne reste courte.
-    const aim = exerciseSummary(e);
-    return { typeId: e.measureTypeId, name: e.name, last, aim: load && last.endsWith(load) ? aim.replace(` · ${load}`, "") : aim };
+    const aim = load && last.endsWith(load) ? exerciseSummary(e).replace(load, "") : exerciseSummary(e);
+    return { typeId: e.measureTypeId, name: e.name, last, aim: isDeloadSession(s, program) ? `deload\u00a0: ${aim}` : `vise ${aim}` };
   }
   return null;
 }

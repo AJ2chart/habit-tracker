@@ -1463,7 +1463,7 @@ t("lot 4 : modes charge, distance et intervalles dans l'éditeur ; résumés, al
       back.value.exercises.map((e) => [e.kind, e.sets, e.target, e.restSec, e.load, e.note, e.intervals]),
       prog.exercises.map((e) => [e.kind, e.sets, e.target, e.restSec, e.load ?? null, e.note ?? "", e.intervals ?? null]),
     );
-  assert.equal(L.exerciseSummary(prog.exercises[0]), "3 × 10 · 42,5 kg");
+  assert.equal(L.exerciseSummary(prog.exercises[0]), "3 × 10 à 42,5 kg");
   assert.equal(L.exerciseSummary(prog.exercises[1]), "5,25 km");
   assert.equal(L.exerciseSummary({ kind: "distance", sets: 6, target: 400 }), "6 × 400 m");
   assert.equal(L.exerciseSummary(prog.exercises[3]), "Chat-vache 45 s · Enfant 45 s · Chien tête en bas 45 s · Fente basse gauche 45 s · Fente basse droite 45 s · Pigeon gauche 45 s · Pigeon droite 45 s · Pince assise 45 s");
@@ -2542,14 +2542,15 @@ t("lot 23c : notes du bloc-notes dans « Notes du jour »", () => {
 
 t("S1 : ce qui a été fait par exercice (séries identiques ou non, charge, durée, distance)", () => {
   const reps = { kind: "reps" as const };
-  assert.equal(L.doneSummary(reps, [{ value: 8, load: 70 }, { value: 8, load: 70 }, { value: 8, load: 70 }, { value: 8, load: 70 }]), "4 × 8 · 70 kg");
-  assert.equal(L.doneSummary(reps, [{ value: 8, load: 70 }, { value: 8, load: 70 }, { value: 7, load: 70 }, { value: 6, load: 67.5 }]), "8 · 8 · 7 · 6 · 70 kg");
+  assert.equal(L.doneSummary(reps, [{ value: 8, load: 70 }, { value: 8, load: 70 }, { value: 8, load: 70 }, { value: 8, load: 70 }]), "4 × 8 à 70 kg");
+  assert.equal(L.doneSummary(reps, [{ value: 8, load: 70 }, { value: 8, load: 70 }, { value: 7, load: 70 }, { value: 6, load: 67.5 }]), "8, 8, 7, 6 à 70 kg");
   assert.equal(L.doneSummary(reps, [{ value: 12 }, { value: 12 }, { value: 12 }]), "3 × 12");
   assert.equal(L.doneSummary(reps, [{ value: 10 }]), "10");
-  assert.equal(L.doneSummary({ kind: "duree" }, [{ value: 45 }, { value: 40 }]), "45 s · 40 s");
+  assert.equal(L.doneSummary({ kind: "duree" }, [{ value: 45 }, { value: 40 }]), "45 s, 40 s");
   assert.equal(L.doneSummary({ kind: "distance" }, [{ value: 5250 }]), "5,25 km");
   assert.equal(L.doneSummary({ kind: "distance" }, [{ value: 5250, seconds: 1638 }]), "5,25 km en 27:18");
   assert.equal(L.doneSummary(reps, []), "—");
+  assert.equal(L.doneSummary(reps, [{ value: 8, load: 70 }]), "1 × 8 à 70 kg"); // « 8 à 70 kg » se lirait comme un intervalle
 });
 
 t("S1 : résumé d'une séance prévue (exercices, séries, semaine du programme)", () => {
@@ -2566,7 +2567,7 @@ t("S1 : résumé d'une séance prévue (exercices, séries, semaine du programme
     { id: "m2", date: "2026-12-10", typeId: "t1", value: 7, time: "18:08", slotId: "s" },
     { id: "m3", date: "2026-12-10", typeId: "t2", value: 10, time: "18:20", slotId: "autre" },
   ];
-  assert.deepEqual(L.doneExercises(d, s), [{ name: "Tractions", summary: "8 · 7" }, { name: "Rowing", summary: "—" }]);
+  assert.deepEqual(L.doneExercises(d, s), [{ name: "Tractions", summary: "8, 7" }, { name: "Rowing", summary: "—" }]);
 });
 
 t("S1b : modèles listés, historique des séances faites", () => {
@@ -3878,9 +3879,9 @@ t("P3b : tuiles (derniers réglages), séance libre, colonne Type du tableau", (
   } as unknown as Data;
   // Dernière fois faite (charge la plus lourde), sinon dernier modèle créé ; « Poids » n'est pas un exercice.
   assert.deepEqual(L.exerciseTiles(data).map((x) => [x.name, x.type, x.summary, x.draft.load]), [
-    ["Dips", "Push", "5 × 5 · 15 kg", "15"],
-    ["Squat", "Jambes", "3 × 10 · 70 kg", "70"],
-    ["Zercher", null, "6 × 10 · 40 kg", "40"],
+    ["Dips", "Push", "5 × 5 à 15 kg", "15"],
+    ["Squat", "Jambes", "3 × 10 à 70 kg", "70"],
+    ["Zercher", null, "6 × 10 à 40 kg", "40"],
   ]);
   // Une tuile s'ajoute telle quelle : aucune saisie à compléter.
   assert.ok(L.checkProgramDraft({ name: "x", exercises: L.exerciseTiles(data).map((x) => x.draft) }).ok);
@@ -4495,14 +4496,36 @@ t("montagne : faite, échec, à venir et place du soleil (lot 48a)", () => {
   assert.equal(c.current, 14);
   assert.deepEqual([c.week, c.weeks], [3, 4]);
   assert.deepEqual([0, 2, 13, 14, 23].map((i) => c.sessions[i].state), ["faite", "echec", "faite", "avenir", "avenir"]);
-  // Notée ✕ ce soir : le soleil passe à la suivante ; faite ensuite, ce n'est plus un échec.
+  // Notée ✕ ce soir : le soleil reste sur elle jusqu'à minuit (lot 48d) ; faite ensuite, ce n'est plus un échec.
   d.sessionFails = { [today]: ["s14"] };
   assert.equal(L.climbOf(d, today)!.sessions[14].state, "echec");
-  assert.equal(L.climbOf(d, today)!.current, 15);
+  assert.equal(L.climbOf(d, today)!.current, 14);
   assert.equal(L.climbHead(d, L.climbOf(d, today)!, today).sub, "Échec. Prochaine\u00a0: Push-A, demain 07:00");
   slotOf(d, "s14").done = true;
   assert.equal(L.climbOf(d, today)!.sessions[14].state, "faite");
   assert.deepEqual(L.climbHead(d, L.climbOf(d, today)!, today), { title: "Pull A", sub: "Faite. Prochaine\u00a0: Push-A, demain 07:00", slot: slotOf(d, "s14"), start: false });
+});
+
+t("montagne : la séance du jour faite garde le soleil jusqu'à minuit (lot 48d)", () => {
+  const d = climbData(24);
+  const today = "2026-11-25";
+  slotOf(d, "s14").done = true;
+  const at = (day: string) => L.climbOf(d, day)!;
+  assert.deepEqual([at(today).current, at(today).next!.id], [14, "s15"]);
+  assert.deepEqual([at("2026-11-26").current, at("2026-11-26").next!.id], [15, "s15"]); // minuit passé
+  // Deux séances le même jour : la première encore à faire, sinon la dernière.
+  d.slots[today].push({ ...slotOf(d, "s14"), id: "soir", start: "18:00", end: "19:00", done: false });
+  assert.equal(at(today).sessions[at(today).current].slot.id, "soir");
+  assert.equal(L.climbHead(d, at(today), today).start, true);
+  slotOf(d, "soir").done = true;
+  assert.equal(at(today).sessions[at(today).current].slot.id, "soir");
+  assert.equal(L.climbHead(d, at(today), today).slot!.id, "soir");
+  slotOf(d, "s14").done = false;
+  assert.equal(at(today).sessions[at(today).current].slot.id, "s14");
+  // Dernière séance du programme : le bilan aussitôt.
+  slotOf(d, "s23").done = true;
+  const end = at(slotOf(d, "s23").date);
+  assert.deepEqual([L.climbFinished(end), end.next], [true, null]);
 });
 
 t("montagne : quel programme est en cours (lot 48a)", () => {
@@ -4583,11 +4606,19 @@ t("montagne : cause et décision d'un échec, dernière fois et visé (lot 48a)"
   const first = slotOf(d, "s0");
   d.workouts = [{ id: "w", slotId: "s0", date: first.date, programId: "a", planId: "p", durationSec: 1800, rpe: null }];
   d.measures = { [first.date]: Array.from({ length: 4 }, (_, i) => ({ id: `m${i}`, date: first.date, typeId: "t", value: 7, time: "07:10", slotId: "s0", load: 10, seconds: null })) } as Data["measures"];
-  assert.deepEqual(L.nextAim(d, next), { typeId: "t", name: "Tractions", last: "4 × 7 · 10 kg", aim: "4 × 8" });
+  assert.deepEqual(L.nextAim(d, next), { typeId: "t", name: "Tractions", last: "4 × 7 à 10 kg", aim: "vise 4 × 8" });
   d.programs.forEach((p) => (p.exercises[0].load = 10));
-  assert.equal(L.nextAim(d, next)!.aim, "4 × 8"); // même charge : dite une fois
+  assert.equal(L.nextAim(d, next)!.aim, "vise 4 × 8"); // même charge : dite une fois
   d.programs.forEach((p) => (p.exercises[0].load = 12.5));
-  assert.equal(L.nextAim(d, next)!.aim, "4 × 8 · 12,5 kg");
+  assert.equal(L.nextAim(d, next)!.aim, "vise 4 × 8 à 12,5 kg");
+  // Semaine deload : l'allègement est dit, sinon « 3 × 8 » se lit comme un recul (lot 48d).
+  next.deload = true;
+  assert.equal(L.nextAim(d, next)!.aim, "deload\u00a0: 3 × 8 à 12,5 kg");
+  // « 110 kg » ne se confond pas avec « 10 kg ».
+  next.deload = false;
+  d.programs.forEach((p) => (p.exercises[0].load = 10));
+  Object.values(d.measures).flat().forEach((m) => (m.load = 110));
+  assert.equal(L.nextAim(d, next)!.aim, "vise 4 × 8 à 10 kg");
   assert.deepEqual(["2026-11-25", "2026-11-26", "2026-11-24", "2026-11-21", "2026-12-12"].map((k) => L.dayWord(k, "2026-11-25")), ["aujourd’hui", "demain", "hier", "samedi", "le 12 déc."]);
 });
 

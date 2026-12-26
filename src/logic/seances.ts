@@ -23,17 +23,18 @@ function setValue(kind: Exercise["kind"], v: number): string {
 }
 
 /**
- * Ce qui a été fait pour un exercice : séries identiques « 4 × 8 · 70 kg », sinon « 8 · 8 · 7 · 6 · 70 kg »
- * (charge la plus lourde) ; « — » si aucune série notée.
+ * Ce qui a été fait pour un exercice : séries identiques « 4 × 8 à 70 kg », sinon « 8, 8, 7, 6 à 70 kg »
+ * (charge la plus lourde ; une seule série : « 1 × 8 à 70 kg », car « 8 à 70 kg » se lirait comme un intervalle) ; « — » si aucune série notée.
  */
 export function doneSummary(e: Pick<Exercise, "kind">, sets: (Pick<Measure, "value" | "load"> & { seconds?: number | null })[]): string {
   if (!sets.length) return "—";
   // Distance : le temps mis, s'il est noté (« 5,25 km en 27:18 »).
   const vals = sets.map((m) => setValue(e.kind, m.value) + (e.kind === "distance" && m.seconds ? ` en ${formatClock(m.seconds)}` : ""));
   const same = vals.every((v) => v === vals[0]);
-  const base = same ? (vals.length === 1 ? vals[0] : `${vals.length} × ${vals[0]}`) : vals.join(" · ");
   const load = Math.max(0, ...sets.map((m) => m.load ?? 0));
-  return load ? `${base} · ${formatLoad(load)}` : base;
+  const alone = vals.length === 1 && !(load && e.kind === "reps");
+  const base = same ? (alone ? vals[0] : `${vals.length} × ${vals[0]}`) : vals.join(", ");
+  return load ? `${base} à ${formatLoad(load)}` : base;
 }
 
 /** Deload (P3a) : une série de moins par exercice (au moins 1), mêmes répétitions et mêmes charges. */

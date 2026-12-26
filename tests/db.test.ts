@@ -1661,7 +1661,7 @@ async function main() {
     await setSlotDone(db as never, data.slots["2026-12-07"].find((x) => x.id === first)!, true);
     data = await loadData(db as never);
     const done = data.slots["2026-12-07"].find((x) => x.id === first)!;
-    assert.deepEqual(doneExercises(data, done), [{ name: "Développé couché", summary: "8 · 7 · 6 · 62,5 kg" }]);
+    assert.deepEqual(doneExercises(data, done), [{ name: "Développé couché", summary: "8, 7, 6 à 62,5 kg" }]);
     // Push A suivante (modèle d'origine) : les séries de la dernière fois, kg compris.
     const next = await slot("2026-12-10");
     data = await loadData(db as never);

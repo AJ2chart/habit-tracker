@@ -56,12 +56,12 @@ export const paceSecPerKm = (seconds: number | null | undefined, meters: number)
 /** « 5:12 /km ». */
 export const formatPace = (secPerKm: number) => `${Math.floor(secPerKm / 60)}:${String(Math.round(secPerKm % 60)).padStart(2, "0")} /km`;
 
-/** « 4 × 15 · 40 kg », « 3 × 45 s », « 5 km », « 10 × (Effort 30 s · Récup 30 s) ». */
+/** « 4 × 15 à 40 kg », « 3 × 45 s », « 5 km », « 10 × (Effort 30 s · Récup 30 s) ». */
 export function exerciseSummary(e: Pick<Exercise, "kind" | "sets" | "target"> & Partial<Pick<Exercise, "load" | "intervals">>): string {
   if (e.kind === "intervalles") return e.intervals ? planSummary(e.intervals) : formatSeconds(e.target);
   const one = e.kind === "duree" ? formatSeconds(e.target) : e.kind === "distance" ? formatDistance(e.target) : String(e.target);
   const base = e.sets === 1 && e.kind !== "reps" ? one : `${e.sets} × ${one}`;
-  return e.load ? `${base} · ${formatLoad(e.load)}` : base;
+  return e.load ? `${base} à ${formatLoad(e.load)}` : base;
 }
 
 /** « Ensuite : … » : l'exercice suivant, ou la fin de la séance. */

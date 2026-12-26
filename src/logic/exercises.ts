@@ -161,7 +161,7 @@ export interface ExerciseTile {
   id: string;
   name: string;
   type: ExerciseType | null;
-  /** « 4 × 8 · 70 kg » */
+  /** « 4 × 8 à 70 kg » */
   summary: string;
   draft: ExerciseDraft;
 }
