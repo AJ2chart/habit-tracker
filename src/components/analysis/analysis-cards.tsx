@@ -51,7 +51,7 @@ function DayChip({ day, level, onOpen }: { day: string; level: number | null; on
   );
 }
 
-// ——— Ce qui pèse sur tes journées ———
+// ——— Tes écarts d’humeur ———
 
 /** Écart moyen de l'humeur du soir par facteur, en barres divergentes ; toucher un facteur liste ses jours. */
 export function FactorsCard({ factors, moodOf, onOpen }: { factors: MoodFactor[]; moodOf: (k: string) => number | null; onOpen: (k: string) => void }) {
@@ -59,7 +59,7 @@ export function FactorsCard({ factors, moodOf, onOpen }: { factors: MoodFactor[]
   const [open, setOpen] = useState<string | null>(null);
   const max = Math.max(1, ...factors.map((f) => Math.abs(f.delta)));
   return (
-    <Card title="Ce qui pèse sur tes journées">
+    <Card title="Tes écarts d’humeur">
       {factors.length ? (
         <Muted>Humeur du soir les jours avec chaque élément, comparée aux autres jours notés (en points sur 5). Un lien, pas forcément une cause.</Muted>
       ) : (

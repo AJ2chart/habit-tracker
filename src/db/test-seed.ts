@@ -62,8 +62,9 @@ export function failForTests(kind: string) {
  * `?seed=habitudes` : habitudes en hausse, stable, en baisse et toute récente, pour l'écran Habitudes (lot 34).
  * `?seed=sans-routine` : les données extrêmes, sans routine du matin (le check-in est alors une activité du Matin).
  * `?seed=routine` : routine du matin en quatre étapes, blocs en double, 12 matins passés (lot 44a) ; `?seed=routine-tenue` : tous tenus.
- * `?seed=sommeil` : nuits courtes et normales, réveils et séances choisis, pour l'écran Sommeil et « Effet sur le reste » (lot 35).
+ * `?seed=sommeil` : nuits courtes et normales, réveils et séances choisis, pour l'écran Sommeil et « Séances, nuits et énergie » (lot 35).
  * `?seed=semaine` : la semaine de la maquette, à ouvrir un vendredi (lot 47).
+ * `?seed=challenge` : trois challenges terminés (lâché, tenu, fini plus fort), pour lire tous les textes du bilan (lot 45c).
  * `?seed=programme` : programme de 4 semaines en 3e semaine, échecs avec et sans cause (lot 48a) ; `?seed=programme-long` : 12 semaines.
  * Sans paramètre, rien ne se passe.
  * N'est jamais appelé dans l'appli installée sur le téléphone.
@@ -83,6 +84,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'habitudes') return seedHabitudes(db);
   if (kind === 'sommeil') return seedSommeil(db);
   if (kind === 'semaine') return seedSemaine(db);
+  if (kind === 'challenge') return seedChallenge(db);
   if (kind === 'matin') return seedMatin(db);
   if (kind === 'programme' || kind === 'programme-long') return seedProgramme(db, kind === 'programme-long' ? 12 : 4);
   if (kind === 'routine' || kind === 'routine-tenue') return seedRoutine(db, kind === 'routine-tenue');
@@ -525,6 +527,38 @@ async function seedSemaine(db: SQLiteDatabase) {
   for (const [i, bed, wake] of [[0, '23:10', '06:00'], [1, '23:00', '06:10'], [2, '23:00', '06:20'], [3, '00:50', '06:00'], [4, '23:00', '05:40']] as const) await saveSleep(db, { date: day(i), bed, wake, quality: null, awakenings: null });
   for (const [i, mood] of ([3, 3, 4, 0] as Mood[]).entries()) await saveJournal(db, day(i), { mood, energy: 2, text: '' });
   await saveReview(db, day(-7), { good: '', hard: '', change: 'Téléphone hors de la chambre' });
+}
+
+/** `?seed=challenge` (lot 45c) : trois challenges terminés, qui font dire au bilan chacune de ses phrases. */
+async function seedChallenge(db: SQLiteDatabase) {
+  const monday = mondayOf(toKey(new Date()));
+  const day = (week: number, i: number) => addDays(monday, week * 7 + i);
+  for (const name of ['Méditation', 'Lecture', 'Marche']) await addHabit(db, name, 5);
+  const [meditation, lecture, marche] = (await loadData(db)).habits;
+  const challenge = (title: string, habitId: string, from: number, weeks: number) =>
+    addGoal(db, { level: 'hebdo', parentId: null, title, kind: 'habit', habitId, target: 5, periodStart: day(from, 0), endDate: day(from + weeks - 1, 6) });
+  await challenge('Méditer 5 fois', meditation.id, -4, 4);
+  await challenge('Lire 5 fois', lecture.id, -9, 4);
+  await challenge('Marcher 5 fois', marche.id, -12, 2);
+  // Lâché : échecs le mardi, puis toujours plus de jours ; veille difficile, nuit courte, énergie basse, #fatigue.
+  for (const [w, last] of [1, 3, 4, 4].entries())
+    for (let i = 0; i < 7; i++) {
+      const fail = i >= 1 && i <= last;
+      await setHabitState(db, day(w - 4, i), meditation.id, fail ? 'echec' : 'fait');
+      await saveJournal(db, day(w - 4, i), { mood: i < last ? 0 : 3, energy: fail ? 0 : 3, text: fail ? 'Trop tard #fatigue' : '' });
+      await saveSleep(db, { date: day(w - 4, i), bed: fail ? '01:00' : '23:00', wake: '06:30', quality: null, awakenings: null });
+    }
+  // Tenu : un échec chaque mardi, suivi d'un mercredi difficile.
+  for (let w = -9; w < -5; w++)
+    for (let i = 0; i < 7; i++) {
+      await setHabitState(db, day(w, i), lecture.id, i === 1 ? 'echec' : 'fait');
+      await saveJournal(db, day(w, i), { mood: i === 2 ? 0 : 3, energy: 2, text: '' });
+    }
+  // Fini plus fort : première semaine ratée, deuxième tenue.
+  for (let i = 0; i < 7; i++) {
+    await setHabitState(db, day(-12, i), marche.id, i < 3 ? 'fait' : 'echec');
+    await setHabitState(db, day(-11, i), marche.id, 'fait');
+  }
 }
 
 /**

@@ -139,7 +139,7 @@ export function periodStart(data: Data, period: Period, today: DayKey): DayKey {
 /** Jours de la période dont l'humeur du soir est notée. */
 export const moodDays = (data: Data, from: DayKey, to: DayKey) => range(from, to).filter((k) => data.journal[k]?.mood != null);
 
-// ——— Analyse : ce qui pèse sur tes journées ———
+// ——— Analyse : tes écarts d’humeur ———
 
 /** Un facteur ne compte qu'à partir de 4 jours (et 2 jours sans lui pour comparer). */
 export const FACTOR_MIN_DAYS = 4;

@@ -87,7 +87,7 @@ export function BackupCard({ db, lastBackup, onDone }: { db: SQLiteDatabase; las
           ? `Dernière sauvegarde : il y a ${daysSince === 0 ? "moins d'un jour" : `${daysSince} jour${daysSince! > 1 ? 's' : ''}`}.`
           : 'Aucune sauvegarde pour l’instant. Tes données n’existent que sur ce téléphone.'}
       </Muted>
-      {daysSince !== null && daysSince >= BACKUP_DUE_DAYS ? <Text style={{ color: c.warn, fontSize: 13 }}>Pense à refaire une sauvegarde.</Text> : null}
+      {daysSince !== null && daysSince >= BACKUP_DUE_DAYS ? <Text style={{ color: c.warn, fontSize: 13 }}>Refais une sauvegarde maintenant.</Text> : null}
       {info && mode === 'idle' ? <Text style={{ color: c.text, fontSize: 13 }}>{info}</Text> : null}
 
       {mode === 'idle' ? (

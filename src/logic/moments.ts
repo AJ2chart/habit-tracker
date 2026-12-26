@@ -266,6 +266,9 @@ export function slotProgress(start: string, end: string, now: string): number {
   return Math.min(1, Math.max(0, (toMin(now) - a) / (b - a)));
 }
 
+/** Le matin est passé (jour d'avant, ou Journée commencée) : une étape qui reste est « pas faite » (lot 45c). */
+export const isMorningOver = (data: Data, day: DayKey, today: DayKey, now: string): boolean => day < today || (day === today && momentOf(now, workBounds(data, day)) !== "matin");
+
 /**
  * La routine du matin est l'action du moment (lot 44a) : pas finie, et aucune autre activité n'a commencé. Le matin,
  * l'heure d'un bloc ne suffit pas : la routine garde la place (réveil tardif) tant qu'il n'est ni coché ni entamé.

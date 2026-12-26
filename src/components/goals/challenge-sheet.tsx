@@ -64,7 +64,7 @@ export function ChallengeSheet({
     onClose();
   };
   const trendText =
-    r.trend === 'ancrage' ? 'De mieux en mieux au fil du challenge : ça s’est ancré.' : r.trend === 'essoufflement' ? 'Plus difficile en fin de challenge : ça s’est essoufflé.' : 'Un rythme assez constant du début à la fin.';
+    r.trend === 'ancrage' ? 'Tu as fini plus fort que tu n’as commencé.' : r.trend === 'essoufflement' ? 'Tu as lâché vers la fin.' : 'Même rythme du début à la fin.';
   const m = r.missedVsDone;
 
   return (
@@ -108,7 +108,7 @@ export function ChallengeSheet({
       ) : null}
 
       {r.suggestions.length ? (
-        <Section title="Axes d’amélioration">
+        <Section title="Ce que tu changes">
           {r.suggestions.map((s, i) => (
             <View key={i} style={[styles.suggestion, { borderColor: c.line }]}>
               <Text style={[styles.sugText, { color: c.text }]}>{s.text}</Text>
@@ -135,7 +135,7 @@ export function ChallengeSheet({
           value={helped}
           onChangeText={setHelped}
           multiline
-          placeholder="Qu’est-ce qui t’a aidé ?"
+          placeholder="Qu’as-tu bien fait ?"
           placeholderTextColor={c.textSecondary}
           style={[styles.input, { color: c.text, backgroundColor: c.background, borderColor: c.line }]}
         />
@@ -143,7 +143,7 @@ export function ChallengeSheet({
           value={hindered}
           onChangeText={setHindered}
           multiline
-          placeholder="Qu’est-ce qui t’a freiné ?"
+          placeholder="Qu’aurais-tu pu faire mieux ?"
           placeholderTextColor={c.textSecondary}
           style={[styles.input, { color: c.text, backgroundColor: c.background, borderColor: c.line }]}
         />

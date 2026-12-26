@@ -15,8 +15,8 @@ mkdirSync(OUT, { recursive: true });
 const TABS = [
   { name: 'Aujourd’hui', href: '/', ready: (p) => p.getByText('PLANNING DU JOUR').first() },
   { name: 'Semaine', href: '/semaine', ready: (p) => p.getByText('Ce que la semaine montre', { exact: true }).first() },
-  { name: 'Analyse', href: '/analyse', ready: (p) => p.getByText('Ce qui pèse le plus sur tes journées', { exact: true }).first() },
-  { name: 'Journal', href: '/journal', ready: (p) => p.getByLabel("Rechercher dans le journal, l'emploi du temps et les revues").first() },
+  { name: 'Analyse', href: '/analyse', ready: (p) => p.getByText('Le plus gros écart d’humeur', { exact: true }).first() },
+  { name: 'Journal', href: '/journal', ready: (p) => p.getByLabel("Rechercher dans le journal, l'emploi du temps et les bilans").first() },
 ];
 
 // Tâches longues du navigateur (≥ 50 ms, le fil principal est bloqué : l'écran ne répond plus au doigt).

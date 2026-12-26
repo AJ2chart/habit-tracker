@@ -141,8 +141,8 @@ export function syncReminders(data: Data, settings: ReminderSettings, morning: M
         await Notifications.scheduleNotificationAsync({
           identifier: `${PREFIX}${day}-${at.getHours()}${String(at.getMinutes()).padStart(2, '0')}`,
           content: {
-            title: 'Ta journée n’est pas encore remplie',
-            body: 'Quelques secondes : humeur, énergie, une note. Touche pour l’ouvrir.',
+            title: 'Journée non remplie. Fais-le maintenant.',
+            body: 'Humeur, habitudes, note.',
             data: { day },
             sticky: true, // Android : impossible à balayer ; disparaît quand la journée est remplie.
             autoDismiss: false,
