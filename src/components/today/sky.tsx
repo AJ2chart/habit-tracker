@@ -9,6 +9,8 @@ import type { SkyState } from '@/logic';
 
 /** Hauteur du ciel sous la barre d'état du téléphone. */
 export const SKY_HEIGHT = 326;
+/** Bas des collines, tout noir, retiré sous Aujourd'hui (lot 51) : la première ligne se rapproche, à la même place avec ou sans bouton. */
+const CUT = 36;
 /** Espace de la maquette : 400 de large, 392 de haut, posé sur le bas du ciel. */
 const BASE_W = 400;
 const BASE_H = 392;
@@ -58,7 +60,7 @@ export function Sky({ state, bar, children, button }: { state: SkyState; bar: Re
     transform: [{ translateX: x.get() * (width / 2 - 22 * k) }, { translateY: height - (BASE_H - y.get()) * k }],
   }));
   return (
-    <View style={[styles.sky, { height, backgroundColor: c.background }]}>
+    <View style={[styles.sky, { height: height - CUT, backgroundColor: c.background }]}>
       {/* Décor : muet pour un lecteur d'écran ; il dépasse exprès du cadre (soleil au bord), le contrôle visuel l'ignore. */}
       <View {...{ dataSet: { decor: 'ciel' } }} style={[StyleSheet.absoluteFill, styles.clip]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <View style={[StyleSheet.absoluteFill, { backgroundImage: Gradients.skyDawn }]} />
@@ -81,7 +83,7 @@ export function Sky({ state, bar, children, button }: { state: SkyState; bar: Re
             <Image source={require('@/assets/images/ciel/lune.png')} style={{ position: 'absolute', width: SUN * k, height: SUN * k, left: (-SUN * k) / 2, top: (-SUN * k) / 2 }} />
           </Fade>
         </Animated.View>
-        <Image source={require('@/assets/images/ciel/collines.png')} resizeMode="stretch" style={{ position: 'absolute', left: 0, bottom: 0, width, height: (BASE_H - HILLS_TOP) * k }} />
+        <Image source={require('@/assets/images/ciel/collines.png')} resizeMode="stretch" style={{ position: 'absolute', left: 0, bottom: -CUT, width, height: (BASE_H - HILLS_TOP) * k }} />
       </View>
       <View style={[styles.content, { paddingTop: top }]}>
         {bar}
@@ -118,5 +120,5 @@ const styles = StyleSheet.create({
   sub: { fontSize: 15, lineHeight: 20, color: '#D5D1C7' },
   title: { fontFamily: Display.medium, fontSize: 40, lineHeight: 52, marginTop: -3, letterSpacing: -0.8 },
   titleLong: { fontSize: 26, lineHeight: 34, marginTop: 0, letterSpacing: -0.3 },
-  button: { position: 'absolute', left: 24, right: 24, bottom: 16 },
+  button: { position: 'absolute', left: 24, right: 24, bottom: 8 },
 });
