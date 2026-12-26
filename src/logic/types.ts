@@ -324,6 +324,10 @@ export interface Data {
   habits: Habit[];
   /** date → ids des habitudes cochées ce jour-là */
   checks: Record<DayKey, string[]>;
+  /** date → habitude cochée → heure "HH:MM", seulement si elle a été faite avec l'appli (base v24) */
+  checkTimes: Record<DayKey, Record<string, string>>;
+  /** date → ids des habitudes notées en échec ce jour-là, jamais aussi dans `checks` (base v24) */
+  fails: Record<DayKey, string[]>;
   rules: RecurringRule[];
   /** date → créneaux enregistrés ce jour-là */
   slots: Record<DayKey, Slot[]>;

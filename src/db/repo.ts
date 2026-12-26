@@ -37,7 +37,7 @@ export const newId = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
 
 type HabitRow = { id: string; name: string; per_week: number; archived: number; created_at: string };
-type CheckRow = { habit_id: string; date: string };
+type CheckRow = { habit_id: string; date: string; at: string | null };
 type RuleRow = {
   id: string;
   title: string;
@@ -176,8 +176,20 @@ const PARTS: Part[] = [
     tables: ['habit_checks'],
     load: async (db) => {
       const checks: Data['checks'] = {};
-      for (const c of await db.getAllAsync<CheckRow>('SELECT habit_id, date FROM habit_checks')) (checks[c.date] ??= []).push(c.habit_id);
-      return { checks };
+      const checkTimes: Data['checkTimes'] = {};
+      for (const c of await db.getAllAsync<CheckRow>('SELECT habit_id, date, at FROM habit_checks')) {
+        (checks[c.date] ??= []).push(c.habit_id);
+        if (c.at) (checkTimes[c.date] ??= {})[c.habit_id] = c.at;
+      }
+      return { checks, checkTimes };
+    },
+  },
+  {
+    tables: ['habit_fails'],
+    load: async (db) => {
+      const fails: Data['fails'] = {};
+      for (const f of await db.getAllAsync<{ habit_id: string; date: string }>('SELECT habit_id, date FROM habit_fails')) (fails[f.date] ??= []).push(f.habit_id);
+      return { fails };
     },
   },
   {

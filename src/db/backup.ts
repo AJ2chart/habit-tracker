@@ -11,6 +11,7 @@ import { saveSettings } from './settings';
 export const BACKUP_TABLES = [
   'habits',
   'habit_checks',
+  'habit_fails',
   'recurring_rules',
   'slots',
   'journal_entries',

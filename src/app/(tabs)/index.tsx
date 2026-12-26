@@ -4,15 +4,15 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 
 import { LineIcon } from '@/components/line-icon';
 import { SessionSheet } from '@/components/session/session-sheet';
-import { EveningCard } from '@/components/today/journal-card';
+import { JournalScreen } from '@/components/today/journal-screen';
 import { GhostMenu } from '@/components/today/activity-parts';
-import { CheckInScreen } from '@/components/today/check-in-screen';
 import { activityLabel, DayActivities } from '@/components/today/day-activities';
 import { MorningEntryCard } from '@/components/today/morning-entry-card';
 import { NotesSheet } from '@/components/today/notes-card';
 import { PracticeSheet } from '@/components/today/practice-sheet';
 import { HabitsSection, NotesFold, TasksSection, type ListMenu } from '@/components/today/day-lists';
 import { Sky, SKY_HEIGHT, SkyTitle } from '@/components/today/sky';
+import { SkyScreen } from '@/components/today/sky-screen';
 import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
 import { Button, Screen, TextButton, type ScreenScroll } from '@/components/ui';
 import { EnergyLabels, MoodColors, MoodLabels, Radius, Spacing } from '@/constants/theme';
@@ -32,6 +32,7 @@ import {
   saveRoutineDay,
   saveSleep,
   setHabitChecked,
+  setHabitState,
   setRoutineStepDone,
   setSlotDone,
   updateHabit,
@@ -67,10 +68,11 @@ import {
   nowHM,
   parseMorningSettings,
   parseTiles,
-  planBalance,
   practicePreset,
   presetScreen,
   doneBeforeRoutine,
+  eveningHabits,
+  habitState,
   routineSnapshot,
   stepOpens,
   sameDayLastYear,
@@ -105,12 +107,10 @@ export default function TodayScreen() {
   const [practiceId, setPracticeId] = useState<string | null>(null);
   const [addingHabit, setAddingHabit] = useState(false);
   const [managing, setManaging] = useState(false);
-  /** Check-in ouvert en plein écran, ou journal déplié sous le ciel */
+  /** Check-in ou journal ouvert en plein écran */
   const [openKey, setOpenKey] = useState<string | null>(null);
   /** Check-in ouvert en modification (lien « Modifier ») */
   const [checkInEditing, setCheckInEditing] = useState(false);
-  /** Saisie du check-in ou du journal à l'écran : son « Enregistrer » est alors le seul bouton jaune (lot 37) */
-  const [typing, setTyping] = useState(false);
   /** Étape ou bloc dont les actions (appui long) sont affichées ; celles d'une tâche ou d'une habitude */
   const [menu, setMenu] = useState<string | null>(null);
   const [listMenu, setListMenu] = useState<ListMenu | null>(null);
@@ -194,11 +194,6 @@ export default function TodayScreen() {
     setListMenu(null);
   });
 
-  // Le journal se déplie juste sous le ciel : on y remonte.
-  useEffect(() => {
-    if (openKey === 'journal') scrollRef.current?.scrollTo({ y: 0, animated: true });
-  }, [openKey]);
-
   // Tâches sans heure non cochées des jours passés : reportées à aujourd'hui (une fois par jour).
   const carriedFor = useRef<string | null>(null);
   useEffect(() => {
@@ -281,8 +276,8 @@ export default function TodayScreen() {
   /** Routine du matin (lot 44a) ; vide : pas de routine, le check-in est une activité du Matin. */
   const routine = settingsRead ? dayRoutine(data, day, today, morning) : [];
   const checkInInRoutine = routine.some((i) => i.kind === 'checkin');
-  /** Texte du journal en cours de frappe (il s'enregistre seul) : le journal n'est pas encore « fait ». */
-  const journalDone = eveningWritten && !(isToday && openKey === 'journal' && typing);
+  /** Journal ouvert (la note s'enregistre au fil de la frappe) : il n'est « fait » qu'une fois refermé. */
+  const journalDone = eveningWritten && !(isToday && openKey === 'journal');
   const routineCurrent = isRoutineCurrent(data, { day, today, now, items: routine, journalDone });
   /** Nuit et énergie notées, quels que soient les réglages du matin (lot 43). */
   const checkInDone = isMorningEntryDone(data, day);
@@ -292,6 +287,8 @@ export default function TodayScreen() {
   /** Jour à venir : étapes prévues de la routine (les réglages du moment) */
   const plannedRoutine = settingsRead && day > today ? morningChecklist(data, day, morning) : [];
   const plannedSteps = isRoutine(plannedRoutine) ? plannedRoutine.length : 0;
+  /** Habitudes du journal du soir : sans heure ce jour-là, hors routine du matin (lot 45a1) */
+  const evenHabits = eveningHabits(data, day, routine.flatMap((r) => r.habitId ?? []));
   const hero = dayHero(data, moments, {
     day,
     today,
@@ -299,6 +296,7 @@ export default function TodayScreen() {
     routine,
     routineCurrent,
     moodLabel: evening?.mood != null ? MoodLabels[evening.mood] : null,
+    habits: { done: evenHabits.filter((h) => h.state === 'fait').length, total: evenHabits.length },
     planned: activities.length + (plannedSteps ? 1 : 0),
   });
   const sky = skyState(data, { day, today, now, routine, checkInDone });
@@ -310,7 +308,7 @@ export default function TodayScreen() {
   const showReview = isToday && fromKey(today).getDay() === 0 && !data.reviews[mondayOf(today)]?.change;
 
   /** Habitudes sans heure à cocher (celles de la routine du matin sont des étapes de la routine) */
-  const habitsLeft = todo.flatMap((i) => (i.kind === 'habit' && !routine.some((r) => r.habitId === i.habit.id) ? [i] : []));
+  const habitsLeft = todo.flatMap((i) => (i.kind === 'habit' && !routine.some((r) => r.habitId === i.habit.id) ? [{ habit: i.habit, state: habitState(data, day, i.habit.id) }] : []));
   const planHabit = (h: Habit) => setEditor({ mode: 'new', day, prefill: { title: h.name, habitId: h.id, repeat: 'daily' } });
 
   // ——— Contenu du check-in, en plein écran ———
@@ -335,7 +333,6 @@ export default function TodayScreen() {
       }}
       onDelete={() => run(() => deleteSleep(db, day))}
       onClose={startEditing ? after : undefined}
-      onTyping={setTyping}
     />
   );
 
@@ -394,23 +391,21 @@ export default function TodayScreen() {
     if (a.slot.practice && !a.slot.done) return 'Lancer';
     return a.slot.start <= now ? 'Terminé' : 'Fait';
   };
-  /** Le seul bouton jaune, en bas du ciel ; aucun pendant la saisie du journal, qui a le sien (« Enregistrer »). */
+  /** Le seul bouton jaune, en bas du ciel. */
   const step = hero.kind === 'step' ? hero.step : null;
   const plainStep = !!step && !stepOpens(step);
   const go: { label: string; title: string; onPress: () => void } | null =
-    openKey === 'journal'
-      ? null
-      : step
-        ? {
-            label: plainStep ? 'Fait' : routine.some((i) => i.done) ? 'Continuer' : 'Commencer',
-            title: step.label,
-            onPress: () => (plainStep ? void run(() => setRoutineStepDone(db, day, step, true)) : openStep(step)),
-          }
-        : hero.kind === 'activity'
-          ? { label: goLabel(hero.activity), title: hero.activity.title, onPress: () => onGo(hero.activity) }
-          : hero.kind === 'future'
-            ? { label: 'Ajouter une activité', title: hero.title, onPress: () => setEditor({ mode: 'new', day }) }
-            : null;
+    step
+      ? {
+          label: plainStep ? 'Fait' : routine.some((i) => i.done) ? 'Continuer' : 'Commencer',
+          title: step.label,
+          onPress: () => (plainStep ? void run(() => setRoutineStepDone(db, day, step, true)) : openStep(step)),
+        }
+      : hero.kind === 'activity'
+        ? { label: goLabel(hero.activity), title: hero.activity.title, onPress: () => onGo(hero.activity) }
+        : hero.kind === 'future'
+          ? { label: 'Ajouter une activité', title: hero.title, onPress: () => setEditor({ mode: 'new', day }) }
+          : null;
   const heroSlot = hero.kind === 'activity' && hero.activity.kind === 'slot' ? hero.activity : null;
 
   const off = data.daysOff[day] ? (data.daysOff[day] === 'vacances' ? 'Vacances' : 'Jour off') : null;
@@ -458,8 +453,7 @@ export default function TodayScreen() {
           <SkyTitle sub={hero.sub} title={hero.title} />
         </Pressable>
       ) : (
-        // Journal déplié : sa question est juste dessous, inutile de la répéter.
-        <SkyTitle sub={isToday && openKey === 'journal' ? 'Ce soir' : hero.sub} title={hero.title} />
+        <SkyTitle sub={hero.sub} title={hero.title} />
       )}
     </Sky>
   );
@@ -502,20 +496,6 @@ export default function TodayScreen() {
           </Pressable>
         ) : null}
 
-        {openKey === 'journal' ? (
-          <EveningCard
-            key={day}
-            day={day}
-            entry={evening}
-            balance={planBalance(data, day)}
-            onSave={(e) => {
-              // Première humeur notée : le journal est fini, il se referme.
-              if (isToday && e.mood != null && evening?.mood == null) setOpenKey(null);
-              void run(() => saveJournal(db, day, e));
-            }}
-            onTyping={setTyping}
-          />
-        ) : null}
         <DayActivities
           data={data}
           key={`jour-${day}`}
@@ -527,7 +507,6 @@ export default function TodayScreen() {
           day={day}
           today={today}
           now={now}
-          openKey={openKey}
           canOpenStep={(i) => i.kind === 'checkin' || (isToday && stepOpens(i))}
           onStep={openStep}
           onMark={(i, on) => void run(() => setRoutineStepDone(db, day, i, on))}
@@ -587,15 +566,29 @@ export default function TodayScreen() {
         />
       </Screen>
 
-      <CheckInScreen
+      <SkyScreen
         visible={openKey === 'checkin'}
+        title="Check-in"
+        quitLabel="Quitter le check-in"
         sub={isToday ? 'Nuit et énergie · 30 s' : dayTitle}
         onClose={() => {
           setOpenKey(null);
           setCheckInEditing(false);
         }}>
         {openKey === 'checkin' ? checkInBody() : null}
-      </CheckInScreen>
+      </SkyScreen>
+      {openKey === 'journal' ? (
+        <JournalScreen
+          key={day}
+          day={day}
+          sub={isToday ? 'Comment s’est passée ta journée ?' : dayTitle}
+          entry={evening}
+          habits={evenHabits}
+          onHabit={(id, state) => void run(() => setHabitState(db, day, id, state))}
+          onSave={(e) => void run(() => saveJournal(db, day, e))}
+          onClose={() => setOpenKey(null)}
+        />
+      ) : null}
       <NotesSheet
         visible={!!notesOpen}
         focusNew={notesOpen === 'new'}

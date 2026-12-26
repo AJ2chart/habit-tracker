@@ -454,11 +454,17 @@ async function closeCheckIn(page) {
   await page.getByRole('button', { name: 'Quitter le check-in' }).waitFor({ state: 'detached', timeout: 10_000 });
 }
 
+/** Ferme le journal du soir ouvert en plein écran (lot 45a1) : note et habitudes sont déjà enregistrées, pas l'humeur. */
+async function closeJournal(page) {
+  await page.getByRole('button', { name: 'Quitter le journal' }).click();
+  await page.getByRole('button', { name: 'Quitter le journal' }).waitFor({ state: 'detached', timeout: 10_000 });
+}
+
 /** Boutons jaunes pleins visibles (lot 16 : un seul par écran). */
 async function yellowButtons(page) {
   return page.locator('[role=button]').evaluateAll((els) => {
-    // Check-in en plein écran (lot 44b) : ce qui est derrière sa fenêtre n'est pas à l'écran.
-    const quit = document.querySelector('[aria-label="Quitter le check-in"]');
+    // Check-in ou journal en plein écran (lots 44b et 45a1) : ce qui est derrière sa fenêtre n'est pas à l'écran.
+    const quit = document.querySelector('[aria-label^="Quitter le "]');
     const top = quit && [...document.body.children].find((x) => x.contains(quit));
     return els
       .filter((e) => getComputedStyle(e).backgroundColor === 'rgb(255, 210, 63)' && e.checkVisibility() && (!top || top.contains(e)))
@@ -606,13 +612,12 @@ async function visualPass(browser, data) {
     if (await page.getByLabel(/^Maintenant, \d\d:\d\d$/).count()) report(where.current, 'frise restée', 'ligne « maintenant » de l’ancienne frise encore affichée');
     // Notes dépliées : toutes les notes du jour (12 dans les données de test), jamais derrière un compteur.
     if ((await page.getByRole('button', { name: /^Note de \d\d:\d\d : / }).count()) !== 12) report(where.current, 'notes cachées', `${await page.getByRole('button', { name: /^Note de \d\d:\d\d : / }).count()} note(s) affichée(s) (12 attendues)`);
-    // Journal du soir déplié sous son rond (lot 16b) : question, 5 humeurs, « Planning N/M · + un mot », Enregistrer gris.
-    where.current = `${data} · petit · dark · journal déplié`;
+    // Journal du soir en plein écran (lot 45a1) : 5 humeurs, habitudes du jour, note toujours visible, Enregistrer gris.
+    where.current = `${data} · petit · dark · journal ouvert`;
     await openTile(page, 'Journal');
-    for (const text of ['Comment s’est passée ta journée ?', 'Difficile', 'Bof', 'Correct', 'Bien', 'Super'])
-      if (!(await page.getByText(text, { exact: true }).count())) report(where.current, 'texte absent', `« ${text} » absent du journal`);
-    if (!(await page.getByText(/^Planning (\d+\/\d+|vide)/).count())) report(where.current, 'bilan absent', '« Planning N/M » absent du journal');
-    if (!(await page.getByRole('button', { name: 'Ajouter une note du soir' }).count())) report(where.current, 'bouton absent', '« + un mot » absent du journal');
+    for (const text of ['Comment s’est passée ta journée ?', 'Difficile', 'Bof', 'Correct', 'Bien', 'Super', 'Habitudes du jour', 'faite à 07:10'])
+      if (!(await page.getByText(text, { exact: true }).filter({ visible: true }).count())) report(where.current, 'texte absent', `« ${text} » absent du journal`);
+    if (!(await page.getByLabel('Ce soir : note', { exact: true }).count())) report(where.current, 'note absente', 'la note du soir n’est pas affichée');
     if ((await yellowButtons(page)).length) report(where.current, 'bouton jaune', `« Enregistrer » jaune sans humeur choisie : ${(await yellowButtons(page)).join(', ')}`);
     for (const l of ['difficile', 'bof', 'correct', 'bien', 'super']) {
       const fit = await page.getByRole('button', { name: `Humeur ${l}`, exact: true }).first().evaluate((e) => {
@@ -622,6 +627,8 @@ async function visualPass(browser, data) {
       if (fit.text > fit.box) report(where.current, 'humeur coupée', `« ${l} » : texte ${fit.text} px dans ${fit.box} px`);
     }
     await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/journal-extreme.png` });
+    await closeJournal(page);
     // Check-in déplié sous son rond : nuit et énergie notées ce jour-là, « Modifier ».
     where.current = `${data} · petit · dark · check-in déplié`;
     await openTile(page, 'Check-in');
@@ -1245,21 +1252,14 @@ async function timedPass(browser, slow) {
     await yellowCount('soir');
     await write.click();
     await page.waitForTimeout(800);
-    if (await write.count()) report(where.current, 'journal fermé', '« Écrire » n’a pas déplié le journal du soir');
-    const addNote = page.getByRole('button', { name: 'Ajouter une note du soir', exact: true });
-    if (!(await addNote.count())) report(where.current, 'journal absent', 'le journal du soir n’est pas affiché après « Écrire »');
+    const field = page.getByLabel('Ce soir : note', { exact: true });
+    if (!(await field.count())) report(where.current, 'journal absent', '« Écrire » n’a pas ouvert le journal du soir');
     else {
-      if (await page.getByLabel('Ce soir : note', { exact: true }).count()) report(where.current, 'note dépliée', 'la note du soir est ouverte alors qu’elle est vide');
+      if (await field.evaluate((e) => e === document.activeElement)) report(where.current, 'clavier ouvert seul', 'le journal s’ouvre avec le curseur dans la note');
       if (await page.getByText('Ta priorité de ce matin').count()) report(where.current, 'priorité affichée', 'le soir rappelle une priorité (retirée au lot 9)');
-      if (!(await page.getByText(/^Planning \d+\/\d+/).count())) report(where.current, 'bilan absent', '« Planning N/M » absent du journal');
       const save = page.getByRole('button', { name: 'Enregistrer ce soir', exact: true });
       if (!(await save.isDisabled())) report(where.current, 'enregistrer actif', '« Enregistrer » actif sans humeur');
       if ((await yellowButtons(page)).length) report(where.current, 'bouton jaune', '« Enregistrer » jaune sans humeur choisie');
-      // « + un mot » ouvre le champ, avec le curseur dedans.
-      await addNote.click();
-      const field = page.getByLabel('Ce soir : note', { exact: true });
-      await field.waitFor({ timeout: 10_000 });
-      if (!(await field.evaluate((e) => e === document.activeElement))) report(where.current, 'note sans curseur', 'le champ de note ouvert par « + un mot » n’a pas le curseur');
       await check(page, where.current);
       await page.screenshot({ path: `${OUT}/journal-du-soir-${slow ? 'ralenti' : 'normal'}.png` });
       // Humeur au toucher : retirée en la touchant de nouveau, remplacée par une autre.
@@ -1288,22 +1288,20 @@ async function timedPass(browser, slow) {
       await unfoldDone(page);
       if (!(await page.getByRole('button', { name: /^Journal, 21:00, fait$/ }).count())) report(where.current, 'ligne du soir', 'la ligne « Journal » n’est pas marquée faite');
       await openTile(page, 'Journal');
-      const summary = page.getByRole('button', { name: 'Modifier : ce soir', exact: true });
-      if (!(await summary.count())) report(where.current, 'résumé absent', 'pas de ligne de résumé du soir après « Enregistrer »');
-      else {
-        for (const text of ['Bien', /Soirée calme #mal-de-tête/])
-          if (!(await summary.getByText(text).count())) report(where.current, 'résumé incomplet', `« ${text} » absent du résumé du soir`);
-        // Rouvrir : humeur choisie, note dépliée avec son texte ; « Annuler » referme sans rien changer.
-        await summary.click();
-        await page.waitForTimeout(400);
-        if ((await page.getByRole('button', { name: 'Humeur bien', exact: true }).getAttribute('aria-selected')) !== 'true') report(where.current, 'humeur perdue', '« Bien » n’est plus choisie après rechargement');
-        if ((await page.getByLabel('Ce soir : note', { exact: true }).inputValue().catch(() => '')) !== 'Soirée calme #mal-de-tête') report(where.current, 'note perdue', 'la note du soir n’est pas relue (ou repliée) après rechargement');
-        await page.getByRole('button', { name: 'Humeur super', exact: true }).click();
-        await page.getByRole('button', { name: 'Annuler : ce soir', exact: true }).click();
-        await page.waitForTimeout(600);
-        if (!(await summary.getByText('Bien', { exact: true }).count())) report(where.current, 'annuler sans effet', '« Annuler » n’a pas gardé l’humeur enregistrée (Bien)');
-        await check(page, where.current);
-      }
+      // Rouvert : humeur choisie et note relue ; « Quitter » ne change pas l'humeur enregistrée.
+      const kept = async (when) => {
+        await bien.waitFor({ timeout: 15_000 });
+        if ((await bien.getAttribute('aria-selected')) !== 'true') report(where.current, 'humeur perdue', `« Bien » n’est plus choisie ${when}`);
+        if ((await field.inputValue().catch(() => '')) !== 'Soirée calme #mal-de-tête') report(where.current, 'note perdue', `la note du soir n’est pas relue ${when}`);
+      };
+      await kept('après rechargement');
+      await check(page, where.current);
+      await page.getByRole('button', { name: 'Humeur super', exact: true }).click();
+      await closeJournal(page);
+      await unfoldDone(page);
+      await openTile(page, 'Journal');
+      await kept('après « Quitter »');
+      await closeJournal(page);
     }
   }
 
@@ -2546,6 +2544,125 @@ async function voltPass(browser) {
   await context.close();
 }
 
+/**
+ * Lot 45a1 : journal du soir en plein écran. Une habitude passe de ✓ à ✕ à vide, même en deux appuis rapides, sans
+ * changer de place ; son état est retrouvé après fermeture de l'appli ; le texte gris de la note suit les échecs et
+ * l'humeur ; « Enregistrer » reste en bas de l'écran même quand la liste défile ; un jour passé s'ouvre de même.
+ */
+async function journalPass(browser) {
+  await Promise.all(['telephone', 'petit'].map(async (vp) => {
+    const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+    const page = await context.newPage();
+    const where = { current: '' };
+    const step = (t) => (where.current = `journal du soir · ${VIEWPORTS[vp].width} px · ${t}`);
+    watchConsole(page, where);
+    const button = (name) => page.getByRole('button', { name, exact: true }).filter({ visible: true });
+    const note = page.getByLabel('Ce soir : note', { exact: true });
+    /** Habitudes affichées dans le journal, dans l'ordre : « Lire, échec ». */
+    const states = () => page.getByRole('checkbox', { name: /, (fait|échec|pas noté)$/ }).filter({ visible: true }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+    const expectStates = async (list) => {
+      let read = [];
+      for (let i = 0; i < 20 && read.join('|') !== list.join('|'); i++) {
+        if (i) await page.waitForTimeout(200);
+        read = await states();
+      }
+      if (read.join('|') !== list.join('|')) report(where.current, 'état des habitudes', `lu « ${read.join(' | ')} », attendu « ${list.join(' | ')} »`);
+    };
+    const expectPrompt = async (text) => {
+      const read = (await note.getAttribute('placeholder'))?.replace(/\u00a0/g, ' ');
+      if (read !== text) report(where.current, 'texte gris de la note', `lu « ${read} », attendu « ${text} »`);
+      const cut = await note.evaluate((e) => e.scrollHeight - e.clientHeight);
+      if (cut > 1) report(where.current, 'texte gris coupé', `« ${text} » dépasse de ${cut} px`);
+    };
+    const tap = (name) => page.getByRole('checkbox', { name: new RegExp(`^${name}, (fait|échec|pas noté)$`) }).filter({ visible: true }).click();
+    const footer = async () => {
+      const b = await button('Enregistrer ce soir').boundingBox();
+      if (!b || b.y + b.height > VIEWPORTS[vp].height || b.y < VIEWPORTS[vp].height - 100) report(where.current, 'enregistrer hors d’atteinte', `« Enregistrer » à ${Math.round(b?.y ?? -1)} px sur ${VIEWPORTS[vp].height}`);
+    };
+
+    await page.clock.setFixedTime(new Date('2026-11-25T21:10:00+01:00'));
+    await page.goto(`${BASE}/?seed=empty`);
+    await waitReady(page);
+    await gotoToday(page);
+    step('sans habitude');
+    await openTile(page, 'Journal');
+    if (await page.getByText('Habitudes du jour', { exact: true }).filter({ visible: true }).count()) report(where.current, 'titre en trop', '« Habitudes du jour » affiché sans habitude');
+    await expectPrompt('Une note sur ta journée…');
+    await footer();
+    await check(page, where.current);
+    await closeJournal(page);
+    for (const n of ['Lire', 'NFP', 'Marcher']) {
+      await button('Nouvelle habitude').click();
+      await page.getByPlaceholder('Ex. Lecture 20 pages').filter({ visible: true }).fill(n);
+      await button('Ajouter').click();
+      await page.getByPlaceholder('Ex. Lecture 20 pages').waitFor({ state: 'detached', timeout: 15_000 });
+    }
+
+    step('trois états');
+    await openTile(page, 'Journal');
+    await expectStates(['Lire, pas noté', 'NFP, pas noté', 'Marcher, pas noté']);
+    await tap('Lire');
+    await expectStates(['Lire, fait', 'NFP, pas noté', 'Marcher, pas noté']);
+    await expectPrompt('Une note sur ta journée…');
+    // Deux appuis rapides : fait puis échec, sans attendre l'enregistrement.
+    await page.getByRole('checkbox', { name: /^NFP, / }).filter({ visible: true }).dblclick();
+    await expectStates(['Lire, fait', 'NFP, échec', 'Marcher, pas noté']);
+    await expectPrompt('NFP : pourquoi as-tu échoué ?\nQue changes-tu demain ?');
+    await button('Humeur bien').click();
+    await expectPrompt('NFP : pourquoi as-tu échoué ?\nQue changes-tu demain ?'); // l'échec passe avant l'humeur
+    if (await page.getByText(/^échec$/i).filter({ visible: true }).count()) report(where.current, 'texte en trop', 'la croix d’un échec est accompagnée d’un texte');
+    if (await page.getByText(/^faite à/).filter({ visible: true }).count()) report(where.current, 'heure en trop', 'une habitude cochée à la main affiche une heure');
+    await footer();
+    await check(page, where.current);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${OUT}/journal-${VIEWPORTS[vp].width}.png` });
+
+    step('état gardé');
+    await page.goto(`${BASE}/`); // appli fermée puis rouverte, sans « Enregistrer »
+    await button('Écrire une note').first().waitFor({ timeout: 60_000 });
+    // Aujourd'hui montre le même état : une croix n'est pas une coche.
+    const column = await page.getByRole('checkbox', { name: 'NFP', exact: true }).filter({ visible: true }).getAttribute('aria-checked');
+    if (column !== 'mixed') report(where.current, 'état d’Aujourd’hui', `NFP en échec : case « ${column} »`);
+    await openTile(page, 'Journal');
+    await expectStates(['Lire, fait', 'NFP, échec', 'Marcher, pas noté']);
+    if ((await button('Humeur bien').getAttribute('aria-selected')) === 'true') report(where.current, 'humeur enregistrée', 'l’humeur est gardée sans « Enregistrer »');
+    await tap('NFP');
+    await expectStates(['Lire, fait', 'NFP, pas noté', 'Marcher, pas noté']);
+    await button('Humeur bof').click();
+    await expectPrompt('Qu’aurais-tu pu faire mieux ?');
+    await button('Humeur super').click();
+    await expectPrompt('Qu’as-tu bien fait ?');
+
+    step('enregistré');
+    await button('Enregistrer ce soir').click();
+    await page.getByRole('heading', { name: 'Bonne nuit' }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'fin de journée', '« Bonne nuit » absent une fois le journal enregistré'));
+    if (!(await page.getByText('Super, habitudes 1 sur 3', { exact: true }).filter({ visible: true }).count())) report(where.current, 'résumé du soir', '« Super, habitudes 1 sur 3 » absent du ciel');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/journal-bonne-nuit-${VIEWPORTS[vp].width}.png` });
+
+    step('jour passé');
+    await button('Jour précédent').click();
+    await openTile(page, 'Journal');
+    await expectStates(['Lire, pas noté', 'NFP, pas noté', 'Marcher, pas noté']);
+    await closeJournal(page);
+
+    // Longue liste : « Enregistrer » reste en bas, la note s'atteint en défilant ; noms trop longs remplacés par leur nombre.
+    step('longue liste');
+    await page.goto(`${BASE}/?seed=extreme`);
+    await waitReady(page);
+    await button('Écrire une note').first().waitFor({ timeout: 120_000 });
+    await openTile(page, 'Journal');
+    await footer();
+    await note.scrollIntoViewIfNeeded();
+    await expectPrompt('2 habitudes : pourquoi as-tu échoué ?\nQue changes-tu demain ?');
+    const [n, b] = [await note.boundingBox(), await button('Enregistrer ce soir').boundingBox()];
+    if (n && b && n.y + n.height > b.y) report(where.current, 'note recouverte', 'la note reste sous « Enregistrer » en bas de la liste');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/journal-longue-liste-${VIEWPORTS[vp].width}.png` });
+    await context.close();
+  }));
+}
+
 // ——— Lot 16c : clavier sur Aujourd'hui (« Ajouter une tâche », note du journal, saisie du check-in) ———
 /**
  * Le web n'a pas de clavier à l'écran : on le simule en retirant 45 % de la hauteur de la fenêtre, puis on donne le
@@ -2561,10 +2678,7 @@ async function clavierPass(browser) {
   };
   const cases = [
     ['Ajouter une tâche', '2026-11-25T09:42:00', null, async (page) => page.getByPlaceholder('Ajouter une tâche', { exact: true })],
-    ['note du journal', '2026-11-25T20:10:00', 'Journal', async (page) => {
-      await page.getByRole('button', { name: 'Ajouter une note du soir' }).click();
-      return page.getByLabel('Ce soir : note', { exact: true });
-    }],
+    ['note du journal', '2026-11-25T20:10:00', 'Journal', async (page) => page.getByLabel('Ce soir : note', { exact: true })],
     ['saisie du check-in', '2026-11-25T05:52:00', 'Check-in', async (page) => page.getByRole('button', { name: /^Lever : \d\d:\d\d$/ })],
     // P1 : feuille « Heures » d'un programme (écran Programmes).
     ['heures du programme', '2026-11-25T09:42:00', null, async (page) => {
@@ -2606,6 +2720,13 @@ async function clavierPass(browser) {
     if (!(await visibleIn(loc))) report(where.current, 'champ sous le clavier', `« ${name} » est caché par le clavier simulé (${kb.height} px visibles)`);
     if (name === 'Nouvelle habitude' && !(await visibleIn(page.getByRole('button', { name: 'Ajouter', exact: true }).filter({ visible: true }).first())))
       report(where.current, 'bouton sous le clavier', `« Ajouter » est caché par le clavier simulé (${kb.height} px visibles)`);
+    // Lot 45a1 : « Enregistrer » reste sous la note, au-dessus du clavier, sans la recouvrir.
+    if (name === 'note du journal') {
+      const save = page.getByRole('button', { name: 'Enregistrer ce soir', exact: true });
+      if (!(await visibleIn(save))) report(where.current, 'bouton sous le clavier', '« Enregistrer » du journal est caché par le clavier simulé');
+      const [n, b] = [await loc.boundingBox(), await save.boundingBox()];
+      if (n && b && n.y + n.height > b.y) report(where.current, 'note recouverte', `« Enregistrer » recouvre la note de ${Math.round(n.y + n.height - b.y)} px`);
+    }
     await page.screenshot({ path: `${OUT}/clavier-${name.replace(/ /g, '-')}.png` });
     await context.close();
   }
@@ -2634,7 +2755,8 @@ async function aujourdhuiPass(browser) {
       if (open) await openTile(page, open);
       // Le ciel porte un titre et un seul ; l'activité du moment n'est pas répétée dans la liste.
       const titles = await page.getByRole('heading').filter({ visible: true }).allTextContents();
-      if (titles.length !== 1) report(where.current, 'titre du ciel', `${titles.length} titres (1 attendu) : ${titles.join(' / ')}`);
+      // Journal ouvert en plein écran (lot 45a1) : son titre s'ajoute à celui du ciel, derrière lui.
+      if (titles.length !== (open ? 2 : 1)) report(where.current, 'titre du ciel', `${titles.length} titres (${open ? 2 : 1} attendu) : ${titles.join(' / ')}`);
       // Un seul bouton jaune visible.
       const yellow = await yellowButtons(page);
       if (yellow.length > 1) report(where.current, 'plusieurs boutons jaunes', yellow.join(', '));
@@ -2853,7 +2975,6 @@ async function cielPass(browser) {
     step('base vide');
     await load('18:30', 'empty');
     await button(/^Journal, 21:00$/).click();
-    await hero('Temps libre', 'Ce soir', null);
     await button('Humeur bien').click();
     await button('Enregistrer ce soir').click();
     await hero('Temps libre', 'Rien d’autre de prévu', null);
@@ -6046,6 +6167,7 @@ try {
   if (run('aujourdhui') || run('checkin')) await checkInOubliePass(browser);
   if (run('aujourdhui') || run('habitudes')) await habitudesPass(browser);
   if (run('aujourdhui') || run('clavier')) await clavierPass(browser);
+  if (run('aujourdhui') || run('journal')) await journalPass(browser);
   if (run('volt')) await voltPass(browser);
   if (run('matin')) await matinPass(browser);
   if (run('routine')) await routinePass(browser);

@@ -12,7 +12,7 @@ const t = (name: string, fn: () => void) => {
   console.log("ok -", name);
 };
 
-const empty = (): Data => ({ habits: [], checks: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {}, routineChecks: {}, routineDays: {}, daysOff: {}, measureTypes: [], measures: {}, skipped: {}, programs: [], categories: [], workouts: [], imports: [], notepad: [] });
+const empty = (): Data => ({ habits: [], checks: {}, checkTimes: {}, fails: {}, rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {}, routineChecks: {}, routineDays: {}, daysOff: {}, measureTypes: [], measures: {}, skipped: {}, programs: [], categories: [], workouts: [], imports: [], notepad: [] });
 
 t("dates", () => {
   assert.equal(L.mondayOf("2026-11-23"), "2026-11-23"); // lundi
@@ -2268,7 +2268,7 @@ console.log(`${passed} groupes au total (avec fluidité)`);
 // Fluidité, lot F3 : rappels et widgets reprogrammés seulement si une donnée qui les concerne a changé.
 t("changements qui concernent les rappels", () => {
   assert.equal(L.affectsReminders(["measures"]), false);
-  assert.equal(L.affectsReminders(["workouts", "program_exercises", "program_plans", "goals", "weekly_reviews", "notepad_notes", "routine_days"]), false);
+  assert.equal(L.affectsReminders(["workouts", "program_exercises", "program_plans", "goals", "weekly_reviews", "notepad_notes", "routine_days", "habit_fails"]), false);
   for (const t of ["slots", "recurring_rules", "habit_checks", "habits", "journal_entries", "sleep_entries", "morning_entries", "day_plans", "day_notes", "days_off", "categories", "measure_types", "settings", "programs", "routine_checks", "jour", "*"])
     assert.equal(L.affectsReminders(["measures", t]), true, t);
   assert.equal(L.affectsReminders([]), false);
@@ -2278,7 +2278,7 @@ t("changements qui concernent les rappels", () => {
   const files = ["logic/reminders", "logic/routine", "logic/blocks", "logic/widgets", "logic/recurring", "logic/planning", "logic/questions", "logic/intervals", "logic/timer", "logic/dates", "notifications/reminders", "notifications/wake-screen", "widgets/sync"];
   for (const f of files) {
     const src = readFileSync(`src/${f}.ts`, "utf8");
-    assert.doesNotMatch(src, /\.(measures|workouts|imports|goals|reviews|notepad|routineDays)\b/, `src/${f}.ts lit une donnée hors rappels`);
+    assert.doesNotMatch(src, /\.(measures|workouts|imports|goals|reviews|notepad|routineDays|fails)\b/, `src/${f}.ts lit une donnée hors rappels`);
   }
 });
 // ——— Lot 23 : bloc-notes ———
@@ -3998,7 +3998,7 @@ const heroAt = (d: Data, now: string, o: Partial<L.HeroInput> & { checkInDone?: 
   const routine = o.routine ?? [];
   const moments = L.dayMoments(d, { day, today: skyDay, now, wake: "06:00", checkInDone: !!o.checkInDone, checkInInRoutine: routine.length > 0, journalDone: !!o.journalDone });
   const current = L.isRoutineCurrent(d, { day, today: skyDay, now, items: routine, journalDone: !!o.journalDone });
-  const h = L.dayHero(d, moments, { day, today: skyDay, now, routine, routineCurrent: current, moodLabel: o.moodLabel, planned: o.planned });
+  const h = L.dayHero(d, moments, { day, today: skyDay, now, routine, routineCurrent: current, moodLabel: o.moodLabel, habits: o.habits, planned: o.planned });
   return [h.kind, h.sub, h.title];
 };
 const skyData = () => {
@@ -4137,3 +4137,38 @@ t("lot 44e : séance pas faite gardée dans le ciel jusqu'à l'activité suivant
   assert.deepEqual(at("20:30")[0], "free");
 });
 console.log(`${passed} groupes au total (avec lot 44e)`);
+
+// ——— Lot 45a1 : journal du soir, habitudes à trois états ———
+t("lot 45a1 : fait, échec, pas noté ; un échec ne compte jamais comme fait ; habitudes sans heure, hors routine", () => {
+  assert.deepEqual([L.nextHabitState(null), L.nextHabitState("fait"), L.nextHabitState("echec")], ["fait", "echec", null]);
+  const day = "2026-12-26";
+  const d = empty();
+  const habit = (id: string, archived = false) => ({ id, name: id, perWeek: 7, archived, createdOn: "2026-12-01" });
+  d.habits = [habit("Lire"), habit("NFP"), habit("Verre d’eau"), habit("Course"), habit("Ancienne", true), habit("Méditation")];
+  d.checks[day] = ["Méditation"];
+  d.checkTimes[day] = { Méditation: "07:10" };
+  d.fails[day] = ["NFP"];
+  d.slots[day] = [{ id: "s", date: day, start: "18:00", end: "19:00", title: "Course", habitId: "Course", ruleId: null, done: false, note: "", kind: "tache", untimed: false, reminderMin: null, measureIds: [], programId: null, categoryId: null, practice: null, carried: 0 } as Slot];
+  // L'ordre ne dépend pas de l'état : rien ne bouge sous le doigt.
+  assert.deepEqual(L.eveningHabits(d, day, ["Verre d’eau"]).map((h) => [h.habit.id, h.state, h.time]), [["Lire", null, null], ["NFP", "echec", null], ["Méditation", "fait", "07:10"]]);
+  assert.equal(L.isChecked(d, day, "NFP"), false);
+  assert.equal(L.countChecked(d, "NFP", day, day), 0);
+  assert.equal(L.habitState(d, "2026-12-20", "NFP"), null); // ancien jour : pas noté
+});
+
+t("lot 45a1 : texte gris de la note (échecs d'abord, puis humeur) et résumé du soir", () => {
+  // Espaces insécables avant « ? » et « : », ramenés ici à des espaces simples.
+  assert.match(L.eveningPrompt(4, ["NFP"]), /^NFP\u00a0: pourquoi as-tu échoué\u00a0\?\nQue changes-tu demain\u00a0\?$/);
+  const prompt = (m: L.Mood | null, failed: string[]) => L.eveningPrompt(m, failed).replace(/\u00a0/g, " ");
+  const next = "\nQue changes-tu demain ?";
+  assert.equal(prompt(4, ["NFP"]), `NFP : pourquoi as-tu échoué ?${next}`);
+  assert.equal(prompt(null, ["NFP", "Lire"]), `NFP, Lire : pourquoi as-tu échoué ?${next}`);
+  assert.equal(prompt(0, ["a", "b", "c"]), `3 habitudes : pourquoi as-tu échoué ?${next}`);
+  assert.equal(prompt(0, ["x".repeat(41)]), `1 habitude : pourquoi as-tu échoué ?${next}`);
+  assert.deepEqual(([null, 0, 1, 2, 3, 4] as const).map((m) => prompt(m, [])), ["Une note sur ta journée…", ...Array(3).fill("Qu’aurais-tu pu faire mieux ?"), ...Array(2).fill("Qu’as-tu bien fait ?")]);
+  const night = (o: object) => heroAt(skyData(), "21:10", { routine: steps44b(4), journalDone: true, ...o })[1];
+  assert.equal(night({ moodLabel: "Bien", habits: { done: 2, total: 3 } }), "Bien, habitudes 2 sur 3");
+  assert.equal(night({ habits: { done: 0, total: 1 } }), "Habitudes 0 sur 1");
+  assert.equal(night({ moodLabel: "Bof", habits: { done: 0, total: 0 } }), "Bof");
+});
+console.log(`${passed} groupes au total (avec lot 45a1)`);

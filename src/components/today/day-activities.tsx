@@ -88,7 +88,6 @@ export function DayActivities({
   day,
   today,
   now,
-  openKey,
   canOpenStep,
   onStep,
   onMark,
@@ -111,8 +110,6 @@ export function DayActivities({
   day: string;
   today: string;
   now: string;
-  /** Journal déplié */
-  openKey: string | null;
   /** L'étape a un écran à ouvrir ce jour-là ; sinon, la toucher montre Fait / Pas fait */
   canOpenStep: (i: MorningItem) => boolean;
   onStep: (i: MorningItem) => void;
@@ -180,7 +177,6 @@ export function DayActivities({
           value={state || a.time}
           dim={a.done}
           label={activityLabel(a, state && `, ${state}`)}
-          expanded={a.kind === 'journal' ? openKey === a.key : undefined}
           hint={a.kind === 'slot' ? 'Appui long : fait, planifier, retirer' : undefined}
           onPress={() => onOpen(a)}
           onLongPress={a.kind === 'slot' ? () => setMenu(a.key) : undefined}

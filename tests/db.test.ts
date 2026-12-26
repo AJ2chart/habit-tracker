@@ -27,6 +27,7 @@ import {
   saveTimedStep,
   setDaysOff,
   setHabitChecked,
+  setHabitState,
   setPlanValidated,
   setSlotDone,
   skipSlot,
@@ -2753,6 +2754,55 @@ async function main() {
     assert.deepEqual([(await load()).checks[day] ?? [], (await slot()).done, (await done())[2]], [[], false, false]);
     await setRoutineStepDone(db as never, day, s, true);
     assert.deepEqual([(await load()).checks[day], (await slot()).done], [[s.habitId], true]);
+  });
+
+  await t("lot 45a1 : habitudes à trois états (migration v23 → v24, heure de l'appli, sauvegarde neuve et ancienne)", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    await addHabit(db as never, "NFP", 7);
+    const load = () => loadData(db as never);
+    const id = (await load()).habits[0].id;
+    // Base d'avant le lot, avec un jour coché : il reste coché, les autres jours sont pas notés.
+    db.raw.exec(`DROP TABLE habit_fails; ALTER TABLE habit_checks DROP COLUMN at; INSERT INTO habit_checks (habit_id, date) VALUES ('${id}', '2026-12-20'); PRAGMA user_version = 23;`);
+    const dump23 = await dumpDatabase(db as never);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    const day = "2026-12-26";
+    let data = await load();
+    assert.deepEqual([data.checks, data.checkTimes, data.fails], [{ "2026-12-20": [id] }, {}, {}]);
+
+    // ✓ → ✕ → vide, jamais deux états à la fois ; un bloc lié suit.
+    const slot = await addSlot(db as never, { date: day, start: "18:00", end: "19:00", title: "NFP", habitId: id }, data);
+    const state = async () => {
+      data = await load();
+      return [data.checks[day] ?? [], data.fails[day] ?? [], data.slots[day].find((s) => s.id === slot)!.done];
+    };
+    await setHabitState(db as never, day, id, "fait");
+    assert.deepEqual(await state(), [[id], [], true]);
+    await setHabitState(db as never, day, id, "echec");
+    await setHabitState(db as never, day, id, "echec");
+    assert.deepEqual(await state(), [[], [id], false]);
+    await setHabitState(db as never, day, id, null);
+    assert.deepEqual(await state(), [[], [], false]);
+
+    // Faite avec l'appli après un échec noté : l'échec disparaît, l'heure est gardée, même recochée ensuite.
+    await setHabitState(db as never, day, id, "echec");
+    await saveTimedStep(db as never, { date: day, time: "07:10", habitId: id, name: "NFP", seconds: 0 });
+    assert.deepEqual(await state(), [[id], [], true]);
+    await setHabitChecked(db as never, day, id, true);
+    assert.deepEqual((await load()).checkTimes, { [day]: { [id]: "07:10" } });
+
+    // Sauvegarde : coche, heure et échec reviennent ; une sauvegarde d'avant le lot se restaure sans échec.
+    await setHabitState(db as never, "2026-12-25", id, "echec");
+    const dump = JSON.parse(JSON.stringify(await dumpDatabase(db as never)));
+    const copy = fakeDb();
+    await migrate(copy as never);
+    await restoreDatabase(copy as never, dump);
+    const back = await loadData(copy as never);
+    assert.deepEqual([back.checks, back.checkTimes, back.fails], [{ "2026-12-20": [id], [day]: [id] }, { [day]: { [id]: "07:10" } }, { "2026-12-25": [id] }]);
+    await restoreDatabase(copy as never, dump23);
+    const old = await loadData(copy as never);
+    assert.deepEqual([old.checks, old.checkTimes, old.fails], [{ "2026-12-20": [id] }, {}, {}]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

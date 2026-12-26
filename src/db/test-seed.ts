@@ -23,6 +23,7 @@ import {
   saveSleep,
   setDaysOff,
   setHabitChecked,
+  setHabitState,
   setPlanValidated,
   setRoutineStepDone,
   stopRule,
@@ -151,6 +152,11 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   await addNotepadNote(db, { title: '', body: '[x] Ampoules\n[x] Piles' }, at(50, 9));
   await addNotepadNote(db, { title: '', body: '' }, at(60, 9));
   await setHabitChecked(db, today, habits[2].id, true);
+  // Lot 45a1, journal du soir (les 8 premières habitudes sont dans la routine) : une habitude faite avec l'appli
+  // (« faite à 07:10 ») et deux échecs, aux noms trop longs pour la question de la note (« 2 habitudes »).
+  await setHabitChecked(db, today, habits[8].id, true);
+  await db.runAsync("UPDATE habit_checks SET at = '07:10' WHERE habit_id = ? AND date = ?", habits[8].id, today);
+  for (const h of habits.slice(9, 11)) await setHabitState(db, today, h.id, 'echec');
   await setPlanValidated(db, addDays(today, -1), true);
   await saveMorning(db, today, {
     mood: 3,

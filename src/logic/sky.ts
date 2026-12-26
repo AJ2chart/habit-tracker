@@ -22,8 +22,10 @@ export interface HeroInput {
   routine: MorningItem[];
   /** La routine est l'action du moment (`isRoutineCurrent`) */
   routineCurrent: boolean;
-  /** Humeur du soir en toutes lettres, pour un jour passé */
+  /** Humeur du soir en toutes lettres (jour passé, ou journal écrit) */
   moodLabel?: string | null;
+  /** Habitudes du journal du soir : faites et total */
+  habits?: { done: number; total: number };
   /** Activités prévues un jour à venir (blocs, et routine s'il y en a une) */
   planned?: number;
 }
@@ -108,7 +110,8 @@ export function dayHero(data: Data, moments: Moment[], input: HeroInput): Hero {
   const next = items.find((a) => !a.done && a.time > now);
   if (next) return { kind: "free", title: "Temps libre", sub: `${next.title} à ${next.time}` };
   const written = items.some((a) => a.kind === "journal" && a.done);
-  return now >= EVENING_TIME && written ? { kind: "free", title: "Bonne nuit", sub: "Ta journée est écrite" } : { kind: "free", title: "Temps libre", sub: "Rien d’autre de prévu" };
+  const tally = [input.moodLabel, input.habits?.total ? `${input.moodLabel ? "h" : "H"}abitudes ${input.habits.done} sur ${input.habits.total}` : ""].filter(Boolean).join(", ");
+  return now >= EVENING_TIME && written ? { kind: "free", title: "Bonne nuit", sub: tally || "Ta journée est écrite" } : { kind: "free", title: "Temps libre", sub: "Rien d’autre de prévu" };
 }
 
 /** Le ciel, dans l'espace de la maquette (400 × 392) ; opacités de 0 à 1. */

@@ -9,7 +9,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 23;
+export const DB_VERSION = 24;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -509,6 +509,24 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
           steps TEXT NOT NULL
         );
         PRAGMA user_version = 23;
+      `);
+    });
+  }
+
+  if (version < 24) {
+    // Lot 45a1 : échecs d'habitude notés le soir, à part des coches (un jour sans l'un ni l'autre : pas noté), et
+    // heure d'une habitude faite avec l'appli ("HH:MM", heure du téléphone). NULL = cochée à la main, ou avant ce lot.
+    await inTransaction(db, async () => {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(habit_checks)');
+      if (!cols.some((c) => c.name === 'at')) await db.execAsync('ALTER TABLE habit_checks ADD COLUMN at TEXT;');
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS habit_fails (
+          habit_id TEXT NOT NULL,
+          date TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          PRIMARY KEY (habit_id, date)
+        );
+        PRAGMA user_version = 24;
       `);
     });
   }

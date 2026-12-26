@@ -18,6 +18,7 @@ const IMAGES = {
   tache: require('@/assets/images/icones/tache.png'),
   calendrier: require('@/assets/images/icones/calendrier.png'),
   coche: require('@/assets/images/icones/coche.png'),
+  croix: require('@/assets/images/icones/croix.png'),
   gauche: require('@/assets/images/icones/gauche.png'),
   droite: require('@/assets/images/icones/droite.png'),
   haut: require('@/assets/images/icones/haut.png'),

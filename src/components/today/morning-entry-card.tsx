@@ -6,7 +6,6 @@ import { Button, Chip, Row, TextButton } from '@/components/ui';
 import { EnergyLabels, Spacing } from '@/constants/theme';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
-import { useTyping } from '@/hooks/use-typing';
 import { formatDuration, sleepMinutes, type Energy, type MorningEntry, type SleepEntry } from '@/logic';
 
 /** Ce que la carte enregistre : la nuit (la qualité d'une nuit déjà notée est gardée telle quelle) et l'énergie. */
@@ -71,7 +70,6 @@ export function MorningEntryCard({
   onSave,
   onDelete,
   onClose,
-  onTyping,
 }: {
   day: string;
   sleep: SleepEntry | undefined;
@@ -84,8 +82,6 @@ export function MorningEntryCard({
   onDelete: () => void;
   /** Fermeture sans enregistrer (« Annuler ») quand la carte a été ouverte par « Modifier le check-in » */
   onClose?: () => void;
-  /** Saisie affichée ou non : elle porte alors le seul bouton jaune (« Enregistrer ») */
-  onTyping?: (on: boolean) => void;
 }) {
   const c = useTheme();
   const filled = !!sleep;
@@ -102,8 +98,6 @@ export function MorningEntryCard({
     setAwakenings(sleep?.awakenings ?? null);
     setEnergy(entry?.energy ?? null);
   });
-
-  useTyping(!sleep || editing, onTyping);
 
   const duration = sleepMinutes(bed, wake);
   const plausible = duration >= 60 && duration <= 16 * 60;

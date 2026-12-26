@@ -4,12 +4,13 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Display, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { noteTitle, taskAgeLabel, type DayNote, type Habit, type NotepadNote, type Slot } from '@/logic';
+import { noteTitle, taskAgeLabel, type DayNote, type Habit, type HabitState, type NotepadNote, type Slot } from '@/logic';
 
 import { LineIcon } from '@/components/line-icon';
 import { NoteSymbol } from '@/components/notepad/note-icon';
 
 import type { RemoveMode } from './activity-parts';
+import { Box } from './habit-box';
 
 /** Actions d'un appui long, affichées sous les deux colonnes (trop étroites pour les porter). */
 export type ListMenu = { title: string; actions: [string, () => void][] };
@@ -42,7 +43,7 @@ export function HabitsSection({
   onAdd,
   onMenu,
 }: {
-  habits: { habit: Habit; done: boolean }[];
+  habits: { habit: Habit; state: HabitState }[];
   onToggle: (h: Habit, on: boolean) => void;
   onPlan: (h: Habit) => void;
   onManage: () => void;
@@ -67,10 +68,10 @@ export function HabitsSection({
       />
       <View>
         {habits.length ? (
-          habits.map(({ habit: h, done }) => (
+          habits.map(({ habit: h, state }) => (
             <Pressable
               key={h.id}
-              onPress={() => onToggle(h, !done)}
+              onPress={() => onToggle(h, state !== 'fait')}
               onLongPress={() =>
                 onMenu({
                   title: h.name,
@@ -81,29 +82,19 @@ export function HabitsSection({
                 })
               }
               accessibilityRole="checkbox"
-              accessibilityState={{ checked: done }}
-              aria-checked={done}
+              accessibilityState={{ checked: state === 'echec' ? 'mixed' : state === 'fait' }}
+              aria-checked={state === 'echec' ? 'mixed' : state === 'fait'}
               accessibilityLabel={h.name}
               accessibilityHint="Appui long : planifier à une heure, gérer"
               style={({ pressed }) => [styles.habit, pressed && { opacity: 0.6 }]}>
-              <Box on={done} />
-              <Text style={[styles.habitName, { color: done ? c.textSecondary : c.text }]}>{h.name}</Text>
+              <Box state={state} />
+              <Text style={[styles.habitName, { color: state ? c.textSecondary : c.text }]}>{h.name}</Text>
             </Pressable>
           ))
         ) : (
           <Text style={[styles.hint, { color: c.textSecondary }]}>Aucune habitude pour l’instant.</Text>
         )}
       </View>
-    </View>
-  );
-}
-
-/** Case carrée d'une tâche ou d'une habitude. */
-function Box({ on }: { on: boolean }) {
-  const c = useTheme();
-  return (
-    <View style={[styles.box, on ? { backgroundColor: c.accent, borderColor: c.accent } : { borderColor: c.textSecondary }]}>
-      {on ? <LineIcon name="coche" size={14} color={c.onAccent} /> : null}
     </View>
   );
 }
@@ -169,7 +160,7 @@ export function TasksSection({
             accessibilityLabel={`Marquer ${s.title} comme fait`}
             hitSlop={8}
             style={styles.boxHit}>
-            <Box on={s.done} />
+            <Box state={s.done ? 'fait' : null} />
           </Pressable>
           <Pressable
             onPress={() => onOpen(s)}
@@ -354,7 +345,6 @@ const styles = StyleSheet.create({
   habitName: { fontSize: 15, lineHeight: 20, flex: 1, minWidth: 0 },
   task: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   boxHit: { width: 20, alignItems: 'center' },
-  box: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   taskMain: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center', paddingVertical: 4 },
   taskTitle: { fontSize: 15, lineHeight: 20 },
   age: { fontSize: 12 },

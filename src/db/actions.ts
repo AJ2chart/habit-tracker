@@ -22,6 +22,7 @@ import {
   type DayOffKind,
   type Energy,
   type Goal,
+  type HabitState,
   type ExerciseKind,
   type ExerciseType,
   type MeasureKind,
@@ -45,19 +46,27 @@ import { foldDeloadModels, refreshDeload, writeDeloadWeeks } from './deload';
 import { newId } from './repo';
 import { inTransaction, serial } from './serial';
 
-/** Coche ou décoche une habitude ce jour-là ; les créneaux liés suivent. */
-export async function setHabitChecked(db: SQLiteDatabase, date: DayKey, habitId: string, on: boolean) {
-  await inTransaction(db, async () => {
-    if (on) await db.runAsync('INSERT OR IGNORE INTO habit_checks (habit_id, date) VALUES (?, ?)', habitId, date);
-    else await db.runAsync('DELETE FROM habit_checks WHERE habit_id = ? AND date = ?', habitId, date);
-    await db.runAsync(
-      "UPDATE slots SET done = ?, updated_at = datetime('now') WHERE date = ? AND habit_id = ?",
-      on ? 1 : 0,
-      date,
-      habitId,
-    );
-  });
+/**
+ * Dans une transaction : note une habitude ce jour-là, faite, en échec ou pas notée (`null`) ; jamais deux états à la
+ * fois, et les créneaux liés suivent. `at` : heure, si elle a été faite avec l'appli.
+ */
+async function markHabit(db: SQLiteDatabase, date: DayKey, habitId: string, state: HabitState, at: string | null) {
+  if (state !== 'fait') await db.runAsync('DELETE FROM habit_checks WHERE habit_id = ? AND date = ?', habitId, date);
+  if (state !== 'echec') await db.runAsync('DELETE FROM habit_fails WHERE habit_id = ? AND date = ?', habitId, date);
+  // Déjà cochée : l'heure connue reste, sauf si l'appli en donne une nouvelle.
+  if (state === 'fait')
+    await db.runAsync('INSERT INTO habit_checks (habit_id, date, at) VALUES (?, ?, ?) ON CONFLICT(habit_id, date) DO UPDATE SET at = COALESCE(excluded.at, at)', habitId, date, at);
+  if (state === 'echec') await db.runAsync('INSERT OR IGNORE INTO habit_fails (habit_id, date) VALUES (?, ?)', habitId, date);
+  await db.runAsync("UPDATE slots SET done = ?, updated_at = datetime('now') WHERE date = ? AND habit_id = ?", state === 'fait' ? 1 : 0, date, habitId);
 }
+
+/** Lot 45a1 : note une habitude ce jour-là (journal du soir). */
+export async function setHabitState(db: SQLiteDatabase, date: DayKey, habitId: string, state: HabitState) {
+  await inTransaction(db, () => markHabit(db, date, habitId, state, null));
+}
+
+/** Coche ou décoche une habitude ce jour-là ; décochée, elle n'est plus notée (ce n'est pas un échec). */
+export const setHabitChecked = (db: SQLiteDatabase, date: DayKey, habitId: string, on: boolean) => setHabitState(db, date, habitId, on ? 'fait' : null);
 
 /** Coche ou décoche un créneau ; s'il est lié à une habitude, l'habitude suit. */
 export async function setSlotDone(
@@ -1311,8 +1320,7 @@ export async function saveTimedStep(
     }
     // Tuile « Lancer » sans habitude liée (S3) : la pratique est enregistrée, rien n'est coché.
     if (!s.habitId) return;
-    await db.runAsync('INSERT OR IGNORE INTO habit_checks (habit_id, date) VALUES (?, ?)', s.habitId, s.date);
-    await db.runAsync("UPDATE slots SET done = 1, updated_at = datetime('now') WHERE date = ? AND habit_id = ?", s.date, s.habitId);
+    await markHabit(db, s.date, s.habitId, 'fait', s.time);
   });
 }
 
