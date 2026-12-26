@@ -93,8 +93,8 @@ const SOFT = '#D5D1C7';
 export default function TodayScreen() {
   const c = useTheme();
   const { width } = useWindowDimensions();
-  const now = useMinute();
   const { db, data, today, reload } = useAppData();
+  const now = useMinute(data);
   const [picked, setPicked] = useState<string | null>(null);
   /** Éditeur de bloc ouvert (nouveau bloc ou bloc existant), partagé avec l'onglet Séances */
   const { setEditor, remove, sheet: blockSheet } = useBlockEditor();
