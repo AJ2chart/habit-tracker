@@ -8,6 +8,9 @@ const IMAGES = {
   reveil: require('@/assets/images/icones/reveil.png'),
   respiration: require('@/assets/images/icones/respiration.png'),
   lune: require('@/assets/images/icones/lune.png'),
+  lit: require('@/assets/images/icones/lit.png'),
+  humeur: require('@/assets/images/icones/humeur.png'),
+  habitudes: require('@/assets/images/icones/habitudes.png'),
   haltere: require('@/assets/images/icones/haltere.png'),
   meditation: require('@/assets/images/icones/meditation.png'),
   etirements: require('@/assets/images/icones/etirements.png'),
@@ -26,6 +29,11 @@ const IMAGES = {
   plus: require('@/assets/images/icones/plus.png'),
   reglages: require('@/assets/images/icones/reglages.png'),
   crayon: require('@/assets/images/icones/crayon.png'),
+  objectif: require('@/assets/images/icones/objectif.png'),
+  points: require('@/assets/images/icones/points.png'),
+  historique: require('@/assets/images/icones/historique.png'),
+  progres: require('@/assets/images/icones/progres.png'),
+  drapeau: require('@/assets/images/icones/drapeau.png'),
 } as const;
 
 export type LineIconName = keyof typeof IMAGES;

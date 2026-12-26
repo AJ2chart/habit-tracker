@@ -84,7 +84,7 @@ export function HabitListCard({ stats, period }: { stats: HabitStats[]; period: 
 }
 
 /** Faits, échecs, pas notés (lot 45b2) : une barre partagée et les trois nombres. */
-function HabitDays({ stats }: { stats: HabitStats }) {
+export function HabitDays({ stats }: { stats: HabitStats }) {
   const c = useTheme();
   const { held, failed } = stats;
   const unknown = stats.total - held - failed;
@@ -136,8 +136,8 @@ export function HabitHeldCard({ stats }: { stats: HabitStats }) {
   );
 }
 
-/** Une cause : son nombre d'échecs, celui de la période d'avant, une barre ; « Réglée ? » si elle a disparu. */
-function CauseItem({ cause, max, onSettle }: { cause: CauseLine; max: number; onSettle: (id: string) => void }) {
+/** Une cause : son nombre d'échecs, celui de la période d'avant, une barre ; « Réglée ? » si elle a disparu (jamais sans `onSettle`). */
+export function CauseItem({ cause, max, onSettle }: { cause: CauseLine; max: number; onSettle?: (id: string) => void }) {
   const c = useTheme();
   const before = cause.previous == null ? '' : `${cause.previous} avant`;
   return (
@@ -154,7 +154,7 @@ function CauseItem({ cause, max, onSettle }: { cause: CauseLine; max: number; on
         </View>
         {cause.count && !cause.settled ? <View style={[styles.causeBar, { width: `${(cause.count / max) * 100}%`, backgroundColor: c.miss }]} /> : null}
       </View>
-      {cause.askAfter ? (
+      {cause.askAfter && onSettle ? (
         <View style={styles.ask}>
           <Text style={[styles.askText, { color: c.textSecondary }]}>{`Plus notée depuis ${plural(cause.askAfter, 'jour')}.`}</Text>
           <Button label={'Réglée\u00a0?'} accessibilityLabel={`${cause.name} : réglée ?`} variant="ghost" onPress={() => onSettle(cause.id)} />

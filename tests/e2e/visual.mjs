@@ -156,10 +156,23 @@ function detect() {
   }
 
   // 6b. Analyse : contraste d'au moins 4,5 entre chaque texte et son fond (lot 40 : rouge des baisses à 4,2). Sur un
-  // dégradé, la couleur la moins favorable compte.
+  // dégradé, la couleur la moins favorable compte ; s'il descend tout droit, seulement celles derrière le texte (lot 49 :
+  // titre en haut d'un ciel sombre jugé sur l'orange du bas).
   if (/^\/analyse/.test(location.pathname) || document.body.dataset.contraste) {
     const colors = (css) => (css.match(/rgba?\([^)]+\)/g) ?? []).map((x) => x.match(/[\d.]+/g).map(Number)).filter((x) => (x[3] ?? 1) === 1);
     const lum = (rgb) => [0.2126, 0.7152, 0.0722].reduce((sum, k, i) => sum + k * (rgb[i] / 255 <= 0.04045 ? rgb[i] / 255 / 12.92 : ((rgb[i] / 255 + 0.055) / 1.055) ** 2.4), 0);
+    const behind = (css, box, text) => {
+      const stops = [...css.matchAll(/(rgb\([^)]+\)) ([\d.]+)%/g)].map((m) => ({ at: Number(m[2]) / 100, rgb: m[1].match(/[\d.]+/g).map(Number) }));
+      if (!/^linear-gradient\((180deg, )?rgb\(/.test(css) || stops.length < 2 || stops.length !== colors(css).length) return colors(css);
+      const at = (y) => {
+        const i = stops.findIndex((x) => x.at >= y);
+        if (i <= 0) return stops.at(i).rgb; // avant le premier repère, ou après le dernier (-1)
+        const [a, b] = [stops[i - 1], stops[i]];
+        return a.rgb.map((v, k) => v + ((b.rgb[k] - v) * (y - a.at)) / (b.at - a.at));
+      };
+      const [from, to] = [text.top, text.bottom].map((y) => (y - box.top) / box.height);
+      return [at(from), ...stops.filter((x) => x.at > from && x.at < to).map((x) => x.rgb), at(to)];
+    };
     for (const el of document.querySelectorAll('body *')) {
       if (!visible(el) || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
       let opacity = 1;
@@ -167,7 +180,7 @@ function detect() {
       for (let p = el; p; p = p.parentElement) {
         const s = getComputedStyle(p);
         if (!backs.length) {
-          backs = colors(s.backgroundImage);
+          backs = behind(s.backgroundImage, p.getBoundingClientRect(), el.getBoundingClientRect());
           if (!backs.length) backs = colors(s.backgroundColor);
         }
         opacity *= Number(s.opacity);
@@ -253,6 +266,12 @@ async function selfTest(browser) {
     await page.setContent(html);
     if (!(await page.evaluate(detect)).some(([k]) => k === 'bloc coupé en silence')) report('auto-test des détecteurs', 'détecteur aveugle', 'un bloc rogné n’est plus signalé (décor du ciel)');
   }
+  // Contraste sur un ciel (lot 49) : le même texte clair passe en haut, sur le noir, et reste signalé en bas, sur l'orange.
+  const onSky = (top) => `<body data-contraste="1" style="margin:0"><div style="position:relative;height:300px;background-image:linear-gradient(180deg, #121110 0%, #33240F 45%, #A5641B 82%)"><div style="position:absolute;top:${top}px;color:#D5D1C7">Nuits courtes</div></div></body>`;
+  await page.setContent(onSky(100));
+  if ((await page.evaluate(detect)).length) report('auto-test des détecteurs', 'faux positif', 'texte clair en haut d’un ciel sombre signalé');
+  await page.setContent(onSky(260));
+  if (!(await page.evaluate(detect)).some(([k]) => k === 'contraste faible')) report('auto-test des détecteurs', 'détecteur aveugle', 'texte clair sur le bas orange du ciel plus signalé');
   await page.close();
   console.log(`Détecteurs vérifiés sur un vrai bug : ${ok.length}/${Object.keys(cases).length}`);
 }
@@ -1028,20 +1047,24 @@ async function timedPass(browser, slow) {
     }
   }
 
-  // d) Revue de la semaine tapée puis changement d'onglet aussitôt : elle doit être gardée.
-  where.current = `interactions ${tag} · revue de la semaine`;
+  // d) Bilan de la semaine tapé puis feuille fermée aussitôt : il doit être gardé.
+  where.current = `interactions ${tag} · bilan de la semaine`;
   // Navigation par les onglets (comme sur le téléphone), pas par rechargement de la page.
   await page.getByRole('link', { name: 'Semaine' }).first().click();
-  await page.waitForTimeout(800);
   const good = page.getByLabel("Qu'est-ce qui a bien marché ?");
-  if (await good.count()) {
-    await good.first().fill('Revue tapée vite');
-    await page.getByRole('link', { name: /Aujourd.hui/ }).first().click();
-    await page.waitForTimeout(800);
-    await page.getByRole('link', { name: 'Semaine' }).first().click();
-    await page.waitForTimeout(800);
-    if ((await good.first().inputValue()) !== 'Revue tapée vite') report(where.current, 'revue perdue', 'le texte tapé juste avant de changer d’onglet a disparu');
-  } else report(where.current, 'champ introuvable', 'champ « Qu’est-ce qui a bien marché ? » absent de Semaine');
+  const openReview = async () => {
+    await page.getByRole('button', { name: 'Bilan à écrire', exact: true }).filter({ visible: true }).click({ timeout: 30_000 });
+    await good.first().waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(500); // fin de la montée de la feuille
+  };
+  await openReview();
+  await good.first().fill('Revue tapée vite');
+  await page.mouse.click(20, 20);
+  await good.first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => report(where.current, 'feuille non fermée', 'toucher le voile ne ferme pas le bilan'));
+  await openReview();
+  if ((await good.first().inputValue()) !== 'Revue tapée vite') report(where.current, 'bilan perdu', 'le texte tapé juste avant de fermer le bilan a disparu');
+  await page.mouse.click(20, 20);
+  await good.first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {});
 
   // e) Nouveau bloc, bouton jaune de l'activité en cours, appui long, répétition (base vide, routine du matin désactivée).
   where.current = `interactions ${tag} · nouveau bloc et activité en cours`;
@@ -2915,7 +2938,8 @@ async function clavierPass(browser) {
   const kb = { width: full.width, height: Math.round(full.height * 0.55) };
   const visibleIn = async (loc) => {
     const box = await loc.boundingBox();
-    return box && box.y >= 0 && box.y + box.height <= kb.height;
+    // 2 px de tolérance : le navigateur s'arrête au ras du champ (bilan, lot 47) ; sur Android, l'appli laisse 16 px.
+    return box && box.y >= 0 && box.y + box.height <= kb.height + 2;
   };
   const cases = [
     ['Ajouter une tâche', '2026-11-25T09:42:00', null, async (page) => page.getByPlaceholder('Ajouter une tâche', { exact: true })],
@@ -2938,6 +2962,12 @@ async function clavierPass(browser) {
       await page.getByRole('button', { name: /^Semaines du programme / }).filter({ visible: true }).first().click();
       await btn(page, '+ Ajouter une séance').click();
       return page.getByLabel('Heure de la séance', { exact: true });
+    }],
+    // Lot 47 : dernier champ du bilan, dans sa feuille (onglet Semaine).
+    ['bilan de la semaine', '2026-11-25T20:10:00', null, async (page) => {
+      await page.goto(`${BASE}/semaine`);
+      await page.getByRole('button', { name: 'Bilan à écrire', exact: true }).filter({ visible: true }).click({ timeout: 60_000 });
+      return page.getByLabel('Une chose à changer la semaine prochaine', { exact: true });
     }],
     // Lot 24 : fiche ouverte par le « + » des habitudes, par-dessus le journal ; le champ et « Ajouter » restent au-dessus du clavier.
     ['Nouvelle habitude', '2026-11-25T20:10:00', 'Journal', async (page) => {
@@ -2963,7 +2993,7 @@ async function clavierPass(browser) {
     await loc.click();
     await loc.focus();
     await page.waitForTimeout(800);
-    if (!(await visibleIn(loc))) report(where.current, 'champ sous le clavier', `« ${name} » est caché par le clavier simulé (${kb.height} px visibles)`);
+    if (!(await visibleIn(loc))) report(where.current, 'champ sous le clavier', `« ${name} » est caché par le clavier simulé (${kb.height} px visibles, bas du champ à ${(await loc.boundingBox().then((b) => b && b.y + b.height))?.toFixed(1)} px)`);
     if (name === 'Nouvelle habitude' && !(await visibleIn(page.getByRole('button', { name: 'Ajouter', exact: true }).filter({ visible: true }).first())))
       report(where.current, 'bouton sous le clavier', `« Ajouter » est caché par le clavier simulé (${kb.height} px visibles)`);
     // Lot 45a1 : « Enregistrer » reste sous la note, au-dessus du clavier, sans la recouvrir.
@@ -3069,6 +3099,122 @@ async function aujourdhuiPass(browser) {
       await page.screenshot({ path: `${OUT}/aujourdhui-${VIEWPORTS[vp].width}-${name.replace(/[ ,]+/g, '-')}.png`, fullPage: true });
       await context.close();
     }
+}
+
+/**
+ * Lot 47 : onglet Semaine, sur la semaine de la maquette (vendredi). Hauteur et couleur des soleils, lignes alignées sous
+ * eux, jour en deux lignes, liens, bilan ouvert depuis Aujourd'hui le dimanche ; tout tient sans défiler en 393 × 713 utiles.
+ */
+async function semainePass(browser) {
+  const phone = { width: 393, height: 763 }; // 713 utiles + 50 de barre d'onglets
+  await Promise.all([phone, VIEWPORTS.petit].map(async (viewport) => {
+    const context = await browser.newContext({ viewport, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+    const page = await context.newPage();
+    const where = { current: `semaine · ${viewport.width} px` };
+    watchConsole(page, where);
+    const step = (s) => (where.current = `semaine · ${viewport.width} px · ${s}`);
+    const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true });
+    const shot = (name) => page.screenshot({ path: `${OUT}/semaine-${viewport.width}-${name}.png` });
+    const same = (what, got, want) => JSON.stringify(got) !== JSON.stringify(want) && report(where.current, what, `${JSON.stringify(want)} attendu, lu ${JSON.stringify(got)}`);
+    const clean = (s) => s.replace(/\u00a0/g, ' ');
+    const title = async (want) => {
+      const h = page.getByRole('heading', { name: want, exact: true }).filter({ visible: true });
+      await h.waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'titre', `« ${want} » attendu dans le ciel`));
+    };
+    const fact = async (name, want) => {
+      await button(new RegExp(`^${name} : `)).click();
+      const read = await button(/Ouvrir le détail du jour$/).innerText();
+      same('jour en deux lignes', clean(read).split('\n').filter(Boolean), want);
+    };
+
+    step('vendredi');
+    await page.clock.setFixedTime(new Date('2026-11-27T17:00:00+01:00'));
+    await page.goto(`${BASE}/?seed=semaine`);
+    await waitReady(page);
+    await page.goto(`${BASE}/semaine`);
+    await title('63\u00a0%'); // 5 faites sur 8, vendredi pas compté
+    await page.waitForTimeout(500);
+    await check(page, where.current);
+    await shot('vendredi');
+    // Soleils : [libellé, centre x, bas, couleur du fond]. Le disque est le dernier élément de la case.
+    const suns = await button(/^\S+ \d+ novembre : /).evaluateAll((els) => els.map((e) => {
+      const box = e.firstElementChild;
+      const disc = box.lastElementChild;
+      const r = disc.getBoundingClientRect();
+      return { label: e.getAttribute('aria-label').replace(/\u00a0/g, ' '), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), size: Math.round(r.width), bg: getComputedStyle(disc).backgroundColor, ring: box.childElementCount > 1 };
+    }));
+    same('soleils', suns.map((s) => s.label.replace(/ novembre/, '')), ['Lundi 23 : planning tenu à 67 %', 'Mardi 24 : planning tenu à 100 %', 'Mercredi 25 : rien de prévu', 'Jeudi 26 : planning tenu à 0 %', 'Vendredi 27 : planning tenu à 50 % pour l’instant', 'Samedi 28 : à venir', 'Dimanche 29 : à venir']);
+    const [YELLOW, RED, NONE] = ['rgb(255, 210, 63)', 'rgb(255, 138, 117)', 'rgba(0, 0, 0, 0)'];
+    same('couleur des soleils', suns.map((s) => s.bg), [YELLOW, YELLOW, NONE, RED, YELLOW, NONE, NONE]);
+    same('taille des soleils', suns.map((s) => s.size), [28, 28, 14, 28, 28, 28, 28]);
+    if (!(suns[1].y < suns[0].y && suns[0].y < suns[4].y && suns[4].y < suns[3].y)) report(where.current, 'hauteur des soleils', suns.map((s) => s.y).join(', '));
+    // Lignes : une case par jour, alignée sous son soleil (à 1 px près). Une case vide n'a pas de hauteur : tri sur la largeur.
+    const rows = await page.locator('[aria-label*=" novembre : "]:not([role=button])').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width).map((e) => {
+      const r = e.getBoundingClientRect();
+      return { text: e.getAttribute('aria-label').split(' : ')[1], shown: e.innerText.trim(), x: r.left + r.width / 2 };
+    }));
+    if (rows.length !== 28) report(where.current, 'lignes', `${rows.length} cases au lieu de 28`);
+    rows.forEach((r, i) => Math.abs(r.x - suns[i % 7].x) > 1 && report(where.current, 'alignement', `case ${i} à ${Math.round(r.x)} px, soleil à ${suns[i % 7].x}`));
+    same('séances', rows.slice(0, 7).map((r) => r.text), ['séance faite', 'séance aucune', 'séance aucune', 'séance échec', 'séance prévue', 'séance prévue', 'séance aucune']);
+    same('nuits', rows.slice(7, 14).map((r) => r.shown), ['6:50', '7:10', '7:20', '5:10', '6:40', '', '']);
+    same('habitudes', rows.slice(14, 21).map((r) => r.shown), ['3/3', '2/3', '3/3', '1/3', '–', '', '']);
+    same('humeurs', rows.slice(21).map((r) => r.text), ['humeur bien', 'humeur bien', 'humeur super', 'humeur difficile', 'soir pas écrit', 'à venir', 'à venir']);
+    const slack = await button('Objectifs').evaluate((e) => Math.round((document.querySelector('[role=tablist], nav')?.getBoundingClientRect().top ?? innerHeight) - e.getBoundingClientRect().bottom));
+    if (viewport === phone && slack < 0) report(where.current, 'écran qui défile', `« Objectifs » dépasse de ${-slack} px : tout doit tenir sans défiler`);
+
+    step('jours');
+    await fact('Lundi 23 novembre', ['Lundi, 67 %', '1 activité pas faite.']);
+    await fact('Mardi 24 novembre', ['Mardi, 100 %', 'Bonne nuit (7 h 10) et une soirée bien.']);
+    await fact('Mercredi 25 novembre', ['Mercredi', 'Rien de prévu.']);
+    await fact('Jeudi 26 novembre', ['Jeudi, 0 %', 'Push B : échec. 2 habitudes en échec.']);
+    await check(page, where.current);
+    await shot('jeudi');
+    await fact('Vendredi 27 novembre', ['Vendredi, 50 %', '1 sur 2 pour l’instant.']);
+    await fact('Samedi 28 novembre', ['Samedi', '1 activité prévue.']);
+
+    step('bilan');
+    await button('Bilan à écrire').click();
+    const change = page.getByLabel('Une chose à changer la semaine prochaine', { exact: true });
+    await change.waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(600);
+    await expectText(page, where, 'Téléphone hors de la chambre', 'du bilan (engagement de la semaine dernière)');
+    await check(page, where.current);
+    await shot('bilan');
+    await change.fill('Couché avant 23 h');
+    await page.mouse.click(20, 20);
+    await button('Bilan écrit').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'bilan', '« Bilan écrit » attendu après la réponse'));
+
+    step('liens');
+    for (const [name, path, back] of [['Habitudes. Ouvrir le suivi', '/analyse-habitudes', 'Habitudes'], ['Objectifs', '/objectifs', 'Objectifs']]) {
+      await button(name).click();
+      await page.waitForURL(new RegExp(`${path}`), { timeout: 15_000 }).catch(() => report(where.current, 'lien', `« ${name} » n’ouvre pas ${path}`));
+      await page.getByText(back, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 15_000 });
+      await button('Retour').click();
+      await page.waitForURL(/\/semaine/, { timeout: 15_000 }).catch(() => report(where.current, 'retour', `le retour depuis ${path} ne ramène pas à Semaine`));
+    }
+
+    step('semaine dernière');
+    await button('Semaine précédente').click();
+    await title('50\u00a0%');
+    await expectText(page, where, 'Planning tenu, semaine dernière', 'du ciel');
+    await check(page, where.current);
+    await button(/Revenir à cette semaine$/).click();
+    await title('63\u00a0%');
+
+    // Dimanche : « Faire », sur Aujourd'hui, ouvre directement le bilan (celui de cette semaine est vidé d'abord).
+    step('dimanche');
+    await button('Bilan écrit').click();
+    await change.waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(500);
+    await change.fill('');
+    await page.mouse.click(20, 20);
+    await button('Bilan à écrire').waitFor({ timeout: 15_000 });
+    await page.clock.setFixedTime(new Date('2026-11-29T18:00:00+01:00'));
+    await gotoToday(page);
+    await button('Faire la revue de la semaine').click();
+    await change.waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'bilan', '« Faire » n’ouvre pas le bilan'));
+    await context.close();
+  }));
 }
 
 /**
@@ -3449,16 +3595,31 @@ async function checkDaySheet(page, where, what, texts = []) {
   if (await page.getByText('CHECK-IN DU MATIN', { exact: true }).count()) report(where.current, 'fenêtre restée ouverte', `${what} : le détail du jour ne se ferme pas en touchant le voile`);
 }
 
-/** Lot 30 : touche une tuile de l'accueil Analyse et attend son écran, sur la même période (sous-titre). Renvoie le nom lu de la tuile. */
-async function openAnalysisTile(page, where, name, subtitle) {
-  const tile = page.getByRole('button', { name: new RegExp(`^${name} : .+\\. Ouvrir$`) }).filter({ visible: true });
-  await tile.waitFor({ timeout: 60_000 });
-  const label = (await tile.getAttribute('aria-label')) ?? '';
-  await tile.click();
-  await page.waitForURL(/\/analyse-(sport|humeur|habitudes|sommeil)/, { timeout: 15_000 }).catch(() => report(where.current, 'tuile sans effet', `toucher la tuile ${name} n’ouvre pas son écran`));
+/** Repère de l'accueil Analyse : la petite ligne au-dessus du titre du ciel (lot 49). */
+const ANALYSIS = 'Ce qui pèse le plus sur tes journées';
+const ANALYSIS_ALL = { Habitudes: 'Toutes les habitudes', Sport: 'Tout le sport', Sommeil: 'Tout le sommeil', Humeur: 'Toute l’humeur' };
+
+/** Lot 49 : déplie une ligne de l'accueil Analyse (une seule ouverte à la fois). Renvoie son chiffre clé et le texte déplié. */
+async function unfoldAnalysis(page, where, name) {
+  const line = page.getByRole('button', { name: new RegExp(`^${name} : `) }).filter({ visible: true });
+  await line.waitFor({ timeout: 60_000 });
+  if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
+  const all = page.getByRole('button', { name: ANALYSIS_ALL[name], exact: true }).filter({ visible: true });
+  await all.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'ligne sans effet', `toucher ${name} n’ouvre pas l’essentiel`));
+  const open = await page.locator('[aria-expanded="true"]').filter({ visible: true }).count();
+  if (open !== 1) report(where.current, 'lignes ouvertes', `${open} lignes ouvertes (1 attendue) après ${name}`);
+  const value = ((await line.getAttribute('aria-label')) ?? '').replace(/^.+? : /, '').replace(/\. Replier$/, '');
+  return { value, text: await all.locator('..').innerText(), all };
+}
+
+/** Lots 30 et 49 : ouvre l'écran d'une composante depuis sa ligne, sur la même période (sous-titre). Renvoie « Nom : chiffre clé · texte déplié ». */
+async function openAnalysis(page, where, name, subtitle) {
+  const { value, text, all } = await unfoldAnalysis(page, where, name);
+  await all.click();
+  await page.waitForURL(/\/analyse-(sport|humeur|habitudes|sommeil)/, { timeout: 15_000 }).catch(() => report(where.current, 'lien sans effet', `« ${ANALYSIS_ALL[name]} » n’ouvre pas son écran`));
   await page.getByText(subtitle, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'période perdue', `l’écran ${name} n’affiche pas « ${subtitle} »`));
   await page.waitForTimeout(500);
-  return label;
+  return `${name} : ${value} · ${text.replace(/\s*\n\s*/g, ' · ')}`;
 }
 
 /** Lot 31 : points communs des jours difficiles (30 j), rien en commun (90 j), extrait de la note du soir sur deux lignes au plus. */
@@ -3471,7 +3632,7 @@ async function humeurPass(browser) {
   await page.goto(`${BASE}/?seed=humeur`);
   await waitReady(page);
   await page.goto(`${BASE}/analyse`);
-  await openAnalysisTile(page, where, 'Humeur', '30 derniers jours');
+  await openAnalysis(page, where, 'Humeur', '30 derniers jours');
   const visible = (text) => page.getByText(text, { exact: true }).filter({ visible: true });
   const title = 'Points communs de tes jours difficiles';
   for (const [size, vp] of [['390', VIEWPORTS.maquette], ['360', VIEWPORTS.petit]]) {
@@ -3509,7 +3670,7 @@ async function sportPass(browser) {
   await page.goto(`${BASE}/?seed=sport`);
   await waitReady(page);
   await page.goto(`${BASE}/analyse`);
-  await openAnalysisTile(page, where, 'Sport', '30 derniers jours');
+  await openAnalysis(page, where, 'Sport', '30 derniers jours');
   const visible = (text) => page.getByText(text, { exact: true }).filter({ visible: true });
   const button = (name) => page.getByRole('button', { name, exact: true }).filter({ visible: true });
   // « Dips », fait 2 fois sur 3, est le moins fréquent ; « Tractions » est le 6ᵉ par ordre alphabétique à égalité.
@@ -3626,8 +3787,10 @@ async function suiviPass(browser) {
   for (const [size, vp] of [['390', VIEWPORTS.maquette], ['360', VIEWPORTS.petit]]) {
     await page.setViewportSize(vp);
     where.current = `lot 34 · ${size} px`;
-    const label = await openAnalysisTile(page, where, 'Habitudes', '30 derniers jours');
-    if (label !== 'Habitudes : 4 habitudes suivies, Méditation en hausse. Ouvrir') report(where.current, 'tuile', `tuile inattendue : « ${label} »`);
+    const label = await openAnalysis(page, where, 'Habitudes', '30 derniers jours');
+    // Lot 49 : l'habitude aux échecs les plus nombreux, ses jours et ses causes, sans « Réglée ? » (dans le détail).
+    if (!/^Habitudes : 3 échecs · Méditation · 15 faits · 3 échecs · 12 pas notés · téléphone · 2 · 4 avant · fatigue · 2 · 1 avant · .*4 habitudes suivies, Méditation en hausse\./.test(label)) report(where.current, 'ligne', `ligne Habitudes inattendue : « ${label} »`);
+    if (/Réglée/.test(label)) report(where.current, 'question en trop', '« Réglée ? » demandé sur l’accueil');
     for (const [name, facts] of rows) {
       const got = (await rowOf(name).count()) === 1 ? await rowOf(name).getAttribute('aria-label') : 'absente';
       if (!got.endsWith(` : ${facts}. Voir le détail`)) report(where.current, 'ligne', `« ${name} » : « ${facts} » attendu, trouvé « ${got} »`);
@@ -3666,13 +3829,13 @@ async function suiviPass(browser) {
     await check(page, `${where.current} · récente`);
     await page.screenshot({ path: `${OUT}/habitude-recente-${size}.png`, fullPage: true });
     await back('Étirements');
-    await back('Ce qui pèse sur tes journées');
+    await back(ANALYSIS);
   }
   // 90 jours : 12 barres au plus, à la même période que l'accueil.
   where.current = 'lot 34 · 90 j';
-  await page.getByRole('button', { name: 'Période : 90 j' }).click();
+  await page.getByRole('button', { name: 'Période : 90 jours' }).click();
   await page.waitForTimeout(400);
-  await openAnalysisTile(page, where, 'Habitudes', '90 derniers jours');
+  await openAnalysis(page, where, 'Habitudes', '90 derniers jours');
   await check(page, where.current);
   await rowOf('Méditation').click();
   await visible('Par semaine').waitFor({ timeout: 15_000 });
@@ -3745,22 +3908,22 @@ async function sommeilPass(browser) {
   };
   const back = async () => {
     await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
-    await visible('Ce qui pèse sur tes journées').waitFor({ timeout: 15_000 });
+    await visible(ANALYSIS).waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
   };
   const LINK = 'Un lien, pas forcément une cause.';
   for (const [size, vp] of [['390', VIEWPORTS.maquette], ['360', VIEWPORTS.petit]]) {
     await page.setViewportSize(vp);
     where.current = `lot 35 · ${size} px`;
-    const label = await openAnalysisTile(page, where, 'Sommeil', '30 derniers jours');
-    if (label !== 'Sommeil : 7 h 27 par nuit en moyenne, 5 nuits de moins de 6 h. Ouvrir') report(where.current, 'tuile', `tuile inattendue : « ${label} »`);
+    const label = await openAnalysis(page, where, 'Sommeil', '30 derniers jours');
+    if (!label.replace(/\u00a0/g, ' ').startsWith('Sommeil : 7 h 27 par nuit · 5 nuits de moins de 6 h. · Humeur du soir : 2,0/5 après moins de 6 h, 3,8/5 sinon.')) report(where.current, 'ligne', `ligne Sommeil inattendue : « ${label} »`);
     await expectAll(['7 h 27', '0,5 réveil par nuit · 27 nuits notées', 'aujourd’hui', LINK]);
     await checkBars('Nuit, réveil le', 27, 5);
     await expectLines([['Nuit de 6 h ou plus (21 jours)', '3,8/5'], ['Nuit de moins de 6 h (5 jours)', '2,0/5'], ['0 ou 1 réveil (21 jours)', '3,5/5'], ['2 réveils ou plus (4 jours)', '3,0/5']]);
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/sommeil-${size}.png`, fullPage: true });
     await back();
-    await openAnalysisTile(page, where, 'Sport', '30 derniers jours');
+    await openAnalysis(page, where, 'Sport', '30 derniers jours');
     await expectAll(['Effet sur le reste', LINK]);
     // La nuit qui compte est celle qui suit la séance ; la séance d'aujourd'hui, pas encore faite, ne compte pas.
     await expectLines([['Séance la veille (6 jours)', '6 h 30'], ['Pas de séance la veille (21 jours)', '7 h 43'], ['Séance la veille (4 jours)', '2,0/5'], ['Pas de séance la veille (4 jours)', '4,0/5'], ['Après 6 h ou plus (6 jours)', '5 sur 6'], ['Après moins de 6 h (3 jours)', '1 sur 3']]);
@@ -3769,9 +3932,9 @@ async function sommeilPass(browser) {
     await back();
   }
   where.current = 'lot 35 · 90 j';
-  await page.getByRole('button', { name: 'Période : 90 j' }).click();
+  await page.getByRole('button', { name: 'Période : 90 jours' }).click();
   await page.waitForTimeout(400);
-  await openAnalysisTile(page, where, 'Sommeil', '90 derniers jours');
+  await openAnalysis(page, where, 'Sommeil', '90 derniers jours');
   await expectAll(['en cours']);
   await checkBars('Semaine du', 7, 1);
   await check(page, where.current);
@@ -3804,29 +3967,33 @@ async function lot5Pass(browser) {
   await page.goto(`${BASE}/?seed=empty`);
   await waitReady(page);
   await page.goto(`${BASE}/semaine`);
-  await page.getByText('Ce que la semaine montre', { exact: true }).waitFor({ timeout: 60_000 });
-  for (const t of [/^Rien de marquant pour l’instant/, /^Aucun objectif pour cette semaine/]) await expectText(page, where, t, 'de la Semaine vide');
+  await page.getByText('Planning tenu', { exact: true }).waitFor({ timeout: 60_000 });
+  for (const t of ['Pas encore', 'Rien de prévu.', 'Bilan à écrire', 'Objectifs']) await expectText(page, where, t, 'de la Semaine vide');
+  await check(page, `${where.current} · Semaine`);
   await page.goto(`${BASE}/analyse`);
-  await page.getByText('Ce qui pèse sur tes journées', { exact: true }).waitFor({ timeout: 60_000 });
-  for (const t of ['Les tendances se fiabilisent après 3–4 semaines', /^Pas encore assez de jours notés/, 'aucune sur la période', 'aucun sur la période'])
+  await page.getByText(ANALYSIS, { exact: true }).waitFor({ timeout: 60_000 });
+  // Lot 49 : rien de noté se dit « pas noté », jamais comme un zéro ou un échec ; pas de relief inventé.
+  for (const t of ['Les tendances se fiabilisent après 3–4 semaines.', 'Trop peu de soirs notés', 'Note ton humeur chaque soir', '0 soir noté', 'aucune suivie', 'aucune séance', 'pas noté', 'pas notée'])
     await expectText(page, where, t, 'de l’Analyse vide');
-  await openAnalysisTile(page, where, 'Humeur', '30 derniers jours');
-  for (const t of [/^Aucun jour difficile/, /^Rien de noté ces 30 derniers jours/]) await expectText(page, where, t, 'de l’écran Humeur vide');
+  if (await page.getByLabel(/^Ton humeur en relief/).count()) report(where.current, 'relief en trop', 'un relief est dessiné sans aucun soir noté');
+  await page.screenshot({ path: `${OUT}/analyse-vide.png` });
+  await openAnalysis(page, where, 'Humeur', '30 derniers jours');
+  for (const t of [/^Pas encore assez de jours notés/, /^Aucun jour difficile/, /^Rien de noté ces 30 derniers jours/]) await expectText(page, where, t, 'de l’écran Humeur vide');
   if (await page.getByText('Points communs de tes jours difficiles', { exact: true }).count()) report(where.current, 'carte en trop', 'points communs affichés avec moins de 4 jours difficiles');
   await check(page, `${where.current} · Humeur`);
   await page.goto(`${BASE}/analyse`);
-  await openAnalysisTile(page, where, 'Sport', '30 derniers jours');
+  await openAnalysis(page, where, 'Sport', '30 derniers jours');
   await expectText(page, where, 'Aucune séance enregistrée sur la période.', 'de l’écran Sport vide');
   await expectText(page, where, 'Pas encore de quoi comparer\u00a0: il manque 4 nuits avec séance la veille et 2 nuits sans séance la veille.', 'de l’écran Sport vide');
   await check(page, `${where.current} · Sport`);
   await page.goto(`${BASE}/analyse`);
-  const noHabit = await openAnalysisTile(page, where, 'Habitudes', '30 derniers jours');
-  if (noHabit !== 'Habitudes : 0 habitude suivie, aucune pour l’instant. Ouvrir') report(where.current, 'tuile', `tuile Habitudes vide : « ${noHabit} »`);
+  const noHabit = await openAnalysis(page, where, 'Habitudes', '30 derniers jours');
+  if (!noHabit.startsWith('Habitudes : aucune suivie · Ajoute une habitude')) report(where.current, 'ligne', `ligne Habitudes vide : « ${noHabit} »`);
   await expectText(page, where, /^Aucune habitude suivie pour l’instant/, 'de l’écran Habitudes vide');
   await check(page, `${where.current} · Habitudes`);
   await page.goto(`${BASE}/analyse`);
-  const noNight = await openAnalysisTile(page, where, 'Sommeil', '30 derniers jours');
-  if (noNight !== 'Sommeil : 0 nuit notée, aucune sur la période. Ouvrir') report(where.current, 'tuile', `tuile Sommeil vide : « ${noNight} »`);
+  const noNight = await openAnalysis(page, where, 'Sommeil', '30 derniers jours');
+  if (!noNight.startsWith('Sommeil : pas noté · La nuit se note le matin')) report(where.current, 'ligne', `ligne Sommeil vide : « ${noNight} »`);
   await expectText(page, where, /^Aucune nuit notée sur la période/, 'de l’écran Sommeil vide');
   await check(page, `${where.current} · Sommeil`);
   await page.goto(`${BASE}/journal`);
@@ -3835,117 +4002,144 @@ async function lot5Pass(browser) {
   await expectText(page, where, '0 sur 30', 'du ciel du Journal vide');
   await check(page, `${where.current} · Journal`);
 
-  // b) Données extrêmes. Semaine : case → détail (aujourd'hui, jour à venir, semaine suivante et précédentes).
+  // b) Données extrêmes. Semaine : soleil → deux lignes → détail (aujourd'hui, jour à venir, semaines suivante et précédentes).
   where.current = 'lot 5 · Semaine';
   await page.goto(`${BASE}/?seed=extreme`);
   await waitReady(page);
   await gotoToday(page);
   await page.goto(`${BASE}/semaine`);
-  await page.getByText('Ce que la semaine montre', { exact: true }).waitFor({ timeout: 60_000 });
-  await page.getByRole('button', { name: /^Humeur, Mercredi 25 novembre : / }).click();
+  await page.getByText('Planning tenu', { exact: true }).waitFor({ timeout: 60_000 });
+  const openDay = async (name) => {
+    await page.getByRole('button', { name: new RegExp(`^${name} : `) }).filter({ visible: true }).click();
+    await page.getByRole('button', { name: new RegExp(`^${name}\\. .*Ouvrir le détail du jour$`) }).filter({ visible: true }).click();
+  };
+  await openDay('Mercredi 25 novembre');
   await checkDaySheet(page, where, 'aujourd’hui', ['Pas d’entrée du soir.', 'Prévue, pas faite']);
-  await page.getByRole('button', { name: /^Sommeil, Dimanche 29 novembre : non rempli/ }).click();
-  await page.waitForTimeout(500);
+  await openDay('Dimanche 29 novembre');
   await checkDaySheet(page, where, 'jour à venir', ['Pas de check-in ce jour-là.', 'Aucune']);
   await page.getByRole('button', { name: 'Semaine suivante' }).click();
-  await page.waitForTimeout(600);
-  await expectText(page, where, 'Semaine à venir.', 'de la semaine suivante');
-  await page.getByRole('button', { name: /^Humeur, Lundi 30 novembre : / }).click();
-  await page.waitForTimeout(500);
+  await page.getByText('Planning tenu, semaine prochaine', { exact: true }).waitFor({ timeout: 15_000 });
+  for (const t of ['À venir', 'Bilan à venir']) await expectText(page, where, t, 'de la semaine suivante');
+  await check(page, `${where.current} suivante`);
+  await openDay('Lundi 30 novembre');
   await checkDaySheet(page, where, 'séance prévue à venir', ['Prévue']);
-  await page.getByRole('button', { name: 'Revenir à cette semaine' }).click();
+  await page.getByRole('button', { name: /Revenir à cette semaine$/ }).click();
+  await page.getByText('Planning tenu', { exact: true }).waitFor({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Semaine précédente' }).click();
-  await page.waitForTimeout(600);
+  await page.getByText('Planning tenu, semaine dernière', { exact: true }).waitFor({ timeout: 15_000 });
   where.current = 'lot 5 · Semaine précédente';
-  // Lot 37 : l'énergie du soir (plus demandée) ne reste que dans le détail d'un jour.
-  for (const old of ['Énergie soir', /^Énergie de \d\/5 le matin/])
-    if (await page.getByText(old).filter({ visible: true }).count()) report(where.current, 'reste de l’énergie du soir', `« ${old} » encore affiché dans la Semaine (retiré au lot 37)`);
-  if (!(await page.getByText(/^\d+'$/).count())) report(where.current, 'texte absent', 'aucune durée de séance dans la ligne Sport');
+  // Lot 37 : l'énergie du soir (plus demandée) ne reste que dans le détail d'un jour. Lot 47 : l'énergie du matin aussi.
+  if (await page.getByText(/Énergie/).filter({ visible: true }).count()) report(where.current, 'reste de l’énergie', 'l’énergie est encore affichée dans la Semaine');
   await check(page, where.current);
-  await page.getByRole('button', { name: /^Humeur, Lundi 16 novembre : / }).click();
+  await openDay('Lundi 16 novembre');
   await page.getByText('CHECK-IN DU MATIN', { exact: true }).last().waitFor({ timeout: 15_000 }).catch(() => {});
   if ((await page.getByText('Énergie', { exact: true }).filter({ visible: true }).count()) < 2) report(where.current, 'énergie du soir perdue', 'l’énergie du soir déjà notée n’est plus dans le détail du jour');
   await checkDaySheet(page, where, 'jour avec énergie du soir');
   await page.getByRole('button', { name: 'Semaine précédente' }).click();
-  await page.waitForTimeout(600);
+  await page.getByText('Planning tenu, il y a 2 semaines', { exact: true }).waitFor({ timeout: 15_000 });
   where.current = 'lot 5 · Semaine d’il y a 2 semaines';
-  await expectText(page, where, /^Nuit de .+, puis une soirée difficile\.$/, 'des constats de la semaine');
-  await expectText(page, where, /^Bonne nuit \(.+\) et une soirée (super|bien)\.$/, 'des constats de la semaine');
-  await check(page, where.current);
-  await page.getByRole('button', { name: /^.+ : (Nuit de|Bonne nuit) .* Ouvrir le détail du jour$/ }).first().click();
-  await checkDaySheet(page, where, 'constat');
+  // Les constats de l'ancienne carte sont dans la ligne du jour : chaque jour est touché.
+  const facts = [];
+  for (const sun of await page.getByRole('button', { name: /^\S+ \d+ novembre : / }).filter({ visible: true }).all()) {
+    await sun.click();
+    facts.push(await page.getByRole('button', { name: /Ouvrir le détail du jour$/ }).filter({ visible: true }).getAttribute('aria-label'));
+    await check(page, `${where.current} · ${facts.at(-1).split('.')[0]}`);
+  }
+  if (facts.length !== 7) report(where.current, 'soleils', `${facts.length} jours à toucher au lieu de 7`);
+  for (const f of [/Nuit de .+, puis une soirée difficile\./, /Bonne nuit \(.+\) et une soirée (super|bien)\./]) if (!facts.some((x) => f.test(x))) report(where.current, 'texte absent', `« ${f} » absent des jours : ${facts.join(' | ')}`);
   // Une étiquette touchée dans le détail ouvre le Journal sur sa recherche.
-  await page.getByRole('button', { name: /^Humeur, Lundi 9 novembre : / }).click();
+  await openDay('Lundi 9 novembre');
   await page.getByText('ÉTIQUETTES', { exact: true }).waitFor({ timeout: 15_000 });
   await page.getByText('#travail', { exact: true }).last().click();
   await page.waitForTimeout(1200);
   if ((await page.getByLabel(JOURNAL_SEARCH).inputValue().catch(() => '')) !== '#travail') report(where.current, 'étiquette sans effet', 'toucher #travail dans le détail du jour n’ouvre pas le Journal sur « #travail »');
 
-  // c) Analyse : facteurs et leurs jours, périodes, tuiles (lot 30), jours difficiles, curseur glissé (sans toucher au relâcher), sport.
+  // c) Analyse : ciel et facteurs, périodes, lignes (lot 49), jours difficiles, curseur glissé (sans toucher au relâcher), sport.
   where.current = 'lot 5 · Analyse';
   await page.goto(`${BASE}/analyse`);
-  await page.getByText('Ce qui pèse sur tes journées', { exact: true }).waitFor({ timeout: 60_000 });
+  await page.getByText(ANALYSIS, { exact: true }).waitFor({ timeout: 60_000 });
   await page.waitForTimeout(500);
-  if (await page.getByText('Les tendances se fiabilisent après 3–4 semaines').count()) report(where.current, 'bandeau en trop', 'bandeau « 3–4 semaines » affiché avec un an de données');
-  const before = await page.getByRole('button', { name: DETAIL_BTN }).count();
-  const factor = page.getByRole('button', { name: /sur l'humeur du soir, .*Voir les jours$/ }).first();
+  if (await page.getByText('Les tendances se fiabilisent après 3–4 semaines.').count()) report(where.current, 'phrase en trop', '« 3–4 semaines » affiché avec un an de données');
+  // Lot 49 : toucher le titre du ciel montre tous les écarts ; le premier est celui du ciel ; un écart déplié montre ses jours.
+  const sky = page.getByRole('button', { name: /^Ce qui pèse le plus sur tes journées : .+\. Humeur [+−]\d,\d .+\. Voir tous les écarts$/ });
+  const gap = ((await sky.getAttribute('aria-label', { timeout: 10_000 }).catch(() => '')) ?? '').match(/Humeur ([+−]\d,\d)/)?.[1];
+  if (!gap) report(where.current, 'écart absent', 'le ciel ne dit pas ce qui pèse le plus');
+  await sky.click();
+  await page.waitForURL(/\/analyse-humeur/, { timeout: 15_000 });
+  await page.getByText('Ce qui pèse sur tes journées', { exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(500);
+  const factor = page.getByRole('button', { name: /sur l'humeur du soir, .*Voir les jours$/ }).filter({ visible: true }).first();
+  if (!((await factor.getAttribute('aria-label')) ?? '').includes(` : ${gap} `)) report(where.current, 'écart différent', `le ciel annonce ${gap}, pas le premier écart de la liste`);
+  const before = await page.getByRole('button', { name: DETAIL_BTN }).filter({ visible: true }).count();
   await factor.click();
   await page.waitForTimeout(500);
-  const chips = page.getByRole('button', { name: /^[A-ZÉ][a-zé]+ \d+ [a-zéû]+\. Ouvrir le détail du jour$/ });
-  if ((await page.getByRole('button', { name: DETAIL_BTN }).count()) <= before || !(await chips.count())) report(where.current, 'jours absents', 'toucher un facteur n’affiche pas ses jours');
+  const chips = page.getByRole('button', { name: /^[A-ZÉ][a-zé]+ \d+ [a-zéû]+\. Ouvrir le détail du jour$/ }).filter({ visible: true });
+  if ((await page.getByRole('button', { name: DETAIL_BTN }).filter({ visible: true }).count()) <= before || !(await chips.count())) report(where.current, 'jours absents', 'toucher un facteur n’affiche pas ses jours');
   await check(page, `${where.current} · facteur déplié`);
   if (await chips.count()) {
     await chips.first().click();
     await checkDaySheet(page, where, 'jour d’un facteur');
   }
-  await page.getByRole('button', { name: /sur l'humeur du soir, .*Masquer les jours$/ }).click(); // facteur replié
-  for (const p of ['90 j', 'Tout', '30 j']) {
+  await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
+  await page.waitForURL(/\/analyse$/, { timeout: 15_000 });
+  // Chaque période redessine le relief ; chaque ligne s'ouvre seule.
+  const relief = page.getByLabel(/^Ton humeur en relief/).filter({ visible: true });
+  const shapes = new Set();
+  for (const p of ['90 jours', 'Tout', '30 jours']) {
     await page.getByRole('button', { name: `Période : ${p}` }).click();
     await page.waitForTimeout(600);
+    shapes.add(await relief.innerHTML({ timeout: 10_000 }).catch(() => 'absent'));
     await check(page, `${where.current} · période ${p}`);
   }
-  // Lot 30 : l'accueil ne garde que les facteurs et les tuiles ; en largeur de téléphone, il tient presque sur un écran.
+  if (shapes.size !== 3 || shapes.has('absent')) report(where.current, 'relief', `${shapes.size} reliefs différents pour 3 périodes`);
   for (const t of ['Matin → soir', 'Priorité du jour', 'Jours difficiles', '30 jours en un coup d’œil', 'PROGRESSION'])
     if (await page.getByText(t, { exact: true }).filter({ visible: true }).count()) report(where.current, 'carte en trop', `« ${t} » encore sur l’accueil Analyse`);
-  for (const [size, vp] of [['390', VIEWPORTS.maquette], ['360', VIEWPORTS.petit]]) {
+  for (const [size, vp] of [['393', { width: 393, height: 713 }], ['360', VIEWPORTS.petit]]) {
     await page.setViewportSize(vp);
     await page.waitForTimeout(400);
-    const boxes = await Promise.all(['Sport', 'Humeur'].map((n) => page.getByRole('button', { name: new RegExp(`^${n} : `) }).filter({ visible: true }).boundingBox()));
-    const [a, b] = boxes;
-    if (!a || !b || Math.abs(a.y - b.y) > 1 || Math.abs(a.height - b.height) > 1 || Math.abs(a.width - b.width) > 1) report(where.current, 'tuiles', `tuiles mal alignées en ${size} px : ${JSON.stringify(boxes)}`);
-    else if (b.y + b.height > vp.height * 1.2) report(where.current, 'accueil trop long', `bas des tuiles à ${Math.round(b.y + b.height)} px pour un écran de ${vp.height} px`);
-    const [h, z] = await Promise.all(['Habitudes', 'Sommeil'].map((n) => page.getByRole('button', { name: new RegExp(`^${n} : `) }).filter({ visible: true }).boundingBox()));
-    if (!h || !z || Math.abs(h.y - z.y) > 1 || Math.abs(h.height - z.height) > 1 || Math.abs(h.width - z.width) > 1) report(where.current, 'tuiles', `tuiles Habitudes et Sommeil mal alignées en ${size} px`);
+    for (const n of ['Sport', 'Sommeil', 'Humeur', 'Habitudes']) {
+      const { value } = await unfoldAnalysis(page, where, n);
+      if (n === 'Habitudes' && !/^\d+ échecs?$/.test(value)) report(where.current, 'échecs absents', `la ligne Habitudes dit « ${value} »`);
+      await check(page, `${where.current} · ${n} ouvert, ${size} px`);
+      await page.screenshot({ path: `${OUT}/analyse-accueil-${n}-${size}.png`, fullPage: true });
+    }
+    // Lignes repliées : tout tient au-dessus de la barre d'onglets, sans défiler.
+    await page.getByRole('button', { name: /^Habitudes : / }).filter({ visible: true }).click();
+    await page.waitForTimeout(300);
+    if (await page.locator('[aria-expanded="true"]').filter({ visible: true }).count()) report(where.current, 'ligne restée ouverte', 'toucher la ligne ouverte ne la replie pas');
+    const last = await page.getByRole('button', { name: /^Humeur : / }).filter({ visible: true }).boundingBox();
+    const tabs = await page.locator('a[href="/journal"]').filter({ visible: true }).first().boundingBox();
+    if (!last || !tabs || last.y + last.height > tabs.y) report(where.current, 'accueil trop long', `bas des lignes à ${Math.round(last?.y + last?.height)} px, barre d’onglets à ${Math.round(tabs?.y)} px en ${size} px`);
     await check(page, `${where.current} · accueil ${size} px`);
-    await page.screenshot({ path: `${OUT}/analyse-accueil-${size}.png`, fullPage: true });
+    await page.screenshot({ path: `${OUT}/analyse-accueil-${size}.png` });
   }
-  // Même période dans l'écran ouvert, même nombre que sur la tuile ; retour à l'accueil par la flèche.
-  await page.getByRole('button', { name: 'Période : 90 j' }).click();
+  // Même période dans l'écran ouvert, même nombre que sur la ligne ; retour à l'accueil par la flèche.
+  await page.getByRole('button', { name: 'Période : 90 jours' }).click();
   await page.waitForTimeout(400);
-  const sportLabel = await openAnalysisTile(page, where, 'Sport', '90 derniers jours');
+  const sportLabel = await openAnalysis(page, where, 'Sport', '90 derniers jours');
   const sessions = sportLabel.match(/^Sport : (\d+) /)?.[1];
   if (!(await page.getByText(sessions ?? '?', { exact: true }).filter({ visible: true }).count())) report(where.current, 'nombre différent', `« ${sportLabel} » : ce nombre n’est pas sur l’écran Sport`);
   await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
   await page.waitForURL(/\/analyse$/, { timeout: 15_000 }).catch(() => report(where.current, 'retour', 'la flèche de l’écran Sport ne revient pas à l’Analyse'));
-  await page.getByRole('button', { name: 'Période : 30 j' }).click();
+  await page.getByRole('button', { name: 'Période : 30 jours' }).click();
   await page.waitForTimeout(400);
-  await openAnalysisTile(page, where, 'Sport', '30 derniers jours');
+  await openAnalysis(page, where, 'Sport', '30 derniers jours');
   where.current = 'lot 30 · Sport';
   for (const t of ['SÉANCES PAR SEMAINE', 'PROGRESSION', 'Effet sur le reste', 'NUIT SUIVANTE', 'ÉNERGIE DU LENDEMAIN MATIN', 'SÉANCES FAITES SUR PRÉVUES', /la période précédente/]) await expectText(page, where, t, 'de l’écran Sport');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/analyse-sport.png`, fullPage: true });
   await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
-  const moodLabel = await openAnalysisTile(page, where, 'Humeur', '30 derniers jours');
+  const moodLabel = await openAnalysis(page, where, 'Humeur', '30 derniers jours');
   where.current = 'lot 30 · Humeur';
   const hard = moodLabel.match(/^Humeur : (\d+ jours?) /)?.[1];
-  await expectText(page, where, hard ?? '?', 'de l’écran Humeur (même nombre que la tuile)');
-  if (!/, dernier : /.test(moodLabel)) report(where.current, 'dernier absent', `la tuile ne dit pas le dernier jour difficile (« ${moodLabel} »)`);
+  await expectText(page, where, hard ?? '?', 'de l’écran Humeur (même nombre que la ligne)');
+  if (!/Le dernier : /.test(moodLabel)) report(where.current, 'dernier absent', `la ligne ne dit pas le dernier jour difficile (« ${moodLabel} »)`);
   for (const t of [/séance sautée la veille/, /séance sautée ce jour/, 'Nuit non notée, aucune séance sautée', /^Veille : #/, /^Ce jour : #/, /^Et \d+ autres jours/]) await expectText(page, where, t, 'de l’écran Humeur');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/analyse-humeur.png`, fullPage: true });
   // Lot 34 : liste et détail avec des noms extrêmes (mot très long, nom très long).
   await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
-  await openAnalysisTile(page, where, 'Habitudes', '30 derniers jours');
+  await openAnalysis(page, where, 'Habitudes', '30 derniers jours');
   where.current = 'lot 34 · noms extrêmes';
   await check(page, where.current);
   for (const name of [/^Anticonstitutionnellement.* : .+\. Voir le détail$/, /^Méditation du matin avec.* : .+\. Voir le détail$/]) {
@@ -3958,7 +4152,7 @@ async function lot5Pass(browser) {
     await page.waitForTimeout(400);
   }
   await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
-  await openAnalysisTile(page, where, 'Humeur', '30 derniers jours');
+  await openAnalysis(page, where, 'Humeur', '30 derniers jours');
   where.current = 'lot 30 · Humeur';
   await page.getByRole('button', { name: /^Jour difficile, / }).first().click();
   await checkDaySheet(page, where, 'jour difficile');
@@ -4169,8 +4363,8 @@ async function partagePass(browser) {
   const before = await loads();
   if (!before) report(where.current, 'mesure absente', 'aucun repère « aube:loadData » : le test des relectures ne vérifierait rien');
   for (const [href, ready] of [
-    ['/semaine', page.getByText('Ce que la semaine montre', { exact: true })],
-    ['/analyse', page.getByText('Ce qui pèse sur tes journées', { exact: true })],
+    ['/semaine', page.getByText('Planning tenu', { exact: true })],
+    ['/analyse', page.getByText(ANALYSIS, { exact: true })],
     ['/journal', loupe(page)],
     ['/', page.getByRole('button', { name: 'Écrire une note' }).first()],
   ]) {
@@ -4382,6 +4576,199 @@ async function widgetPass(browser) {
   if (await hasFieldValue(page, 'Créneau 1 ')) report(where.current, 'mauvais bloc', 'un bloc introuvable a ouvert un autre bloc');
   await check(page, where.current);
   await context.close();
+}
+
+/**
+ * Lot 48a : onglet Séances avec programme (`?seed=programme`, mercredi 25 nov. 2026, séance 15 sur 24) : montagne parcourue
+ * au doigt sans que le détail bouge pendant le geste, échecs avec cause et décision, séances du même type, jour de repos,
+ * programme long en points de semaine, soleil qui monte une fois la séance faite.
+ */
+async function programmePass(browser) {
+  const open = async (vp, seed, day, name) => {
+    const where = { current: name };
+    const context = await browser.newContext({ viewport: vp, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+    const page = await context.newPage();
+    watchConsole(page, where);
+    await page.clock.setFixedTime(new Date(`${day}T08:00:00`));
+    await page.goto(`${BASE}/?seed=${seed}`);
+    await waitReady(page);
+    const visible = (t) => (typeof t === 'string' ? page.getByText(t, { exact: true }) : page.getByText(t)).filter({ visible: true });
+    const has = (t, what) => visible(t).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', `« ${t} » absent ${what}`));
+    const none = async (t, what) => (await visible(t).count()) && report(where.current, 'texte en trop', `« ${t} » affiché ${what}`);
+    const tab = async () => {
+      await page.goto(`${BASE}/seances`);
+      await visible(/^séance \d+ sur \d+$/).first().waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'montagne absente', 'pas de « séance n sur N »'));
+      await page.waitForTimeout(1100); // le soleil a fini de se poser
+    };
+    await tab();
+    return { context, page, has, none, tab, where };
+  };
+  const trail = (page) => page.getByRole('slider', { name: /^Ton programme/ }).filter({ visible: true });
+  /** Place d'une séance sur l'écran (même calcul que `climbPoint`, à 2 px près : le doigt prend la plus proche). */
+  const xs = (n, width) => {
+    const curves = [[0, 218.4, 40, 217, 58, 203.2, 92, 201.8], [92, 201.8, 126, 200.4, 140, 197.7, 166, 179.8], [166, 179.8, 192, 161.9, 208, 172.9, 234, 152.2], [234, 152.2, 260, 131.5, 282, 138.4, 322, 108]];
+    const pts = curves.flatMap((c) => Array.from({ length: 200 }, (_, i) => { const t = i / 200; const f = (o) => (1 - t) ** 3 * c[o] + 3 * (1 - t) ** 2 * t * c[o + 2] + 3 * (1 - t) * t * t * c[o + 4] + t ** 3 * c[o + 6]; return [f(0), f(1)]; }));
+    const d = [0];
+    for (let i = 1; i < pts.length; i++) d.push(d[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    return Array.from({ length: n }, (_, i) => (pts[d.findIndex((v) => v >= d.at(-1) * (0.03 + (0.92 * i) / (n - 1)))][0] * width) / 400);
+  };
+
+  const today = async (vp) => {
+    const { context, page, has, none, tab, where } = await open(vp, 'programme', '2026-11-25', `Programme · aujourd’hui · ${vp.width}`);
+    for (const t of ['séance 15 sur 24', 'Pull A', '07:00, 35 min, 5 exercices', 'Commencer', 'S1', 'S4', 'Stretching', 'Méditation', 'Fractionné', 'Séance libre du soir', '18:20', 'Tractions', 'Dernière fois 4 × 7', 'vise 4 × 8', 'semaine 3 sur 4', 'Push A, lundi', 'Séance libre']) await has(t, 'de l’onglet Séances');
+    await none('Modèles', '(rangé dans Programmes)');
+    await none('Revenir à aujourd’hui', 'alors que le soleil est à sa place');
+    if ((await yellowButtons(page)).length !== 1) report(where.current, 'boutons jaunes', `${(await yellowButtons(page)).length} bouton(s) jaune(s) (attendu : 1)`);
+    const free = await btn(page, 'Séance libre').boundingBox();
+    if (vp === VIEWPORTS.telephone && free.y + free.height > 713) report(where.current, 'écran trop long', `« Séance libre » finit à ${Math.round(free.y + free.height)} px (713 au plus)`);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/programme-${vp.width}.png` });
+
+    // Glisser de la séance 14 à la 4 : titre et soleil suivent, le détail attend l'arrêt, rien ne s'ouvre au relâcher.
+    where.current = `Programme · glisser · ${vp.width}`;
+    const box = await trail(page).boundingBox();
+    const x = xs(24, vp.width);
+    const y = box.y + 185;
+    await page.evaluate(() => {
+      window.__vibrations = 0;
+      navigator.vibrate = () => ++window.__vibrations > 0;
+    });
+    await page.mouse.move(x[14], y);
+    await page.mouse.down();
+    for (let i = 13; i >= 3; i--) {
+      await page.mouse.move((x[i] + x[i + 1]) / 2, y);
+      await page.mouse.move(x[i], y);
+    }
+    await has('séance 4 sur 24', 'pendant le geste');
+    await page.mouse.up();
+    await has('Push B', 'pour la séance 4');
+    await has('Jeudi 12 novembre, échec', 'pour la séance 4');
+    for (const t of ['Cause', 'téléphone, fatigue', 'Ta décision', 'Couché avant 23 h, téléphone hors de la chambre.', 'Faire maintenant', 'Déplacer', 'Revenir à aujourd’hui']) await has(t, 'd’un échec');
+    await none('Commencer', 'pendant qu’une autre séance est montrée');
+    const notches = await page.evaluate(() => window.__vibrations);
+    if (notches !== 11) report(where.current, 'vibrations', `${notches} vibration(s) pour 11 crans`);
+    if (!page.url().includes('/seances')) report(where.current, 'toucher au relâcher', `relâcher le glisser a ouvert ${page.url()}`);
+    await page.waitForTimeout(900);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/programme-echec-${vp.width}.png` });
+
+    // Le détail ne change pas pendant un geste continu : la page garde sa mise en page tant que le doigt bouge.
+    await page.mouse.move(x[3], y);
+    await page.mouse.down();
+    for (let i = 4; i <= 9; i++) {
+      await page.mouse.move(x[i], y);
+      await page.waitForTimeout(40);
+      if (!(await page.getByText('Couché avant 23 h, téléphone hors de la chambre.').filter({ visible: true }).count())) {
+        report(where.current, 'détail trop tôt', `le détail a changé pendant le geste (séance ${i + 1})`);
+        break;
+      }
+    }
+    await page.mouse.up();
+    await has('Développé militaire', 'une fois le doigt arrêté (séance 10)');
+
+    // Toucher : séances faite, à venir, échec sans cause ; un glisser vers le bas ou un toucher dans le ciel ne compte pas.
+    where.current = `Programme · toucher · ${vp.width}`;
+    const touch = async (i) => {
+      // Un clic plus bas a pu faire défiler la page : la montagne revient à l'écran, sa place est relue.
+      await trail(page).scrollIntoViewIfNeeded();
+      await page.mouse.click(x[i], (await trail(page).boundingBox()).y + 185);
+      await has(`séance ${i + 1} sur 24`, 'après un toucher sur le sentier');
+      await page.waitForTimeout(500);
+    };
+    await touch(1);
+    for (const t of ['Jambes', 'Mardi 10 novembre, faite', '35 min', 'Squat', '4 × 7 · 60 kg']) await has(t, 'd’une séance faite');
+    await check(page, `${where.current} · faite`);
+    await page.getByRole('button', { name: 'Modifier la séance faite Jambes' }).filter({ visible: true }).click();
+    await has('Modifier la séance', 'après « Modifier »');
+    await page.waitForTimeout(600); // la feuille est montée
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(600);
+    await touch(13);
+    if ((await page.getByText('pas notée', { exact: true }).filter({ visible: true }).count()) !== 2) report(where.current, 'échec sans cause', '« pas notée » attendu pour la cause et la décision');
+    await none('Voir la séance', 'sur un échec jamais commencé');
+    await touch(10);
+    await has('Voir la séance', 'sur un échec commencé puis laissé (lot 41)');
+    await check(page, `${where.current} · échec commencé`);
+    await touch(18);
+    for (const t of ['Lundi 30 novembre, à venir', 'Développé couché', '3 × 8 · 50 kg', 'Voir la séance']) await has(t, 'd’une séance à venir en deload');
+    await check(page, `${where.current} · à venir`);
+    await btn(page, 'Voir la séance').click();
+    await has('Commencer la séance', 'de la fiche « Voir la séance »');
+    await page.waitForTimeout(600); // la feuille est montée
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(600);
+    await trail(page).scrollIntoViewIfNeeded();
+    await page.mouse.click(vp.width * 0.4, (await trail(page).boundingBox()).y + 30);
+    await page.waitForTimeout(300);
+    await has('séance 19 sur 24', 'après un toucher dans le ciel, qui ne doit rien changer');
+
+    // Séances du même type : ressortent au toucher seulement, annulé en repartant sur le sentier.
+    where.current = `Programme · même type · ${vp.width}`;
+    const others = page.getByRole('button', { name: /^Montrer les autres/ }).filter({ visible: true });
+    const area = await others.boundingBox();
+    if (area.width < 44 || area.height < 44) report(where.current, 'zone de toucher', `${area.width} × ${area.height} (44 au moins)`);
+    const faded = () => page.evaluate(() => [...document.querySelectorAll('div')].filter((n) => n.offsetWidth === 8 && Math.abs(getComputedStyle(n).opacity - 0.4) < 0.01).length);
+    if (await faded()) report(where.current, 'points estompés', 'des points sont estompés avant tout toucher');
+    await others.click();
+    await page.waitForTimeout(600);
+    if ((await faded()) !== 20) report(where.current, 'points estompés', `${await faded()} point(s) estompé(s) (attendu : 20 sur 24)`);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/programme-type-${vp.width}.png` });
+    await touch(12);
+    await page.waitForTimeout(600);
+    if (await faded()) report(where.current, 'points estompés', 'repartir sur le sentier n’annule pas');
+    await btn(page, 'Revenir à aujourd’hui').click();
+    for (const t of ['séance 15 sur 24', 'Commencer', 'Programme']) await has(t, 'après « Revenir à aujourd’hui »');
+
+    if (vp === VIEWPORTS.telephone) {
+      // Programmes : Modèles et Exercices ; note de la dernière fois avant la première série ; « Faire maintenant ».
+      where.current = 'Programme · écran Programmes';
+      await btn(page, /^Programme, /, false).click();
+      await btn(page, /^Modèles, \d+$/, false).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'ligne absente', '« Modèles » absent de Programmes'));
+      await btn(page, /^Exercices, /, false).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'ligne absente', '« Exercices » absent de Programmes'));
+      await check(page, where.current);
+      where.current = 'Programme · séance du jour';
+      await tab();
+      await btn(page, 'Commencer Pull A').click();
+      await has(/^Note de la dernière fois : Prise plus large aux tractions\.$/, 'à l’ouverture de la séance');
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/programme-note.png` });
+      await btn(page, 'Valider la série').click();
+      await page.waitForTimeout(800);
+      await none(/^Note de la dernière fois/, 'après la première série');
+      await tab();
+      await has('Reprendre', 'd’une séance commencée');
+      where.current = 'Programme · faire maintenant';
+      await touch(13);
+      await btn(page, 'Faire maintenant').click();
+      await btn(page, 'Valider la série').waitFor({ timeout: 20_000 }).catch(() => report(where.current, 'séance non ouverte', '« Faire maintenant » n’ouvre pas la séance'));
+    }
+    await context.close();
+  };
+
+  // Jour de repos : la prochaine séance, sans bouton jaune.
+  const restDay = async () => {
+    const rest = await open(VIEWPORTS.petit, 'programme', '2026-11-29', 'Programme · repos');
+    for (const t of ['Push A', 'Repos aujourd’hui. Demain 07:00', 'séance 19 sur 24', 'Historique']) await rest.has(t, 'un jour de repos');
+    if ((await yellowButtons(rest.page)).length) report(rest.where.current, 'boutons jaunes', 'un bouton jaune un jour de repos');
+    await check(rest.page, rest.where.current);
+    await rest.page.screenshot({ path: `${OUT}/programme-repos.png` });
+    await rest.context.close();
+  };
+
+  // Programme de 72 séances : un point par semaine, mais le doigt passe toujours de séance en séance ; nom long.
+  const longPlan = async () => {
+    const long = await open(VIEWPORTS.petit, 'programme-long', '2026-11-28', 'Programme · long');
+    for (const t of ['Sortie longue et renforcement', 'séance 18 sur 72', 'semaine 3 sur 12']) await long.has(t, 'd’un programme long');
+    await check(long.page, long.where.current);
+    await long.page.screenshot({ path: `${OUT}/programme-long.png` });
+    const x72 = xs(72, VIEWPORTS.petit.width);
+    await long.page.mouse.click(x72[40], (await trail(long.page).boundingBox()).y + 185);
+    await long.has(/^séance 4[012] sur 72$/, 'après un toucher');
+    await long.context.close();
+  };
+  // Quatre appareils séparés, en même temps : le contrôle reste court.
+  await Promise.all([today(VIEWPORTS.telephone), today(VIEWPORTS.petit), restDay(), longPlan()]);
 }
 
 /**
@@ -6568,6 +6955,7 @@ try {
   if (run('lot5') || run('sport')) await sportPass(browser);
   if (run('lot5') || run('suivi')) await suiviPass(browser);
   if (run('lot5') || run('sommeil')) await sommeilPass(browser);
+  if (run('lot5') || run('semaine')) await semainePass(browser);
   if (run('lot5') || run('etoiles')) await etoilesPass(browser);
   if (run('partage')) await partagePass(browser);
   if (run('liste')) await listePass(browser);
@@ -6584,6 +6972,7 @@ try {
   if (run('routine')) await routinePass(browser);
   if (run('session')) await sessionPass(browser);
   if (run('seances')) await seancesPass(browser);
+  if (run('seances') || run('programme')) await programmePass(browser);
   if (run('annuler')) await annulerPass(browser);
   if (run('gardes')) await gardesPass(browser);
   if (run('reglages')) await reglagesPass(browser);
