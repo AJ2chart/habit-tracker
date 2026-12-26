@@ -9,7 +9,7 @@ import type { Data, DayKey, Habit } from "./types";
 export const HABIT_WEEKS = 12;
 /** Sous ce nombre de semaines complètes, pas de tendance. */
 const TREND_MIN_WEEKS = 3;
-/** Humeur du soir : échecs notés nécessaires pour comparer (comme « Ce qui pèse sur tes journées »). */
+/** Humeur du soir : échecs notés nécessaires pour comparer (comme « Liens avec ton humeur du soir »). */
 export const MOOD_MIN_WITHOUT = 2;
 
 export interface HabitWeek {
