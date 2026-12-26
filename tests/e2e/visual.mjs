@@ -2857,6 +2857,9 @@ async function lendemainPass(browser) {
     await page.getByRole('button', { name: 'Passer le journal d’hier soir' }).waitFor({ state: 'detached', timeout: 10_000 });
 
     step('enregistré sur la veille');
+    // Humeur visible sur la veille avant de relancer : recharger plus tôt coupait l'écriture sur une machine chargée (lot 45c).
+    await button('Jour précédent').click();
+    await expect(page.getByText(/humeur bof$/).filter({ visible: true }), '« humeur bof » sur la veille, avant de relancer');
     await at('2026-11-25T06:40'); // appli relancée
     await openTile(page, 'Journal');
     await expect(box('NFP', 'pas noté'), 'NFP pas noté aujourd’hui');
@@ -3393,7 +3396,7 @@ async function checkInOubliePass(browser) {
     where.current = `check-in de la routine · données extrêmes · ${VIEWPORTS[vp].width} px`;
     await page.goto(`${BASE}/?seed=extreme`);
     await waitReady(page);
-    const routine = page.getByRole('button', { name: /^Routine du matin, 1 sur 9\. Pas fait\u00a0: Check-in, .*\. Ouvrir Check-in$/ }).filter({ visible: true });
+    const routine = page.getByRole('button', { name: /^Routine du matin, 1 sur 9\. Pas fait\s: Check-in, .*\. Ouvrir Check-in$/ }).filter({ visible: true });
     if (await routine.waitFor({ timeout: 60_000 }).then(() => true, () => (report(where.current, 'routine', 'ligne « 1 sur 9 · Pas fait : Check-in… » absente'), false))) {
       await calm();
       if (await fold().count()) report(where.current, 'check-in en double', 'une ligne « Check-in, non fait » s’ajoute à la routine');
