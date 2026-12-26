@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { LineIcon } from '@/components/line-icon';
 import { Button } from '@/components/ui';
 import { Display, MoodColors, MoodLabels, Radius } from '@/constants/theme';
 import { useAutoGrow } from '@/hooks/use-auto-grow';
@@ -8,6 +9,7 @@ import { useAutosaveText } from '@/hooks/use-autosave-text';
 import { useTheme } from '@/hooks/use-theme';
 import { eveningPrompt, nextHabitState, type Cause, type Energy, type EveningLine, type HabitState, type Mood } from '@/logic';
 
+import { GhostMenu } from './activity-parts';
 import { CauseRow } from './cause-row';
 import { Box } from './habit-box';
 import { SkyScreen } from './sky-screen';
@@ -44,16 +46,17 @@ function MoodChoice({ value, onChange }: { value: Mood | null; onChange: (v: Moo
 const STATE_LABEL = { fait: 'fait', echec: 'échec' } as const;
 
 /** Une habitude ou une séance : un appui passe à l'état suivant (fait, échec, pas noté). La croix n'a pas de texte. */
-function LineRow({ item, state, onPress }: { item: EveningLine; state: HabitState; onPress: () => void }) {
+function LineRow({ item, state, onPress, onLongPress }: { item: EveningLine; state: HabitState; onPress: () => void; onLongPress?: () => void }) {
   const c = useTheme();
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: state === 'echec' ? 'mixed' : state === 'fait' }}
       aria-checked={state === 'echec' ? 'mixed' : state === 'fait'}
       accessibilityLabel={`${item.name}, ${state ? STATE_LABEL[state] : 'pas noté'}`}
-      accessibilityHint="Appui : fait, échec, puis pas noté"
+      accessibilityHint={`Appui : fait, échec, puis pas noté${onLongPress ? ' ; appui long : planifier à une heure, gérer' : ''}`}
       style={({ pressed }) => [styles.line, pressed && { opacity: 0.6 }]}>
       <Box state={state} />
       <Text style={[styles.lineName, { color: state === 'echec' ? c.textSecondary : c.text }]}>{item.name}</Text>
@@ -72,6 +75,7 @@ const INPUT_MAX = 170;
  * états, avec les causes sous un échec, note toujours visible,
  * « Enregistrer » en bas. Seule l'humeur est obligatoire. La note s'enregistre au fil de la frappe et une habitude dès
  * qu'on la touche ; l'humeur, par « Enregistrer ». L'énergie d'un soir déjà notée est gardée telle quelle.
+ * Lot 45a3 : les habitudes se créent (« + » du titre), se planifient et se gèrent (appui long) ici, plus sur Aujourd'hui.
  * Monté à l'ouverture, pour un seul jour.
  */
 export function JournalScreen({
@@ -84,6 +88,11 @@ export function JournalScreen({
   onCause,
   onAddCause,
   onSettle,
+  hasHabits,
+  onAdd,
+  onPlan,
+  onManage,
+  sheets,
   onSave,
   onClose,
 }: {
@@ -99,6 +108,13 @@ export function JournalScreen({
   /** Écrit une cause pour cet échec ; renvoie son identifiant une fois les données relues */
   onAddCause: (lineId: string, text: string) => Promise<string | null>;
   onSettle: (causeId: string) => void;
+  /** Il existe des habitudes, même si aucune n'est à noter ici (toutes à une heure ou dans la routine) */
+  hasHabits: boolean;
+  onAdd: () => void;
+  onPlan: (habitId: string) => void;
+  onManage: () => void;
+  /** Fiches ouvertes d'ici : dans cette fenêtre, pour passer au-dessus d'elle sans la fermer (l'humeur choisie reste) */
+  sheets: ReactNode;
   onSave: (e: Entry) => void;
   onClose: () => void;
 }) {
@@ -130,20 +146,23 @@ export function JournalScreen({
     if (id) setPicks((p) => ({ ...p, [l.id]: [...new Set([...(p[l.id] ?? l.causes), id])] }));
   };
   const failed = lines.filter((l) => stateOf(l) === 'echec' && !doneBefore.has(l.id)).map((l) => ({ ...l, causes: causesOf(l) }));
-  const section = (title: string, list: EveningLine[]) =>
-    list.length ? (
-      <View style={styles.section}>
-        <Text style={[styles.kicker, { color: c.textSecondary }]}>{title}</Text>
-        {list.map((l) => (
+  /** Habitude dont les actions (appui long) sont affichées */
+  const [menu, setMenu] = useState<string | null>(null);
+  const rows = (list: EveningLine[]) =>
+        list.map((l) => (
           <View key={l.id}>
-            <LineRow item={l} state={stateOf(l)} onPress={() => mark(l)} />
+            <LineRow item={l} state={stateOf(l)} onPress={() => mark(l)} onLongPress={l.kind === 'habitude' ? () => setMenu(l.id) : undefined} />
+            {menu === l.id ? (
+              <View style={styles.menu}>
+                <GhostMenu title={l.name} actions={[['Planifier', () => onPlan(l.id)], ['Gérer les habitudes', onManage]]} onClose={() => setMenu(null)} />
+              </View>
+            ) : null}
             {stateOf(l) === 'echec' ? (
               <CauseRow name={l.name} causes={causes} picked={causesOf(l)} onPick={(id, on) => pick(l, id, on)} onAdd={(text) => void add(l, text)} onSettle={onSettle} />
             ) : null}
           </View>
-        ))}
-      </View>
-    ) : null;
+        ));
+  const habits = lines.filter((l) => l.kind === 'habitude');
   const sessions = lines.filter((l) => l.kind === 'seance' && !doneBefore.has(l.id));
 
   return (
@@ -169,8 +188,29 @@ export function JournalScreen({
         />
       }>
       <MoodChoice value={mood} onChange={setMood} />
-      {section('Habitudes du jour', lines.filter((l) => l.kind === 'habitude'))}
-      {section(sessions.length > 1 ? 'Séances du jour' : 'Séance du jour', sessions)}
+      <View style={[styles.section, styles.first]}>
+        <View>
+          <Text style={[styles.kicker, { color: c.textSecondary }]}>Habitudes du jour</Text>
+          {/* Gris et petit : le seul bouton jaune est « Enregistrer ». */}
+          <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Nouvelle habitude" style={({ pressed }) => [styles.add, pressed && { opacity: 0.6 }]}>
+            <LineIcon name="plus" size={18} color={c.textSecondary} />
+          </Pressable>
+        </View>
+        {rows(habits)}
+        {habits.length ? null : hasHabits ? (
+          <Pressable onPress={onManage} accessibilityRole="button" accessibilityLabel="Gérer les habitudes" style={({ pressed }) => [styles.manage, pressed && { opacity: 0.6 }]}>
+            <Text style={[styles.hint, { color: c.textSecondary }]}>Rien à noter ici · Gérer les habitudes ›</Text>
+          </Pressable>
+        ) : (
+          <Text style={[styles.hint, { color: c.textSecondary }]}>Aucune habitude pour l’instant.</Text>
+        )}
+      </View>
+      {sessions.length ? (
+        <View style={styles.section}>
+          <Text style={[styles.kicker, { color: c.textSecondary }]}>{sessions.length > 1 ? 'Séances du jour' : 'Séance du jour'}</Text>
+          {rows(sessions)}
+        </View>
+      ) : null}
       <TextInput
         ref={input}
         value={note.text}
@@ -182,6 +222,7 @@ export function JournalScreen({
         accessibilityLabel="Ce soir : note"
         style={[styles.input, { color: c.text, backgroundColor: c.background, borderColor: c.textSecondary }]}
       />
+      {sheets}
     </SkyScreen>
   );
 }
@@ -193,7 +234,14 @@ const styles = StyleSheet.create({
   moodDot: { width: 34, height: 34, borderRadius: 17 },
   moodText: { fontSize: 13 },
   section: { paddingTop: 16 },
+  // Le « + » du titre ne mord pas sur les humeurs.
+  first: { paddingTop: 20 },
   kicker: { fontSize: 15, lineHeight: 20, paddingBottom: 4 },
+  // Zone de toucher de 44 px posée sur le titre sans l'agrandir : elle finit où commencent les habitudes.
+  add: { position: 'absolute', top: -20, right: -12, width: 44, height: 44, paddingTop: 16, alignItems: 'center', justifyContent: 'center' },
+  manage: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  hint: { fontSize: 14, lineHeight: 19 },
+  menu: { paddingLeft: 30, paddingBottom: 8 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 4 },
   lineName: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 21 },
   lineTime: { fontFamily: Display.regular, fontSize: 14 },

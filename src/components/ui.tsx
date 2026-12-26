@@ -1,5 +1,5 @@
 import { router, type Href } from 'expo-router';
-import { Children, useEffect, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
+import { Children, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   Dimensions,
   FlatList,
@@ -35,13 +35,12 @@ export function BackButton({ fallback }: { fallback: Href }) {
 /**
  * Écran défilant avec titre, sous-titre et boutons optionnels de part et d'autre du titre.
  * `back` : page ouverte par-dessus les onglets (Réglages, Objectifs), avec un bouton retour vers cet onglet.
- * `header` : en-tête sur mesure à la place du titre (Aujourd'hui) ; `scrollRef` : pour défiler jusqu'à une section.
+ * `header` : en-tête sur mesure à la place du titre (Aujourd'hui).
  * `hero` : bandeau pleine largeur collé en haut, derrière la barre d'état (le ciel d'Aujourd'hui), à la place de l'en-tête.
  * `backdrop` : dégradé du fond à la place du reflet métallique.
  * `tail` : dernier bloc, qui ne bouge pas sous le doigt quand ce qui le précède grandit (tuiles « Ajouter un exercice » :
  * chaque toucher allonge la liste au-dessus). `footer` : barre fixe en bas de l'écran (bouton principal toujours atteignable).
  */
-export type ScreenScroll = ComponentRef<typeof KeyboardAwareScrollView>;
 export function Screen({
   title,
   subtitle,
@@ -51,7 +50,6 @@ export function Screen({
   header,
   hero,
   backdrop,
-  scrollRef,
   scrollEnabled,
   tail,
   footer,
@@ -65,7 +63,6 @@ export function Screen({
   header?: ReactNode;
   hero?: ReactNode;
   backdrop?: string;
-  scrollRef?: Ref<ScreenScroll>;
   /** false pendant un glisser-déposer : le doigt déplace l'élément, pas la page */
   scrollEnabled?: boolean;
   tail?: ReactNode;
@@ -84,7 +81,6 @@ export function Screen({
     <SafeAreaView edges={hero ? [] : ['top']} style={[styles.flex, { backgroundColor: c.background, backgroundImage: hero ? undefined : (backdrop ?? Gradients.screen) }]}>
       {/* Défile tout seul pour garder le champ touché au-dessus du clavier (et de sa barre de suggestions). */}
       <KeyboardAwareScrollView
-        ref={scrollRef}
         scrollEnabled={scrollEnabled}
         bottomOffset={Spacing.five}
         // Rang de `tail` parmi les blocs de l'écran (l'en-tête est le premier) : Android le garde en place.

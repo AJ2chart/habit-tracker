@@ -10,11 +10,11 @@ import { DayActivities } from '@/components/today/day-activities';
 import { MorningEntryCard } from '@/components/today/morning-entry-card';
 import { NotesSheet } from '@/components/today/notes-card';
 import { PracticeSheet } from '@/components/today/practice-sheet';
-import { HabitsSection, NotesFold, TasksSection, type ListMenu } from '@/components/today/day-lists';
-import { Sky, SKY_HEIGHT, SkyTitle } from '@/components/today/sky';
+import { NotesFold, TasksSection, type ListMenu } from '@/components/today/day-lists';
+import { Sky, SkyTitle } from '@/components/today/sky';
 import { SkyScreen } from '@/components/today/sky-screen';
 import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
-import { Button, Screen, TextButton, type ScreenScroll } from '@/components/ui';
+import { Button, Screen, TextButton } from '@/components/ui';
 import { EnergyLabels, MoodColors, MoodLabels, Radius, Spacing } from '@/constants/theme';
 import {
   addFailCause,
@@ -32,7 +32,6 @@ import {
   saveMorning,
   saveRoutineDay,
   saveSleep,
-  setHabitChecked,
   setFailCause,
   setHabitState,
   setRoutineStepDone,
@@ -78,7 +77,6 @@ import {
   eveningCauses,
   eveningHabits,
   eveningSessions,
-  habitState,
   routineSnapshot,
   stepOpens,
   sameDayLastYear,
@@ -117,7 +115,7 @@ export default function TodayScreen() {
   const [openKey, setOpenKey] = useState<string | null>(null);
   /** Check-in ouvert en modification (lien « Modifier ») */
   const [checkInEditing, setCheckInEditing] = useState(false);
-  /** Étape ou bloc dont les actions (appui long) sont affichées ; celles d'une tâche ou d'une habitude */
+  /** Étape ou bloc dont les actions (appui long) sont affichées ; celles d'une tâche */
   const [menu, setMenu] = useState<string | null>(null);
   const [listMenu, setListMenu] = useState<ListMenu | null>(null);
   /** Feuille des notes : ouverte par « + Note » (clavier sur la nouvelle note) ou par la ligne du bas */
@@ -147,29 +145,15 @@ export default function TodayScreen() {
   // Widgets Android : « + Note » (?note=1) ouvre la saisie d'une note du jour, clavier sorti ; « + Tâche » (?task=1)
   // ouvre le jour même, curseur dans « Ajouter une tâche » ; toucher un bloc (?day=…&block=…) ouvre ce bloc
   // (w=1 : lien venu d'un widget). Lot 19d, widget Journée étroit : « + » (?add=1) ouvre la fiche « Nouveau bloc »
-  // sur le jour même ; une habitude (?habits=1) ouvre le jour même sur la section Habitudes. Effacés une fois lus,
+  // sur le jour même ; une habitude (?habits=1) ouvre le journal du soir du jour même (lot 45a3). Effacés une fois lus,
   // pour qu'un même toucher rouvre.
   const params = useLocalSearchParams<{ day?: string; t?: string; note?: string; task?: string; add?: string; habits?: string; block?: string; w?: string }>();
   const [widgetBlock, setWidgetBlock] = useState<{ day: string; key: string } | null>(null);
   /** Demande de curseur dans « Ajouter une tâche » (widget « + Tâche ») : remise à false une fois servie. */
   const [taskFocus, setTaskFocus] = useState(false);
   const taskFocused = useCallback(() => setTaskFocus(false), []);
-  /** Demande de défilement jusqu'aux habitudes (widget Journée) : remise à false une fois servie. */
-  const [habitsFocus, setHabitsFocus] = useState(false);
-  const scrollRef = useRef<ScreenScroll>(null);
-  const habitsY = useRef<number | null>(null);
-  /** Défile jusqu'à la section Habitudes, une fois sa place connue (onLayout), puis efface la demande. */
-  const showHabits = useCallback(() => {
-    if (habitsY.current == null) return;
-    scrollRef.current?.scrollTo({ y: Math.max(0, habitsY.current - 12), animated: true });
-    setHabitsFocus(false);
-  }, []);
-  useEffect(() => {
-    if (!habitsFocus) return;
-    // Laisse l'écran revenir au jour même et placer la section avant de défiler.
-    const t = setTimeout(showHabits, 300);
-    return () => clearTimeout(t);
-  }, [habitsFocus, showHabits]);
+  /** Journal demandé par le widget : ouvert une fois revenu au jour même (changer de jour referme ce qui est ouvert). */
+  const [journalAsked, setJournalAsked] = useState(false);
   useOnChange(`${params.day ?? ''}|${params.t ?? ''}|${params.note ?? ''}|${params.task ?? ''}|${params.add ?? ''}|${params.habits ?? ''}|${params.block ?? ''}|${params.w ?? ''}`, () => {
     const asked = params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day) ? params.day : null;
     const quick = params.note || params.task || params.add || params.habits;
@@ -179,7 +163,7 @@ export default function TodayScreen() {
       setSessionId(null);
       setNotesOpen(params.note ? 'new' : null);
       if (params.task && !params.note) setTaskFocus(true);
-      if (params.habits && !params.note && !params.task && !params.add) setHabitsFocus(true);
+      if (params.habits && !params.note && !params.task && !params.add) setJournalAsked(true);
     } else if (asked) setPicked(asked);
     // Une nouvelle demande remplace la précédente (un bloc introuvable, supprimé depuis, n'ouvre rien).
     if (params.block && asked && !quick) setWidgetBlock({ day: asked, key: params.block });
@@ -199,6 +183,10 @@ export default function TodayScreen() {
     setMenu(null);
     setListMenu(null);
   });
+  if (journalAsked && isToday) {
+    setJournalAsked(false);
+    setOpenKey('journal');
+  }
 
   // Tâches sans heure non cochées des jours passés : reportées à aujourd'hui (une fois par jour).
   const carriedFor = useRef<string | null>(null);
@@ -313,8 +301,6 @@ export default function TodayScreen() {
     : [];
   const showReview = isToday && fromKey(today).getDay() === 0 && !data.reviews[mondayOf(today)]?.change;
 
-  /** Habitudes sans heure à cocher (celles de la routine du matin sont des étapes de la routine) */
-  const habitsLeft = todo.flatMap((i) => (i.kind === 'habit' && !routine.some((r) => r.habitId === i.habit.id) ? [{ habit: i.habit, state: habitState(data, day, i.habit.id) }] : []));
   const planHabit = (h: Habit) => setEditor({ mode: 'new', day, prefill: { title: h.name, habitId: h.id, repeat: 'daily' } });
 
   // ——— Contenu du check-in, en plein écran ———
@@ -468,7 +454,7 @@ export default function TodayScreen() {
     <View style={styles.flex}>
       <ExactAlarmSheet db={db} morningEnabled={morning.enabled} />
       <WakeScreenSheet db={db} morningEnabled={morning.enabled} />
-      <Screen hero={skyView} scrollRef={scrollRef}>
+      <Screen hero={skyView}>
         {!isToday ? (
           <View style={{ alignItems: 'flex-start' }}>
             <TextButton label="Revenir à aujourd'hui" onPress={() => setPicked(null)} />
@@ -525,26 +511,18 @@ export default function TodayScreen() {
           setMenu={setMenu}
         />
 
-        {/* Lot 44b : tâches et habitudes en deux colonnes, toujours visibles ; notes repliées en bas (« Il y a un an » dedans). */}
-        <View
-          style={styles.two}
-          onLayout={(e) => {
-            habitsY.current = SKY_HEIGHT + e.nativeEvent.layout.y;
-            if (habitsFocus) showHabits();
-          }}>
-          <TasksSection
-            slots={untimed}
-            onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
-            onOpen={openSlot}
-            onPlan={planSlot}
-            onRemove={remove}
-            onAdd={(title) => run(() => addSlot(db, { date: day, start: '', end: '', title, habitId: null, untimed: true }, data))}
-            onMenu={setListMenu}
-            focus={taskFocus && isToday}
-            onFocused={taskFocused}
-          />
-          <HabitsSection habits={habitsLeft} onToggle={(h, on) => run(() => setHabitChecked(db, day, h.id, on))} onPlan={planHabit} onManage={() => setManaging(true)} onAdd={() => setAddingHabit(true)} onMenu={setListMenu} />
-        </View>
+        {/* Tâches toujours visibles, sur toute la largeur (lot 45a3 : les habitudes sont dans le journal) ; notes repliées en bas (« Il y a un an » dedans). */}
+        <TasksSection
+          slots={untimed}
+          onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
+          onOpen={openSlot}
+          onPlan={planSlot}
+          onRemove={remove}
+          onAdd={(title) => run(() => addSlot(db, { date: day, start: '', end: '', title, habitId: null, untimed: true }, data))}
+          onMenu={setListMenu}
+          focus={taskFocus && isToday}
+          onFocused={taskFocused}
+        />
         {listMenu ? <GhostMenu title={listMenu.title} actions={listMenu.actions} onClose={() => setListMenu(null)} /> : null}
 
         <NotesFold
@@ -602,6 +580,40 @@ export default function TodayScreen() {
             return cause;
           }}
           onSettle={(cause) => void run(() => settleCause(db, cause, today))}
+          hasHabits={data.habits.some((h) => !h.archived)}
+          onAdd={() => setAddingHabit(true)}
+          onPlan={(id) => {
+            const habit = data.habits.find((h) => h.id === id);
+            if (habit) planHabit(habit);
+          }}
+          onManage={() => setManaging(true)}
+          sheets={
+            <>
+              {blockSheet}
+            <ManageHabitsSheet
+              visible={managing}
+              data={data}
+              onClose={() => setManaging(false)}
+              onUpdate={(id, name, perWeek) => run(() => updateHabit(db, id, name, perWeek))}
+              onArchive={(id) => run(() => archiveHabit(db, id))}
+              onAdd={() => {
+                // Une fenêtre à la fois : « Gérer » se ferme, puis « Nouvelle habitude » s'ouvre.
+                setManaging(false);
+                setTimeout(() => setAddingHabit(true), 350);
+              }}
+            />
+            <AddHabitSheet
+              visible={addingHabit}
+              onClose={() => setAddingHabit(false)}
+              onSubmit={(name, perWeek) =>
+                run(async () => {
+                  await addHabit(db, name, perWeek);
+                  setAddingHabit(false);
+                })
+              }
+            />
+            </>
+          }
           onSave={(e) => void run(() => saveJournal(db, day, e))}
           onClose={() => setOpenKey(null)}
         />
@@ -621,7 +633,7 @@ export default function TodayScreen() {
           setTimeout(() => router.push({ pathname: '/note', params: draft ? { text: draft } : {} }), 300);
         }}
       />
-      {blockSheet}
+      {openKey === 'journal' ? null : blockSheet}
       <PracticeSheet
         slot={practiceSlot}
         practice={practiceSlot ? practicePreset(tiles, practiceSlot.practice) : null}
@@ -667,28 +679,6 @@ export default function TodayScreen() {
           setTimeout(() => planSlot(s), 350);
         }}
       />
-      <ManageHabitsSheet
-        visible={managing}
-        data={data}
-        onClose={() => setManaging(false)}
-        onUpdate={(id, name, perWeek) => run(() => updateHabit(db, id, name, perWeek))}
-        onArchive={(id) => run(() => archiveHabit(db, id))}
-        onAdd={() => {
-          // Une fenêtre à la fois : « Gérer » se ferme, puis « Nouvelle habitude » s'ouvre.
-          setManaging(false);
-          setTimeout(() => setAddingHabit(true), 350);
-        }}
-      />
-      <AddHabitSheet
-        visible={addingHabit}
-        onClose={() => setAddingHabit(false)}
-        onSubmit={(name, perWeek) =>
-          run(async () => {
-            await addHabit(db, name, perWeek);
-            setAddingHabit(false);
-          })
-        }
-      />
     </View>
   );
 }
@@ -713,7 +703,6 @@ const styles = StyleSheet.create({
   date: { fontSize: 16, lineHeight: 21, fontWeight: '500' },
   barHit: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   go: { minHeight: 52, borderRadius: Radius.big },
-  two: { flexDirection: 'row', alignItems: 'flex-start', gap: 20, paddingTop: Spacing.two },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 },
   facts: { gap: 8 },
   fact: { flexDirection: 'row', gap: Spacing.two },

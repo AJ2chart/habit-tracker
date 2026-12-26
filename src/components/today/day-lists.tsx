@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Display, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { noteTitle, taskAgeLabel, type DayNote, type Habit, type HabitState, type NotepadNote, type Slot } from '@/logic';
+import { noteTitle, taskAgeLabel, type DayNote, type NotepadNote, type Slot } from '@/logic';
 
 import { LineIcon } from '@/components/line-icon';
 import { NoteSymbol } from '@/components/notepad/note-icon';
@@ -12,95 +12,24 @@ import { NoteSymbol } from '@/components/notepad/note-icon';
 import type { RemoveMode } from './activity-parts';
 import { Box } from './habit-box';
 
-/** Actions d'un appui long, affichées sous les deux colonnes (trop étroites pour les porter). */
+/** Actions d'un appui long, affichées sous la liste. */
 export type ListMenu = { title: string; actions: [string, () => void][] };
 
 const NUM = { fontFamily: Display.medium, fontVariant: ['tabular-nums' as const] };
 
-/** En-tête d'une colonne : « Tâches  2 », action éventuelle à droite. */
-function Head({ title, extra, right }: { title: string; extra?: string; right?: ReactNode }) {
+/** En-tête : « Tâches  2 ». */
+function Head({ title, extra }: { title: string; extra?: string }) {
   const c = useTheme();
   return (
     <View style={styles.head}>
       <Text style={[styles.kicker, { color: c.textSecondary }]}>{title}</Text>
       {extra ? <Text style={[styles.extra, NUM, { color: c.textSecondary }]}>{extra}</Text> : null}
-      <View style={styles.flex} />
-      {right}
     </View>
   );
 }
 
 /**
- * Habitudes sans heure (lot 16b), colonne de droite au lot 44b : une case par habitude, sans compteur. Appui long → Planifier
- * (lui donner une heure : elle passe dans son temps) ou Gérer. Lot 28 : un petit « + » gris à droite du titre
- * ouvre directement « Nouvelle habitude » ; il ne bouge pas, quel que soit le nombre d'habitudes.
- */
-export function HabitsSection({
-  habits,
-  onToggle,
-  onPlan,
-  onManage,
-  onAdd,
-  onMenu,
-}: {
-  habits: { habit: Habit; state: HabitState }[];
-  onToggle: (h: Habit, on: boolean) => void;
-  onPlan: (h: Habit) => void;
-  onManage: () => void;
-  onAdd: () => void;
-  onMenu: (m: ListMenu) => void;
-}) {
-  const c = useTheme();
-  return (
-    <View style={styles.section}>
-      <Head
-        title="Habitudes"
-        right={
-          // Gris et petit (pas jaune : un seul bouton jaune par écran).
-          <Pressable
-            onPress={onAdd}
-            accessibilityRole="button"
-            accessibilityLabel="Nouvelle habitude"
-            style={({ pressed }) => [styles.habitAdd, pressed && { opacity: 0.6 }]}>
-            <LineIcon name="plus" size={18} color={c.textSecondary} />
-          </Pressable>
-        }
-      />
-      <View>
-        {habits.length ? (
-          habits.map(({ habit: h, state }) => (
-            <Pressable
-              key={h.id}
-              onPress={() => onToggle(h, state !== 'fait')}
-              onLongPress={() =>
-                onMenu({
-                  title: h.name,
-                  actions: [
-                    ['Planifier', () => onPlan(h)],
-                    ['Gérer les habitudes', onManage],
-                  ],
-                })
-              }
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: state === 'echec' ? 'mixed' : state === 'fait' }}
-              aria-checked={state === 'echec' ? 'mixed' : state === 'fait'}
-              accessibilityLabel={h.name}
-              accessibilityHint="Appui long : planifier à une heure, gérer"
-              style={({ pressed }) => [styles.habit, pressed && { opacity: 0.6 }]}>
-              <Box state={state} />
-              <Text style={[styles.habitName, { color: state ? c.textSecondary : c.text }]}>{h.name}</Text>
-            </Pressable>
-          ))
-        ) : (
-          <Text style={[styles.hint, { color: c.textSecondary }]}>Aucune habitude pour l’instant.</Text>
-        )}
-      </View>
-    </View>
-  );
-}
-
-/**
- * Tâches sans heure (lot 16b), colonne de gauche au lot 44b : « Tâches  N » ; toutes les tâches pas faites toujours visibles en
+ * Tâches sans heure (lot 16b), sur toute la largeur depuis le lot 45a3 : « Tâches  N » ; toutes les tâches pas faites toujours visibles en
  * entier (l'écran défile plutôt que d'en cacher une) ; champ « Ajouter une tâche » sur place ; tâches faites
  * repliées (« 2 faites ⌄ »). Toucher le titre = fiche ; appui long → Planifier / Retirer.
  */
@@ -192,9 +121,8 @@ export function TasksSection({
     <View style={styles.section}>
       <Head title="Tâches" extra={todo.length ? String(todo.length) : undefined} />
       {todo.map(row)}
-      <View style={[styles.task, styles.add]}>
-        {/* Colonne étroite : le « + » laisse sa place au texte dès qu'on écrit. */}
-        {draft ? null : <Text style={[styles.plus, { color: c.textSecondary }]}>+</Text>}
+      <View style={styles.task}>
+        <Text style={[styles.plus, { color: c.textSecondary }]}>+</Text>
         <TextInput
           ref={input}
           value={draft}
@@ -331,7 +259,7 @@ export function NotesFold({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  section: { flex: 1, minWidth: 0 },
+  section: { paddingTop: 8 },
   head: { flexDirection: 'row', alignItems: 'baseline', gap: 8, minHeight: 28 },
   kicker: { fontSize: 15, lineHeight: 20 },
   extra: { fontSize: 14 },
@@ -339,19 +267,13 @@ const styles = StyleSheet.create({
   padIcon: { paddingTop: 2 },
   notepadLink: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   hint: { fontSize: 12, paddingVertical: 4 },
-  habit: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
-  // Zone de toucher de 44 px posée sur l'en-tête sans l'agrandir : elle finit où commencent les habitudes.
-  habitAdd: { position: 'absolute', top: -16, right: -12, width: 44, height: 44, paddingTop: 10, alignItems: 'center', justifyContent: 'center' },
-  habitName: { fontSize: 15, lineHeight: 20, flex: 1, minWidth: 0 },
   task: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   boxHit: { width: 20, alignItems: 'center' },
   taskMain: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center', paddingVertical: 4 },
   taskTitle: { fontSize: 15, lineHeight: 20 },
   age: { fontSize: 12 },
   plus: { width: 20, textAlign: 'center', fontSize: 18 },
-  // « Ajouter une tâche » tient en entier dans la demi-colonne d'un écran de 360 px.
-  add: { gap: 4 },
-  input: { flex: 1, minWidth: 0, fontSize: 14, paddingVertical: 8, paddingHorizontal: 0 },
+  input: { flex: 1, minWidth: 0, fontSize: 15, paddingVertical: 8, paddingHorizontal: 0 },
   addBtn: { height: 36, paddingHorizontal: 8, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
   addText: { fontSize: 13 },
   doneLine: { minHeight: 34, justifyContent: 'center' },

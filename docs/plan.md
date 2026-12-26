@@ -164,7 +164,7 @@ Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, coc
     (3) Une séance prévue ce jour-là et pas faite ajoute sa ligne au journal, avec les mêmes états et les mêmes causes ; pas de ligne sinon.
     Causes gardées par échec (jour + habitude ou séance), dans la base et la sauvegarde. À décider avant de coder : table à part ou #étiquettes existantes ; quel que soit le choix, un échec ne doit pas gêner les étiquettes des notes.
     Fin : cause ajoutée, choisie, réglée et retrouvée après restauration (tests).
-  - [ ] Lot 45a3 — Aujourd'hui sans habitudes. La colonne Habitudes disparaît, Tâches prend toute la largeur. « + » et « Gérer les habitudes » passent dans le journal du soir. Une habitude avec une heure reste une activité du jour ; la routine du matin ne change pas. La rangée d'habitudes du widget ouvre le journal du soir.
+  - [x] Lot 45a3 (26 déc. 2026, à vérifier sur le téléphone, surtout les fiches ouvertes par-dessus le journal et le toucher du widget) — Aujourd'hui sans habitudes. La colonne Habitudes disparaît, Tâches prend toute la largeur. « + » et « Gérer les habitudes » passent dans le journal du soir. Une habitude avec une heure reste une activité du jour ; la routine du matin ne change pas. La rangée d'habitudes du widget ouvre le journal du soir.
     Fin : sur le téléphone, créer, planifier et gérer une habitude reste possible sans la colonne ; toucher une habitude du widget ouvre le journal.
   - [ ] Lot 45b1 — Le lendemain matin.
     (1) Journal de la veille vide : après le check-in, « Hier soir » (« Pas rempli. Fais-le maintenant. »), même écran pour la veille (« Habitudes d'hier », « Que changes-tu aujourd'hui ? »), avec « Passer ». Rien si la veille est remplie.

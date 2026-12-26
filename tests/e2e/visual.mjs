@@ -312,14 +312,14 @@ async function gotoToday(page) {
 }
 
 /**
- * Lot 28 : « + » gris des habitudes dans l'en-tête « Habitudes », à droite, avec ou sans habitude : un seul, jamais jaune,
- * 44 px de toucher sans agrandir l'en-tête ni recouvrir une habitude, aligné sur le titre et sur le « + » des notes.
+ * Lot 28 : « + » gris des habitudes dans l'titre « Habitudes du jour » du journal (lot 45a3), à droite, avec ou sans habitude : un seul,
+ * jamais jaune, 44 px de toucher sans agrandir le titre ni recouvrir une habitude ou une humeur, aligné sur le titre.
  * Renvoie sa place par rapport au titre (elle ne doit pas changer avec le nombre d'habitudes).
  */
 async function habitPlusChecks(page, where) {
   const plus = page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true });
   if ((await plus.count()) !== 1) {
-    report(where, 'bouton « + » des habitudes', `${await plus.count()} bouton(s) « Nouvelle habitude » sur Aujourd’hui (attendu : 1)`);
+    report(where, 'bouton « + » des habitudes', `${await plus.count()} bouton(s) « Nouvelle habitude » dans le journal (attendu : 1)`);
     return null;
   }
   await plus.evaluate((e) => e.scrollIntoView({ block: 'center' }));
@@ -329,22 +329,21 @@ async function habitPlusChecks(page, where) {
       return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
     };
     const seen = (x) => x.checkVisibility() && x.getClientRects().length > 0;
-    const title = [...document.querySelectorAll('div, span')].find((x) => !x.children.length && x.textContent === 'Habitudes' && seen(x));
-    const notes = [...document.querySelectorAll('[aria-label="Écrire une note"]')].find(seen);
+    const title = [...document.querySelectorAll('div, span')].find((x) => !x.children.length && x.textContent === 'Habitudes du jour' && seen(x));
     const glyph = e.lastElementChild;
     const p = box(e);
     // Chaque coin de la zone de 44 px répond bien au « + » (rien par-dessus).
     const dead = [[p.left + 2, p.top + 2], [p.right - 2, p.top + 2], [p.left + 2, p.bottom - 2], [p.right - 2, p.bottom - 2]].filter(([x, y]) => !e.contains(document.elementFromPoint(x, y))).length;
     // Ni l'inverse : le « + » ne prend la place d'aucun autre élément à toucher.
     const covered = [...document.querySelectorAll('[role=checkbox], [role=button], input')]
-      .filter((x) => x !== e && !x.contains(e) && !e.contains(x) && seen(x) && !x.closest('[role=tablist], nav'))
+      .filter((x) => x !== e && e.closest('[role=dialog]')?.contains(x) && !x.contains(e) && !e.contains(x) && seen(x) && !x.closest('[role=tablist], nav'))
       .filter((x) => { const r = box(x); return r.left < p.right - 0.5 && r.right > p.left + 0.5 && r.top < p.bottom - 0.5 && r.bottom > p.top + 0.5; })
       .map((x) => x.getAttribute('aria-label') ?? x.textContent);
     const head = title?.parentElement;
-    return { p, src: glyph.querySelector('img')?.src ?? '', color: getComputedStyle(glyph.querySelector('feFlood')).floodColor, g: box(glyph), t: title && box(title), head: head && box(head), inHead: !!head?.contains(e), notes: notes && box(notes), titleColor: title && getComputedStyle(title).color, dead, covered };
+    return { p, src: glyph.querySelector('img')?.src ?? '', color: getComputedStyle(glyph.querySelector('feFlood')).floodColor, g: box(glyph), t: title && box(title), head: head && box(head), inHead: !!head?.contains(e), titleColor: title && getComputedStyle(title).color, dead, covered };
   });
   if (!m.t || !m.inHead) {
-    report(where, 'place du « + »', '« + » des habitudes pas dans l’en-tête « Habitudes »');
+    report(where, 'place du « + »', '« + » des habitudes pas à côté de « Habitudes du jour »');
     return null;
   }
   if (m.p.w < 44 || m.p.h < 44) report(where, 'zone de toucher', `« + » des habitudes trop petit : ${Math.round(m.p.w)}×${Math.round(m.p.h)} (44 px attendus)`);
@@ -352,60 +351,141 @@ async function habitPlusChecks(page, where) {
   for (const l of m.covered) report(where, 'zone de toucher', `« + » des habitudes recouvre « ${l} »`);
   if (!/icones\/plus/.test(m.src) || m.g.w !== 18 || m.g.h !== 18) report(where, 'bouton « + » des habitudes', `image « ${m.src} » en ${m.g.w}×${m.g.h} (« + » en 18×18 attendu)`);
   if (m.color !== m.titleColor) report(where, 'couleur du « + »', `« + » des habitudes ${m.color}, pas du gris du titre (${m.titleColor})`);
-  if (m.head.h > 28.5) report(where, 'en-tête agrandi', `en-tête « Habitudes » de ${Math.round(m.head.h)} px (28 attendus)`);
-  // Le signe est au bord droit de la colonne ; sa zone de 44 px dépasse de 12 px dans la marge.
+  if (m.head.h > 24.5) report(where, 'en-tête agrandi', `titre « Habitudes du jour » de ${Math.round(m.head.h)} px (24 attendus)`);
+  // Le signe est au bord droit du contenu ; sa zone de 44 px dépasse de 12 px dans la marge.
   if (Math.abs(m.p.right - m.head.right - 12) > 1) report(where, 'place du « + »', `« + » des habitudes pas au bord droit (${Math.round(m.p.right - m.head.right)} px de dépassement, 12 attendus)`);
   if (Math.abs(m.g.cy - m.t.cy) > 2) report(where, 'alignement des « + »', `« + » des habitudes décalé de ${Math.round(m.g.cy - m.t.cy)} px en hauteur par rapport au titre`);
-  if (!m.notes || Math.abs(m.g.cx - m.notes.cx) > 1) report(where, 'alignement des « + »', `« + » des habitudes pas sur l’axe du « + » des notes (${m.notes ? Math.round(m.g.cx - m.notes.cx) : '« + » des notes absent'})`);
   return { x: Math.round(m.p.left - m.t.left), y: Math.round(m.p.top - m.t.top) };
 }
 
-/** Lot 28 : le « + » des habitudes ne prend pas de ligne et ne bouge pas, avec 0, 3 et 6 habitudes, en 390 et 360 px. */
+/** Crée des habitudes par le « + » du journal du soir (lot 45a3), qui reste ouvert dessous. */
+async function addHabits(page, names) {
+  for (const n of names) {
+    await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true }).click();
+    await page.getByPlaceholder('Ex. Lecture 20 pages').filter({ visible: true }).fill(n);
+    await page.getByRole('button', { name: 'Ajouter', exact: true }).filter({ visible: true }).click();
+    await page.getByPlaceholder('Ex. Lecture 20 pages').waitFor({ state: 'detached', timeout: 15_000 });
+    await page.getByRole('checkbox', { name: `${n}, pas noté`, exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 });
+  }
+}
+
+/**
+ * Lots 28 et 45a3 : plus de colonne Habitudes sur Aujourd'hui ; dans le journal, le « + » ne prend pas de ligne et ne
+ * bouge pas, avec 0, 3 et 6 habitudes, en 390 et 360 px. Créer, planifier et gérer se font sans quitter le journal :
+ * l'humeur choisie reste.
+ */
 async function habitudesPass(browser) {
-  // Les trois premières remplissent la première rangée (vu sur le téléphone : le « + » passait seul à la ligne).
   const names = ['Lecture', 'Training', 'Méditation', 'Marche', 'Boire de l’eau', 'Étirements'];
   await Promise.all(
     ['maquette', 'petit'].map(async (vp) => {
       const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
       const page = await context.newPage();
-      const where = { current: `habitudes · ${VIEWPORTS[vp].width} px` };
+      const where = { current: '' };
+      const step = (t) => (where.current = `habitudes · ${VIEWPORTS[vp].width} px · ${t}`);
       watchConsole(page, where);
-      await page.clock.setFixedTime(new Date('2026-11-25T10:42:00'));
+      const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true });
+      const row = (name) => page.getByRole('checkbox', { name: new RegExp(`^${name}, `) }).filter({ visible: true });
+      const seen = (t) => page.getByText(t, { exact: true }).filter({ visible: true });
+      const gone = (loc) => loc.waitFor({ state: 'detached', timeout: 15_000 });
+      const field = page.getByPlaceholder('Ex. Lecture 20 pages');
+      const mood = async () => {
+        if ((await button('Humeur bien').getAttribute('aria-selected')) !== 'true') report(where.current, 'humeur perdue', 'l’humeur choisie avant d’ouvrir une fiche n’est plus là');
+      };
+      await page.clock.setFixedTime(new Date('2026-11-25T21:10:00+01:00'));
       await page.goto(`${BASE}/?seed=empty`);
       await waitReady(page);
       await gotoToday(page);
-      const plus = page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true });
-      const boxes = page.getByRole('checkbox', { name: new RegExp(`^(${names.join('|')})$`) }).filter({ visible: true });
+      step('Aujourd’hui sans habitudes');
+      if (await seen('Habitudes').count()) report(where.current, 'colonne restée', '« Habitudes » encore sur Aujourd’hui');
+      if (await button('Nouvelle habitude').count()) report(where.current, 'colonne restée', '« + » des habitudes encore sur Aujourd’hui');
+      await openTile(page, 'Journal');
+      await button('Humeur bien').click();
       let first = null;
-      for (let n = 0; n <= names.length; n++) {
-        if (n) {
-          await plus.click();
-          await page.getByPlaceholder('Ex. Lecture 20 pages').filter({ visible: true }).fill(names[n - 1]);
-          await page.getByRole('button', { name: 'Ajouter', exact: true }).filter({ visible: true }).click();
-          await page.getByRole('checkbox', { name: names[n - 1], exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 });
-          await page.getByPlaceholder('Ex. Lecture 20 pages').waitFor({ state: 'detached', timeout: 15_000 });
-        }
-        if (n % 3) continue;
-        where.current = `habitudes · ${VIEWPORTS[vp].width} px · ${n} habitude(s)`;
+      for (const n of [0, 3, 6]) {
+        await addHabits(page, names.slice(Math.max(0, n - 3), n));
+        step(`${n} habitude(s)`);
         const place = await habitPlusChecks(page, where.current);
         first ??= place;
         if (place && (place.x !== first.x || place.y !== first.y)) report(where.current, 'place du « + »', `« + » des habitudes déplacé : ${JSON.stringify(place)} au lieu de ${JSON.stringify(first)}`);
-        const empty = page.getByText('Aucune habitude pour l’instant.', { exact: true }).filter({ visible: true });
-        if ((await empty.count()) !== (n ? 0 : 1)) report(where.current, 'texte vide', `« Aucune habitude pour l’instant. » affiché ${await empty.count()} fois`);
-        // Pas de vide sous la dernière habitude : la section s'arrête 10 px après elle.
-        if (n) {
-          const gap = await boxes.last().evaluate((e) => e.parentElement.parentElement.getBoundingClientRect().bottom - e.getBoundingClientRect().bottom);
-          if (gap > 11) report(where.current, 'ligne vide', `${Math.round(gap)} px sous la dernière habitude (10 attendus)`);
-        }
+        if ((await seen('Aucune habitude pour l’instant.').count()) !== (n ? 0 : 1)) report(where.current, 'texte vide', '« Aucune habitude pour l’instant. » attendu seulement sans habitude');
         await check(page, where.current);
         await page.screenshot({ path: `${OUT}/habitudes-${VIEWPORTS[vp].width}-${n}.png` });
       }
-      // Appui long inchangé : « Planifier » et « Gérer les habitudes ».
-      where.current = `habitudes · ${VIEWPORTS[vp].width} px · appui long`;
-      await boxes.first().click({ delay: 800 });
-      for (const t of ['Planifier', 'Gérer les habitudes'])
-        if (!(await page.getByText(t, { exact: true }).filter({ visible: true }).count())) report(where.current, 'menu absent', `« ${t} » absent après un appui long sur une habitude`);
-      if ((await boxes.first().getAttribute('aria-checked')) === 'true') report(where.current, 'toucher en trop', 'l’appui long coche aussi l’habitude');
+      await mood();
+
+      step('fiche Nouvelle habitude');
+      await button('Nouvelle habitude').click();
+      await field.waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(600);
+      // Curseur à l'ouverture : invérifiable ici. react-native-web (ModalFocusTrap) le rend à la fenêtre du dessous tant que
+      // la fiche glisse ; ce piège n'existe pas sur Android. Même champ `autoFocus` qu'avant le lot 45a3.
+      const add = await button('Ajouter').boundingBox();
+      if (!add || add.y + add.height > VIEWPORTS[vp].height) report(where.current, 'Ajouter hors d’écran', '« Ajouter » pas visible');
+      await check(page, where.current);
+      await button('Annuler').click();
+      await gone(field);
+
+      // Appui long : ses actions, sans changer l'état au relâcher.
+      step('appui long');
+      await longPress(page, row('Lecture'));
+      for (const t of ['Planifier : Lecture', 'Gérer les habitudes : Lecture']) if (!(await button(t).count())) report(where.current, 'menu absent', `« ${t} » absent après un appui long`);
+      if (!(await page.getByRole('checkbox', { name: 'Lecture, pas noté', exact: true }).count())) report(where.current, 'toucher en trop', 'l’appui long note aussi l’habitude');
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/habitudes-${VIEWPORTS[vp].width}-menu.png` });
+
+      step('gérer');
+      await button('Gérer les habitudes : Lecture').click();
+      const names2 = page.getByLabel('Nom de l\'habitude', { exact: true }).filter({ visible: true });
+      await names2.first().waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(600);
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/habitudes-${VIEWPORTS[vp].width}-gerer.png` });
+      await button('Archiver').nth(1).click(); // Training
+      await button('Confirmer l\'archivage').click();
+      await page.waitForTimeout(800);
+      // « + Nouvelle habitude » : « Gérer » se ferme, puis la fiche s'ouvre ; le retour ne ferme qu'elle.
+      await button('+ Nouvelle habitude').click();
+      await field.waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(600);
+      if (await names2.count()) report(where.current, 'deux fenêtres', '« Gérer » toujours ouvert sous « Nouvelle habitude »');
+      await page.keyboard.press('Escape');
+      await gone(field);
+      await mood();
+      if (await row('Training').count()) report(where.current, 'habitude archivée', '« Training » encore dans le journal');
+
+      // Planifiée à une heure : elle quitte la liste du soir et devient une activité du jour.
+      step('planifier');
+      await longPress(page, row('Lecture'));
+      await button('Planifier : Lecture').click();
+      await page.getByLabel('Titre du bloc').waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(600);
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/habitudes-${VIEWPORTS[vp].width}-planifier.png` });
+      await button(/^Enregistrer$|^Ajouter$/).last().click();
+      await page.getByLabel('Titre du bloc').waitFor({ state: 'detached', timeout: 15_000 });
+      await gone(row('Lecture')).catch(() => report(where.current, 'habitude planifiée', '« Lecture », planifiée, encore dans la liste du soir'));
+      await mood();
+      await closeJournal(page);
+      if (!(await button(/^Lecture, \d\d:\d\d à /).count())) report(where.current, 'habitude planifiée', '« Lecture » absente des activités du jour');
+      await check(page, `${where.current} · Aujourd’hui`);
+      await page.screenshot({ path: `${OUT}/habitudes-${VIEWPORTS[vp].width}-aujourdhui.png` });
+
+      // Toutes planifiées ou archivées : « Gérer » reste accessible.
+      step('rien à noter');
+      await openTile(page, 'Journal');
+      await longPress(page, row('Marche'));
+      await button('Gérer les habitudes : Marche').click();
+      await names2.first().waitFor({ timeout: 15_000 });
+      for (let left = await names2.count(); left > 1; left--) {
+        await button('Archiver').last().click();
+        await button('Confirmer l\'archivage').click();
+        await page.waitForFunction((k) => document.querySelectorAll('[aria-label="Nom de l\'habitude"]').length === k, left - 1);
+      }
+      await button('Terminé').click();
+      await gone(names2);
+      await button('Gérer les habitudes').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'Gérer absent', '« Gérer les habitudes » inaccessible quand toutes sont à une heure'));
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/habitudes-${VIEWPORTS[vp].width}-rien.png` });
       await context.close();
     }),
   );
@@ -544,8 +624,7 @@ async function visualPass(browser, data) {
   await page.emulateMedia({ colorScheme: 'dark' });
   await gotoToday(page);
   await openFolds(page);
-  await habitPlusChecks(page, `${data} · petit · dark`);
-  for (const name of ['Ajouter un bloc', 'Écrire une note', 'Nouvelle habitude']) {
+  for (const name of ['Ajouter un bloc', 'Écrire une note']) { // habitudes : ONLY=habitudes
     const btn = page.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
     if (!(await btn.count())) {
       report(`${data} · petit · dark`, 'bouton absent', `« ${name} » introuvable sur Aujourd'hui`);
@@ -557,57 +636,25 @@ async function visualPass(browser, data) {
     await page.waitForTimeout(300);
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/${data}-feuille-${name.replace(/\W+/g, '-')}.png` });
-    if (name === 'Nouvelle habitude') {
-      // Un toucher sur « + » ouvre directement la fiche, curseur dans le champ, « Ajouter » visible.
-      const field = page.getByPlaceholder('Ex. Lecture 20 pages').filter({ visible: true });
-      if (!(await field.count())) report(where.current, 'fiche absente', '« + » n’ouvre pas « Nouvelle habitude »');
-      else if (!(await field.evaluate((e) => e === document.activeElement))) report(where.current, 'curseur absent', 'le champ « Nom » n’a pas le curseur à l’ouverture');
-      if (await page.getByText('Gérer les habitudes', { exact: true }).count()) report(where.current, 'deux fenêtres', '« Gérer » ouvert en plus de « Nouvelle habitude »');
-      const add = page.getByRole('button', { name: 'Ajouter', exact: true }).filter({ visible: true });
-      const ab = (await add.count()) ? await add.boundingBox() : null;
-      if (!ab || ab.y + ab.height > (page.viewportSize()?.height ?? 0)) report(where.current, 'Ajouter hors d’écran', '« Ajouter » pas visible dans la fiche « Nouvelle habitude »');
-    }
-    if (name === 'Gérer les habitudes') {
-      // « + Nouvelle habitude » dans « Gérer » : « Gérer » se ferme, « Nouvelle habitude » s'ouvre.
-      where.current = `${data} · petit · dark · feuille « Nouvelle habitude » (depuis Gérer)`;
-      await page.getByRole('button', { name: '+ Nouvelle habitude', exact: true }).click();
-      await page.getByPlaceholder('Ex. Lecture 20 pages').waitFor({ timeout: 30_000 });
-      await page.waitForTimeout(600);
-      if (await page.getByText('Gérer les habitudes', { exact: true }).count()) report(where.current, 'deux fenêtres', '« Gérer » toujours ouvert sous « Nouvelle habitude »');
-      await check(page, where.current);
-    }
     await page.keyboard.press('Escape');
     await gotoToday(page);
     await openFolds(page);
   }
   if (data === 'empty') {
     // Base vide : textes des listes vides.
-    for (const text of ['+ Rien de prévu · Planifier un bloc', 'Habitudes', 'Aucune habitude pour l’instant.', 'Pas encore de note aujourd’hui.'])
+    for (const text of ['+ Rien de prévu · Planifier un bloc', 'Pas encore de note aujourd’hui.'])
       if (!(await page.getByText(text, { exact: true }).count())) report(`${data} · petit · dark · Aujourd'hui`, 'texte absent', `« ${text} » absent de la base vide`);
-    // Lot 24 : le « + » remplace le lien « Gérer » de l'en-tête.
-    if (await page.getByRole('button', { name: 'Gérer les habitudes' }).count()) report(`${data} · petit · dark · Aujourd'hui`, 'Gérer en trop', '« Gérer » encore dans l’en-tête des habitudes (remplacé par « + »)');
-    // Création en 2 touchers depuis la base vide : « + », nom, « Ajouter ».
-    where.current = `${data} · petit · dark · habitude créée par « + »`;
-    await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true }).click();
-    await page.getByPlaceholder('Ex. Lecture 20 pages').filter({ visible: true }).fill('Première habitude');
-    await page.getByRole('button', { name: 'Ajouter', exact: true }).filter({ visible: true }).click();
-    try {
-      await page.getByRole('checkbox', { name: 'Première habitude' }).filter({ visible: true }).waitFor({ timeout: 15_000 });
-    } catch {
-      report(where.current, 'habitude non créée', '« Première habitude » absente après « + » puis « Ajouter »');
-    }
-    if (await page.getByText('Aucune habitude pour l’instant.', { exact: true }).filter({ visible: true }).count()) report(where.current, 'texte en trop', '« Aucune habitude pour l’instant. » encore là après l’ajout');
-    if ((await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true }).count()) !== 1) report(where.current, 'bouton « + » des habitudes', '« + » absent après l’ajout de la première habitude');
+    where.current = `${data} · petit · dark · Aujourd'hui`;
     await check(page, where.current);
   }
   if (data === 'extreme') {
     // Écran Aujourd'hui : chaque partie et chaque texte qui n'apparaît que dans certains cas.
     where.current = `${data} · petit · dark · Aujourd'hui`;
-    // Lot 44b : activités du jour, tâches, habitudes, notes (dépliées par openFolds).
-    for (const text of ['Habitudes', 'Tâches', 'Notes', 'Routine du matin', 'non fait', 'Ajouter une tâche', 'depuis 2 j', 'Check-in', 'Journal'])
+    // Lot 44b : activités du jour, tâches, notes (dépliées par openFolds).
+    for (const text of ['Tâches', 'Notes', 'Routine du matin', 'non fait', 'Ajouter une tâche', 'depuis 2 j', 'Check-in', 'Journal'])
       if (!(await page.getByText(text, { exact: true }).count()) && !(await page.getByPlaceholder(text, { exact: true }).count())) report(where.current, 'texte absent', `« ${text} » absent d'Aujourd'hui`);
     if (!(await page.getByText(/^IL Y A UN AN · /).count())) report(where.current, 'texte absent', '« Il y a un an » absent des notes dépliées');
-    for (const text of ['MATIN', 'JOURNÉE', 'SOIR', 'PLANNING DU JOUR', 'VOLT · ROUTINE', 'CHECK-IN DU MATIN', 'NOTES DU JOUR', 'Tout voir'])
+    for (const text of ['Habitudes', 'MATIN', 'JOURNÉE', 'SOIR', 'PLANNING DU JOUR', 'VOLT · ROUTINE', 'CHECK-IN DU MATIN', 'NOTES DU JOUR', 'Tout voir'])
       if (await page.getByText(text, { exact: true }).count()) report(where.current, 'reste de l’ancien écran', `« ${text} » encore affiché (retiré au lot 16)`);
     if (await page.getByLabel(/^Maintenant, \d\d:\d\d$/).count()) report(where.current, 'frise restée', 'ligne « maintenant » de l’ancienne frise encore affichée');
     // Notes dépliées : toutes les notes du jour (12 dans les données de test), jamais derrière un compteur.
@@ -1083,25 +1130,6 @@ async function timedPass(browser, slow) {
   await page.getByRole('button', { name: 'Retirer : Tâche éclair' }).click();
   await page.waitForTimeout(1000);
   if (await task.count()) report(where.current, 'bloc non retiré', '« Tâche éclair » encore là après « Retirer »');
-  // Habitudes (lot 16b) : un rond à cocher, sans compteur. Lot 24 : création par le « + » de la rangée, en 2 touchers.
-  if ((await page.getByText('Habitudes', { exact: true }).filter({ visible: true }).count()) > 1) report(where.current, 'doublon', 'la section « Habitudes » apparaît deux fois');
-  await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true }).click();
-  await page.getByPlaceholder('Ex. Lecture 20 pages').waitFor({ timeout: 30_000 });
-  await page.getByPlaceholder('Ex. Lecture 20 pages').fill('Habitude éclair');
-  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
-  await page.waitForTimeout(1200);
-  if (await page.getByText(/^\d+\/\d+$/).filter({ visible: true }).count()) report(where.current, 'compteur', `un compteur d’habitudes est encore affiché : ${(await page.getByText(/^\d+\/\d+$/).filter({ visible: true }).allTextContents()).join(', ')}`);
-  if (await page.getByRole('button', { name: 'Gérer les habitudes' }).count()) report(where.current, 'Gérer en trop', '« Gérer » affiché alors qu’il y a une habitude');
-  await page.getByRole('checkbox', { name: 'Habitude éclair' }).click();
-  await page.waitForTimeout(1000);
-  if ((await page.getByRole('checkbox', { name: 'Habitude éclair' }).getAttribute('aria-checked')) !== 'true') report(where.current, 'habitude non cochée', '« Habitude éclair » pas cochée au toucher');
-  // Appui long sur l'habitude : « Planifier » et « Gérer les habitudes ».
-  await longPress(page, page.getByRole('checkbox', { name: 'Habitude éclair' }));
-  for (const name of ['Planifier : Habitude éclair', 'Gérer les habitudes : Habitude éclair'])
-    if (!(await page.getByRole('button', { name }).count())) report(where.current, 'menu de l’habitude', `« ${name} » absent après un appui long`);
-  await page.getByRole('button', { name: 'Annuler : Habitude éclair' }).click();
-  await page.waitForTimeout(300);
-
   // Bloc répété : « Juste aujourd'hui », puis le lendemain « Ne plus répéter ».
   await longPress(page, rdv);
   if (await page.getByLabel('Fermer').count()) report(where.current, 'fiche ouverte à l’appui long', 'relâcher à la fin de l’appui long a ouvert la fiche du bloc répété');
@@ -1190,11 +1218,12 @@ async function timedPass(browser, slow) {
   if (await page.getByRole('button', { name: /^\s*, sans horaire\. Ouvrir$/ }).count()) report(where.current, 'ajout rapide', 'un titre vide crée une tâche');
   await quick.fill('');
   {
-    // Ordre de la page : les activités du jour, puis Tâches et Habitudes côte à côte, puis Notes.
-    const box = async (loc) => (await loc.filter({ visible: true }).first().boundingBox()) ?? { x: 0, y: 0 };
-    const [day, tasks, habits, notes] = [await box(page.getByRole('button', { name: /^Journal, 21:00/ })), await box(page.getByText('Tâches', { exact: true })), await box(page.getByText('Habitudes', { exact: true })), await box(page.getByRole('button', { name: 'Écrire une note' }))];
-    if (!(day.y < tasks.y && Math.abs(tasks.y - habits.y) < 2 && tasks.x < habits.x && habits.y < notes.y))
-      report(where.current, 'ordre de la page', `positions : ${[day, tasks, habits, notes].map((x) => `${Math.round(x.x)},${Math.round(x.y)}`).join(' / ')} (Journal, puis Tâches et Habitudes côte à côte, puis Notes)`);
+    // Ordre de la page : les activités du jour, puis Tâches sur toute la largeur (lot 45a3), puis Notes.
+    const box = async (loc) => (await loc.filter({ visible: true }).first().boundingBox()) ?? { x: 0, y: 0, width: 0 };
+    const [day, tasks, field, notes] = [await box(page.getByRole('button', { name: /^Journal, 21:00/ })), await box(page.getByText('Tâches', { exact: true })), await box(quick), await box(page.getByRole('button', { name: 'Écrire une note' }))];
+    if (!(day.y < tasks.y && tasks.y < notes.y)) report(where.current, 'ordre de la page', `hauteurs : ${[day, tasks, notes].map((x) => Math.round(x.y)).join(' / ')} (Journal, puis Tâches, puis Notes)`);
+    const wide = page.viewportSize().width;
+    if (field.width < wide * 0.7) report(where.current, 'largeur des tâches', `« Ajouter une tâche » : ${Math.round(field.width)} px sur ${wide} (toute la largeur attendue)`);
   }
   await check(page, `${where.current} · ajout rapide`);
   // Appui long : le menu « Planifier » apparaît, et le relâcher n'ouvre pas l'éditeur.
@@ -2587,20 +2616,14 @@ async function journalPass(browser) {
     await gotoToday(page);
     step('sans habitude');
     await openTile(page, 'Journal');
-    if (await page.getByText('Habitudes du jour', { exact: true }).filter({ visible: true }).count()) report(where.current, 'titre en trop', '« Habitudes du jour » affiché sans habitude');
     await expectPrompt('Une note sur ta journée…');
     await footer();
     await check(page, where.current);
     await closeJournal(page);
-    for (const n of ['Lire', 'NFP', 'Marcher']) {
-      await button('Nouvelle habitude').click();
-      await page.getByPlaceholder('Ex. Lecture 20 pages').filter({ visible: true }).fill(n);
-      await button('Ajouter').click();
-      await page.getByPlaceholder('Ex. Lecture 20 pages').waitFor({ state: 'detached', timeout: 15_000 });
-    }
+    await openTile(page, 'Journal');
+    await addHabits(page, ['Lire', 'NFP', 'Marcher']);
 
     step('trois états');
-    await openTile(page, 'Journal');
     await expectStates(['Lire, pas noté', 'NFP, pas noté', 'Marcher, pas noté']);
     await tap('Lire');
     await expectStates(['Lire, fait', 'NFP, pas noté', 'Marcher, pas noté']);
@@ -2670,9 +2693,6 @@ async function journalPass(browser) {
     step('état gardé');
     await page.goto(`${BASE}/`); // appli fermée puis rouverte, sans « Enregistrer »
     await button('Écrire une note').first().waitFor({ timeout: 60_000 });
-    // Aujourd'hui montre le même état : une croix n'est pas une coche.
-    const column = await page.getByRole('checkbox', { name: 'NFP', exact: true }).filter({ visible: true }).getAttribute('aria-checked');
-    if (column !== 'mixed') report(where.current, 'état d’Aujourd’hui', `NFP en échec : case « ${column} »`);
     await openTile(page, 'Journal');
     await expectStates(['Lire, fait', 'NFP, échec', 'Marcher, pas noté']);
     await expectCauses('NFP', ['écran-tard (22 h) + thé*', 'téléphone*', 'fatigue*', 'flemme', 'mal organisé']);
@@ -2782,8 +2802,8 @@ async function clavierPass(browser) {
       await btn(page, '+ Ajouter une séance').click();
       return page.getByLabel('Heure de la séance', { exact: true });
     }],
-    // Lot 24 : fiche ouverte par le « + » des habitudes ; le champ et « Ajouter » restent au-dessus du clavier.
-    ['Nouvelle habitude', '2026-11-25T09:42:00', null, async (page) => {
+    // Lot 24 : fiche ouverte par le « + » des habitudes, par-dessus le journal ; le champ et « Ajouter » restent au-dessus du clavier.
+    ['Nouvelle habitude', '2026-11-25T20:10:00', 'Journal', async (page) => {
       await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true }).click();
       return page.getByPlaceholder('Ex. Lecture 20 pages');
     }],
@@ -4068,23 +4088,12 @@ async function widgetPass(browser) {
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/widget-nouveau-bloc.png` });
 
-  // g) Habitude du widget Journée étroit (lot 19d), appli ouverte sur un autre jour : jour même, section Habitudes
-  // amenée à l'écran par défilement (les données extrêmes la placent bien plus bas que le haut de l'écran).
+  // g) Habitude du widget Journée étroit, appli ouverte sur un autre jour : le journal du soir du jour même (lot 45a3).
   where.current = 'widget · habitudes';
   await fromOtherDay('w=1&habits=1');
-  const habitsHead = page.getByText('Habitudes', { exact: true }).filter({ visible: true }).first();
-  const vh2 = page.viewportSize()?.height ?? 0;
-  let inView = false;
-  for (let i = 0; i < 40 && !inView; i++) {
-    const hb = await habitsHead.boundingBox().catch(() => null);
-    // Premier tiers de l'écran : le soir, la liste est courte et la section est déjà visible tout en bas
-    // sans défilement (vu en vérifiant ce détecteur sur un lien cassé) ; seul le défilement l'amène en haut.
-    inView = !!hb && hb.y >= 0 && hb.y + hb.height <= vh2 / 3;
-    if (!inView) await page.waitForTimeout(250);
-  }
-  if (!inView) report(where.current, 'habitudes pas en haut', 'une habitude du widget n’amène pas la section Habitudes en haut de l’écran');
-  if (await page.getByRole('button', { name: 'Revenir à aujourd\'hui' }).filter({ visible: true }).count())
-    report(where.current, 'mauvais jour', 'une habitude du widget n’est pas revenue au jour même');
+  await page.getByRole('button', { name: 'Quitter le journal' }).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'journal fermé', 'une habitude du widget n’ouvre pas le journal du soir'));
+  if (!(await page.getByText('Habitudes du jour', { exact: true }).filter({ visible: true }).count())) report(where.current, 'habitudes absentes', '« Habitudes du jour » absent du journal ouvert par le widget');
+  if (!(await page.getByText('Comment s’est passée ta journée ?', { exact: true }).filter({ visible: true }).count())) report(where.current, 'mauvais jour', 'le journal ouvert par le widget n’est pas celui du jour même');
   if (/[?&](habits|w)=/.test(page.url())) report(where.current, 'lien non effacé', `paramètres du widget encore dans l’adresse : ${page.url()}`);
   await page.waitForTimeout(400);
   await check(page, where.current);
@@ -5579,6 +5588,14 @@ async function iconesPass(browser) {
   }
 }
 
+/** « Lecture du soir » (partie secours) est dans le journal du soir, ouvert puis refermé. */
+async function habitBack(page) {
+  await openTile(page, 'Journal');
+  const ok = await page.getByRole('checkbox', { name: /^Lecture du soir, / }).filter({ visible: true }).waitFor({ timeout: 15_000 }).then(() => true, () => false);
+  await closeJournal(page);
+  return ok;
+}
+
 /**
  * Lot 36a : sauvegarde et écran de secours. Annuler le choix du dossier ou répondre « Non » ne note rien ; « Oui » note la
  * date et retire le rappel d'Aujourd'hui, qui revient 14 jours plus tard. Puis la base ne s'ouvre pas (`?panne=…`) :
@@ -5608,10 +5625,9 @@ async function secoursPass(browser) {
   await page.goto(`${BASE}/?seed=empty`);
   await waitReady(page);
   await gotoToday(page);
-  await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true }).click();
-  await page.getByPlaceholder('Ex. Lecture 20 pages').filter({ visible: true }).fill('Lecture du soir');
-  await btn(page, 'Ajouter').click();
-  await page.getByRole('checkbox', { name: 'Lecture du soir', exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 });
+  await openTile(page, 'Journal');
+  await addHabits(page, ['Lecture du soir']);
+  await closeJournal(page);
 
   await expectSeen('Aucune sauvegarde pour l’instant ›', 'rappel absent d’Aujourd’hui sans aucune sauvegarde');
   await check(page, where.current);
@@ -5670,7 +5686,7 @@ async function secoursPass(browser) {
   await expectSeen('Données restaurées.', 'fin de la restauration');
   await check(page, where.current);
   await btn(page, 'Retour').click();
-  await page.getByRole('checkbox', { name: 'Lecture du soir', exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 });
+  if (!(await habitBack(page))) report(where.current, 'restauration', 'l’habitude sauvegardée n’est pas revenue');
   await reminder().waitFor({ state: 'detached', timeout: 10_000 }).catch(() => report(where.current, 'rappel resté', 'le rappel reste sur Aujourd’hui après la sauvegarde'));
 
   for (const [date, shown] of [['2026-12-08T08:00:00', false], ['2026-12-09T09:00:00', true]]) {
@@ -5714,7 +5730,7 @@ async function secoursPass(browser) {
   await shot('confirmation');
   await btn(page, 'Restaurer').click();
   // L'appli s'ouvre sur les données de la sauvegarde.
-  if (!(await page.getByRole('checkbox', { name: 'Lecture du soir', exact: true }).filter({ visible: true }).waitFor({ timeout: 60_000 }).then(() => true, () => false)))
+  if (!(await habitBack(page)))
     report(where.current, 'restauration', 'l’habitude sauvegardée n’est pas revenue après la restauration');
   if (await text('Données inaccessibles').count()) report(where.current, 'écran resté', 'l’écran de secours reste après la restauration');
   await check(page, where.current);
@@ -5724,7 +5740,7 @@ async function secoursPass(browser) {
   await page.goto(`${BASE}/?panne=passagere`);
   await btn(page, 'Réessayer').waitFor({ timeout: 60_000 });
   await btn(page, 'Réessayer').click();
-  if (!(await page.getByRole('checkbox', { name: 'Lecture du soir', exact: true }).filter({ visible: true }).waitFor({ timeout: 60_000 }).then(() => true, () => false)))
+  if (!(await habitBack(page)))
     report(where.current, 'réessayer', '« Réessayer » ne rouvre pas l’appli après une panne passagère');
   await context.close();
 }
@@ -6114,6 +6130,7 @@ async function retourPass(browser) {
   if (await page.getByText('Essai retour', { exact: true }).count()) report(where.current, 'enregistré', '« Annuler » a créé le bloc');
 
   where.current = 'Retour · Nouvelle habitude';
+  await openTile(page, 'Journal');
   await btn(page, 'Nouvelle habitude').click();
   const field = page.getByPlaceholder('Ex. Lecture 20 pages').filter({ visible: true });
   await field.waitFor({ timeout: 10_000 });
@@ -6128,6 +6145,7 @@ async function retourPass(browser) {
   await page.waitForTimeout(500);
   if (await field.count()) report(where.current, 'feuille restée ouverte', '« Abandonner » ne ferme pas « Nouvelle habitude »');
   if (await page.getByText('Lecture-été ÉTÉ', { exact: true }).count()) report(where.current, 'enregistré', '« Abandonner » a créé l’habitude');
+  if (!(await page.getByRole('button', { name: 'Quitter le journal' }).count())) report(where.current, 'journal fermé', 'le retour a fermé le journal en plus de la fiche');
   await check(page, where.current);
   await context.close();
 }
