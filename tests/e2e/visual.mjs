@@ -2821,7 +2821,7 @@ async function journalPass(browser) {
     await page.getByRole('heading', { name: 'Bonne nuit' }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'fin de journée', '« Bonne nuit » absent une fois le journal enregistré'));
     // Lot 51b : ce qui manque, jamais l'humeur.
     const line = await page.getByRole('heading', { name: 'Bonne nuit' }).evaluate((e) => e.previousElementSibling?.textContent);
-    if (line !== 'Habitudes 1 sur 3') report(where.current, 'résumé du soir', `lu « ${line} » au-dessus de « Bonne nuit »`);
+    if (line !== 'Pas fait\u00a0: Check-in') report(where.current, 'résumé du soir', `lu « ${line} » au-dessus de « Bonne nuit »`);
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/journal-bonne-nuit-${VIEWPORTS[vp].width}.png` });
 
@@ -3594,17 +3594,20 @@ async function cielPass(browser) {
     await shot('soir');
     // Lot 51b : au-dessus de « Bonne nuit », ce qui n'est pas fait d'abord.
     step('bonne nuit');
+    await load('21:45'); // la méditation de 21:30 est passée, pas faite
     await button('Écrire : Journal').click();
     await button('Humeur bien').click();
     await button('Enregistrer ce soir').click();
-    await hero('Bonne nuit', /^Planning tenu(, habitudes \d+ sur \d+)?$/, null);
+    await hero('Bonne nuit', 'Pas fait\u00a0: Méditation du soir', null);
     await stars();
-    await shot('bonne-nuit');
-    await work.click();
-    await hero('Bonne nuit', 'Pas fait\u00a0: Travail au bureau', null);
     await shot('bonne-nuit-pas-fait');
-    await button('Respiration, 07:00 à 07:10, fait. Décocher').click();
+    await work.click();
     await hero('Bonne nuit', '2 activités pas faites', null);
+    await work.click();
+    await longPress(page, button(/^Méditation du soir, /));
+    await button('Fait : Méditation du soir').click();
+    await hero('Bonne nuit', /^Planning tenu(, habitudes \d+ sur \d+)?$/, null);
+    await shot('bonne-nuit');
 
     // e) Autres jours : le soleil est du côté d'aujourd'hui.
     step('hier');
