@@ -18,6 +18,7 @@ import {
   isDeloadSession,
   plannedOccurrences,
   parseAnswers,
+  slotNote,
   type BlockFields,
   type Data,
   type DayKey,
@@ -29,6 +30,7 @@ import {
   type ExerciseType,
   type MeasureKind,
   type Mood,
+  type MoveTarget,
   type MorningItem,
   type RoutineDayStep,
   type PlannedExercise,
@@ -320,6 +322,24 @@ export async function duplicateSlot(db: SQLiteDatabase, slot: Slot, data: Data, 
     data,
   );
 }
+
+/**
+ * Envoie un bloc à une autre place (appui long, lot 52). `copy` : il reste où il est et c'est une copie ponctuelle qui
+ * part, hors programme mais avec la même semaine deload ; renvoie alors son identifiant. Sinon il est déplacé, et une
+ * occurrence d'un bloc répété garde la description de sa répétition en la quittant.
+ */
+export async function moveSlot(db: SQLiteDatabase, slot: Slot, to: MoveTarget, copy: boolean, data: Data): Promise<string | null> {
+  if (!copy) {
+    await updateSlotBlock(db, slot.id, { ...to, ...(slot.ruleId && to.date !== slot.date ? { note: slotNote(data, slot) } : {}) });
+    return null;
+  }
+  const id = await duplicateSlot(db, { ...slot, ...to }, data, slotNote(data, slot));
+  if (slot.deload) await markDeload(db, id);
+  return id;
+}
+
+/** Copie d'une séance en semaine deload : elle garde sa série de moins. */
+export const markDeload = (db: SQLiteDatabase, slotId: string) => db.runAsync('UPDATE slots SET deload = 1 WHERE id = ?', slotId);
 
 /**
  * Transforme un bloc ponctuel en bloc répété à partir de son jour : la répétition est créée et ce bloc

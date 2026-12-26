@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { LineIcon, type LineIconName } from '@/components/line-icon';
-import { GhostMenu, Glyph, SlotMenu, type RemoveMode } from '@/components/today/activity-parts';
+import { Glyph } from '@/components/today/activity-parts';
 import { Display, Gradients } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { currentLabel, isMissed, isMorningOver, isSessionRunning, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, type Activity, type ActivityIcon, type Data, type MorningItem, type Slot } from '@/logic';
@@ -97,14 +97,10 @@ export function DayActivities({
   now,
   canOpenStep,
   onStep,
-  onMark,
+  onStepMenu,
   onOpen,
-  onToggleSlot,
-  onPlanSlot,
-  onRemoveSlot,
+  onSlotMenu,
   onAdd,
-  menu,
-  setMenu,
 }: {
   data: Data;
   routine: MorningItem[];
@@ -120,15 +116,11 @@ export function DayActivities({
   /** L'étape a un écran à ouvrir ce jour-là ; sinon, la toucher montre Fait / Pas fait */
   canOpenStep: (i: MorningItem) => boolean;
   onStep: (i: MorningItem) => void;
-  onMark: (i: MorningItem, on: boolean) => void;
+  /** Appui long : ouvre le menu de l'étape ou du bloc */
+  onStepMenu: (i: MorningItem) => void;
   onOpen: (a: Activity) => void;
-  onToggleSlot: (s: Slot) => void;
-  onPlanSlot: (s: Slot) => void;
-  onRemoveSlot: (s: Slot, mode: RemoveMode) => void;
+  onSlotMenu: (s: Slot) => void;
   onAdd: () => void;
-  /** Étape ou bloc dont les actions (appui long) sont affichées */
-  menu: string | null;
-  setMenu: (k: string | null) => void;
 }) {
   const c = useTheme();
   const [stepsOpen, setStepsOpen] = useState(false);
@@ -140,60 +132,48 @@ export function DayActivities({
   const doneCount = done.length + (held ? 1 : 0);
   const grouped = doneCount > 1;
   const showDone = !grouped || doneOpen;
-  const menuStep = routine.find((i) => i.key === menu);
-  const menuSlot = items.find((a): a is Extract<Activity, { kind: 'slot' }> => a.kind === 'slot' && a.key === menu)?.slot;
-  const tapStep = (i: MorningItem) => {
-    setMenu(null);
-    if (canOpenStep(i)) onStep(i);
-    else setMenu(i.key);
-  };
+  const tapStep = (i: MorningItem) => (canOpenStep(i) ? onStep(i) : onStepMenu(i));
   const steps = (
-    <View>
-      <View style={styles.steps}>
-        {routine.map((i) => {
-          const on = routineCurrent && i.key === next?.key;
-          return (
-            <Pressable
-              key={i.key}
-              onPress={() => tapStep(i)}
-              onLongPress={i.kind === 'checkin' ? undefined : () => setMenu(i.key)}
-              accessibilityRole="button"
-              accessibilityLabel={`${i.label}${i.done ? ', fait' : on ? ', en cours' : ''}`}
-              accessibilityHint={i.kind === 'checkin' ? undefined : 'Appui long : fait ou pas fait'}
-              style={({ pressed }) => [styles.step, pressed && styles.pressed]}>
-              <View style={styles.stepIcon}>{i.done ? <LineIcon name="coche" size={24} color={c.accent} /> : <Glyph icon={routineIcon(i)} size={24} color={on ? c.accent : c.textSecondary} />}</View>
-              <Text style={[styles.stepLabel, { color: on ? c.text : c.textSecondary }]} numberOfLines={3}>
-                {i.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      {menuStep ? <GhostMenu title={menuStep.label} onClose={() => setMenu(null)} actions={[[menuStep.done ? 'Pas fait' : 'Fait', () => onMark(menuStep, !menuStep.done)]]} /> : null}
+    <View style={styles.steps}>
+      {routine.map((i) => {
+        const on = routineCurrent && i.key === next?.key;
+        return (
+          <Pressable
+            key={i.key}
+            onPress={() => tapStep(i)}
+            onLongPress={i.kind === 'checkin' ? undefined : () => onStepMenu(i)}
+            accessibilityRole="button"
+            accessibilityLabel={`${i.label}${i.done ? ', fait' : on ? ', en cours' : ''}`}
+            accessibilityHint={i.kind === 'checkin' ? undefined : 'Appui long : fait ou pas fait'}
+            style={({ pressed }) => [styles.step, pressed && styles.pressed]}>
+            <View style={styles.stepIcon}>{i.done ? <LineIcon name="coche" size={24} color={c.accent} /> : <Glyph icon={routineIcon(i)} size={24} color={on ? c.accent : c.textSecondary} />}</View>
+            <Text style={[styles.stepLabel, { color: on ? c.text : c.textSecondary }]} numberOfLines={3}>
+              {i.label}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
-  const slotMenu = menuSlot ? <SlotMenu slot={menuSlot} onClose={() => setMenu(null)} onToggle={() => onToggleSlot(menuSlot)} onPlan={() => onPlanSlot(menuSlot)} onRemove={(mode) => onRemoveSlot(menuSlot, mode)} /> : null;
   const row = (a: Activity) => {
     // Séance laissée en route aujourd'hui : « en cours », jamais « non fait ».
     const lit = a.key === heroKey;
     const value = lit ? currentLabel(data, a, day, today, now) : '';
     const state = lit ? (value === a.time ? '' : value) : a.done ? 'fait' : day === today && isSessionRunning(data, a) ? 'en cours' : isMissed(a, day, today, now) ? 'non fait' : '';
     return (
-      <View key={a.key}>
-        <Line
-          icon={a.icon}
-          title={a.title}
-          value={state || a.time}
-          dim={a.done}
-          miss={state === 'non fait'}
-          lit={lit}
-          label={activityLabel(a, state && `, ${state}`)}
-          hint={a.kind === 'slot' ? 'Appui long : fait, planifier, retirer' : undefined}
-          onPress={() => onOpen(a)}
-          onLongPress={a.kind === 'slot' ? () => setMenu(a.key) : undefined}
-        />
-        {menu === a.key ? slotMenu : null}
-      </View>
+      <Line
+        key={a.key}
+        icon={a.icon}
+        title={a.title}
+        value={state || a.time}
+        dim={a.done}
+        miss={state === 'non fait'}
+        lit={lit}
+        label={activityLabel(a, state && `, ${state}`)}
+        hint={a.kind === 'slot' ? 'Appui long : déplacer, modifier, supprimer' : undefined}
+        onPress={() => onOpen(a)}
+        onLongPress={a.kind === 'slot' ? () => onSlotMenu(a.slot) : undefined}
+      />
     );
   };
 
@@ -218,7 +198,7 @@ export function DayActivities({
           </Pressable>
         </View>
       ) : null}
-      {next && !routineCurrent && (stepsOpen || menuStep) ? steps : null}
+      {next && !routineCurrent && stepsOpen ? steps : null}
       {grouped ? (
         <Line mark={doneOpen ? 'haut' : 'coche'} title={doneOpen ? 'Replier' : `${doneCount} activités faites`} fold={doneOpen ? undefined : 'bas'} dim label={doneOpen ? 'Replier les activités faites' : `${doneCount} activités faites`} expanded={doneOpen} onPress={() => setDoneOpen(!doneOpen)} />
       ) : null}

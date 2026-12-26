@@ -9,11 +9,7 @@ import { noteTitle, taskAgeLabel, type DayNote, type NotepadNote, type Slot } fr
 import { LineIcon } from '@/components/line-icon';
 import { NoteSymbol } from '@/components/notepad/note-icon';
 
-import type { RemoveMode } from './activity-parts';
 import { Box } from './habit-box';
-
-/** Actions d'un appui long, affichées sous la liste. */
-export type ListMenu = { title: string; actions: [string, () => void][] };
 
 const NUM = { fontFamily: Display.medium, fontVariant: ['tabular-nums' as const] };
 
@@ -31,14 +27,12 @@ function Head({ title, extra }: { title: string; extra?: string }) {
 /**
  * Tâches sans heure (lot 16b), sur toute la largeur depuis le lot 45a3 : « Tâches  N » ; toutes les tâches pas faites toujours visibles en
  * entier (l'écran défile plutôt que d'en cacher une) ; champ « Ajouter une tâche » sur place ; tâches faites
- * repliées (« 2 faites ⌄ »). Toucher le titre = fiche ; appui long → Planifier / Retirer.
+ * repliées (« 2 faites ⌄ »). Toucher le titre = fiche ; appui long → menu (lot 52).
  */
 export function TasksSection({
   slots,
   onToggle,
   onOpen,
-  onPlan,
-  onRemove,
   onAdd,
   onMenu,
   focus = false,
@@ -47,10 +41,8 @@ export function TasksSection({
   slots: Slot[];
   onToggle: (s: Slot) => void;
   onOpen: (s: Slot) => void;
-  onPlan: (s: Slot) => void;
-  onRemove: (s: Slot, mode: RemoveMode) => void;
   onAdd: (title: string) => void;
-  onMenu: (m: ListMenu) => void;
+  onMenu: (s: Slot) => void;
   /** Widget « + Tâche » : curseur dans le champ, clavier sorti (l'écran défile jusqu'au champ). */
   focus?: boolean;
   /** Appelé une fois le focus donné ; à garder stable (useCallback), sinon le délai repart à chaque rendu. */
@@ -93,23 +85,10 @@ export function TasksSection({
           </Pressable>
           <Pressable
             onPress={() => onOpen(s)}
-            onLongPress={() =>
-              onMenu({
-                title: s.title,
-                actions: [
-                  ['Planifier', () => onPlan(s)],
-                  ...(s.ruleId
-                    ? ([
-                        ['Juste aujourd’hui', () => onRemove(s, 'today')],
-                        ['Ne plus répéter', () => onRemove(s, 'stop')],
-                      ] as [string, () => void][])
-                    : ([['Retirer', () => onRemove(s, 'today')]] as [string, () => void][])),
-                ],
-              })
-            }
+            onLongPress={() => onMenu(s)}
             accessibilityRole="button"
             accessibilityLabel={`${s.title}, sans horaire. Ouvrir`}
-            accessibilityHint="Appui long : planifier à une heure ou retirer"
+            accessibilityHint="Appui long : déplacer, modifier, supprimer"
             style={({ pressed }) => [styles.taskMain, pressed && { opacity: 0.6 }]}>
             <Text style={[styles.taskTitle, { color: s.done ? c.textSecondary : c.text, textDecorationLine: s.done ? 'line-through' : 'none' }]}>{s.title}</Text>
             {age ? <Text style={[styles.age, { color: c.textSecondary }]}>{age}</Text> : null}

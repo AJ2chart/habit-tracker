@@ -4781,3 +4781,31 @@ t("lot 45c : rappel du matin répété, accord des mois", () => {
   assert.deepEqual([L.wonWord("mensuel", 2), L.wonWord("hebdo", 1), L.wonWord("annuel", 2)], ["réussis", "réussie", "réussies"]);
 });
 console.log(`${passed} groupes au total (avec lot 45c)`);
+t("lot 52 : « Ce soir », « Demain », copie d'une activité déjà passée", () => {
+  const today = "2026-11-25";
+  const slot = (p: object = {}) => ({ id: "s", date: today, start: "14:00", end: "14:45", title: "Bloc", habitId: null, ruleId: null, done: false, ...p }) as L.Slot;
+  assert.deepEqual(["08:00", "19:00", "19:01", "20:00", "20:30", "21:00", "21:01"].map(L.tonightTime), ["19:00", "19:00", "20:00", "20:00", "21:00", "21:00", null]);
+  // Ce soir : même durée, jamais au-delà de minuit ; une tâche sans heure prend une heure.
+  assert.deepEqual(L.moveTarget(slot(), "soir", today, "10:00"), { date: today, start: "19:00", end: "19:45", untimed: false });
+  assert.deepEqual(L.moveTarget(slot({ start: "", end: "", untimed: true }), "soir", today, "10:00"), { date: today, start: "19:00", end: "20:00", untimed: false });
+  assert.equal(L.moveTarget(slot({ start: "09:00", end: "17:00" }), "soir", today, "20:30")!.end, "23:59");
+  assert.equal(L.moveTarget(slot({ start: "23:30", end: "00:15" }), "soir", today, "10:00")!.end, "19:45");
+  // Demain : même heure, et sans heure si elle n'en avait pas. « Demain » part d'aujourd'hui, même vu un autre jour.
+  assert.deepEqual(L.moveTarget(slot(), "demain", today, "22:00"), { date: "2026-11-26", start: "14:00", end: "14:45", untimed: false });
+  assert.deepEqual(L.moveTarget(slot({ start: "", end: "", untimed: true }), "demain", today, "10:00"), { date: "2026-11-26", start: "", end: "", untimed: true });
+  assert.equal(L.moveTarget(slot({ date: "2026-11-20" }), "demain", today, "10:00")!.date, "2026-11-26");
+  // Pas proposé : soirée trop avancée, déjà à cette place, activité faite.
+  assert.equal(L.moveTarget(slot(), "soir", today, "21:01"), null);
+  assert.equal(L.moveTarget(slot({ start: "19:00", end: "20:00" }), "soir", today, "10:00"), null);
+  assert.equal(L.moveTarget(slot({ date: "2026-11-26" }), "demain", today, "10:00"), null);
+  assert.equal(L.moveTarget(slot({ done: true }), "demain", today, "10:00"), null);
+  // Copie dès que l'heure de fin est passée, comme « pas fait » ; échec noté ou séries notées aussi.
+  const d = empty();
+  assert.deepEqual(["14:30", "14:44", "14:45", "18:00"].map((now) => L.movesAsCopy(d, slot(), today, now)), [false, false, true, true]);
+  assert.equal(L.movesAsCopy(d, slot({ date: "2026-11-24", start: "", end: "", untimed: true }), today, "08:00"), true);
+  assert.equal(L.movesAsCopy(d, slot({ start: "", end: "", untimed: true }), today, "23:00"), false);
+  assert.equal(L.movesAsCopy({ ...d, sessionFails: { [today]: ["s"] } }, slot(), today, "08:00"), true);
+  assert.equal(L.movesAsCopy({ ...d, workouts: [{ slotId: "s" } as never] }, slot(), today, "08:00"), true);
+  assert.deepEqual(L.copyMoment(slot({ date: "2026-11-20" }), today, "10:20"), { date: today, start: "11:00", end: "11:45", untimed: false });
+});
+console.log(`${passed} groupes au total (avec lot 52)`);

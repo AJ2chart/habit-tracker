@@ -35,6 +35,9 @@ const IMAGES = {
   refaire: require('@/assets/images/icones/refaire.png'),
   progres: require('@/assets/images/icones/progres.png'),
   drapeau: require('@/assets/images/icones/drapeau.png'),
+  exporter: require('@/assets/images/icones/exporter.png'),
+  importer: require('@/assets/images/icones/importer.png'),
+  poubelle: require('@/assets/images/icones/poubelle.png'),
 } as const;
 
 export type LineIconName = keyof typeof IMAGES;

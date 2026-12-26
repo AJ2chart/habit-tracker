@@ -46,6 +46,7 @@ import {
   archiveCategory,
   carryOverTasks,
   duplicateSlot,
+  moveSlot,
   endRuleAfter,
   makeSlotRepeat,
   updateCategory,
@@ -81,6 +82,7 @@ import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
 import { loadData } from "../src/db/repo";
+import { undoable } from "../src/db/undo";
 import { mergeExercises, undoMerge } from "../src/db/merge";
 import { databaseKey, KeyLostError, openFailure, swapBase } from "../src/db/rescue";
 import { DB_VERSION, migrate } from "../src/db/schema";
@@ -2868,6 +2870,82 @@ async function main() {
     await setSessionState(db as never, ref, "fait");
     const done = await load();
     assert.deepEqual([done.sessionFails, done.failCauses, done.fails, done.checks[day], done.slots[day][0].done], [{}, {}, {}, [id], true]);
+  });
+
+  await t("lot 52 : déplacer, copier une activité passée, supprimer, et tout annuler", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const day = "2026-11-25";
+    const next = "2026-11-26";
+    const load = () => loadData(db as never);
+    const dump = () => ["slots", "recurring_rules", "measures", "workouts"].map((x) => db.raw.prepare(`SELECT * FROM ${x} ORDER BY id`).all().map((r) => ({ ...r })));
+    const find = async (id: string) => Object.values((await load()).slots).flat().find((s) => s.id === id)!;
+    const to = { date: next, start: "10:00", end: "11:00", untimed: false };
+    /** Fait l'action, vérifie, annule : la base redevient exactement celle d'avant. */
+    const undone = async (id: string, act: () => Promise<string | null | void>, check: () => Promise<void>) => {
+      const before = dump();
+      const back = await undoable(db as never, await find(id), act);
+      await check();
+      await back();
+      assert.deepEqual(dump(), before);
+    };
+
+    const program = await saveProgram(db as never, { name: "Pull A", exercises: [{ name: "Tractions", sets: 4, target: 5, kind: "reps", restSec: 90 }] } as never);
+    const one = await addSlot(db as never, { date: day, start: "10:00", end: "11:00", title: "Dentiste", habitId: null, note: "Étage 2", reminderMin: 30 }, await load());
+    const rule = await addRule(db as never, { title: "Lecture", start: "10:00", end: "11:00", habitId: null, type: "daily", days: [], from: day, note: "20 pages" });
+    for (const d of [day, next, "2026-11-27"]) await ensureOccurrences(db as never, await load(), d);
+    const lecture = (await load()).slots[day].find((s) => s.ruleId === rule)!.id;
+
+    // Avant son heure : le bloc change de jour, sans copie.
+    await undone(one, async () => moveSlot(db as never, await find(one), to, false, await load()), async () => {
+      const s = await find(one);
+      assert.deepEqual([s.date, s.start, s.note, s.reminderMin], [next, "10:00", "Étage 2", 30]);
+      assert.equal((await load()).slots[day].filter((x) => x.title === "Dentiste").length, 0);
+    });
+    // Après : l'original ne bouge pas, une copie part, pas faite.
+    await undone(one, async () => moveSlot(db as never, await find(one), to, true, await load()), async () => {
+      const d = await load();
+      assert.equal(d.slots[day].find((x) => x.title === "Dentiste")!.id, one);
+      const copy = d.slots[next].find((x) => x.title === "Dentiste")!;
+      assert.deepEqual([copy.done, copy.note, copy.reminderMin, copy.start], [false, "Étage 2", 30, "10:00"]);
+    });
+    // Occurrence d'un bloc répété : elle part seule avec sa description ; la répétition ne la recrée pas et garde ses autres jours.
+    await undone(lecture, async () => moveSlot(db as never, await find(lecture), to, false, await load()), async () => {
+      const s = await find(lecture);
+      assert.deepEqual([s.date, s.ruleId, s.note], [next, null, "20 pages"]);
+      assert.equal(await ensureOccurrences(db as never, await load(), day), 0);
+      assert.equal((await load()).slots[next].filter((x) => x.title === "Lecture").length, 2);
+      assert.equal((await load()).rules.find((r) => r.id === rule)!.until ?? null, null);
+    });
+    // « Ce soir » : elle reste l'occurrence du jour.
+    await undone(lecture, async () => moveSlot(db as never, await find(lecture), { ...to, date: day, start: "19:00", end: "20:00" }, false, await load()), async () => {
+      const s = await find(lecture);
+      assert.deepEqual([s.date, s.start, s.ruleId], [day, "19:00", rule]);
+    });
+    // Supprimer : juste ce jour-là, puis « Ne plus répéter » (jours suivants compris).
+    await undone(lecture, async () => skipSlot(db as never, await find(lecture)), async () => assert.equal(!!(await find(lecture))?.skipped || !(await find(lecture)), true));
+    await undone(lecture, async () => stopRepeating(db as never, await find(lecture)), async () => assert.equal(((await load()).slots["2026-11-27"] ?? []).filter((x) => x.ruleId === rule).length, 0));
+
+    // Séance deload notée : la copie garde la série de moins ; supprimée avec ou sans ses séries, l'annulation rend tout.
+    const gym = await addSlot(db as never, { date: day, start: "12:00", end: "13:00", title: "Pull A", habitId: null, kind: "seance", programId: program }, await load());
+    db.raw.exec(`UPDATE slots SET deload = 1 WHERE id = '${gym}'`);
+    const copy = await moveSlot(db as never, await find(gym), to, true, await load());
+    assert.deepEqual([(await find(copy!)).deload, (await find(copy!)).programId], [true, program]);
+    await startWorkout(db as never, { id: gym, date: day, programId: program }, 1_000);
+    const type = await addMeasureType(db as never, { name: "Tractions", unit: "rép.", kind: "nombre" } as never);
+    await addMeasure(db as never, { date: day, typeId: type as never, value: 5, time: "12:10", slotId: gym } as never);
+    assert.equal(dump()[2].length, 1);
+    await undone(gym, async () => skipSlot(db as never, await find(gym)), async () => assert.equal(await find(gym), undefined));
+    await undone(gym, async () => {
+      await deleteSessionRecords(db as never, gym);
+      await skipSlot(db as never, await find(gym));
+    }, async () => assert.deepEqual([dump()[2].length, dump()[3].length], [0, 0]));
+
+    // Ce qui est coché entre l'action et « Annuler » reste coché.
+    const back = await undoable(db as never, await find(one), async () => moveSlot(db as never, await find(one), to, false, await load()));
+    await setSlotDone(db as never, await find(one), true);
+    await back();
+    assert.deepEqual([(await find(one)).date, (await find(one)).done], [day, true]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

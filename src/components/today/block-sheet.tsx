@@ -117,7 +117,8 @@ export type EditScope = 'one' | 'all';
 
 /** Ce que l'éditeur ouvre : un nouveau bloc (éventuellement pré-rempli) ou un bloc existant. */
 export type EditorTarget =
-  | { mode: 'new'; day: string; prefill?: Partial<BlockDraft> }
+  /** `deload` : copie d'une séance en semaine deload (lot 52), qui garde sa série de moins */
+  | { mode: 'new'; day: string; prefill?: Partial<BlockDraft>; deload?: boolean }
   /** `timed` : « Planifier » une tâche sans heure (l'éditeur s'ouvre avec une heure) */
   | { mode: 'edit'; slot: Slot; timed?: boolean };
 

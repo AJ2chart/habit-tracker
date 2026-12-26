@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon } from '@/components/line-icon';
 import { Button } from '@/components/ui';
 import { Display, MoodColors, MoodLabels, Radius } from '@/constants/theme';
@@ -9,7 +10,6 @@ import { useAutosaveText } from '@/hooks/use-autosave-text';
 import { useTheme } from '@/hooks/use-theme';
 import { eveningPrompt, nextHabitState, type Cause, type Energy, type EveningLine, type HabitState, type Mood } from '@/logic';
 
-import { GhostMenu } from './activity-parts';
 import { CauseRow } from './cause-row';
 import { Box } from './habit-box';
 import { SkyScreen } from './sky-screen';
@@ -152,17 +152,20 @@ export function JournalScreen({
     if (id) setPicks((p) => ({ ...p, [l.id]: [...new Set([...(p[l.id] ?? l.causes), id])] }));
   };
   const failed = lines.filter((l) => stateOf(l) === 'echec' && !doneBefore.has(l.id)).map((l) => ({ ...l, causes: causesOf(l) }));
-  /** Habitude dont les actions (appui long) sont affichées */
-  const [menu, setMenu] = useState<string | null>(null);
+  /** Menu d'appui long d'une habitude */
+  const [menu, setMenu] = useState<Panel | null>(null);
+  const openMenu = (l: EveningLine) =>
+    setMenu({
+      title: l.name,
+      actions: [
+        { icon: 'calendrier', label: 'Planifier', opens: true, onPress: () => onPlan(l.id) },
+        { icon: 'habitudes', label: 'Gérer les habitudes', opens: true, onPress: onManage },
+      ],
+    });
   const rows = (list: EveningLine[]) =>
         list.map((l) => (
           <View key={l.id}>
-            <LineRow item={l} state={stateOf(l)} onPress={() => mark(l)} onLongPress={l.kind === 'habitude' ? () => setMenu(l.id) : undefined} />
-            {menu === l.id ? (
-              <View style={styles.menu}>
-                <GhostMenu title={l.name} actions={[['Planifier', () => onPlan(l.id)], ['Gérer les habitudes', onManage]]} onClose={() => setMenu(null)} />
-              </View>
-            ) : null}
+            <LineRow item={l} state={stateOf(l)} onPress={() => mark(l)} onLongPress={l.kind === 'habitude' ? () => openMenu(l) : undefined} />
             {stateOf(l) === 'echec' ? (
               <CauseRow name={l.name} causes={causes} picked={causesOf(l)} onPick={(id, on) => pick(l, id, on)} onAdd={(text) => void add(l, text)} onSettle={onSettle} />
             ) : null}
@@ -229,6 +232,7 @@ export function JournalScreen({
         accessibilityLabel={late ? 'Hier soir : note' : 'Ce soir : note'}
         style={[styles.input, { color: c.text, backgroundColor: c.background, borderColor: c.textSecondary }]}
       />
+      <ActionPanel panel={menu} onClose={() => setMenu(null)} />
       {sheets}
     </SkyScreen>
   );
@@ -248,7 +252,6 @@ const styles = StyleSheet.create({
   add: { position: 'absolute', top: -20, right: -12, width: 44, height: 44, paddingTop: 16, alignItems: 'center', justifyContent: 'center' },
   manage: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   hint: { fontSize: 14, lineHeight: 19 },
-  menu: { paddingLeft: 30, paddingBottom: 8 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 4 },
   lineName: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 21 },
   lineTime: { fontFamily: Display.regular, fontSize: 14 },

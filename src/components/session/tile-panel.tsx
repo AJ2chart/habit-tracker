@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ActionPanel, type Panel } from '@/components/action-panel';
 import { IntervalEditor } from '@/components/session/exercise-sheet';
 import { Button, Chip, Field, Muted, Row, Sheet, TextButton } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -46,8 +47,8 @@ export function TilePanel({
   onChange: (t: TileSettings) => void;
 }) {
   const c = useTheme();
-  /** Ligne dont les actions sont ouvertes (appui long) */
-  const [actions, setActions] = useState<string | null>(null);
+  /** Menu d'appui long d'une ligne (lot 52) */
+  const [menu, setMenu] = useState<Panel | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   /** Préréglage en cours d'édition : id null = nouveau */
   const [editing, setEditing] = useState<{ id: string | null; draft: PresetDraft; start: PresetDraft } | null>(null);
@@ -131,115 +132,90 @@ export function TilePanel({
     );
   }
 
+  const presetPanel = (p: TilePreset): Panel => ({
+    title: p.name,
+    actions: [
+      ...(p.id === settings.defaultId ? [] : [{ icon: 'coche' as const, label: 'Par défaut', spoken: `Définir ${p.name} par défaut`, onPress: () => onChange({ ...settings, defaultId: p.id }) }]),
+      { icon: 'crayon', label: 'Modifier', spoken: `Modifier le préréglage ${p.name}`, opens: true, onPress: () => setEditing({ id: p.id, draft: presetDraft(tile, p), start: presetDraft(tile, p) }) },
+      ...(settings.presets.length > 1 ? [{ icon: 'poubelle' as const, label: 'Supprimer', spoken: `Supprimer le préréglage ${p.name}`, danger: true, onPress: () => onChange(removePreset(settings, p.id)) }] : []),
+    ],
+  });
+
   return (
-    <Sheet visible onClose={onClose} title={TILE_NAMES[tile]}>
-      <View>
-        {settings.presets.map((p, i) => {
-          const isDefault = p.id === settings.defaultId;
-          return (
-            <View key={p.id} style={[styles.item, i > 0 && { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }]}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Lancer ${p.name}, ${presetHint(p)}${isDefault ? ', par défaut' : ''}`}
-                accessibilityHint="Appui long : définir par défaut, modifier ou supprimer"
-                onPress={() => onLaunch(p)}
-                onLongPress={() => setActions(actions === p.id ? null : p.id)}
-                delayLongPress={450}
-                style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-                <Text style={[styles.name, { color: c.text }]} numberOfLines={2}>
-                  {p.name}
-                </Text>
-                <Text style={[styles.hint, { color: c.textSecondary }]}>{presetHint(p)}</Text>
-                {isDefault ? <Text style={[styles.badge, { color: c.accent, borderColor: c.accent }]}>par défaut</Text> : null}
-              </Pressable>
-              {actions === p.id ? (
-                <View style={styles.actions}>
-                  {isDefault ? null : (
-                    <Button
-                      label="Par défaut"
-                      accessibilityLabel={`Définir ${p.name} par défaut`}
-                      variant="small"
-                      onPress={() => {
-                        onChange({ ...settings, defaultId: p.id });
-                        setActions(null);
-                      }}
-                    />
-                  )}
-                  <Button
-                    label="Modifier"
-                    accessibilityLabel={`Modifier le préréglage ${p.name}`}
-                    variant="small"
-                    onPress={() => {
-                      setEditing({ id: p.id, draft: presetDraft(tile, p), start: presetDraft(tile, p) });
-                      setActions(null);
-                    }}
-                  />
-                  {settings.presets.length > 1 ? (
-                    <Button
-                      label="Supprimer"
-                      accessibilityLabel={`Supprimer le préréglage ${p.name}`}
-                      variant="small"
-                      onPress={() => {
-                        onChange(removePreset(settings, p.id));
-                        setActions(null);
-                      }}
-                    />
-                  ) : null}
-                  <Button label="Annuler" variant="small" onPress={() => setActions(null)} />
-                </View>
-              ) : null}
-            </View>
-          );
-        })}
-      </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Nouveau préréglage ${TILE_NAMES[tile]}`}
-        onPress={() => {
-          setEditing({ id: null, draft: presetDraft(tile), start: presetDraft(tile) });
-          setActions(null);
-        }}
-        style={({ pressed }) => [styles.add, { borderColor: c.line }, pressed && styles.pressed]}>
-        <Text style={[styles.addText, { color: c.text }]}>+ Nouveau préréglage</Text>
-      </Pressable>
-      <Muted>Appui long sur une ligne : définir par défaut, modifier, supprimer. Ce qui est déjà fait reste dans l’Analyse.</Muted>
+    <>
+      <Sheet visible onClose={onClose} title={TILE_NAMES[tile]}>
+        <View>
+          {settings.presets.map((p, i) => {
+            const isDefault = p.id === settings.defaultId;
+            return (
+              <View key={p.id} style={[styles.item, i > 0 && { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }]}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Lancer ${p.name}, ${presetHint(p)}${isDefault ? ', par défaut' : ''}`}
+                  accessibilityHint="Appui long : définir par défaut, modifier ou supprimer"
+                  onPress={() => onLaunch(p)}
+                  onLongPress={() => setMenu(presetPanel(p))}
+                  delayLongPress={450}
+                  style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+                  <Text style={[styles.name, { color: c.text }]} numberOfLines={2}>
+                    {p.name}
+                  </Text>
+                  <Text style={[styles.hint, { color: c.textSecondary }]}>{presetHint(p)}</Text>
+                  {isDefault ? <Text style={[styles.badge, { color: c.accent, borderColor: c.accent }]}>par défaut</Text> : null}
+                </Pressable>
+              </View>
+            );
+          })}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Nouveau préréglage ${TILE_NAMES[tile]}`}
+          onPress={() => {
+            setEditing({ id: null, draft: presetDraft(tile), start: presetDraft(tile) });
+          }}
+          style={({ pressed }) => [styles.add, { borderColor: c.line }, pressed && styles.pressed]}>
+          <Text style={[styles.addText, { color: c.text }]}>+ Nouveau préréglage</Text>
+        </Pressable>
+        <Muted>Appui long sur une ligne : définir par défaut, modifier, supprimer. Ce qui est déjà fait reste dans l’Analyse.</Muted>
 
-      <Text style={[styles.kicker, { color: c.textSecondary }]}>HABITUDE LIÉE</Text>
-      {suggested ? (
-        <View style={styles.suggest}>
-          <Text style={[styles.suggestText, { color: c.text }]}>{`Lier à l’habitude « ${suggested.name} » ?`}</Text>
-          <Button label="Lier" accessibilityLabel={`Lier à l’habitude ${suggested.name}`} variant="small" onPress={() => onChange({ ...settings, habitId: suggested.id })} />
-        </View>
-      ) : null}
-      <Row style={styles.chips}>
-        <Chip label="Aucune" selected={!linked} onPress={() => onChange({ ...settings, habitId: null })} accessibilityLabel="Habitude liée : aucune" />
-        {active.map((h) => (
-          <Chip key={h.id} label={h.name} selected={linked?.id === h.id} onPress={() => onChange({ ...settings, habitId: h.id })} accessibilityLabel={`Habitude liée : ${h.name}`} />
-        ))}
-      </Row>
-      <Muted>{linked ? `« ${linked.name} » est cochée quand tu finis une pratique de cette tuile.` : 'La durée faite est enregistrée même sans habitude liée.'}</Muted>
+        <Text style={[styles.kicker, { color: c.textSecondary }]}>HABITUDE LIÉE</Text>
+        {suggested ? (
+          <View style={styles.suggest}>
+            <Text style={[styles.suggestText, { color: c.text }]}>{`Lier à l’habitude « ${suggested.name} » ?`}</Text>
+            <Button label="Lier" accessibilityLabel={`Lier à l’habitude ${suggested.name}`} variant="small" onPress={() => onChange({ ...settings, habitId: suggested.id })} />
+          </View>
+        ) : null}
+        <Row style={styles.chips}>
+          <Chip label="Aucune" selected={!linked} onPress={() => onChange({ ...settings, habitId: null })} accessibilityLabel="Habitude liée : aucune" />
+          {active.map((h) => (
+            <Chip key={h.id} label={h.name} selected={linked?.id === h.id} onPress={() => onChange({ ...settings, habitId: h.id })} accessibilityLabel={`Habitude liée : ${h.name}`} />
+          ))}
+        </Row>
+        <Muted>{linked ? `« ${linked.name} » est cochée quand tu finis une pratique de cette tuile.` : 'La durée faite est enregistrée même sans habitude liée.'}</Muted>
 
-      {confirmReset ? (
-        <View style={styles.confirm}>
-          <Muted>Les préréglages de cette tuile reviennent à ceux d’origine. L’habitude liée et ce qui est déjà fait restent.</Muted>
-          <Row>
-            <Button label="Annuler" variant="ghost" onPress={() => setConfirmReset(false)} style={styles.flex} />
-            <Button
-              label="Rétablir"
-              onPress={() => {
-                onChange({ ...defaultTiles()[tile], habitId: settings.habitId });
-                setConfirmReset(false);
-              }}
-              style={styles.flex}
-            />
-          </Row>
-        </View>
-      ) : (
-        <View style={styles.reset}>
-          <TextButton label="Rétablir les préréglages d’origine" onPress={() => setConfirmReset(true)} />
-        </View>
-      )}
-    </Sheet>
+        {confirmReset ? (
+          <View style={styles.confirm}>
+            <Muted>Les préréglages de cette tuile reviennent à ceux d’origine. L’habitude liée et ce qui est déjà fait restent.</Muted>
+            <Row>
+              <Button label="Annuler" variant="ghost" onPress={() => setConfirmReset(false)} style={styles.flex} />
+              <Button
+                label="Rétablir"
+                onPress={() => {
+                  onChange({ ...defaultTiles()[tile], habitId: settings.habitId });
+                  setConfirmReset(false);
+                }}
+                style={styles.flex}
+              />
+            </Row>
+          </View>
+        ) : (
+          <View style={styles.reset}>
+            <TextButton label="Rétablir les préréglages d’origine" onPress={() => setConfirmReset(true)} />
+          </View>
+        )}
+      </Sheet>
+      <ActionPanel panel={menu} onClose={() => setMenu(null)} />
+    </>
   );
 }
 
@@ -250,7 +226,6 @@ const styles = StyleSheet.create({
   name: { flex: 1, minWidth: 0, fontSize: 16, fontWeight: '600' },
   hint: { fontSize: 14 },
   badge: { fontSize: 12, fontWeight: '600', borderWidth: 1, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, paddingBottom: Spacing.two },
   pressed: { opacity: 0.6 },
   kicker: { fontSize: 12, fontWeight: '500', letterSpacing: 1, marginTop: Spacing.two },
   suggest: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },

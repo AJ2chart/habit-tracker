@@ -2,16 +2,16 @@ import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'exp
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
+import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon } from '@/components/line-icon';
 import { SessionSheet } from '@/components/session/session-sheet';
 import { JournalScreen } from '@/components/today/journal-screen';
 import { LastNote } from '@/components/today/last-note';
-import { GhostMenu } from '@/components/today/activity-parts';
 import { DayActivities } from '@/components/today/day-activities';
 import { MorningEntryCard } from '@/components/today/morning-entry-card';
 import { NotesSheet } from '@/components/today/notes-card';
 import { PracticeSheet } from '@/components/today/practice-sheet';
-import { NotesFold, TasksSection, type ListMenu } from '@/components/today/day-lists';
+import { NotesFold, TasksSection } from '@/components/today/day-lists';
 import { Sky, SkyTitle } from '@/components/today/sky';
 import { SkyScreen } from '@/components/today/sky-screen';
 import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
@@ -109,7 +109,7 @@ export default function TodayScreen() {
   const now = useMinute(data);
   const [picked, setPicked] = useState<string | null>(null);
   /** Éditeur de bloc ouvert (nouveau bloc ou bloc existant), partagé avec l'onglet Séances */
-  const { setEditor, remove, sheet: blockSheet } = useBlockEditor();
+  const { setEditor, slotPanel, sheet: blockSheet, undoBar } = useBlockEditor();
   /** Fiche du bloc Séance ouverte (identifiant du bloc) : relue dans les données pour rester à jour. */
   const [sessionId, setSessionId] = useState<string | null>(null);
   /** Lot 18 : bloc avec pratique dont le détail est ouvert (« Lancer », « Modifier le bloc ») */
@@ -120,9 +120,8 @@ export default function TodayScreen() {
   const [openKey, setOpenKey] = useState<string | null>(null);
   /** Check-in ouvert en modification (lien « Modifier ») */
   const [checkInEditing, setCheckInEditing] = useState(false);
-  /** Étape ou bloc dont les actions (appui long) sont affichées ; celles d'une tâche */
-  const [menu, setMenu] = useState<string | null>(null);
-  const [listMenu, setListMenu] = useState<ListMenu | null>(null);
+  /** Menu d'appui long ouvert : bloc, tâche ou étape de la routine (lot 52) */
+  const [menu, setMenu] = useState<Panel | null>(null);
   /** Feuille des notes : ouverte par « + Note » (clavier sur la nouvelle note) ou par la ligne du bas */
   const [notesOpen, setNotesOpen] = useState<'new' | 'list' | null>(null);
   /** Note ouverte en modification depuis l'aperçu */
@@ -188,7 +187,6 @@ export default function TodayScreen() {
     setOpenKey(null);
     setCheckInEditing(false);
     setMenu(null);
-    setListMenu(null);
   });
   if (journalAsked && isToday) {
     setJournalAsked(false);
@@ -376,6 +374,9 @@ export default function TodayScreen() {
     });
     router.navigate({ pathname: item.preset ? '/intervalles' : '/meditation', params: { habit: item.habitId! } });
   };
+  const slotMenu = (s: Slot) => setMenu(slotPanel(s, () => void run(() => setSlotDone(db, s, !s.done))));
+  const stepMenu = (i: MorningItem) =>
+    setMenu({ title: i.label, actions: [{ icon: i.done ? 'refaire' : 'coche', label: i.done ? 'Pas fait' : 'Fait', onPress: () => void run(() => setRoutineStepDone(db, day, i, !i.done)) }] });
   const toggleOpen = (key: string) => {
     setOpenKey(openKey === key ? null : key);
     setCheckInEditing(false);
@@ -448,13 +449,13 @@ export default function TodayScreen() {
   const skyView = (
     <Sky state={sky} bar={bar} button={go ? <Button label={go.label} accessibilityLabel={`${go.label} : ${go.title}`} onPress={go.onPress} style={styles.go} /> : null}>
       {heroSlot ? (
-        // Le titre ouvre le bloc du moment, comme sa ligne ; ses actions s'affichent sous elle.
+        // Le titre ouvre le bloc du moment, comme sa ligne ; appui long : le même menu.
         <Pressable
           onPress={() => openSlot(heroSlot.slot)}
-          onLongPress={() => setMenu(heroSlot.key)}
+          onLongPress={() => slotMenu(heroSlot.slot)}
           accessibilityRole="button"
           accessibilityLabel={`Activité du moment : ${heroSlot.title}. Ouvrir`}
-          accessibilityHint="Appui long : fait, planifier, retirer"
+          accessibilityHint="Appui long : déplacer, modifier, supprimer"
           style={({ pressed }) => pressed && { opacity: 0.7 }}>
           <SkyTitle sub={hero.sub} title={hero.title} />
         </Pressable>
@@ -515,14 +516,10 @@ export default function TodayScreen() {
           now={now}
           canOpenStep={(i) => i.kind === 'checkin' || (isToday && stepOpens(i))}
           onStep={openStep}
-          onMark={(i, on) => void run(() => setRoutineStepDone(db, day, i, on))}
+          onStepMenu={stepMenu}
           onOpen={onTap}
-          onToggleSlot={(s) => run(() => setSlotDone(db, s, !s.done))}
-          onPlanSlot={planSlot}
-          onRemoveSlot={remove}
+          onSlotMenu={slotMenu}
           onAdd={() => setEditor({ mode: 'new', day })}
-          menu={menu}
-          setMenu={setMenu}
         />
 
         {/* Tâches toujours visibles, sur toute la largeur (lot 45a3 : les habitudes sont dans le journal) ; notes repliées en bas (« Il y a un an » dedans). */}
@@ -530,14 +527,11 @@ export default function TodayScreen() {
           slots={untimed}
           onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
           onOpen={openSlot}
-          onPlan={planSlot}
-          onRemove={remove}
           onAdd={(title) => run(() => addSlot(db, { date: day, start: '', end: '', title, habitId: null, untimed: true }, data))}
-          onMenu={setListMenu}
+          onMenu={slotMenu}
           focus={taskFocus && isToday}
           onFocused={taskFocused}
         />
-        {listMenu ? <GhostMenu title={listMenu.title} actions={listMenu.actions} onClose={() => setListMenu(null)} /> : null}
 
         <NotesFold
           key={`notes-${day}`}
@@ -651,6 +645,7 @@ export default function TodayScreen() {
         }}
       />
       {journalOpen ? null : blockSheet}
+      <ActionPanel panel={menu} onClose={() => setMenu(null)} />
       <PracticeSheet
         slot={practiceSlot}
         practice={practiceSlot ? practicePreset(tiles, practiceSlot.practice) : null}
@@ -708,6 +703,7 @@ export default function TodayScreen() {
             : undefined
         }
       />
+      {undoBar}
     </View>
   );
 }

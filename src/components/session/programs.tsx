@@ -2,8 +2,9 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ActionPanel, type Panel } from '@/components/action-panel';
 import { SettingsGroup } from '@/components/settings/settings-list';
-import { Button, Card, IconButton, MenuRow, Muted, Row, Sheet } from '@/components/ui';
+import { Card, IconButton, Muted, Row } from '@/components/ui';
 import { Display, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { addDays, formatDayShort, modelGroups, type Data, type DayKey, type Plan, type Program } from '@/logic';
@@ -63,14 +64,27 @@ export function PlansList({
   onExport: (id: string) => Promise<string | null>;
 }) {
   const c = useTheme();
-  // Le programme du menu reste connu pendant que la feuille descend (sinon elle se viderait sous les yeux).
-  const [menu, setMenu] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [menu, setMenu] = useState<Panel | null>(null);
   const [exportError, setExportError] = useState<{ id: string; text: string } | null>(null);
   const plans = imports.filter((p) => !p.removed);
-  const menuPlan = imports.find((p) => p.id === menu);
-  const close = () => setOpen(false);
+  const planPanel = (p: Plan): Panel => ({
+    // Au nom du programme : on voit à quoi l'action s'applique, même pendant la confirmation.
+    title: p.name,
+    actions: [
+      { icon: 'exporter', label: 'Exporter en tableau', spoken: 'Exporter en tableau', onPress: () => void onExport(p.id).then((text) => setExportError(text ? { id: p.id, text } : null)) },
+      { icon: 'importer', label: 'Importer un tableau', spoken: 'Importer un tableau', onPress: () => router.push({ pathname: '/import-tableau', params: { plan: p.id } }) },
+      {
+        icon: 'poubelle',
+        label: 'Retirer ce programme',
+        spoken: 'Retirer ce programme',
+        danger: true,
+        ask: {
+          note: 'Ses séances à venir quittent le planning. Les séances déjà faites restent.',
+          actions: [{ icon: 'poubelle', label: 'Retirer', spoken: 'Retirer', danger: true, onPress: () => void onRemovePlan(p.id) }],
+        },
+      },
+    ],
+  });
   return (
     <>
       <Card>
@@ -89,9 +103,7 @@ export function PlansList({
                 glyph="⋮"
                 onPress={() => {
                   setExportError(null);
-                  setMenu(p.id);
-                  setConfirming(false);
-                  setOpen(true);
+                  setMenu(planPanel(p));
                 }}
               />
             </Row>
@@ -134,36 +146,7 @@ export function PlansList({
       <Pressable onPress={() => router.push('/import-programme')} accessibilityRole="button" style={({ pressed }) => [styles.add, pressed && { opacity: 0.6 }]}>
         <Text style={[styles.rowLabel, { color: c.text }]}>+ Importer un programme</Text>
       </Pressable>
-      {/* Au nom du programme : on voit à quoi l'action s'applique, même pendant la confirmation. */}
-      <Sheet visible={open} onClose={close} title={menuPlan?.name ?? ''}>
-        {menuPlan && confirming ? (
-          <View style={styles.menu}>
-            <Muted>Ses séances à venir quittent le planning. Les séances déjà faites restent.</Muted>
-            <Row>
-              <Button label="Annuler" variant="ghost" onPress={close} style={styles.flex} />
-              <Button label="Retirer" onPress={() => void onRemovePlan(menuPlan.id).then(close)} style={styles.flex} />
-            </Row>
-          </View>
-        ) : menuPlan ? (
-          <View style={styles.menu}>
-            <MenuRow
-              label="Exporter en tableau"
-              onPress={() => {
-                close();
-                void onExport(menuPlan.id).then((text) => setExportError(text ? { id: menuPlan.id, text } : null));
-              }}
-            />
-            <MenuRow
-              label="Importer un tableau"
-              onPress={() => {
-                close();
-                router.push({ pathname: '/import-tableau', params: { plan: menuPlan.id } });
-              }}
-            />
-            <MenuRow label="Retirer ce programme" color={c.miss} onPress={() => setConfirming(true)} />
-          </View>
-        ) : null}
-      </Sheet>
+      <ActionPanel panel={menu} onClose={() => setMenu(null)} />
     </>
   );
 }
@@ -177,7 +160,6 @@ const styles = StyleSheet.create({
   itemMeta: { fontSize: 13, fontFamily: Display.regular },
   chevron: { fontSize: 22 },
   plan: { gap: Spacing.one, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.two },
-  menu: { gap: Spacing.two },
   add: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start', paddingHorizontal: Spacing.one },
   error: { fontSize: 14, lineHeight: 20 },
 });

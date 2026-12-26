@@ -595,18 +595,37 @@ async function openCheckInEdit(page) {
 }
 
 /**
- * Appui long sur une ligne du planning (lot 7, à la place du glisser) : la ligne est soulevée et ses actions
- * (Planifier, Juste aujourd'hui, Ne plus répéter, Retirer, Annuler) apparaissent dessous.
+ * Appui long sur une ligne (lot 52) : son menu monte du bas, sous le doigt encore posé. Le relever ne doit ni le fermer
+ * ni déclencher une action ; chaque passage le vérifie en y touchant ensuite un bouton.
  */
 async function longPress(page, row) {
   if (!(await row.count())) await unfoldDone(page);
   await row.first().scrollIntoViewIfNeeded();
+  // La ligne doit être immobile et découverte 0,3 s : une fenêtre qui finit de descendre recevrait l'appui à sa place, et
+  // sur le web un défilement pendant l'appui le change en simple toucher (vu au lot 52).
+  await row.first().evaluate(async (el) => {
+    let still = 0;
+    let last = '';
+    for (let i = 0; i < 60 && still < 6; i++) {
+      const r = el.getBoundingClientRect();
+      const free = el.contains(document.elementFromPoint(r.x + Math.min(40, r.width / 2), r.y + r.height / 2));
+      still = free && last === `${r.x},${r.y}` ? still + 1 : 0;
+      last = `${r.x},${r.y}`;
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+  });
   const box = await row.first().boundingBox();
-  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  await page.mouse.move(box.x + Math.min(40, box.width / 2), box.y + box.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(900);
   await page.mouse.up();
   await page.waitForTimeout(600);
+}
+
+/** Ferme le menu d'un appui long par le bouton retour (il n'a plus de bouton « Annuler »), et attend qu'il soit parti. */
+async function closePanel(page, action) {
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: action, exact: true }).waitFor({ state: 'detached', timeout: 10_000 });
 }
 
 // ——— Passage visuel : toutes les combinaisons ———
@@ -1148,21 +1167,20 @@ async function timedPass(browser, slow) {
   // Appui long : bloc ponctuel retiré ; relâcher ne doit pas ouvrir la fiche.
   where.current = `interactions ${tag} · appui long pour retirer`;
   await longPress(page, task);
-  if (await page.getByLabel('Fermer').count()) report(where.current, 'fiche ouverte à l’appui long', 'relâcher à la fin de l’appui long a ouvert la fiche du bloc');
-  await page.getByRole('button', { name: 'Annuler : Tâche éclair' }).click();
-  await page.waitForTimeout(500);
-  if (await page.getByRole('button', { name: 'Retirer : Tâche éclair' }).count()) report(where.current, 'menu resté ouvert', '« Annuler » ne referme pas le menu de l’appui long');
-  if (!(await task.count())) report(where.current, 'bloc retiré par Annuler', '« Annuler » a retiré « Tâche éclair »');
+  if (await blockName.count()) report(where.current, 'fiche ouverte à l’appui long', 'relâcher à la fin de l’appui long a ouvert la fiche du bloc');
+  await closePanel(page, 'Supprimer : Tâche éclair').catch(() => report(where.current, 'menu resté ouvert', 'le bouton retour ne referme pas le menu de l’appui long'));
+  if (!(await task.count())) report(where.current, 'bloc retiré', 'fermer le menu a retiré « Tâche éclair »');
   await longPress(page, task);
   await yellowCount('menu de l’appui long');
-  await page.getByRole('button', { name: 'Retirer : Tâche éclair' }).click();
+  await page.getByRole('button', { name: 'Supprimer : Tâche éclair' }).click();
   await page.waitForTimeout(1000);
-  if (await task.count()) report(where.current, 'bloc non retiré', '« Tâche éclair » encore là après « Retirer »');
+  if (await task.count()) report(where.current, 'bloc non retiré', '« Tâche éclair » encore là après « Supprimer »');
   // Bloc répété : « Juste aujourd'hui », puis le lendemain « Ne plus répéter ».
   await longPress(page, rdv);
-  if (await page.getByLabel('Fermer').count()) report(where.current, 'fiche ouverte à l’appui long', 'relâcher à la fin de l’appui long a ouvert la fiche du bloc répété');
+  if (await blockName.count()) report(where.current, 'fiche ouverte à l’appui long', 'relâcher à la fin de l’appui long a ouvert la fiche du bloc répété');
+  await page.getByRole('button', { name: 'Supprimer : Rdv éclair' }).click();
   await check(page, `${where.current} · menu d’un bloc répété`);
-  // Boutons de l'appui long : gris au trait (lot 16 : un seul bouton jaune à l'écran).
+  // Actions de l'appui long : jamais jaunes (lot 16 : un seul bouton jaune à l'écran).
   for (const name of ['Juste aujourd’hui : Rdv éclair', 'Ne plus répéter : Rdv éclair']) {
     const color = await page.getByRole('button', { name }).evaluate((e) => getComputedStyle(e).backgroundColor);
     if (color === 'rgb(255, 210, 63)') report(where.current, 'couleur de l’appui long', `« ${name} » est jaune (un seul bouton jaune par écran)`);
@@ -1205,6 +1223,7 @@ async function timedPass(browser, slow) {
     await page.getByRole('button', { name: 'Jour précédent' }).click();
     await page.waitForTimeout(1200);
     await longPress(page, rdv);
+    await page.getByRole('button', { name: 'Supprimer : Rdv éclair' }).click();
     await page.getByRole('button', { name: 'Ne plus répéter : Rdv éclair' }).click();
     await page.waitForTimeout(1000);
     if (await rdv.count()) report(where.current, 'bloc non retiré', '« Rdv éclair » encore là après « Ne plus répéter »');
@@ -1215,7 +1234,7 @@ async function timedPass(browser, slow) {
   await page.getByRole('button', { name: "Revenir à aujourd'hui" }).click();
   await page.waitForTimeout(800);
 
-  // e2) Tâches sans heure (lot 16b) : champ « Ajouter une tâche » sur place, appui long « Planifier », dupliquer.
+  // e2) Tâches sans heure (lot 16b) : champ « Ajouter une tâche » sur place, appui long « Choisir un moment », dupliquer.
   where.current = `interactions ${tag} · tâches et planifier`;
   /** Ajoute une tâche sans heure par la fiche « Nouveau bloc ». */
   const addUntimed = async (title) => {
@@ -1254,18 +1273,18 @@ async function timedPass(browser, slow) {
     if (field.width < wide * 0.7) report(where.current, 'largeur des tâches', `« Ajouter une tâche » : ${Math.round(field.width)} px sur ${wide} (toute la largeur attendue)`);
   }
   await check(page, `${where.current} · ajout rapide`);
-  // Appui long : le menu « Planifier » apparaît, et le relâcher n'ouvre pas l'éditeur.
+  // Appui long : « Choisir un moment » apparaît, et le relâcher n'ouvre pas l'éditeur.
   const t1 = page.getByRole('button', { name: 'Tâche rapide 1, sans horaire. Ouvrir' });
   await longPress(page, t1);
   if (await blockName.count()) report(where.current, 'éditeur ouvert au relâcher', 'l’appui long a aussi ouvert l’éditeur');
-  const plan = page.getByRole('button', { name: 'Planifier : Tâche rapide 1', exact: true });
-  if (!(await plan.count())) report(where.current, 'menu absent', '« Planifier » absent après un appui long');
+  const plan = page.getByRole('button', { name: 'Choisir un moment : Tâche rapide 1', exact: true });
+  if (!(await plan.count())) report(where.current, 'menu absent', '« Choisir un moment » absent après un appui long');
   else {
     await check(page, `${where.current} · menu appui long`);
     await plan.click();
     await blockName.waitFor({ timeout: 30_000 });
     await page.waitForTimeout(500);
-    if (await page.getByRole('button', { name: /^Quand : .* · Sans heure$/ }).count()) report(where.current, 'planifier sans heure', '« Planifier » ouvre l’éditeur sans heure');
+    if (await page.getByRole('button', { name: /^Quand : .* · Sans heure$/ }).count()) report(where.current, 'planifier sans heure', '« Choisir un moment » ouvre l’éditeur sans heure');
     await page.getByRole('button', { name: 'Enregistrer les modifications' }).click();
     await page.waitForTimeout(1200);
     if (!(await page.getByRole('button', { name: /^Tâche rapide 1, \d\d:\d\d/ }).count())) report(where.current, 'tâche non planifiée', '« Tâche rapide 1 » n’est pas passée dans un temps, à une heure');
@@ -2154,10 +2173,11 @@ async function sessionPass(browser) {
   await has('Ses séances à venir quittent le planning. Les séances déjà faites restent.', 'avant de retirer');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/programmes-retirer.png`, fullPage: true });
-  // « Annuler » ferme sans rien retirer.
-  await btn(page, 'Annuler').click();
-  await page.waitForTimeout(1000);
-  if ((await page.getByRole('button', { name: /^Options du programme / }).filter({ visible: true }).count()) !== 2) report(where.current, 'programme retiré', '« Annuler » a retiré le programme');
+  // « Retour » revient au menu, sans rien retirer ; un second retour le ferme.
+  await btn(page, 'Retour').click();
+  await btn(page, 'Exporter en tableau').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'retour au menu', '« Retour » ne revient pas au menu du programme'));
+  await closePanel(page, 'Exporter en tableau');
+  if ((await page.getByRole('button', { name: /^Options du programme / }).filter({ visible: true }).count()) !== 2) report(where.current, 'programme retiré', 'fermer le menu a retiré le programme');
   await (await openPlanMenu(page, /^Options du programme Programme importé /, 'Retirer ce programme')).click();
   await btn(page, 'Retirer').click();
   await page.waitForTimeout(1000);
@@ -3391,13 +3411,13 @@ async function cielPass(browser) {
     await fits();
     const title = button('Activité du moment : Travail au bureau. Ouvrir');
     await longPress(page, title);
-    if ((await button('Planifier : Travail au bureau').count()) !== 1) report(where.current, 'menu en double', `${await button('Planifier : Travail au bureau').count()} menu(s) après l’appui long sur le titre du ciel (1 attendu)`);
-    await button('Annuler : Travail au bureau').click();
+    if ((await button('Modifier : Travail au bureau').count()) !== 1) report(where.current, 'menu en double', `${await button('Modifier : Travail au bureau').count()} menu(s) après l’appui long sur le titre du ciel (1 attendu)`);
+    await closePanel(page, 'Modifier : Travail au bureau');
     await longPress(page, work);
-    await button('Planifier : Travail au bureau').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'menu absent', 'l’appui long sur la ligne ne montre pas ses actions'));
+    await button('Modifier : Travail au bureau').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'menu absent', 'l’appui long sur la ligne ne montre pas ses actions'));
     if (await page.getByLabel('Titre du bloc').count()) report(where.current, 'toucher au relâcher', 'relâcher l’appui long a ouvert la fiche');
     await shot('actions');
-    await button('Annuler : Travail au bureau').click();
+    await closePanel(page, 'Modifier : Travail au bureau');
     await work.click();
     await page.getByLabel('Titre du bloc').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'fiche fermée', 'toucher le titre n’ouvre pas l’activité'));
     await page.waitForTimeout(600); // la feuille finit de s'ouvrir
@@ -5142,6 +5162,7 @@ async function seancesPass(browser) {
   await longPress(page, page.getByRole('button', { name: /^Lancer Soir-Été 15, / }));
   if (!page.url().includes('/seances')) report(where.current, 'toucher au relâcher', 'relâcher l’appui long sur le nouveau préréglage l’a lancé');
   await page.getByRole('button', { name: 'Modifier le préréglage Soir-Été 15' }).click();
+  await page.getByLabel('Nom du préréglage').waitFor({ timeout: 10_000 }).catch(() => {}); // le menu se ferme d'abord
   await expect('Modifier le préréglage', 'du titre de l’éditeur');
   await page.getByRole('button', { name: 'Séquence', exact: true }).click();
   await expect('Groupe 1', 'de l’éditeur de séquence');
@@ -5342,7 +5363,7 @@ async function gardesPass(browser) {
   await day('2026-11-23');
   const row23 = page.getByRole('button', { name: /^Séance course et force, 18:00 à 18:45(, [a-zé ]+)?\. Ouvrir$/ });
   await longPress(page, row23);
-  await page.getByRole('button', { name: 'Retirer : Séance course et force' }).click();
+  await page.getByRole('button', { name: 'Supprimer : Séance course et force' }).click();
   await expect('Séance déjà notée', 'du titre de la question');
   await expect('« Séance course et force » a 1 série notée et la durée de la séance. Gardées, elles restent dans l’Analyse et l’Historique. Supprimées, la séance ne compte plus nulle part.', 'de la question');
   if (!(await row23.count())) report(where.current, 'retiré trop tôt', 'le bloc a été retiré avant la réponse à la question');
@@ -5359,7 +5380,7 @@ async function gardesPass(browser) {
   await day('2026-11-20');
   const row20 = page.getByRole('button', { name: /^Séance course et force, 18:00 à 18:45(, [a-zé ]+)?\. Ouvrir$/ });
   await longPress(page, row20);
-  await page.getByRole('button', { name: 'Retirer : Séance course et force' }).click();
+  await page.getByRole('button', { name: 'Supprimer : Séance course et force' }).click();
   await page.getByRole('button', { name: 'Garder les séries' }).click();
   await page.waitForTimeout(1000);
   if (await row20.count()) report(where.current, 'bloc non retiré', 'la séance est encore au planning après « Garder les séries »');
@@ -7108,6 +7129,153 @@ async function annulerPass(browser) {
   await context.close();
 }
 
+/**
+ * Menu d'appui long (lot 52) : actions selon l'heure, « Ce soir » et « Demain » avec leur bandeau et « Annuler », copie
+ * d'une activité déjà passée, bloc répété. L'appui long de la routine, des habitudes, des causes et de l'onglet Séances
+ * est joué par leurs passages (`routine`, `habitudes`, `journal`, `seances`).
+ */
+async function menuPass(browser) {
+  await Promise.all(['petit', 'telephone'].map(async (vp) => {
+    const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+    const page = await context.newPage();
+    const where = { current: '' };
+    const step = (s) => (where.current = `Menu d’appui long · ${vp} · ${s}`);
+    watchConsole(page, where);
+    const button = (name) => page.getByRole('button', { name, exact: true }).filter({ visible: true });
+    const wait = (loc, what) => loc.first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'absent', what));
+    const gone = (loc, what) => loc.first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => report(where.current, 'en trop', what));
+    const at = (hm) => page.clock.setFixedTime(new Date(`2026-11-25T${hm}:00+01:00`));
+    const load = async (hm, url = '/') => {
+      await at(hm);
+      await page.goto(`${BASE}${url}`);
+      await button('Écrire une note').waitFor({ timeout: 60_000 });
+      await page.waitForTimeout(400);
+    };
+    /** Bloc à une heure, ou tâche sans heure, ajouté par la fiche. */
+    const add = async (title, time) => {
+      await button('Ajouter un bloc').click();
+      const name = page.getByLabel('Titre du bloc');
+      await name.waitFor({ timeout: 15_000 });
+      await name.fill(title);
+      if (!time) await setUntimed(page, true);
+      await button('Enregistrer').click();
+      await name.waitFor({ state: 'detached', timeout: 15_000 });
+    };
+    const timed = (title, start) => page.getByRole('button', { name: new RegExp(`^${title}, ${start} à `) }).filter({ visible: true });
+    const task = (title) => button(`${title}, sans horaire. Ouvrir`);
+    /** Actions du menu, dans l'ordre ; le menu reste ouvert. */
+    const menuIs = async (row, title, wanted) => {
+      await longPress(page, row);
+      await wait(button(`Supprimer : ${title}`), `menu de « ${title} »`);
+      if (await page.getByLabel('Titre du bloc').count()) report(where.current, 'toucher au relâcher', 'relâcher l’appui long a ouvert la fiche');
+      const got = await page.getByRole('button', { name: new RegExp(` : ${title}$`) }).filter({ visible: true }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+      const list = got.filter((x) => !/^(Fait|Terminé|Commencer|Lancer|Reprendre) : /.test(x) || wanted.includes('Fait')).map((x) => x.split(' : ')[0]);
+      if (list.join() !== wanted.join()) report(where.current, 'actions du menu', `« ${title} » : ${list.join(', ')} (attendu : ${wanted.join(', ')})`);
+      if (await button(`Annuler : ${title}`).count()) report(where.current, 'bouton en trop', '« Annuler » dans le menu');
+    };
+    const shot = async (name) => {
+      await page.waitForTimeout(400);
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/menu-${VIEWPORTS[vp].width}-${name}.png` });
+    };
+    const ALL = ['Ce soir', 'Demain', 'Choisir un moment', 'Modifier', 'Supprimer'];
+
+    step('avant son heure');
+    await load('10:20', '/?seed=empty');
+    await add('Courrier', true); // 11:00 à 12:00
+    await menuIs(timed('Courrier', '11:00'), 'Courrier', ALL);
+    await shot('bloc');
+    // Toucher à côté ferme, sans rien faire.
+    await page.mouse.click(VIEWPORTS[vp].width / 2, 40);
+    await gone(button('Demain : Courrier'), 'menu encore ouvert après un toucher à côté');
+    await wait(timed('Courrier', '11:00'), '« Courrier » toujours à 11:00');
+
+    step('ce soir, puis annuler');
+    await longPress(page, timed('Courrier', '11:00'));
+    await button('Ce soir : Courrier').click();
+    await wait(timed('Courrier', '19:00'), '« Courrier » à 19:00');
+    await gone(timed('Courrier', '11:00'), '« Courrier » encore à 11:00 (déplacé, pas copié)');
+    await wait(button('Annuler : Déplacé à ce soir, 19:00'), 'bandeau « Déplacé à ce soir, 19:00 »');
+    await shot('bandeau');
+    await button('Annuler : Déplacé à ce soir, 19:00').click();
+    await wait(timed('Courrier', '11:00'), '« Courrier » revenu à 11:00');
+    await gone(button('Annuler : Déplacé à ce soir, 19:00'), 'bandeau encore là après « Annuler »');
+
+    step('supprimer, puis annuler');
+    await longPress(page, timed('Courrier', '11:00'));
+    await button('Supprimer : Courrier').click();
+    await gone(timed('Courrier', '11:00'), '« Courrier » encore là après « Supprimer »');
+    await button('Annuler : Supprimé').click();
+    await wait(timed('Courrier', '11:00'), '« Courrier » revenu après « Annuler »');
+
+    step('tâche sans heure');
+    await add('Impôts', false);
+    await menuIs(task('Impôts'), 'Impôts', ALL);
+    await button('Demain : Impôts').click();
+    await gone(task('Impôts'), '« Impôts » encore aujourd’hui');
+    await wait(button('Annuler : Déplacé à demain'), 'bandeau « Déplacé à demain »');
+    await button('Jour suivant').click();
+    await wait(task('Impôts'), '« Impôts » demain, toujours sans heure');
+    await menuIs(task('Impôts'), 'Impôts', ALL.filter((x) => x !== 'Demain'));
+    await closePanel(page, 'Supprimer : Impôts');
+
+    step('heure passée : copie');
+    await load('13:00');
+    await menuIs(timed('Courrier', '11:00'), 'Courrier', ALL);
+    await button('Demain : Courrier').click();
+    await wait(button('Annuler : Déplacé à demain'), 'bandeau « Déplacé à demain »');
+    await wait(timed('Courrier', '11:00'), '« Courrier » pas fait, gardé à sa place');
+    await button('Jour suivant').click();
+    await wait(timed('Courrier', '11:00'), 'copie de « Courrier » demain, même heure');
+    await button('Annuler : Déplacé à demain').click();
+    await gone(timed('Courrier', '11:00'), 'copie encore là après « Annuler »');
+    await page.getByRole('button', { name: "Revenir à aujourd'hui" }).click();
+    await wait(timed('Courrier', '11:00'), '« Courrier » gardé après « Annuler »');
+    // « Choisir un moment » : la fiche s'ouvre sur une copie, l'original reste.
+    await longPress(page, timed('Courrier', '11:00'));
+    await button('Choisir un moment : Courrier').click();
+    await page.getByLabel('Titre du bloc').waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(500);
+    if ((await page.getByLabel('Titre du bloc').inputValue()) !== 'Courrier') report(where.current, 'copie', 'la fiche ne reprend pas le titre');
+    await button('Enregistrer').click();
+    await wait(timed('Courrier', '14:00'), 'copie de « Courrier » à 14:00');
+    await wait(timed('Courrier', '11:00'), '« Courrier » de 11:00 gardé');
+
+    step('après 21:00');
+    await load('21:30');
+    await menuIs(timed('Courrier', '14:00'), 'Courrier', ALL.filter((x) => x !== 'Ce soir'));
+    await closePanel(page, 'Supprimer : Courrier');
+
+    // Données de test : titre long, séance (« Fait » en premier), bloc répété (la question dans le panneau).
+    step('données de test');
+    await at('08:00');
+    await page.goto(`${BASE}/?seed=extreme`);
+    await waitReady(page);
+    const menuOf = async (start) => {
+      const row = page.getByRole('button', { name: new RegExp(`^${start}.*, \\d\\d:\\d\\d à .*Ouvrir$`) }).filter({ visible: true }).first();
+      const title = (await row.getAttribute('aria-label')).replace(/, \d\d:\d\d à .*$/, '');
+      await longPress(page, row);
+      await wait(button(`Supprimer : ${title}`), `menu de « ${title} »`);
+      return title;
+    };
+    const long = await menuOf('Créneau 2');
+    await shot('titre-long');
+    await closePanel(page, `Supprimer : ${long}`);
+    const session = await menuOf('Séance du soir');
+    await wait(button(`Fait : ${session}`), '« Fait » dans le menu d’une séance');
+    await shot('seance');
+    await closePanel(page, `Supprimer : ${session}`);
+    const work = await menuOf('Travail au bureau');
+    if (await button(`Fait : ${work}`).count()) report(where.current, 'action en trop', '« Fait » dans le menu d’une activité ordinaire');
+    await button(`Supprimer : ${work}`).click();
+    for (const t of ['Juste aujourd’hui', 'Ne plus répéter']) await wait(button(`${t} : ${work}`), `« ${t} » pour un bloc répété`);
+    await shot('repete');
+    await button('Retour').click();
+    await closePanel(page, `Supprimer : ${work}`);
+    await context.close();
+  }));
+}
+
 // Navigateur en UTF-8 quelle que soit la machine : sans cela, Chrome remplace un nom de fichier accentué
 // (« Prépa 10 km.xlsx ») par « download » et le contrôle de l'export donnerait une fausse alerte (vu au lot P2a).
 const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
@@ -7135,6 +7303,7 @@ try {
   if (run('aujourdhui') || run('clavier')) await clavierPass(browser);
   if (run('aujourdhui') || run('journal')) await journalPass(browser);
   if (run('aujourdhui') || run('lendemain')) await lendemainPass(browser);
+  if (run('aujourdhui') || run('menu')) await menuPass(browser);
   if (run('volt')) await voltPass(browser);
   if (run('matin')) await matinPass(browser);
   if (run('routine')) await routinePass(browser);

@@ -47,3 +47,4 @@ export * from "./program-sheet";
 export * from "./plan-weeks";
 export * from "./climb";
 export * from "./relief";
+export * from "./move";

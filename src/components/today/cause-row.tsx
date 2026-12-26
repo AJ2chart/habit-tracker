@@ -1,12 +1,11 @@
 import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon } from '@/components/line-icon';
 import { Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { CAUSE_MAX, cleanCause, type Cause } from '@/logic';
-
-import { GhostMenu } from './activity-parts';
 
 /** Fond d'une cause choisie : rouge clair très assombri (maquette du lot 45). */
 const PICKED = '#3A211C';
@@ -18,7 +17,7 @@ const PICKED = '#3A211C';
 export function CauseRow({ name, causes, picked, onPick, onAdd, onSettle }: { name: string; causes: Cause[]; picked: string[]; onPick: (id: string, on: boolean) => void; onAdd: (text: string) => void; onSettle: (id: string) => void }) {
   const c = useTheme();
   const [draft, setDraft] = useState<string | null>(null);
-  const [menu, setMenu] = useState<Cause | null>(null);
+  const [menu, setMenu] = useState<Panel | null>(null);
   const row = useRef<ComponentRef<typeof ScrollView>>(null);
   const add = () => {
     if (draft && cleanCause(draft)) {
@@ -45,7 +44,7 @@ export function CauseRow({ name, causes, picked, onPick, onAdd, onSettle }: { na
               <Pressable
                 key={x.id}
                 onPress={() => onPick(x.id, !on)}
-                onLongPress={x.settledOn ? undefined : () => setMenu(x)}
+                onLongPress={x.settledOn ? undefined : () => setMenu({ title: x.name, actions: [{ icon: 'coche', label: 'Réglée', onPress: () => onSettle(x.id) }] })}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
                 aria-selected={on}
@@ -88,11 +87,7 @@ export function CauseRow({ name, causes, picked, onPick, onAdd, onSettle }: { na
           </Pressable>
         </View>
       ) : null}
-      {menu ? (
-        <View style={styles.menu}>
-          <GhostMenu title={menu.name} actions={[['Réglée', () => onSettle(menu.id)]]} onClose={() => setMenu(null)} />
-        </View>
-      ) : null}
+      <ActionPanel panel={menu} onClose={() => setMenu(null)} />
     </View>
   );
 }
@@ -108,5 +103,4 @@ const styles = StyleSheet.create({
   input: { flex: 1, minWidth: 0, height: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 0, fontSize: 16 },
   ok: { height: 44, paddingHorizontal: 16, borderRadius: Radius.control, justifyContent: 'center' },
   okText: { fontSize: 15 },
-  menu: { paddingLeft: 30, paddingBottom: 8 },
 });

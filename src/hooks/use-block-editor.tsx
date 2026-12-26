@@ -1,10 +1,12 @@
 import { router } from 'expo-router';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { BlockEditor, type BlockDraft, type EditorTarget, type EditScope } from '@/components/today/block-sheet';
 import type { RemoveMode } from '@/components/today/activity-parts';
+import { UndoBar, type Undo } from '@/components/undo-bar';
+import type { Panel, PanelAction } from '@/components/action-panel';
 import { Button, Muted, Sheet } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import {
@@ -15,17 +17,37 @@ import {
   ensureOccurrences,
   endRuleAfter,
   makeSlotRepeat,
+  markDeload,
+  moveSlot,
   skipSlot,
   stopRepeating,
   updateRule,
   updateSlotBlock,
 } from '@/db/actions';
 import { loadData } from '@/db/repo';
+import { undoable } from '@/db/undo';
 import { useAppData } from '@/hooks/use-app-data';
 import { useSettings } from '@/hooks/use-settings';
 import { requestReminderPermission } from '@/notifications/reminders';
 import { useTheme } from '@/hooks/use-theme';
-import { addDays, parseTiles, recordsLabel, ruleShape, slotRecords, untimedSession, type Data, type DayKey, type Slot } from '@/logic';
+import {
+  addDays,
+  copyMoment,
+  movesAsCopy,
+  moveTarget,
+  nowHM,
+  opensSession,
+  parseTiles,
+  recordsLabel,
+  ruleShape,
+  slotNote,
+  slotRecords,
+  untimedSession,
+  type Data,
+  type DayKey,
+  type MoveTo,
+  type Slot,
+} from '@/logic';
 
 /**
  * Écrit un bloc saisi dans la fiche. Nouveau bloc (`s` null) : ponctuel ou répété à partir de sa date. Bloc existant :
@@ -98,23 +120,78 @@ export function useBlockEditor() {
   /** S5 : nouvelle séance à heure fixe un jour qui a déjà une séance sans heure — on propose de planifier celle-ci */
   const [askPlan, setAskPlan] = useState<{ draft: BlockDraft; existing: Slot } | null>(null);
 
+  /** Lot 52 : ce qui vient d'être supprimé ou déplacé, annulable quelques secondes (bandeau `UndoBar`) */
+  const [undo, setUndo] = useState<Undo | null>(null);
+  const clearUndo = useCallback(() => setUndo(null), []);
+
   const doRemove = (s: Slot, mode: RemoveMode, records: boolean) =>
     run(async () => {
-      // Séries effacées d'abord (transaction à part : jamais une transaction dans une autre).
-      if (records) await deleteSessionRecords(db, s.id);
-      if (mode === 'stop') await stopRepeating(db, s);
-      else await skipSlot(db, s);
+      const back = await undoable(db, s, async () => {
+        // Séries effacées d'abord (transaction à part : jamais une transaction dans une autre).
+        if (records) await deleteSessionRecords(db, s.id);
+        if (mode === 'stop') await stopRepeating(db, s);
+        else await skipSlot(db, s);
+      });
       setEditor(null);
+      setUndo({ text: 'Supprimé', undo: back });
     });
+
+  /** « Ce soir », « Demain » : une activité déjà passée reste à sa place, sa copie part (`movesAsCopy`). */
+  const move = (s: Slot, to: MoveTo) =>
+    run(async () => {
+      const now = nowHM();
+      const target = moveTarget(s, to, today, now);
+      if (!target) return;
+      const back = await undoable(db, s, () => moveSlot(db, s, target, movesAsCopy(data, s, today, now), data));
+      setUndo({ text: to === 'demain' ? 'Déplacé à demain' : `Déplacé à ce soir, ${target.start}`, undo: back });
+    });
+
+  /** « Choisir un moment » : la fiche s'ouvre avec une heure ; pour une activité déjà passée, sur une copie. */
+  const pickMoment = (s: Slot) => {
+    const now = nowHM();
+    if (!movesAsCopy(data, s, today, now)) return setEditor({ mode: 'edit', slot: s, timed: true });
+    const prefill = {
+      ...copyMoment(s, today, now),
+      title: s.title,
+      note: slotNote(data, s),
+      categoryId: s.categoryId ?? null,
+      reminderMin: s.reminderMin ?? null,
+      kind: s.kind ?? 'tache',
+      measureIds: s.measureIds ?? [],
+      habitId: s.habitId,
+      programId: s.programId ?? null,
+      practice: s.practice ?? null,
+    };
+    setEditor({ mode: 'new', day: today, prefill, deload: s.deload });
+  };
+
+  /** Appui long sur un bloc ou une tâche (lot 52). « Fait » seulement pour ce que l'appui simple ouvre (séance, pratique). */
+  const slotPanel = (s: Slot, onToggle: () => void): Panel => {
+    const now = nowHM();
+    const tonight = moveTarget(s, 'soir', today, now);
+    const tomorrow = moveTarget(s, 'demain', today, now);
+    const actions: PanelAction[] = [];
+    if (opensSession(s) || s.practice) actions.push({ icon: s.done ? 'refaire' : 'coche', label: s.done ? 'Pas fait' : 'Fait', onPress: onToggle });
+    if (tonight) actions.push({ icon: 'lune', label: 'Ce soir', hint: tonight.start, onPress: () => void move(s, 'soir') });
+    if (tomorrow) actions.push({ icon: 'reveil', label: 'Demain', hint: tomorrow.start || undefined, onPress: () => void move(s, 'demain') });
+    if (!s.done) actions.push({ icon: 'calendrier', label: 'Choisir un moment', opens: true, onPress: () => pickMoment(s) });
+    actions.push({ icon: 'crayon', label: 'Modifier', opens: true, onPress: () => setEditor({ mode: 'edit', slot: s }) });
+    const del = (label: string, mode: RemoveMode): PanelAction => ({ icon: 'poubelle', label, danger: true, onPress: () => void remove(s, mode) });
+    actions.push(
+      s.ruleId
+        ? { icon: 'poubelle', label: 'Supprimer', danger: true, ask: { actions: [del(s.date === today ? 'Juste aujourd’hui' : 'Juste ce jour-là', 'today'), del('Ne plus répéter', 'stop')] } }
+        : del('Supprimer', 'today'),
+    );
+    return { title: s.title, actions };
+  };
 
   /** Retirer un bloc. Une séance déjà notée (séries, durée) demande d'abord quoi faire de ce qui est noté. */
   const remove = (s: Slot, mode: RemoveMode) => {
     const r = s.kind === 'seance' ? slotRecords(data, s.id) : { sets: 0, workout: false };
     if (!r.sets && !r.workout) return doRemove(s, mode, false);
-    const open = !!editor;
     setEditor(null);
-    // La feuille du bloc se ferme avant que la question s'ouvre (deux fenêtres à la suite).
-    setTimeout(() => setAskRemove({ slot: s, mode, label: recordsLabel(r) }), open ? 350 : 0);
+    // La feuille du bloc, ou le menu d'appui long, se ferme avant que la question s'ouvre (deux fenêtres à la suite).
+    setTimeout(() => setAskRemove({ slot: s, mode, label: recordsLabel(r) }), 350);
   };
 
   /** Enregistre l'éditeur (`writeBlock`). */
@@ -123,6 +200,7 @@ export function useBlockEditor() {
       // Un rappel demandé : l'autorisation d'envoyer des notifications est demandée si besoin (une seule fois).
       if (b.reminderMin != null && !b.untimed) await requestReminderPermission();
       const s = editingSlot;
+      const deload = editor?.mode === 'new' && editor.deload && editor.prefill?.programId === b.programId;
       setEditor(null);
       if (!s && !ruleShape(b.repeat, b.days, b.date) && !force && b.kind === 'seance' && !b.untimed) {
         // Une séance sans heure est déjà prévue ce jour-là : proposer de la planifier plutôt qu'en ajouter une 2ᵉ.
@@ -130,7 +208,8 @@ export function useBlockEditor() {
         const existing = untimedSession(await loadData(db), b.date);
         if (existing) return void setTimeout(() => setAskPlan({ draft: b, existing }), 350);
       }
-      await writeBlock(db, data, today, b, scope, s);
+      const id = await writeBlock(db, data, today, b, scope, s);
+      if (id && deload) await markDeload(db, id);
     });
 
   /** « Séance libre » choisie dans la fiche (lot P3b) : les tuiles s'ouvrent, le bloc est écrit à « Commencer ». */
@@ -241,7 +320,18 @@ export function useBlockEditor() {
     </>
   );
 
-  return { editor, setEditor, editingSlot, remove, sheet };
+  const undoBar = undo ? (
+    <UndoBar
+      item={undo}
+      onDone={clearUndo}
+      onUndo={() => {
+        setUndo(null);
+        void run(undo.undo);
+      }}
+    />
+  ) : null;
+
+  return { editor, setEditor, editingSlot, slotPanel, sheet, undoBar };
 }
 
 const styles = StyleSheet.create({
