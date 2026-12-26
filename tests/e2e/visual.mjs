@@ -4738,6 +4738,15 @@ async function widgetPass(browser) {
   await context.close();
 }
 
+/** Place d'une séance sur l'écran (même calcul que `climbPoint`, à 2 px près : le doigt prend la plus proche). */
+const trailXs = (n, width) => {
+  const curves = [[0, 218.4, 40, 217, 58, 203.2, 92, 201.8], [92, 201.8, 126, 200.4, 140, 197.7, 166, 179.8], [166, 179.8, 192, 161.9, 208, 172.9, 234, 152.2], [234, 152.2, 260, 131.5, 282, 138.4, 322, 108]];
+  const pts = curves.flatMap((c) => Array.from({ length: 200 }, (_, i) => { const t = i / 200; const f = (o) => (1 - t) ** 3 * c[o] + 3 * (1 - t) ** 2 * t * c[o + 2] + 3 * (1 - t) * t * t * c[o + 4] + t ** 3 * c[o + 6]; return [f(0), f(1)]; }));
+  const d = [0];
+  for (let i = 1; i < pts.length; i++) d.push(d[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return Array.from({ length: n }, (_, i) => (pts[d.findIndex((v) => v >= d.at(-1) * (0.03 + (0.92 * i) / (n - 1)))][0] * width) / 400);
+};
+
 /**
  * Lot 48a : onglet Séances avec programme (`?seed=programme`, mercredi 25 nov. 2026, séance 15 sur 24) : montagne parcourue
  * au doigt sans que le détail bouge pendant le geste, échecs avec cause et décision, séances du même type, jour de repos,
@@ -4764,15 +4773,6 @@ async function programmePass(browser) {
     return { context, page, has, none, tab, where };
   };
   const trail = (page) => page.getByRole('slider', { name: /^Ton programme/ }).filter({ visible: true });
-  /** Place d'une séance sur l'écran (même calcul que `climbPoint`, à 2 px près : le doigt prend la plus proche). */
-  const xs = (n, width) => {
-    const curves = [[0, 218.4, 40, 217, 58, 203.2, 92, 201.8], [92, 201.8, 126, 200.4, 140, 197.7, 166, 179.8], [166, 179.8, 192, 161.9, 208, 172.9, 234, 152.2], [234, 152.2, 260, 131.5, 282, 138.4, 322, 108]];
-    const pts = curves.flatMap((c) => Array.from({ length: 200 }, (_, i) => { const t = i / 200; const f = (o) => (1 - t) ** 3 * c[o] + 3 * (1 - t) ** 2 * t * c[o + 2] + 3 * (1 - t) * t * t * c[o + 4] + t ** 3 * c[o + 6]; return [f(0), f(1)]; }));
-    const d = [0];
-    for (let i = 1; i < pts.length; i++) d.push(d[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-    return Array.from({ length: n }, (_, i) => (pts[d.findIndex((v) => v >= d.at(-1) * (0.03 + (0.92 * i) / (n - 1)))][0] * width) / 400);
-  };
-
   const today = async (vp) => {
     const { context, page, has, none, tab, where } = await open(vp, 'programme', '2026-11-25', `Programme · aujourd’hui · ${vp.width}`);
     for (const t of ['séance 15 sur 24', 'Pull A', '07:00, 35 min, 5 exercices', 'Commencer', 'S1', 'S4', 'Stretching', 'Méditation', 'Fractionné', 'Séance libre du soir', '18:20', 'Tractions', 'Dernière fois 4 × 7', 'vise 4 × 8', 'semaine 3 sur 4', 'Push A, lundi', 'Séance libre']) await has(t, 'de l’onglet Séances');
@@ -4787,7 +4787,7 @@ async function programmePass(browser) {
     // Glisser de la séance 14 à la 4 : titre et soleil suivent, le détail attend l'arrêt, rien ne s'ouvre au relâcher.
     where.current = `Programme · glisser · ${vp.width}`;
     const box = await trail(page).boundingBox();
-    const x = xs(24, vp.width);
+    const x = trailXs(24, vp.width);
     const y = box.y + 185;
     await page.evaluate(() => {
       window.__vibrations = 0;
@@ -4922,13 +4922,149 @@ async function programmePass(browser) {
     for (const t of ['Sortie longue et renforcement', 'séance 18 sur 72', 'semaine 3 sur 12']) await long.has(t, 'd’un programme long');
     await check(long.page, long.where.current);
     await long.page.screenshot({ path: `${OUT}/programme-long.png` });
-    const x72 = xs(72, VIEWPORTS.petit.width);
+    const x72 = trailXs(72, VIEWPORTS.petit.width);
     await long.page.mouse.click(x72[40], (await trail(long.page).boundingBox()).y + 185);
     await long.has(/^séance 4[012] sur 72$/, 'après un toucher');
     await long.context.close();
   };
   // Quatre appareils séparés, en même temps : le contrôle reste court.
   await Promise.all([today(VIEWPORTS.telephone), today(VIEWPORTS.petit), restDay(), longPlan()]);
+}
+
+/**
+ * Lot 48c : programme fini (`?seed=programme-fini`, fini samedi dernier) : bilan sur un écran, listes, retour du soleil au
+ * sommet, ligne « Bilan » de Programmes, encore là après les 7 jours. `?seed=programme-dernier`, un samedi : la dernière
+ * séance se termine, et le soleil se lève derrière le sommet.
+ */
+async function bilanPass(browser) {
+  const open = async (vp, seed, day, name) => {
+    const where = { current: name };
+    const context = await browser.newContext({ viewport: vp, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+    const page = await context.newPage();
+    watchConsole(page, where);
+    await page.clock.setFixedTime(new Date(`${day}T08:00:00`));
+    await page.goto(`${BASE}/?seed=${seed}`);
+    await waitReady(page);
+    const visible = (t) => (typeof t === 'string' ? page.getByText(t, { exact: true }) : page.getByText(t)).filter({ visible: true });
+    const has = (t, what) => visible(t).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', `« ${t} » absent ${what}`));
+    const none = async (t, what) => (await visible(t).count()) && report(where.current, 'texte en trop', `« ${t} » affiché ${what}`);
+    const tab = async (mark) => {
+      await page.goto(`${BASE}/seances`);
+      await visible(mark).first().waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'écran absent', `pas de « ${mark} » dans Séances`));
+      await page.waitForTimeout(1500); // le soleil a fini de se lever
+    };
+    return { context, page, has, none, tab, where };
+  };
+  const trail = (page) => page.getByRole('slider', { name: /^Ton programme/ }).filter({ visible: true });
+  /** Transparence totale du grand soleil (disque de 72 px) : 1 levé, 0 caché. */
+  const bigSun = (page) =>
+    page.evaluate(() => {
+      const el = [...document.querySelectorAll('[data-decor="ciel"] div')].find((n) => n.offsetWidth === 72 && n.offsetHeight === 72 && n.getClientRects().length);
+      let o = el ? 1 : -1;
+      for (let n = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
+      return Math.round(o * 100) / 100;
+    });
+
+  const done = async (vp) => {
+    const { context, page, has, none, tab, where } = await open(vp, 'programme-fini', '2026-11-25', `Bilan · ${vp.width}`);
+    await tab('20 sur 24');
+    for (const t of ['4 semaines', 'Programme fini, séances tenues', 'Choisir la suite', 'S1', 'S4', 'Stretching', '4 échecs', 'Tractions', 'Plus gros progrès', '4 × 7 → 4 × 11', 'Sans progrès', '1 en baisse', 'Tous les exercices', /^\d en progrès sur \d+$/, 'Séance libre']) await has(t, 'du bilan');
+    for (const t of ['Historique', 'Programme']) await none(t, 'dans le bilan');
+    if ((await yellowButtons(page)).length !== 1) report(where.current, 'boutons jaunes', `${(await yellowButtons(page)).length} bouton(s) jaune(s) (attendu : 1)`);
+    if ((await bigSun(page)) !== 1) report(where.current, 'soleil', `grand soleil à ${await bigSun(page)} au bilan (attendu : 1)`);
+    const free = await btn(page, 'Séance libre').boundingBox();
+    if (vp === VIEWPORTS.telephone && free.y + free.height > 713) report(where.current, 'écran trop long', `« Séance libre » finit à ${Math.round(free.y + free.height)} px (713 au plus)`);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/bilan-${vp.width}.png` });
+
+    where.current = `Bilan · échecs · ${vp.width}`;
+    await btn(page, /^4 échecs, /, false).click();
+    for (const t of ['Bilan', 'Jeudi 29 octobre', 'téléphone, fatigue', 'flemme', 'pas notée']) await has(t, 'de la liste des échecs');
+    await none('Tous les exercices', 'dans la liste des échecs');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/bilan-echecs-${vp.width}.png` });
+    await btn(page, 'Revenir au bilan').click();
+
+    where.current = `Bilan · exercices · ${vp.width}`;
+    await btn(page, /^Tous les exercices/, false).click();
+    for (const t of ['Développé couché', '4 × 7 à 50 kg → 4 × 7 à 55 kg', 'En baisse', 'Sans progrès', 'Fait une seule fois', 'Face pull']) await has(t, 'de la liste des exercices');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/bilan-exercices-${vp.width}.png`, fullPage: true });
+    await btn(page, 'Revenir au bilan').click();
+    await has('Tous les exercices', 'après « Bilan »');
+
+    // Le sentier se parcourt comme pendant le programme ; le bouton ou le doigt au sommet ramène au bilan.
+    where.current = `Bilan · sentier · ${vp.width}`;
+    const x = trailXs(24, vp.width);
+    const y = async () => (await trail(page).boundingBox()).y + 185;
+    await page.mouse.click(x[1], await y());
+    for (const t of ['séance 2 sur 24', 'Jambes', 'Squat', 'Revenir au bilan']) await has(t, 'd’une séance touchée');
+    await none('Choisir la suite', 'pendant qu’une séance est montrée');
+    await page.waitForTimeout(1000);
+    if ((await bigSun(page)) !== 0) report(where.current, 'soleil', 'le grand soleil reste levé pendant qu’une séance est montrée');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/bilan-seance-${vp.width}.png` });
+    await btn(page, 'Revenir au bilan').click();
+    await has('20 sur 24', 'après « Revenir au bilan »');
+    await page.mouse.click(x[3], await y());
+    await has('séance 4 sur 24', 'après un toucher');
+    await page.mouse.move(x[3], await y());
+    await page.mouse.down();
+    for (const at of [x[8], x[15], x[23], (322 * vp.width) / 400]) await page.mouse.move(at, await y(), { steps: 3 });
+    await page.mouse.up();
+    await has('20 sur 24', 'une fois le doigt au sommet');
+
+    where.current = `Bilan · Programmes · ${vp.width}`;
+    await btn(page, 'Choisir la suite').click();
+    await has('20 sur 24 séances tenues', 'dans Programmes');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/bilan-programmes-${vp.width}.png` });
+    // Huit jours après la dernière séance : l'écran sans programme revient, le bilan reste dans Programmes.
+    where.current = `Bilan · 8 jours après · ${vp.width}`;
+    await page.clock.setFixedTime(new Date('2026-11-28T08:00:00'));
+    await tab('20 sur 24');
+    await page.clock.setFixedTime(new Date('2026-11-29T08:00:00'));
+    await tab('Aucun programme en cours');
+    await btn(page, 'Lancer un programme').click();
+    await btn(page, 'Bilan du programme Force').click();
+    for (const t of ['Force', '4 semaines', 'Programme fini, séances tenues', 'Plus gros progrès']) await has(t, 'du bilan ouvert depuis Programmes');
+    await none('Stretching', 'dans le bilan ouvert depuis Programmes');
+    await page.waitForTimeout(600);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/bilan-ouvert-${vp.width}.png` });
+    await btn(page, 'Retour').click();
+    await has('20 sur 24 séances tenues', 'après « Retour »');
+    await page.goto(`${BASE}/bilan?plan=inconnu`);
+    await has('Ce programme n’existe plus.', 'pour un programme inconnu');
+    await context.close();
+  };
+
+  // La dernière séance se termine : sans quitter l'appli, le soleil se lève derrière le sommet.
+  const last = async () => {
+    const { context, page, has, tab, where } = await open(VIEWPORTS.telephone, 'programme-dernier', '2026-11-28', 'Bilan · dernière séance');
+    await tab('séance 24 sur 24');
+    if ((await bigSun(page)) !== 0) report(where.current, 'soleil', 'le grand soleil est levé avant la dernière séance');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/bilan-avant.png` });
+    await btn(page, 'Commencer Sortie longue et renforcement').click();
+    for (let i = 0; i < 2; i++) {
+      await page.clock.setFixedTime(new Date(new Date('2026-11-28T08:00:00').getTime() + (i + 1) * 60_000));
+      await btn(page, 'Valider la série').click({ timeout: 30_000 });
+      await page.waitForTimeout(500);
+    }
+    await btn(page, 'Terminer').click({ timeout: 30_000 });
+    where.current = 'Bilan · dernière séance finie';
+    await page.waitForTimeout(800);
+    if (!page.url().includes('/seances')) await page.goBack();
+    await has('20 sur 24', 'une fois la dernière séance finie');
+    await has('Séance libre du soir', '(séance hors programme du jour)');
+    await page.waitForTimeout(1600);
+    if ((await bigSun(page)) !== 1) report(where.current, 'soleil', 'le soleil ne se lève pas après la dernière séance');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/bilan-apres.png` });
+    await context.close();
+  };
+  await Promise.all([done(VIEWPORTS.telephone), done(VIEWPORTS.petit), last()]);
 }
 
 /**
@@ -7191,6 +7327,7 @@ try {
   if (run('session')) await sessionPass(browser);
   if (run('seances')) await seancesPass(browser);
   if (run('seances') || run('programme')) await programmePass(browser);
+  if (run('seances') || run('bilan')) await bilanPass(browser);
   if (run('seances') || run('relief')) await reliefPass(browser);
   if (run('annuler')) await annulerPass(browser);
   if (run('gardes')) await gardesPass(browser);

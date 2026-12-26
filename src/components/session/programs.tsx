@@ -52,6 +52,7 @@ export function PlansList({
   onRemovePlan,
   hours,
   onHours,
+  reviews,
   onExport,
 }: {
   imports: Plan[];
@@ -59,6 +60,8 @@ export function PlansList({
   /** P1 : résumé des heures des séances à venir (« Lun, Mer 18:00 ») ; absent = plus de séance à venir */
   hours?: Record<string, string>;
   onHours?: (id: string) => void;
+  /** Lot 48c : « 21 sur 24 séances tenues » de chaque programme fini */
+  reviews?: Record<string, string>;
   /** P2a : « Exporter en tableau » (fichier .xlsx partagé) ; renvoie un message d'erreur, ou null */
   onExport: (id: string) => Promise<string | null>;
 }) {
@@ -95,6 +98,21 @@ export function PlansList({
                 }}
               />
             </Row>
+            {reviews?.[p.id] ? (
+              <Pressable
+                onPress={() => router.push({ pathname: '/bilan', params: { plan: p.id } })}
+                accessibilityRole="button"
+                accessibilityLabel={`Bilan du programme ${p.name}`}
+                style={({ pressed }) => [styles.item, { borderTopColor: c.line }, pressed && { opacity: 0.6 }]}>
+                <View style={styles.flex}>
+                  <Text style={[styles.rowLabel, { color: c.text }]}>Bilan</Text>
+                  <Text style={[styles.itemMeta, { color: c.textSecondary }]} numberOfLines={2}>
+                    {reviews[p.id]}
+                  </Text>
+                </View>
+                <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
+              </Pressable>
+            ) : null}
             <Pressable
               onPress={() => router.push({ pathname: '/programme', params: { plan: p.id } })}
               accessibilityRole="button"

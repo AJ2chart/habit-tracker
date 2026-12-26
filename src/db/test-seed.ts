@@ -67,6 +67,7 @@ export function failForTests(kind: string) {
  * `?seed=semaine` : la semaine de la maquette, à ouvrir un vendredi (lot 47).
  * `?seed=challenge` : trois challenges terminés (lâché, tenu, fini plus fort), pour lire tous les textes du bilan (lot 45c).
  * `?seed=programme` : programme de 4 semaines en 3e semaine, échecs avec et sans cause (lot 48a) ; `?seed=programme-long` : 12 semaines.
+ * `?seed=programme-fini` : le même, fini samedi dernier, avec progrès, baisse et exercice fait une fois ; `?seed=programme-dernier` : en dernière semaine (à ouvrir un samedi, la dernière séance est à faire) (lot 48c).
  * `?seed=seances-libres` : 13 séances en 30 jours, sans programme (lot 48b) ; `?seed=seances-prevue` : avec une séance prévue aujourd'hui.
  * Sans paramètre, rien ne se passe.
  * N'est jamais appelé dans l'appli installée sur le téléphone.
@@ -91,6 +92,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'matin') return seedMatin(db);
   if (kind === 'seances-libres' || kind === 'seances-prevue') return seedFreeSessions(db, kind === 'seances-prevue');
   if (kind === 'programme' || kind === 'programme-long') return seedProgramme(db, kind === 'programme-long' ? 12 : 4);
+  if (kind === 'programme-fini' || kind === 'programme-dernier') return seedProgramme(db, 4, kind === 'programme-fini' ? 4 : 3, true);
   if (kind === 'routine' || kind === 'routine-tenue') return seedRoutine(db, kind === 'routine-tenue');
   if (kind !== 'extreme' && kind !== 'sans-routine') return;
 
@@ -653,12 +655,13 @@ async function seedFreeSessions(db: SQLiteDatabase, planned: boolean) {
 /**
  * `?seed=programme` (lot 48a) : la maquette de l'onglet Séances. Six séances par semaine depuis deux semaines, du lundi
  * au samedi ; quatre échecs (deux causes et une note du soir, une cause seule, rien de noté, une séance commencée), la
- * dernière semaine en deload, et ce soir une séance hors programme.
+ * dernière semaine en deload, et ce soir une séance hors programme. `before` : semaines déjà passées ; `progress` (lot 48c) :
+ * les séries changent d'une semaine à l'autre.
  */
-async function seedProgramme(db: SQLiteDatabase, weeks: number) {
+async function seedProgramme(db: SQLiteDatabase, weeks: number, before = 2, progress = false) {
   const today = toKey(new Date());
   const monday = mondayOf(today);
-  const start = addDays(monday, -14);
+  const start = addDays(monday, -7 * before);
   const reps = (nom: string, series: number, n: number, charge?: number) => ({ nom, mode: 'reps', series, reps: n, repos: 90, ...(charge ? { charge } : {}) });
   const days = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
   const order = ['pusha', 'jambes', 'pulla', 'pushb', 'pullb', 'course'];
@@ -688,10 +691,16 @@ async function seedProgramme(db: SQLiteDatabase, weeks: number) {
     .filter((s) => s.planId === planId && s.date < today)
     .sort((a, b) => a.date.localeCompare(b.date));
   const failed = [3, 8, 10, 13];
+  /** Répétitions en plus et charge en plus par semaine */
+  const steps: Record<string, [number, number]> = { Tractions: [2, 0], 'Développé couché': [0, 2.5], Dips: [1, 0], Mollets: [1, 0], Fentes: [-1, 0], 'Face pull': [1, -2.5] };
   for (const [i, s] of past.entries()) {
-    const exercises = data.programs.find((p) => p.id === s.programId)!.exercises;
+    const week = Math.floor(i / 6);
+    const all = data.programs.find((p) => p.id === s.programId)!.exercises;
+    // Gainage : sauté après la première semaine, donc fait une seule fois.
+    const exercises = progress ? all.filter((e) => e.name !== 'Gainage' || !week) : all;
     const t0 = fromKey(s.date).getTime() + 7 * 3600_000;
-    const sets = (e: (typeof exercises)[number], n: number): MeasureInput[] => Array.from({ length: n }, () => ({ date: s.date, typeId: e.measureTypeId!, value: Math.max(1, e.target - (e.kind === 'reps' ? 1 : 0)), time: '07:10', slotId: s.id, load: e.load ?? undefined }));
+    const up = (e: { name: string }) => (progress ? (steps[e.name] ?? [0, 0]) : [0, 0]).map((n) => n * week);
+    const sets = (e: (typeof exercises)[number], n: number): MeasureInput[] => Array.from({ length: n }, () => ({ date: s.date, typeId: e.measureTypeId!, value: Math.max(1, e.target - (e.kind === 'reps' ? 1 : 0) + up(e)[0]), time: '07:10', slotId: s.id, load: e.load ? e.load + up(e)[1] : undefined }));
     if (failed.includes(i)) {
       if (i !== 10) continue;
       // Commencée, une série, puis laissée.
@@ -715,6 +724,7 @@ async function seedProgramme(db: SQLiteDatabase, weeks: number) {
   await fail(8, ['flemme'], '');
   const pull = past.filter((s) => s.title === 'Pull A' && !failed.includes(past.indexOf(s))).at(-1);
   if (pull) await setWorkoutNote(db, pull.id, 'Prise plus large aux tractions.');
+  if (before >= weeks) return;
   await addSlot(db, { date: today, start: '18:20', end: '18:50', habitId: null, kind: 'seance', title: 'Séance libre du soir', programId: past[0]?.programId ?? null }, await loadData(db));
 }
 
