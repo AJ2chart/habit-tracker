@@ -4,6 +4,7 @@ import { addDays, CHECKIN_STEP, defaultPlanStart, defaultTiles, fromKey, habitSt
 
 import {
   addGoal,
+  addFailCause,
   addHabit,
   addMeasures,
   addMeasureType,
@@ -23,7 +24,9 @@ import {
   saveSleep,
   setDaysOff,
   setHabitChecked,
+  setFailCause,
   setHabitState,
+  settleCause,
   setPlanValidated,
   setRoutineStepDone,
   stopRule,
@@ -34,6 +37,7 @@ import {
   type MeasureInput,
 } from './actions';
 import { BACKUP_TABLES } from './backup';
+import { DEFAULT_CAUSES } from './schema';
 import { KeyLostError } from './rescue';
 import { loadData } from './repo';
 import { saveSettings } from './settings';
@@ -68,6 +72,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   // Catégories de départ, comme après la migration v11 (une base neuve les a).
   await db.runAsync(`INSERT INTO categories (id, name, color, position) VALUES
     ('cat-travail', 'Travail', '#4F8EF7', 0), ('cat-sport', 'Sport', '#3DDC84', 1), ('cat-perso', 'Perso', '#B57BFF', 2), ('cat-tssr', 'TSSR', '#FF8A3D', 3)`);
+  await db.execAsync(DEFAULT_CAUSES);
   if (kind === 'annees') return seedYears(db);
   if (kind === 'humeur') return seedHumeur(db);
   if (kind === 'sport') return seedSport(db);
@@ -153,10 +158,14 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   await addNotepadNote(db, { title: '', body: '' }, at(60, 9));
   await setHabitChecked(db, today, habits[2].id, true);
   // Lot 45a1, journal du soir (les 8 premières habitudes sont dans la routine) : une habitude faite avec l'appli
-  // (« faite à 07:10 ») et deux échecs, aux noms trop longs pour la question de la note (« 2 habitudes »).
+  // (« faite à 07:10 ») et deux échecs.
   await setHabitChecked(db, today, habits[8].id, true);
   await db.runAsync("UPDATE habit_checks SET at = '07:10' WHERE habit_id = ? AND date = ?", habits[8].id, today);
   for (const h of habits.slice(9, 11)) await setHabitState(db, today, h.id, 'echec');
+  // Lot 45a2 : pour le premier échec, une cause de 24 lettres sans espace et une cause réglée depuis.
+  await addFailCause(db, today, habits[9].id, word);
+  await setFailCause(db, today, habits[9].id, 'cause-flemme', true);
+  await settleCause(db, 'cause-flemme', today);
   await setPlanValidated(db, addDays(today, -1), true);
   await saveMorning(db, today, {
     mood: 3,

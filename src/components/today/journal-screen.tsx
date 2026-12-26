@@ -6,8 +6,9 @@ import { Display, MoodColors, MoodLabels, Radius } from '@/constants/theme';
 import { useAutoGrow } from '@/hooks/use-auto-grow';
 import { useAutosaveText } from '@/hooks/use-autosave-text';
 import { useTheme } from '@/hooks/use-theme';
-import { eveningPrompt, nextHabitState, type Energy, type EveningHabit, type HabitState, type Mood } from '@/logic';
+import { eveningPrompt, nextHabitState, type Cause, type Energy, type EveningLine, type HabitState, type Mood } from '@/logic';
 
+import { CauseRow } from './cause-row';
 import { Box } from './habit-box';
 import { SkyScreen } from './sky-screen';
 
@@ -42,8 +43,8 @@ function MoodChoice({ value, onChange }: { value: Mood | null; onChange: (v: Moo
 
 const STATE_LABEL = { fait: 'fait', echec: 'échec' } as const;
 
-/** Une habitude : un appui passe à l'état suivant (fait, échec, pas noté). La croix n'a pas de texte. */
-function HabitRow({ item, state, onPress }: { item: EveningHabit; state: HabitState; onPress: () => void }) {
+/** Une habitude ou une séance : un appui passe à l'état suivant (fait, échec, pas noté). La croix n'a pas de texte. */
+function LineRow({ item, state, onPress }: { item: EveningLine; state: HabitState; onPress: () => void }) {
   const c = useTheme();
   return (
     <Pressable
@@ -51,13 +52,13 @@ function HabitRow({ item, state, onPress }: { item: EveningHabit; state: HabitSt
       accessibilityRole="checkbox"
       accessibilityState={{ checked: state === 'echec' ? 'mixed' : state === 'fait' }}
       aria-checked={state === 'echec' ? 'mixed' : state === 'fait'}
-      accessibilityLabel={`${item.habit.name}, ${state ? STATE_LABEL[state] : 'pas noté'}`}
+      accessibilityLabel={`${item.name}, ${state ? STATE_LABEL[state] : 'pas noté'}`}
       accessibilityHint="Appui : fait, échec, puis pas noté"
-      style={({ pressed }) => [styles.habit, pressed && { opacity: 0.6 }]}>
+      style={({ pressed }) => [styles.line, pressed && { opacity: 0.6 }]}>
       <Box state={state} />
-      <Text style={[styles.habitName, { color: state === 'echec' ? c.textSecondary : c.text }]}>{item.habit.name}</Text>
+      <Text style={[styles.lineName, { color: state === 'echec' ? c.textSecondary : c.text }]}>{item.name}</Text>
       {/* L'heure vient de l'appli : elle disparaît dès que l'habitude est touchée à la main. */}
-      {state === 'fait' && item.time ? <Text style={[styles.habitTime, { color: c.textSecondary }]}>{`faite à ${item.time}`}</Text> : null}
+      {state === 'fait' && item.time ? <Text style={[styles.lineTime, { color: c.textSecondary }]}>{`faite à ${item.time}`}</Text> : null}
     </Pressable>
   );
 }
@@ -67,7 +68,8 @@ const INPUT_MIN = 92;
 const INPUT_MAX = 170;
 
 /**
- * Journal du soir en plein écran (lot 45a1) : humeur, habitudes du jour à trois états, note toujours visible,
+ * Journal du soir en plein écran (lot 45a1) : humeur, habitudes du jour et séances pas faites (lot 45a2) à trois
+ * états, avec les causes sous un échec, note toujours visible,
  * « Enregistrer » en bas. Seule l'humeur est obligatoire. La note s'enregistre au fil de la frappe et une habitude dès
  * qu'on la touche ; l'humeur, par « Enregistrer ». L'énergie d'un soir déjà notée est gardée telle quelle.
  * Monté à l'ouverture, pour un seul jour.
@@ -76,16 +78,27 @@ export function JournalScreen({
   day,
   sub,
   entry,
-  habits,
-  onHabit,
+  lines,
+  causes,
+  onState,
+  onCause,
+  onAddCause,
+  onSettle,
   onSave,
   onClose,
 }: {
   day: string;
   sub: string;
   entry: Entry | undefined;
-  habits: EveningHabit[];
-  onHabit: (id: string, state: HabitState) => void;
+  /** Habitudes du jour, puis toutes les séances du jour : celles déjà faites à l'ouverture ne sont pas montrées */
+  lines: EveningLine[];
+  /** Causes dans l'ordre à proposer, réglées comprises */
+  causes: Cause[];
+  onState: (line: EveningLine, state: HabitState) => void;
+  onCause: (lineId: string, causeId: string, on: boolean) => void;
+  /** Écrit une cause pour cet échec ; renvoie son identifiant une fois les données relues */
+  onAddCause: (lineId: string, text: string) => Promise<string | null>;
+  onSettle: (causeId: string) => void;
   onSave: (e: Entry) => void;
   onClose: () => void;
 }) {
@@ -95,15 +108,43 @@ export function JournalScreen({
   const [mood, setMood] = useState<Mood | null>(savedMood);
   /** Habitudes touchées ici : affichées tout de suite, sans attendre la relecture (deux appuis rapides = échec). */
   const [marks, setMarks] = useState<Record<string, HabitState>>({});
-  const stateOf = (h: EveningHabit) => (h.habit.id in marks ? marks[h.habit.id] : h.state);
+  const stateOf = (l: EveningLine) => (l.id in marks ? marks[l.id] : l.state);
+  const [picks, setPicks] = useState<Record<string, string[]>>({});
+  const causesOf = (l: EveningLine) => picks[l.id] ?? l.causes;
+  /** Séances déjà faites à l'ouverture : pas de ligne. Une séance cochée ici garde la sienne, sous le doigt. */
+  const [doneBefore] = useState(() => new Set(lines.filter((l) => l.kind === 'seance' && l.state === 'fait').map((l) => l.id)));
   const note = useAutosaveText(day, entry?.text ?? '', (t) => onSave({ mood: savedMood, energy, text: t }));
   const input = useAutoGrow(note.text, INPUT_MIN, INPUT_MAX);
-  const mark = (h: EveningHabit) => {
-    const next = nextHabitState(stateOf(h));
-    setMarks({ ...marks, [h.habit.id]: next });
-    onHabit(h.habit.id, next);
+  const mark = (l: EveningLine) => {
+    const next = nextHabitState(stateOf(l));
+    setMarks({ ...marks, [l.id]: next });
+    setPicks({ ...picks, [l.id]: [] }); // les causes partent avec l'échec
+    onState(l, next);
   };
-  const failed = habits.filter((h) => stateOf(h) === 'echec').map((h) => h.habit.name);
+  const pick = (l: EveningLine, id: string, on: boolean) => {
+    setPicks({ ...picks, [l.id]: on ? [...causesOf(l), id] : causesOf(l).filter((x) => x !== id) });
+    onCause(l.id, id, on);
+  };
+  const add = async (l: EveningLine, text: string) => {
+    const id = await onAddCause(l.id, text);
+    if (id) setPicks((p) => ({ ...p, [l.id]: [...new Set([...(p[l.id] ?? l.causes), id])] }));
+  };
+  const failed = lines.filter((l) => stateOf(l) === 'echec' && !doneBefore.has(l.id)).map((l) => ({ ...l, causes: causesOf(l) }));
+  const section = (title: string, list: EveningLine[]) =>
+    list.length ? (
+      <View style={styles.section}>
+        <Text style={[styles.kicker, { color: c.textSecondary }]}>{title}</Text>
+        {list.map((l) => (
+          <View key={l.id}>
+            <LineRow item={l} state={stateOf(l)} onPress={() => mark(l)} />
+            {stateOf(l) === 'echec' ? (
+              <CauseRow name={l.name} causes={causes} picked={causesOf(l)} onPick={(id, on) => pick(l, id, on)} onAdd={(text) => void add(l, text)} onSettle={onSettle} />
+            ) : null}
+          </View>
+        ))}
+      </View>
+    ) : null;
+  const sessions = lines.filter((l) => l.kind === 'seance' && !doneBefore.has(l.id));
 
   return (
     <SkyScreen
@@ -128,14 +169,8 @@ export function JournalScreen({
         />
       }>
       <MoodChoice value={mood} onChange={setMood} />
-      {habits.length ? (
-        <View style={styles.habits}>
-          <Text style={[styles.kicker, { color: c.textSecondary }]}>Habitudes du jour</Text>
-          {habits.map((h) => (
-            <HabitRow key={h.habit.id} item={h} state={stateOf(h)} onPress={() => mark(h)} />
-          ))}
-        </View>
-      ) : null}
+      {section('Habitudes du jour', lines.filter((l) => l.kind === 'habitude'))}
+      {section(sessions.length > 1 ? 'Séances du jour' : 'Séance du jour', sessions)}
       <TextInput
         ref={input}
         value={note.text}
@@ -157,10 +192,10 @@ const styles = StyleSheet.create({
   moodItem: { flex: 1, minWidth: 0, alignItems: 'center', gap: 8, minHeight: 64, paddingTop: 5 },
   moodDot: { width: 34, height: 34, borderRadius: 17 },
   moodText: { fontSize: 13 },
-  habits: { paddingTop: 16 },
+  section: { paddingTop: 16 },
   kicker: { fontSize: 15, lineHeight: 20, paddingBottom: 4 },
-  habit: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 4 },
-  habitName: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 21 },
-  habitTime: { fontFamily: Display.regular, fontSize: 14 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 4 },
+  lineName: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 21 },
+  lineTime: { fontFamily: Display.regular, fontSize: 14 },
   input: { minHeight: INPUT_MIN, maxHeight: INPUT_MAX, marginTop: 16, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, lineHeight: 22, textAlignVertical: 'top' },
 });

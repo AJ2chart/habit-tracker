@@ -320,6 +320,16 @@ export interface Plan {
 }
 
 /** Instantané des données nécessaire aux calculs. */
+/** Cause d'un échec (lot 45a2). */
+export interface Cause {
+  id: string;
+  name: string;
+  /** Rang à usage égal : les siennes (négatif, la plus récente d'abord), puis celles de départ */
+  position: number;
+  /** Jour où elle a été dite réglée ; null = proposée le soir */
+  settledOn: DayKey | null;
+}
+
 export interface Data {
   habits: Habit[];
   /** date → ids des habitudes cochées ce jour-là */
@@ -328,6 +338,12 @@ export interface Data {
   checkTimes: Record<DayKey, Record<string, string>>;
   /** date → ids des habitudes notées en échec ce jour-là, jamais aussi dans `checks` (base v24) */
   fails: Record<DayKey, string[]>;
+  /** date → blocs Séance notés en échec le soir (base v25) ; à lire avec `eveningSessions`, qui écarte une séance faite depuis */
+  sessionFails: Record<DayKey, string[]>;
+  /** date → habitude ou bloc en échec → causes choisies (base v25) */
+  failCauses: Record<DayKey, Record<string, string[]>>;
+  /** Causes d'échec, réglées comprises (base v25) */
+  causes: Cause[];
   rules: RecurringRule[];
   /** date → créneaux enregistrés ce jour-là */
   slots: Record<DayKey, Slot[]>;

@@ -17,6 +17,7 @@ import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
 import { Button, Screen, TextButton, type ScreenScroll } from '@/components/ui';
 import { EnergyLabels, MoodColors, MoodLabels, Radius, Spacing } from '@/constants/theme';
 import {
+  addFailCause,
   addHabit,
   addNote,
   addSlot,
@@ -32,9 +33,12 @@ import {
   saveRoutineDay,
   saveSleep,
   setHabitChecked,
+  setFailCause,
   setHabitState,
   setRoutineStepDone,
+  setSessionState,
   setSlotDone,
+  settleCause,
   updateHabit,
   updateNote,
 } from '@/db/actions';
@@ -71,7 +75,9 @@ import {
   practicePreset,
   presetScreen,
   doneBeforeRoutine,
+  eveningCauses,
   eveningHabits,
+  eveningSessions,
   habitState,
   routineSnapshot,
   stepOpens,
@@ -583,8 +589,19 @@ export default function TodayScreen() {
           day={day}
           sub={isToday ? 'Comment s’est passée ta journée ?' : dayTitle}
           entry={evening}
-          habits={evenHabits}
-          onHabit={(id, state) => void run(() => setHabitState(db, day, id, state))}
+          lines={[...evenHabits, ...eveningSessions(data, day)]}
+          causes={eveningCauses(data, day)}
+          onState={(l, state) => {
+            const slot = l.kind === 'seance' ? slots.find((s) => s.id === l.id) : null;
+            void run(() => (slot ? setSessionState(db, slot, state) : setHabitState(db, day, l.id, state)));
+          }}
+          onCause={(id, cause, on) => void run(() => setFailCause(db, day, id, cause, on))}
+          onAddCause={async (id, text) => {
+            const cause = await addFailCause(db, day, id, text);
+            await reload();
+            return cause;
+          }}
+          onSettle={(cause) => void run(() => settleCause(db, cause, today))}
           onSave={(e) => void run(() => saveJournal(db, day, e))}
           onClose={() => setOpenKey(null)}
         />

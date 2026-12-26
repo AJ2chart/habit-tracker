@@ -6,6 +6,7 @@ import { parseWeeks } from './deload';
 import type {
   BlockKind,
   Category,
+  Cause,
   Data,
   DayOffKind,
   Measure,
@@ -190,6 +191,31 @@ const PARTS: Part[] = [
       const fails: Data['fails'] = {};
       for (const f of await db.getAllAsync<{ habit_id: string; date: string }>('SELECT habit_id, date FROM habit_fails')) (fails[f.date] ??= []).push(f.habit_id);
       return { fails };
+    },
+  },
+  {
+    tables: ['session_fails'],
+    load: async (db) => {
+      const sessionFails: Data['sessionFails'] = {};
+      for (const f of await db.getAllAsync<{ slot_id: string; date: string }>('SELECT slot_id, date FROM session_fails')) (sessionFails[f.date] ??= []).push(f.slot_id);
+      return { sessionFails };
+    },
+  },
+  {
+    tables: ['causes'],
+    load: async (db) => ({
+      causes: (await db.getAllAsync<{ id: string; name: string; position: number; settled_on: string | null }>('SELECT id, name, position, settled_on FROM causes ORDER BY position')).map(
+        (x): Cause => ({ id: x.id, name: x.name, position: x.position, settledOn: x.settled_on }),
+      ),
+    }),
+  },
+  {
+    tables: ['fail_causes'],
+    load: async (db) => {
+      const failCauses: Data['failCauses'] = {};
+      for (const f of await db.getAllAsync<{ date: string; target_id: string; cause_id: string }>('SELECT date, target_id, cause_id FROM fail_causes'))
+        ((failCauses[f.date] ??= {})[f.target_id] ??= []).push(f.cause_id);
+      return { failCauses };
     },
   },
   {

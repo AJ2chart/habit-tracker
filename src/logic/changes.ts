@@ -21,7 +21,7 @@ export function tablesWritten(sql: string): string[] {
  * limitée à elles ne les reprogramme pas (sur le téléphone, chaque reprogrammation, c'est une centaine d'appels à
  * Android). `programs` n'y est plus depuis le lot 44a : le rappel du matin nomme les séances de la routine. Un test vérifie que ces fichiers n'utilisent pas les données correspondantes.
  */
-const OUTSIDE_REMINDERS = new Set(['measures', 'workouts', 'program_exercises', 'program_plans', 'goals', 'weekly_reviews', 'notepad_notes', 'routine_days', 'habit_fails']);
+const OUTSIDE_REMINDERS = new Set(['measures', 'workouts', 'program_exercises', 'program_plans', 'goals', 'weekly_reviews', 'notepad_notes', 'routine_days', 'habit_fails', 'session_fails', 'fail_causes', 'causes']);
 
 /** Un changement qui peut modifier les rappels ou les widgets (toute table inconnue, `*` ou `jour` comprise). */
 export function affectsReminders(changed: Iterable<string>): boolean {

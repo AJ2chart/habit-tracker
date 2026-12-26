@@ -158,7 +158,7 @@ Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, coc
     (2) Un appui sur une habitude passe à l'état suivant : ✓ fait, ✕ échec (croix rouge clair, sans texte), vide = pas noté. Ce qui a été fait avec l'appli arrive coché, avec son heure. Les échecs sont gardés dans la base (nouvelle version) et dans la sauvegarde, à part des coches : jamais comptés comme faits. Anciens jours sans coche : pas notés.
     (3) Texte gris de la note : avec un échec, « NFP : pourquoi as-tu échoué ? » puis « Que changes-tu demain ? » (au-delà de deux : « 3 habitudes ») ; sinon « Qu'aurais-tu pu faire mieux ? » (Difficile, Bof, Correct) ou « Qu'as-tu bien fait ? » (Bien, Super) ; sans humeur ni échec : « Une note sur ta journée… ».
     Fin : une habitude passe de ✓ à ✕ à vide, et son état est retrouvé après fermeture et après restauration d'une sauvegarde (tests) ; sur le téléphone, clavier ouvert, la note et « Enregistrer » restent visibles.
-  - [ ] Lot 45a2 — Causes d'un échec.
+  - [x] Lot 45a2 (26 déc. 2026, à vérifier sur le téléphone) — Causes d'un échec.
     (1) Sous une croix, une rangée de causes à toucher, plusieurs possibles : téléphone, fatigue, flemme, mal organisé au départ, puis « + » pour écrire la sienne. Les plus utilisées d'abord. Une cause choisie : la note ne demande plus que « Que changes-tu demain ? ».
     (2) Appui long sur une cause → « réglée » : elle quitte la liste du soir, l'historique reste ; la réécrire la fait revenir.
     (3) Une séance prévue ce jour-là et pas faite ajoute sa ligne au journal, avec les mêmes états et les mêmes causes ; pas de ligne sinon.

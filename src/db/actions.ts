@@ -2,6 +2,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import {
   addDays,
+  causeKey,
+  cleanCause,
   exerciseKey,
   datedSessions,
   EXERCISE_KINDS,
@@ -46,6 +48,9 @@ import { foldDeloadModels, refreshDeload, writeDeloadWeeks } from './deload';
 import { newId } from './repo';
 import { inTransaction, serial } from './serial';
 
+/** Dans une transaction : l'échec n'en est plus un, ses causes non plus. */
+const dropCauses = (db: SQLiteDatabase, date: DayKey, targetId: string) => db.runAsync('DELETE FROM fail_causes WHERE date = ? AND target_id = ?', date, targetId);
+
 /**
  * Dans une transaction : note une habitude ce jour-là, faite, en échec ou pas notée (`null`) ; jamais deux états à la
  * fois, et les créneaux liés suivent. `at` : heure, si elle a été faite avec l'appli.
@@ -56,6 +61,7 @@ async function markHabit(db: SQLiteDatabase, date: DayKey, habitId: string, stat
   // Déjà cochée : l'heure connue reste, sauf si l'appli en donne une nouvelle.
   if (state === 'fait')
     await db.runAsync('INSERT INTO habit_checks (habit_id, date, at) VALUES (?, ?, ?) ON CONFLICT(habit_id, date) DO UPDATE SET at = COALESCE(excluded.at, at)', habitId, date, at);
+  if (state !== 'echec') await dropCauses(db, date, habitId);
   if (state === 'echec') await db.runAsync('INSERT OR IGNORE INTO habit_fails (habit_id, date) VALUES (?, ?)', habitId, date);
   await db.runAsync("UPDATE slots SET done = ?, updated_at = datetime('now') WHERE date = ? AND habit_id = ?", state === 'fait' ? 1 : 0, date, habitId);
 }
@@ -63,6 +69,47 @@ async function markHabit(db: SQLiteDatabase, date: DayKey, habitId: string, stat
 /** Lot 45a1 : note une habitude ce jour-là (journal du soir). */
 export async function setHabitState(db: SQLiteDatabase, date: DayKey, habitId: string, state: HabitState) {
   await inTransaction(db, () => markHabit(db, date, habitId, state, null));
+}
+
+/** Lot 45a2 : note une séance du jour (journal du soir) ; l'habitude liée suit. */
+export async function setSessionState(db: SQLiteDatabase, slot: Pick<Slot, 'id' | 'date' | 'habitId'>, state: HabitState) {
+  await inTransaction(db, async () => {
+    await db.runAsync("UPDATE slots SET done = ?, updated_at = datetime('now') WHERE id = ?", state === 'fait' ? 1 : 0, slot.id);
+    if (state === 'echec') await db.runAsync('INSERT OR IGNORE INTO session_fails (slot_id, date) VALUES (?, ?)', slot.id, slot.date);
+    else {
+      await db.runAsync('DELETE FROM session_fails WHERE slot_id = ? AND date = ?', slot.id, slot.date);
+      await dropCauses(db, slot.date, slot.id);
+    }
+    if (slot.habitId) await markHabit(db, slot.date, slot.habitId, state, null);
+  });
+}
+
+/** Lot 45a2 : choisit ou retire une cause d'un échec (`targetId` : l'habitude ou le bloc Séance). */
+export async function setFailCause(db: SQLiteDatabase, date: DayKey, targetId: string, causeId: string, on: boolean) {
+  await inTransaction(db, async () => {
+    if (on) await db.runAsync('INSERT OR IGNORE INTO fail_causes (date, target_id, cause_id) VALUES (?, ?, ?)', date, targetId, causeId);
+    else await db.runAsync('DELETE FROM fail_causes WHERE date = ? AND target_id = ? AND cause_id = ?', date, targetId, causeId);
+  });
+}
+
+/** Écrit une cause et la choisit pour cet échec. Déjà connue, même réglée ou écrite autrement : elle revient, sans doublon. */
+export async function addFailCause(db: SQLiteDatabase, date: DayKey, targetId: string, text: string): Promise<string | null> {
+  const key = causeKey(text);
+  if (!key) return null;
+  let id = '';
+  await inTransaction(db, async () => {
+    const known = (await db.getAllAsync<{ id: string; name: string }>('SELECT id, name FROM causes')).find((x) => causeKey(x.name) === key);
+    id = known?.id ?? newId();
+    if (known) await db.runAsync('UPDATE causes SET settled_on = NULL WHERE id = ?', id);
+    else await db.runAsync('INSERT INTO causes (id, name, position) VALUES (?, ?, (SELECT MIN(0, COALESCE(MIN(position), 0)) - 1 FROM causes))', id, cleanCause(text));
+    await db.runAsync('INSERT OR IGNORE INTO fail_causes (date, target_id, cause_id) VALUES (?, ?, ?)', date, targetId, id);
+  });
+  return id;
+}
+
+/** Cause réglée : plus proposée le soir ; les échecs passés la gardent. */
+export async function settleCause(db: SQLiteDatabase, id: string, today: DayKey) {
+  await db.runAsync('UPDATE causes SET settled_on = ? WHERE id = ?', today, id);
 }
 
 /** Coche ou décoche une habitude ce jour-là ; décochée, elle n'est plus notée (ce n'est pas un échec). */

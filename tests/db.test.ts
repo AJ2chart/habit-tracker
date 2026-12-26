@@ -27,7 +27,11 @@ import {
   saveTimedStep,
   setDaysOff,
   setHabitChecked,
+  setFailCause,
   setHabitState,
+  setSessionState,
+  settleCause,
+  addFailCause,
   setPlanValidated,
   setSlotDone,
   skipSlot,
@@ -2803,6 +2807,64 @@ async function main() {
     await restoreDatabase(copy as never, dump23);
     const old = await loadData(copy as never);
     assert.deepEqual([old.checks, old.checkTimes, old.fails], [{ "2026-12-20": [id] }, {}, {}]);
+  });
+
+  await t("lot 45a2 : causes d'un échec (migration v24 → v25, ajoutée, choisie, réglée, réécrite, séance, sauvegardes)", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    await addHabit(db as never, "NFP", 7);
+    const load = () => loadData(db as never);
+    const id = (await load()).habits[0].id;
+    db.raw.exec("DROP TABLE session_fails; DROP TABLE causes; DROP TABLE fail_causes; PRAGMA user_version = 24;");
+    const day = "2026-12-26";
+    await db.raw.exec(`INSERT INTO habit_fails (habit_id, date) VALUES ('${id}', '${day}')`);
+    const dump24 = await dumpDatabase(db as never);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    const names = async () => (await load()).causes.filter((c) => !c.settledOn).map((c) => c.name);
+    const start = ["téléphone", "fatigue", "flemme", "mal organisé"];
+    assert.deepEqual(await names(), start);
+    assert.deepEqual((await load()).fails, { [day]: [id] });
+
+    // Choisie, écrite (accents, tiret), écrite deux fois autrement : une seule.
+    await setFailCause(db as never, day, id, "cause-telephone", true);
+    const mine = await addFailCause(db as never, day, id, " Mal-de-Tête ");
+    assert.equal(await addFailCause(db as never, day, id, "mal de tete"), mine);
+    assert.equal(await addFailCause(db as never, day, id, "   "), null);
+    assert.deepEqual(await names(), ["mal-de-tête", ...start]);
+    assert.deepEqual((await load()).failCauses, { [day]: { [id]: ["cause-telephone", mine!].sort() } });
+
+    // Réglée : plus proposée, l'historique reste ; réécrite, elle revient. Une cause de départ aussi.
+    await settleCause(db as never, mine!, day);
+    await settleCause(db as never, "cause-fatigue", day);
+    assert.deepEqual(await names(), ["téléphone", "flemme", "mal organisé"]);
+    assert.equal((await load()).failCauses[day][id].length, 2);
+
+    // Séance en échec avec sa cause, liée à une habitude ; faite ensuite, plus rien.
+    const slot = await addSlot(db as never, { date: day, start: "18:00", end: "19:00", title: "Push A", habitId: id, kind: "seance" }, await load());
+    const ref = { id: slot, date: day, habitId: id };
+    await setSessionState(db as never, ref, "echec");
+    await setFailCause(db as never, day, slot, "cause-flemme", true);
+
+    // Sauvegarde : tout revient, causes réglées comprises ; une sauvegarde d'avant le lot rend les causes de départ.
+    const before = await load();
+    assert.deepEqual([before.sessionFails, before.failCauses[day][slot]], [{ [day]: [slot] }, ["cause-flemme"]]);
+    const dump = JSON.parse(JSON.stringify(await dumpDatabase(db as never)));
+    const copy = fakeDb();
+    await migrate(copy as never);
+    await restoreDatabase(copy as never, dump);
+    const back = await loadData(copy as never);
+    assert.deepEqual([back.causes, back.failCauses, back.sessionFails], [before.causes, before.failCauses, before.sessionFails]);
+    assert.equal(back.causes.find((c) => c.id === mine)?.settledOn, day);
+    await restoreDatabase(copy as never, dump24);
+    const old = await loadData(copy as never);
+    assert.deepEqual([old.causes.map((c) => c.name), old.failCauses, old.fails], [start, {}, { [day]: [id] }]);
+
+    assert.equal(await addFailCause(db as never, day, slot, "FATIGUE"), "cause-fatigue");
+    assert.ok((await names()).includes("fatigue"));
+    await setSessionState(db as never, ref, "fait");
+    const done = await load();
+    assert.deepEqual([done.sessionFails, done.failCauses, done.fails, done.checks[day], done.slots[day][0].done], [{}, {}, {}, [id], true]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

@@ -9,7 +9,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 24;
+export const DB_VERSION = 25;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -531,6 +531,36 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
     });
   }
 
+  if (version < 25) {
+    // Lot 45a2 : séances notées en échec le soir, et causes des échecs, à part des #étiquettes des notes. `target_id` :
+    // l'habitude ou le bloc Séance. Une cause réglée garde son historique ; `settled_on` NULL = proposée le soir.
+    await inTransaction(db, async () => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS session_fails (
+          slot_id TEXT NOT NULL,
+          date TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          PRIMARY KEY (slot_id, date)
+        );
+        CREATE TABLE IF NOT EXISTS causes (
+          id TEXT PRIMARY KEY NOT NULL,
+          name TEXT NOT NULL,
+          position INTEGER NOT NULL DEFAULT 0,
+          settled_on TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE IF NOT EXISTS fail_causes (
+          date TEXT NOT NULL,
+          target_id TEXT NOT NULL,
+          cause_id TEXT NOT NULL,
+          PRIMARY KEY (date, target_id, cause_id)
+        );
+        ${DEFAULT_CAUSES}
+        PRAGMA user_version = 25;
+      `);
+    });
+  }
+
   await db.execAsync(`PRAGMA user_version = ${DB_VERSION}`);
 }
 
@@ -543,4 +573,13 @@ export const KINDS_TO_TASKS = `
   UPDATE recurring_rules SET category_id = 'cat-tssr' WHERE kind = 'tssr' AND category_id IS NULL;
   UPDATE slots SET kind = 'tache' WHERE kind IN ('tssr', 'routine');
   UPDATE recurring_rules SET kind = 'tache' WHERE kind IN ('tssr', 'routine');
+`;
+
+/** Causes d'échec de départ (lot 45a2). Sert à la migration v25 et après la restauration d'une sauvegarde plus ancienne. */
+export const DEFAULT_CAUSES = `
+  INSERT OR IGNORE INTO causes (id, name, position) VALUES
+    ('cause-telephone', 'téléphone', 0),
+    ('cause-fatigue', 'fatigue', 1),
+    ('cause-flemme', 'flemme', 2),
+    ('cause-organisation', 'mal organisé', 3);
 `;

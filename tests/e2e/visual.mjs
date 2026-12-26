@@ -2548,6 +2548,7 @@ async function voltPass(browser) {
  * Lot 45a1 : journal du soir en plein écran. Une habitude passe de ✓ à ✕ à vide, même en deux appuis rapides, sans
  * changer de place ; son état est retrouvé après fermeture de l'appli ; le texte gris de la note suit les échecs et
  * l'humeur ; « Enregistrer » reste en bas de l'écran même quand la liste défile ; un jour passé s'ouvre de même.
+ * Lot 45a2 : causes sous une croix (choisie, écrite, réglée, réécrite, retrouvées), et séances pas faites.
  */
 async function journalPass(browser) {
   await Promise.all(['telephone', 'petit'].map(async (vp) => {
@@ -2617,6 +2618,55 @@ async function journalPass(browser) {
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${OUT}/journal-${VIEWPORTS[vp].width}.png` });
 
+    // Lot 45a2 : une rangée de causes sous la seule croix ; plusieurs possibles ; la note ne demande plus que demain.
+    step('causes');
+    /** Causes proposées pour `line`, dans l'ordre, « * » si choisie. */
+    const causes = (line) => page.getByRole('button', { name: new RegExp(`^${line}, cause : `) }).filter({ visible: true }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label').split(' : ')[1] + (e.getAttribute('aria-selected') === 'true' ? '*' : '')));
+    const expectCauses = async (line, list) => {
+      let read = [];
+      for (let i = 0; i < 20 && read.join('|') !== list.join('|'); i++) {
+        if (i) await page.waitForTimeout(200);
+        read = await causes(line);
+      }
+      if (read.join('|') !== list.join('|')) report(where.current, 'causes', `${line} : lu « ${read.join(' | ')} », attendu « ${list.join(' | ')} »`);
+    };
+    await expectCauses('NFP', ['téléphone', 'fatigue', 'flemme', 'mal organisé']);
+    await expectCauses('Lire', []);
+    await button('NFP, cause : téléphone').click();
+    await button('NFP, cause : fatigue').click();
+    await expectCauses('NFP', ['téléphone*', 'fatigue*', 'flemme', 'mal organisé']);
+    await expectPrompt('Que changes-tu demain ?');
+    await button('NFP, cause : fatigue').click();
+    await button('NFP : ajouter une cause').click();
+    const field = page.getByLabel('Nouvelle cause', { exact: true });
+    await field.fill('Écran-tard (22 h) + thé');
+    await check(page, `${where.current} · écrire`);
+    await button('Valider la cause').click();
+    await field.waitFor({ state: 'detached', timeout: 10_000 });
+    await expectCauses('NFP', ['écran-tard (22 h) + thé*', 'téléphone*', 'fatigue', 'flemme', 'mal organisé']);
+    const written = await button('NFP, cause : écran-tard (22 h) + thé').boundingBox();
+    if (!written || written.x < 0 || written.x + written.width > VIEWPORTS[vp].width) report(where.current, 'cause écrite cachée', `la cause écrite est à ${Math.round(written?.x ?? -1)} px, hors de l’écran`);
+    await button('NFP : ajouter une cause').click(); // un champ vide n'ajoute rien
+    await button('Valider la cause').click();
+    await expectCauses('NFP', ['écran-tard (22 h) + thé*', 'téléphone*', 'fatigue', 'flemme', 'mal organisé']);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/journal-causes-${VIEWPORTS[vp].width}.png` });
+    // Appui long : « Réglée », sans choisir la cause au relâcher ; elle quitte la liste, et la réécrire la ramène.
+    step('cause réglée');
+    await button('NFP, cause : fatigue').scrollIntoViewIfNeeded();
+    await longPress(page, button('NFP, cause : fatigue'));
+    await expectCauses('NFP', ['écran-tard (22 h) + thé*', 'téléphone*', 'fatigue', 'flemme', 'mal organisé']);
+    await check(page, `${where.current} · menu`);
+    await page.screenshot({ path: `${OUT}/journal-reglee-${VIEWPORTS[vp].width}.png` });
+    await button('Réglée : fatigue').click();
+    await expectCauses('NFP', ['écran-tard (22 h) + thé*', 'téléphone*', 'flemme', 'mal organisé']);
+    await button('NFP : ajouter une cause').click();
+    await field.fill('FATIGUÉ');
+    await field.fill('FATIGUE');
+    await field.press('Enter');
+    await expectCauses('NFP', ['écran-tard (22 h) + thé*', 'téléphone*', 'fatigue*', 'flemme', 'mal organisé']);
+    if (await page.getByText('Séance du jour', { exact: true }).filter({ visible: true }).count()) report(where.current, 'titre en trop', '« Séance du jour » affiché sans séance');
+
     step('état gardé');
     await page.goto(`${BASE}/`); // appli fermée puis rouverte, sans « Enregistrer »
     await button('Écrire une note').first().waitFor({ timeout: 60_000 });
@@ -2625,6 +2675,7 @@ async function journalPass(browser) {
     if (column !== 'mixed') report(where.current, 'état d’Aujourd’hui', `NFP en échec : case « ${column} »`);
     await openTile(page, 'Journal');
     await expectStates(['Lire, fait', 'NFP, échec', 'Marcher, pas noté']);
+    await expectCauses('NFP', ['écran-tard (22 h) + thé*', 'téléphone*', 'fatigue*', 'flemme', 'mal organisé']);
     if ((await button('Humeur bien').getAttribute('aria-selected')) === 'true') report(where.current, 'humeur enregistrée', 'l’humeur est gardée sans « Enregistrer »');
     await tap('NFP');
     await expectStates(['Lire, fait', 'NFP, pas noté', 'Marcher, pas noté']);
@@ -2654,11 +2705,44 @@ async function journalPass(browser) {
     await openTile(page, 'Journal');
     await footer();
     await note.scrollIntoViewIfNeeded();
-    await expectPrompt('2 habitudes : pourquoi as-tu échoué ?\nQue changes-tu demain ?');
+    // Un échec a ses causes, l'autre non : seul le second est nommé. Une cause réglée depuis y reste lisible.
+    await expectPrompt('Habitude numéro 11 au nom assez long : pourquoi as-tu échoué ?\nQue changes-tu demain ?');
+    const settled = page.getByRole('button', { name: /, cause : flemme, réglée$/ }).filter({ visible: true });
+    if ((await settled.count()) !== 1) report(where.current, 'cause réglée', `« flemme, réglée » ${await settled.count()} fois (1 attendue : là où elle est choisie)`);
     const [n, b] = [await note.boundingBox(), await button('Enregistrer ce soir').boundingBox()];
     if (n && b && n.y + n.height > b.y) report(where.current, 'note recouverte', 'la note reste sous « Enregistrer » en bas de la liste');
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/journal-longue-liste-${VIEWPORTS[vp].width}.png` });
+
+    // Lot 45a2 : séance prévue et pas faite, mêmes états et mêmes causes ; cochée, elle quitte le journal suivant.
+    step('séances');
+    const session = 'Séance du soir';
+    await page.getByText('Séances du jour', { exact: true }).filter({ visible: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séances absentes', '« Séances du jour » absent'));
+    await page.getByRole('checkbox', { name: new RegExp(`^${session}, `) }).filter({ visible: true }).dblclick();
+    await button(`${session}, cause : téléphone`).click();
+    await expectPrompt('Habitude numéro 11 au nom assez long : pourquoi as-tu échoué ?\nQue changes-tu demain ?');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/journal-seances-${VIEWPORTS[vp].width}.png` });
+    /** Journal fermé puis rouvert jusqu'à montrer ce qui est enregistré (`ok`), puis appli relancée : rien d'autre ne le garde. */
+    const reopen = async (ok) => {
+      for (let i = 0; i < 20; i++) {
+        await closeJournal(page);
+        await openTile(page, 'Journal');
+        if (await ok()) break;
+        await page.waitForTimeout(500);
+      }
+      await page.goto(`${BASE}/`);
+      await button('Écrire une note').first().waitFor({ timeout: 120_000 });
+      await openTile(page, 'Journal');
+    };
+    await reopen(async () => (await button(`${session}, cause : téléphone`).getAttribute('aria-selected', { timeout: 500 }).catch(() => null)) === 'true');
+    if (!(await states()).includes(`${session}, échec`)) report(where.current, 'séance oubliée', `« ${session}, échec » absent après réouverture`);
+    if ((await button(`${session}, cause : téléphone`).getAttribute('aria-selected')) !== 'true') report(where.current, 'cause oubliée', 'la cause de la séance n’est pas retrouvée');
+    await tap(session); // pas noté
+    await tap(session); // fait : la ligne reste sous le doigt
+    if (!(await states()).includes(`${session}, fait`)) report(where.current, 'séance cochée', `« ${session}, fait » absent juste après l’appui`);
+    await reopen(async () => !(await states()).some((s) => s.startsWith(session)));
+    if ((await states()).some((s) => s.startsWith(session))) report(where.current, 'séance faite', `« ${session} » encore dans le journal une fois faite`);
     await context.close();
   }));
 }
@@ -2680,6 +2764,11 @@ async function clavierPass(browser) {
     ['Ajouter une tâche', '2026-11-25T09:42:00', null, async (page) => page.getByPlaceholder('Ajouter une tâche', { exact: true })],
     ['note du journal', '2026-11-25T20:10:00', 'Journal', async (page) => page.getByLabel('Ce soir : note', { exact: true })],
     ['saisie du check-in', '2026-11-25T05:52:00', 'Check-in', async (page) => page.getByRole('button', { name: /^Lever : \d\d:\d\d$/ })],
+    // Lot 45a2 : champ qui apparaît sous un échec.
+    ['nouvelle cause', '2026-11-25T20:10:00', 'Journal', async (page) => {
+      await page.getByRole('button', { name: / : ajouter une cause$/ }).filter({ visible: true }).last().click();
+      return page.getByLabel('Nouvelle cause', { exact: true });
+    }],
     // P1 : feuille « Heures » d'un programme (écran Programmes).
     ['heures du programme', '2026-11-25T09:42:00', null, async (page) => {
       await page.goto(`${BASE}/programmes`);
@@ -2699,7 +2788,7 @@ async function clavierPass(browser) {
       return page.getByPlaceholder('Ex. Lecture 20 pages');
     }],
   ];
-  for (const [name, time, open, field] of cases) {
+  const one = async ([name, time, open, field]) => {
     const context = await browser.newContext({ viewport: full, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
     const where = { current: `clavier · ${name}` };
@@ -2729,7 +2818,11 @@ async function clavierPass(browser) {
     }
     await page.screenshot({ path: `${OUT}/clavier-${name.replace(/ /g, '-')}.png` });
     await context.close();
-  }
+  };
+  // Cas indépendants (chacun sa page et sa base) : trois à la fois.
+  await Promise.all([0, 1, 2].map(async (n) => {
+    for (let i = n; i < cases.length; i += 3) await one(cases[i]);
+  }));
 }
 
 // ——— Lot 44b : Aujourd'hui sous le ciel, à plusieurs moments de la journée ———
