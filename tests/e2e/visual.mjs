@@ -2500,7 +2500,7 @@ async function voltPass(browser) {
   where.current = 'Aujourd’hui · étape sans minuteur';
   await page.goto(`${BASE}/reglages/matin`);
   const stepRow = (name) => page.getByRole('button', { name: new RegExp(`^Étape \\d+, ${name}.*Régler$`) }).filter({ visible: true });
-  await stepRow('Méditation du matin').waitFor({ timeout: 60_000 });
+  await stepRow('Méditation avec').waitFor({ timeout: 60_000 });
   if (await page.getByText('Planning validé').count()) report(where.current, 'réglage en trop', '« Planning validé » est encore proposé dans Réglages › Matin');
   await stepRow('Habitude numéro 6').click();
   const stretch = page.getByRole('button', { name: /^Séquence de Habitude numéro 6.*: Stretching 8 postures × 45 s$/ });
@@ -2509,10 +2509,10 @@ async function voltPass(browser) {
   await page.waitForTimeout(600); // la feuille finit de s'ouvrir
   await page.keyboard.press('Escape');
   await stretch.waitFor({ state: 'detached', timeout: 10_000 });
-  await stepRow('Méditation du matin').click();
-  const none = page.getByRole('button', { name: /^Minuteur de Méditation du matin.*: aucun$/ });
+  await stepRow('Méditation avec').click();
+  const none = page.getByRole('button', { name: /^Minuteur de Méditation avec.*: aucun$/ });
   await none.waitFor({ timeout: 15_000 });
-  const ten = page.getByRole('button', { name: /^Minuteur de Méditation du matin.*: 10 min$/ });
+  const ten = page.getByRole('button', { name: /^Minuteur de Méditation avec.*: 10 min$/ });
   if ((await ten.getAttribute('aria-selected')) !== 'true') report(where.current, 'réglage absent', 'le minuteur de 10 min de l’étape n’est pas affiché comme choisi dans Réglages');
   await none.click();
   await page.waitForTimeout(800);
