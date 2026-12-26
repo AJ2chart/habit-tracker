@@ -1,12 +1,15 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 
+import { ClimbLine } from '@/components/session/climb-lines';
 import { PlanHoursSheet } from '@/components/session/plan-hours';
 import { PlansList } from '@/components/session/programs';
 import { shareFile } from '@/components/session/share-file';
+import { SettingsGroup } from '@/components/settings/settings-list';
 import { Screen } from '@/components/ui';
 import { removePlan, setPlanTimes } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
-import { buildXlsx, planDays, planHoursSummary, planSheetFileName, planUpcoming, planWorkbook, XLSX_MIME } from '@/logic';
+import { buildXlsx, exercisesLabel, planDays, planHoursSummary, planSheetFileName, planUpcoming, planWorkbook, sessionModels, XLSX_MIME } from '@/logic';
 
 /** Programmes importés (S1b : déplacés de Réglages vers l'onglet Séances) ; P1 : « Heures » de chaque programme ;
  * P2a : « Exporter en tableau » (.xlsx partagé). */
@@ -39,6 +42,13 @@ export default function PlansScreen() {
             await reload();
           }}
         />
+      ) : null}
+      {data ? (
+        // Lot 48a : avec un programme en cours, l'onglet Séances n'a plus ces deux lignes.
+        <SettingsGroup title="POUR COMPOSER">
+          <ClimbLine icon="tache" label="Modèles" value={String(sessionModels(data).length)} onPress={() => router.push('/modeles')} />
+          <ClimbLine icon="haltere" label="Exercices" value={exercisesLabel(data)} onPress={() => router.push('/exercices')} />
+        </SettingsGroup>
       ) : null}
       {plan ? (
         <PlanHoursSheet

@@ -26,6 +26,10 @@ const IMAGES = {
   plus: require('@/assets/images/icones/plus.png'),
   reglages: require('@/assets/images/icones/reglages.png'),
   crayon: require('@/assets/images/icones/crayon.png'),
+  points: require('@/assets/images/icones/points.png'),
+  historique: require('@/assets/images/icones/historique.png'),
+  progres: require('@/assets/images/icones/progres.png'),
+  drapeau: require('@/assets/images/icones/drapeau.png'),
 } as const;
 
 export type LineIconName = keyof typeof IMAGES;

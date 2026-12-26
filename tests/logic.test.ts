@@ -4342,4 +4342,129 @@ t("lot 45b1 : soir oublié à rattraper, note d'un soir d'échec, question « au
   assert.equal(L.lastEvening(d, today).note, null);
   assert.equal(L.eveningPrompt(1, [{ kind: "habitude", name: "NFP", causes: ["a"] }], true).replace(/\u00a0/g, " "), "Que changes-tu aujourd’hui ?");
 });
+// ——— Lot 48a : montagne du programme ———
+const climbData = (n: number, perWeek = 6) => {
+  const d = empty();
+  d.imports = [{ id: "p", name: "Force", weeks: Math.ceil(n / perWeek), start: "2026-11-09" }];
+  const ex = { id: "e", name: "Tractions", kind: "reps" as const, sets: 4, target: 8, restSec: 90, measureTypeId: "t", load: null };
+  d.programs = [
+    { id: "a", name: "Pull A", planId: "p", exercises: [ex] },
+    { id: "a3", name: "Pull A · S3", planId: "p", exercises: [ex] },
+    { id: "ad", name: "Pull A – Déload", planId: "p", exercises: [ex] },
+    { id: "b", name: "Push-A", planId: "p", exercises: [ex] },
+  ] as Data["programs"];
+  for (let i = 0; i < n; i++) {
+    const date = L.addDays("2026-11-09", Math.floor(i / perWeek) * 7 + (i % perWeek));
+    const programId = i % 2 ? "b" : i >= 2 * perWeek ? "a3" : "a";
+    (d.slots[date] ??= []).push({ id: `s${i}`, date, start: "07:00", end: "08:00", title: i % 2 ? "Push-A" : "Pull A", habitId: null, ruleId: null, done: false, kind: "seance", planId: "p", programId } as Slot);
+  }
+  return d;
+};
+const slotOf = (d: Data, id: string) => Object.values(d.slots).flat().find((s) => s.id === id)!;
+
+t("montagne : faite, échec, à venir et place du soleil (lot 48a)", () => {
+  const d = climbData(24);
+  const today = "2026-11-25"; // mercredi de la 3e semaine : séance 15 sur 24
+  for (const id of ["s0", "s1", "s13"]) slotOf(d, id).done = true;
+  const c = L.climbOf(d, today)!;
+  assert.equal(c.sessions.length, 24);
+  assert.equal(c.current, 14);
+  assert.deepEqual([c.week, c.weeks], [3, 4]);
+  assert.deepEqual([0, 2, 13, 14, 23].map((i) => c.sessions[i].state), ["faite", "echec", "faite", "avenir", "avenir"]);
+  // Notée ✕ ce soir : le soleil passe à la suivante ; faite ensuite, ce n'est plus un échec.
+  d.sessionFails = { [today]: ["s14"] };
+  assert.equal(L.climbOf(d, today)!.sessions[14].state, "echec");
+  assert.equal(L.climbOf(d, today)!.current, 15);
+  assert.equal(L.climbHead(d, L.climbOf(d, today)!, today).sub, "Échec. Prochaine\u00a0: Push-A, demain 07:00");
+  slotOf(d, "s14").done = true;
+  assert.equal(L.climbOf(d, today)!.sessions[14].state, "faite");
+  assert.deepEqual(L.climbHead(d, L.climbOf(d, today)!, today), { title: "Pull A", sub: "Faite. Prochaine\u00a0: Push-A, demain 07:00", slot: slotOf(d, "s14"), start: false });
+});
+
+t("montagne : quel programme est en cours (lot 48a)", () => {
+  const d = climbData(12);
+  assert.equal(L.climbOf(d, "2026-11-08"), null); // pas commencé
+  assert.ok(L.climbOf(d, "2026-11-22")); // dernier jour
+  assert.equal(L.climbOf(d, "2026-11-23"), null); // fini
+  // Une séance déplacée après la fin prolonge le programme.
+  const moved = slotOf(d, "s11");
+  d.slots["2026-11-21"] = d.slots["2026-11-21"].filter((s) => s !== moved);
+  d.slots["2026-11-24"] = [{ ...moved, date: "2026-11-24" }];
+  const c = L.climbOf(d, "2026-11-23")!;
+  assert.equal(c.current, 11);
+  assert.deepEqual([c.week, c.weeks], [3, 3]);
+  // Retiré, ou sans aucune séance : pas de montagne. Les séances hors programme et de la routine n'y sont pas.
+  d.slots["2026-11-24"].push({ ...moved, id: "libre", planId: null }, { ...moved, id: "routine", routineStep: "x" });
+  assert.equal(L.climbOf(d, "2026-11-23")!.sessions.length, 12);
+  assert.deepEqual(L.besideClimb(d.slots["2026-11-24"], c).map((s) => s.id), ["libre"]);
+  assert.equal(L.climbOf({ ...d, slots: {} }, "2026-11-10"), null);
+  assert.equal(L.climbOf({ ...d, imports: [{ ...d.imports[0], removed: true }] }, "2026-11-10"), null);
+});
+
+t("montagne : titre du jour, d'un jour de repos et au drapeau (lot 48a)", () => {
+  const d = climbData(12);
+  const at = (day: string) => L.climbHead(d, L.climbOf(d, day)!, day);
+  assert.deepEqual([at("2026-11-10").start, at("2026-11-10").title], [true, "Push-A"]);
+  assert.match(at("2026-11-10").sub, /^07:00, .+, 1 exercice$/);
+  assert.deepEqual([at("2026-11-15").start, at("2026-11-15").title, at("2026-11-15").sub], [false, "Pull A", "Repos aujourd’hui. Demain 07:00"]);
+  slotOf(d, "s0").done = true;
+  assert.deepEqual([at("2026-11-22").title, at("2026-11-22").sub, at("2026-11-22").slot], ["Programme fini", "1 sur 12 séances faite", null]);
+  const c = L.climbOf(d, "2026-11-22")!;
+  assert.equal(c.current, 12);
+  assert.equal(L.climbSub(c.sessions[1]), "Mardi 10 novembre, échec");
+});
+
+t("montagne : points sur le sentier, doigt et semaines (lot 48a)", () => {
+  for (const n of [1, 2, 24, 72]) {
+    const xs = Array.from({ length: n }, (_, i) => L.climbPoint(i, n));
+    for (let i = 1; i < n; i++) assert.ok(xs[i].x > xs[i - 1].x && xs[i].y < xs[i - 1].y + 0.01, "le sentier monte toujours");
+    for (let i = 0; i < n; i++) assert.equal(L.climbNearest(xs[i].x, n), i);
+    assert.equal(L.climbNearest(-50, n), 0);
+    assert.equal(L.climbNearest(900, n), n - 1);
+    assert.deepEqual([Math.round(L.climbPoint(n, n).x), Math.round(L.climbPoint(n, n).y)], [322, 138]); // le drapeau
+  }
+  const d = climbData(24);
+  slotOf(d, "s0").done = true;
+  const c = L.climbOf(d, "2026-11-10")!;
+  assert.equal(L.climbDots(c).length, 24);
+  assert.deepEqual(L.climbLabels(c).map((l) => [l.week, l.now]), [[1, true], [2, false], [3, false], [4, false]]);
+  // Plus de 30 séances : un point par semaine, rouge dès un échec ; « les autres Pull A » s'ajoutent aux points.
+  const long = climbData(72);
+  for (let i = 0; i < 6; i++) slotOf(long, `s${i}`).done = true;
+  const cl = L.climbOf(long, "2026-11-25")!;
+  assert.deepEqual(L.climbDots(cl).map((x) => x.state), ["faite", "echec", "echec", ...Array(9).fill("avenir")]);
+  assert.equal(L.climbDots(cl, cl.sessions[0].type).length, 12 + 36);
+  const labels = L.climbLabels(cl);
+  assert.ok(labels.length <= 7 && labels.every((l, i) => !i || l.x - labels[i - 1].x >= 30));
+});
+
+t("montagne : même type de séance, variantes et deload compris (lot 48a)", () => {
+  const d = climbData(24);
+  slotOf(d, "s18").programId = "ad";
+  const c = L.climbOf(d, "2026-11-25")!;
+  const pull = c.sessions.filter((s) => s.type === c.sessions[0].type).map((s) => s.slot.id);
+  assert.deepEqual(pull, Array.from({ length: 12 }, (_, i) => `s${i * 2}`));
+});
+
+t("montagne : cause et décision d'un échec, dernière fois et visé (lot 48a)", () => {
+  const d = climbData(24);
+  const s = slotOf(d, "s3");
+  assert.deepEqual(L.failNotes(d, s), { causes: null, decision: null });
+  d.causes = [{ id: "f", name: "fatigue", position: 0, settledOn: null }, { id: "g", name: "téléphone", position: 1, settledOn: "2026-11-20" }];
+  d.failCauses = { [s.date]: { s3: ["g", "f"] } };
+  d.journal = { [s.date]: { date: s.date, mood: 1, energy: 1, text: " Couché avant 23 h " } };
+  assert.deepEqual(L.failNotes(d, s), { causes: "fatigue, téléphone", decision: "Couché avant 23 h" });
+  const next = slotOf(d, "s4");
+  assert.equal(L.nextAim(d, next), null); // jamais fait
+  const first = slotOf(d, "s0");
+  d.workouts = [{ id: "w", slotId: "s0", date: first.date, programId: "a", planId: "p", durationSec: 1800, rpe: null }];
+  d.measures = { [first.date]: Array.from({ length: 4 }, (_, i) => ({ id: `m${i}`, date: first.date, typeId: "t", value: 7, time: "07:10", slotId: "s0", load: 10, seconds: null })) } as Data["measures"];
+  assert.deepEqual(L.nextAim(d, next), { typeId: "t", name: "Tractions", last: "4 × 7 · 10 kg", aim: "4 × 8" });
+  d.programs.forEach((p) => (p.exercises[0].load = 10));
+  assert.equal(L.nextAim(d, next)!.aim, "4 × 8"); // même charge : dite une fois
+  d.programs.forEach((p) => (p.exercises[0].load = 12.5));
+  assert.equal(L.nextAim(d, next)!.aim, "4 × 8 · 12,5 kg");
+  assert.deepEqual(["2026-11-25", "2026-11-26", "2026-11-24", "2026-11-21", "2026-12-12"].map((k) => L.dayWord(k, "2026-11-25")), ["aujourd’hui", "demain", "hier", "samedi", "le 12 déc."]);
+});
+
 console.log(`${passed} groupes au total (avec lot 45b1)`);
