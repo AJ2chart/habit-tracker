@@ -1760,7 +1760,7 @@ async function sessionPass(browser) {
   };
   await openBlock('Séance course et force', 'Commencer la séance');
   await has(/Modèle : Course et force/, 'de la fiche du bloc');
-  for (const t of ['Dos droit', '2 × 8 · 60 kg · repos 1 min']) await has(t, 'dans la fiche de la séance (charge, repos, note)');
+  for (const t of ['Dos droit', '2 × 8 à 60 kg · repos 1 min']) await has(t, 'dans la fiche de la séance (charge, repos, note)');
   await page.getByRole('button', { name: 'Commencer la séance' }).click();
   await validate.waitFor({ timeout: 30_000 });
   await has('Série 1 sur 2 · Dos droit', 'en série (note de l’exercice)');
@@ -1871,7 +1871,7 @@ async function sessionPass(browser) {
   await page.goto(`${BASE}/historique`);
   await page.getByRole('button', { name: /^mer\. 25 nov\., Séance course et force/ }).filter({ visible: true }).first().click({ timeout: 30_000 });
   await has(/^AUJOURD'HUI · FAITE$/, 'de la carte de l’Historique');
-  await has(/^8 · 7 · 72,5 kg$/, 'dans la carte de l’Historique (charges)');
+  await has(/^8, 7 à 72,5 kg$/, 'dans la carte de l’Historique (charges)');
   await has(/^5,25 km en 27:18$/, 'dans la carte de l’Historique (distance)');
   await has(/· ressenti 7\/10$/, 'dans la carte de l’Historique (ressenti)');
 
@@ -4856,7 +4856,7 @@ async function programmePass(browser) {
       await page.waitForTimeout(500);
     };
     await touch(1);
-    for (const t of ['Jambes', 'Mardi 10 novembre, faite', '35 min', 'Squat', '4 × 7 · 60 kg']) await has(t, 'd’une séance faite');
+    for (const t of ['Jambes', 'Mardi 10 novembre, faite', '35 min', 'Squat', '4 × 7 à 60 kg']) await has(t, 'd’une séance faite');
     await check(page, `${where.current} · faite`);
     await page.getByRole('button', { name: 'Modifier la séance faite Jambes' }).filter({ visible: true }).click();
     await has('Modifier la séance', 'après « Modifier »');
@@ -4870,7 +4870,7 @@ async function programmePass(browser) {
     await has('Voir la séance', 'sur un échec commencé puis laissé (lot 41)');
     await check(page, `${where.current} · échec commencé`);
     await touch(18);
-    for (const t of ['Lundi 30 novembre, à venir', 'Développé couché', '3 × 8 · 50 kg', 'Voir la séance']) await has(t, 'd’une séance à venir en deload');
+    for (const t of ['Lundi 30 novembre, à venir', 'Développé couché', '3 × 8 à 50 kg', 'Voir la séance']) await has(t, 'd’une séance à venir en deload');
     await check(page, `${where.current} · à venir`);
     await btn(page, 'Voir la séance').click();
     await has('Commencer la séance', 'de la fiche « Voir la séance »');
@@ -4929,7 +4929,7 @@ async function programmePass(browser) {
   // Jour de repos : la prochaine séance, sans bouton jaune.
   const restDay = async () => {
     const rest = await open(VIEWPORTS.petit, 'programme', '2026-11-29', 'Programme · repos');
-    for (const t of ['Push A', 'Repos aujourd’hui. Demain 07:00', 'séance 19 sur 24', 'Historique']) await rest.has(t, 'un jour de repos');
+    for (const t of ['Push A', 'Repos aujourd’hui. Demain 07:00', 'séance 19 sur 24', 'Développé couché', 'Dernière fois 4 × 7 à 50 kg', 'deload\u00a0: 3 × 8', 'Historique']) await rest.has(t, 'un jour de repos');
     if ((await yellowButtons(rest.page)).length) report(rest.where.current, 'boutons jaunes', 'un bouton jaune un jour de repos');
     await check(rest.page, rest.where.current);
     await rest.page.screenshot({ path: `${OUT}/programme-repos.png` });
@@ -4947,8 +4947,40 @@ async function programmePass(browser) {
     await long.has(/^séance 4[012] sur 72$/, 'après un toucher');
     await long.context.close();
   };
+  // Lot 48d : séance du jour faite. Titre, compteur et soleil parlent d'elle, son détail est là sans toucher le sentier.
+  const doneToday = async (vp) => {
+    const { context, page, has, none, where } = await open(vp, 'programme-fait', '2026-11-25', `Programme · séance faite · ${vp.width}`);
+    const home = async (after) => {
+      for (const t of ['séance 15 sur 24', 'Pull A', '35 min', 'Tractions', '3 × 11 à 12 kg', 'Prochaine\u00a0: Push B', 'demain 07:00', 'Programme', 'Historique', 'Séance libre']) await has(t, after);
+      await none('Revenir à aujourd’hui', after);
+      await none('Commencer', after);
+    };
+    await home('une fois la séance du jour faite');
+    await btn(page, 'Modifier la séance faite Pull A').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'bouton absent', '« Modifier » absent du détail'));
+    if ((await yellowButtons(page)).length) report(where.current, 'boutons jaunes', 'un bouton jaune une fois la séance faite');
+    const sky = async () => (await btn(page, /^Lancer Stretching/, false).boundingBox()).y;
+    const before = await sky();
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/programme-fait-${vp.width}.png` });
+    await page.mouse.click(trailXs(24, vp.width)[3], (await trail(page).boundingBox()).y + 165);
+    await has('séance 4 sur 24', 'après un toucher sur le sentier');
+    await page.waitForTimeout(1100);
+    if (Math.abs((await sky()) - before) > 1) report(where.current, 'page qui bouge', 'choisir une séance change la hauteur du ciel');
+    const back = btn(page, 'Revenir à aujourd’hui');
+    const area = await back.boundingBox();
+    if (area.height < 44) report(where.current, 'zone de toucher', `« Revenir à aujourd’hui » : ${area.height} px de haut (44 au moins)`);
+    if ((await back.evaluate((n) => getComputedStyle(n).backgroundColor)) !== 'rgba(0, 0, 0, 0)') report(where.current, 'fond en trop', '« Revenir à aujourd’hui » a un fond');
+    await check(page, `${where.current} · autre séance`);
+    await page.screenshot({ path: `${OUT}/programme-fait-autre-${vp.width}.png` });
+    await back.click();
+    await home('après « Revenir à aujourd’hui »');
+    await btn(page, /^Prochaine/, false).click();
+    await has('séance 16 sur 24', 'après avoir touché « Prochaine »');
+    await context.close();
+  };
   // Quatre appareils séparés, en même temps : le contrôle reste court.
   await Promise.all([today(VIEWPORTS.telephone), today(VIEWPORTS.petit), restDay(), longPlan()]);
+  await Promise.all([doneToday(VIEWPORTS.telephone), doneToday(VIEWPORTS.petit)]);
 }
 
 /**
@@ -5142,7 +5174,7 @@ async function reliefPass(browser) {
     for (let i = 12; i >= 5; i--) await page.mouse.move(x[i], y, { steps: 2 });
     await has('Mercredi 4 novembre, faite', 'pendant le geste');
     await page.mouse.up();
-    for (const t of ['Jambes', 'Squat', '4 × 8 · 60 kg', '40 min', 'Modifier', 'Revenir à aujourd’hui', '13 séances en 30 jours']) await has(t, 'de la 6e séance');
+    for (const t of ['Jambes', 'Squat', '4 × 8 à 60 kg', '40 min', 'Modifier', 'Revenir à aujourd’hui', '13 séances en 30 jours']) await has(t, 'de la 6e séance');
     await none('Composer', 'pendant qu’une séance est montrée');
     await yellow(0);
     const notches = await page.evaluate(() => window.__vibrations);
@@ -5170,7 +5202,7 @@ async function reliefPass(browser) {
     // Refaire la dernière : liste préremplie ; revenir en arrière n'écrit rien ; « Commencer » garde le nom.
     where.current = `Sans programme · refaire · ${vp.width}`;
     await btn(page, 'Refaire la dernière, Pull B, hier').click();
-    for (const t of ['Commencer · 2 exercices', 'Tirage vertical', '4 × 10 · 45 kg', 'Curl']) await has(t, 'de la séance à refaire');
+    for (const t of ['Commencer · 2 exercices', 'Tirage vertical', '4 × 10 à 45 kg', 'Curl']) await has(t, 'de la séance à refaire');
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/relief-refaire-${vp.width}.png` });
     await tab();
@@ -5257,7 +5289,7 @@ async function seancesPass(browser) {
   await visible('Lundi 23 novembre, faite').first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance non choisie', 'toucher le relief ne montre pas la séance de lundi'));
   await visible('Squat').first().waitFor({ timeout: 10_000 }).catch(() => {}); // le détail attend l'arrêt du doigt
   await expect('Squat', 'du détail de la séance faite');
-  await expect(/^8 · \d+(,\d+)? kg$/, 'des séries faites (« 8 · 70 kg »)');
+  await expect(/^1 × 8 à \d+(,\d+)? kg$/, 'des séries faites (« 1 × 8 à 70 kg »)');
   await editBtn.click();
   await visible('Modifier la séance').first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'fenêtre absente', '« Modifier » n’ouvre pas la correction de la séance'));
   await check(page, where.current);
@@ -5276,7 +5308,7 @@ async function seancesPass(browser) {
   await page.getByLabel('Note pour la prochaine fois', { exact: true }).fill('Corrigé après coup');
   await check(page, `${where.current} · saisie`);
   await page.getByRole('button', { name: 'Enregistrer les corrections' }).click();
-  await visible('2 × 6 · 72,5 kg').first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'correction absente', '« 2 × 6 · 72,5 kg » absent de la carte après correction'));
+  await visible('2 × 6 à 72,5 kg').first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'correction absente', '« 2 × 6 à 72,5 kg » absent de la carte après correction'));
   await expect('50 min · ressenti 8/10', 'de la carte après correction');
   await expect('Corrigé après coup', 'de la carte après correction (note)');
   await expect('Pour la prochaine fois', 'du détail d’une séance faite avec note');
@@ -5284,7 +5316,7 @@ async function seancesPass(browser) {
   await page.getByRole('button', { name: 'Retirer la série 2 de Squat' }).click();
   if (await page.getByLabel('Squat, série 2 : répétitions', { exact: true }).count()) report(where.current, 'série non retirée', '« × » ne retire pas la série');
   await page.getByRole('button', { name: 'Enregistrer les corrections' }).click();
-  await visible('6 · 72,5 kg').first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'série non retirée', 'la carte ne montre pas « 6 · 72,5 kg » après avoir retiré une série'));
+  await visible('1 × 6 à 72,5 kg').first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'série non retirée', 'la carte ne montre pas « 1 × 6 à 72,5 kg » après avoir retiré une série'));
   await check(page, where.current);
 
   // f) Tuile « Stretching » : le minuteur d'intervalles s'ouvre.

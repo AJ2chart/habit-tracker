@@ -22,7 +22,7 @@ import {
 } from '@/logic';
 
 /**
- * Liste des exercices d'une séance, dans l'ordre : nom, prévu (« 4 × 10 · 40 kg »), repos et note.
+ * Liste des exercices d'une séance, dans l'ordre : nom, prévu (« 4 × 10 à 40 kg »), repos et note.
  * Avec `done` (séries validées) : exercices faits cochés et grisés, exercice en cours marqué en jaune.
  * Servie par la fiche du bloc Séance et par la liste ouverte pendant la séance.
  */

@@ -91,6 +91,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'challenge') return seedChallenge(db);
   if (kind === 'matin') return seedMatin(db);
   if (kind === 'seances-libres' || kind === 'seances-prevue') return seedFreeSessions(db, kind === 'seances-prevue');
+  if (kind === 'programme-fait') return seedProgramme(db, 4, 2, false, true);
   if (kind === 'programme' || kind === 'programme-long') return seedProgramme(db, kind === 'programme-long' ? 12 : 4);
   if (kind === 'programme-fini' || kind === 'programme-dernier') return seedProgramme(db, 4, kind === 'programme-fini' ? 4 : 3, true);
   if (kind === 'routine' || kind === 'routine-tenue') return seedRoutine(db, kind === 'routine-tenue');
@@ -658,7 +659,7 @@ async function seedFreeSessions(db: SQLiteDatabase, planned: boolean) {
  * dernière semaine en deload, et ce soir une séance hors programme. `before` : semaines déjà passées ; `progress` (lot 48c) :
  * les séries changent d'une semaine à l'autre.
  */
-async function seedProgramme(db: SQLiteDatabase, weeks: number, before = 2, progress = false) {
+async function seedProgramme(db: SQLiteDatabase, weeks: number, before = 2, progress = false, todayDone = false) {
   const today = toKey(new Date());
   const monday = mondayOf(today);
   const start = addDays(monday, -7 * before);
@@ -688,7 +689,7 @@ async function seedProgramme(db: SQLiteDatabase, weeks: number, before = 2, prog
   const data = await loadData(db);
   const past = Object.values(data.slots)
     .flat()
-    .filter((s) => s.planId === planId && s.date < today)
+    .filter((s) => s.planId === planId && (s.date < today || (todayDone && s.date === today)))
     .sort((a, b) => a.date.localeCompare(b.date));
   const failed = [3, 8, 10, 13];
   /** Répétitions en plus et charge en plus par semaine */

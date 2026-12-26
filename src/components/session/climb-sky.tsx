@@ -21,8 +21,11 @@ const RING = 16;
 const ROCK = '#1D1812';
 /** Haut de la zone où glisser le doigt, et distance au-dessus du sentier où un toucher ne compte plus. */
 const ZONE_TOP = 104;
-const ZONE_BOTTOM = 312;
+const ZONE_BOTTOM = 300;
 const ABOVE = 40;
+/** Bas de la montagne, tout noir, retiré sous le ciel (lot 48d) ; davantage un jour sans bouton jaune. */
+const CUT = 24;
+const CUT_LOW = 52;
 /** Le soleil suit le doigt vite, et monte lentement quand une séance est faite. */
 const FOLLOW_MS = 160;
 const CLIMB_MS = 900;
@@ -160,6 +163,7 @@ export function ClimbSky({
   same,
   onSame,
   button,
+  low,
 }: {
   /** Décor et points, dessinés à part pour ne pas l'être à chaque cran */
   scene: ReactNode;
@@ -191,6 +195,8 @@ export function ClimbSky({
   /** Absent : la séance montrée est la seule de son type */
   onSame?: () => void;
   button: { label: string; accessibilityLabel?: string; onPress: () => void; back?: boolean } | null;
+  /** Pas de bouton jaune aujourd'hui : ciel moins haut. Ne dépend pas de la séance choisie, pour que la page ne bouge pas sous le doigt. */
+  low: boolean;
 }) {
   const c = useTheme();
   const { top } = useSafeAreaInsets();
@@ -229,17 +235,18 @@ export function ClimbSky({
     });
   const step = (by: number) => go(Math.min(spots.length - 1, Math.max(0, shown + by)));
   const long = title.length > 13;
+  const cut = low ? CUT_LOW : CUT;
 
   return (
-    <View style={{ height: CLIMB_H + top, backgroundColor: c.background, backgroundImage: Gradients.skyClimb }}>
+    <View style={{ height: CLIMB_H + top - cut, overflow: 'hidden', backgroundColor: c.background, backgroundImage: Gradients.skyClimb }}>
       <Fade value={finished ? 1 : 0} duration={DAY_MS} image={Gradients.skyClimbDay} />
-      <View style={[styles.scene, { width }]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={[styles.scene, { width, bottom: -cut }]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {scene}
       </View>
-      <View {...{ dataSet: { decor: 'ciel' } }} style={[styles.scene, { width }]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View {...{ dataSet: { decor: 'ciel' } }} style={[styles.scene, { width, bottom: -cut }]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {index != null && !finished ? <View style={[styles.ring, { left: home.x * kx - RING / 2, top: home.y - RING / 2, borderColor: c.accent }]} /> : null}
         <Fade value={finished && index == null ? 0 : 1} duration={300}>
-          <Sun x={at.x * kx} y={at.y} look={index == null ? 'faite' : state} follow={follow} />
+          <Sun x={at.x * kx} y={at.y} look={state} follow={follow} />
         </Fade>
       </View>
       <GestureDetector gesture={Gesture.Exclusive(pan, tap)}>
@@ -294,7 +301,7 @@ export function ClimbSky({
 
 const styles = StyleSheet.create({
   clip: { overflow: 'hidden' },
-  scene: { position: 'absolute', left: 0, bottom: 0, height: CLIMB_H, overflow: 'hidden' },
+  scene: { position: 'absolute', left: 0, height: CLIMB_H, overflow: 'hidden' },
   sun: { position: 'absolute', left: 0, top: 0, width: 0, height: 0 },
   disc: { position: 'absolute', left: -SUN / 2, top: -SUN / 2, width: SUN, height: SUN, borderRadius: SUN / 2 },
   halo: { position: 'absolute', left: -HALO / 2, top: -HALO / 2, width: HALO, height: HALO },
@@ -304,9 +311,9 @@ const styles = StyleSheet.create({
   flag: { position: 'absolute', width: 26, height: 22 },
   dot: { position: 'absolute', width: DOT, height: DOT, borderRadius: DOT / 2 },
   ring: { position: 'absolute', width: RING, height: RING, borderRadius: RING / 2, borderWidth: 2, backgroundColor: ROCK },
-  since: { left: 14, top: 281, color: '#B0ADA6' },
-  now: { right: 14, top: 281, color: '#B0ADA6' },
-  foot: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 72 },
+  since: { left: 14, top: 275, color: '#B0ADA6' },
+  now: { right: 14, top: 275, color: '#B0ADA6' },
+  foot: { position: 'absolute', left: 0, right: 0, bottom: CUT, height: 72 },
   week: { position: 'absolute', fontFamily: Display.regular, fontSize: 13, lineHeight: 17 },
   zone: { position: 'absolute', left: 0, right: 0, height: ZONE_BOTTOM - ZONE_TOP },
   content: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 24 },
@@ -321,10 +328,10 @@ const styles = StyleSheet.create({
   titleLong: { fontSize: 26, lineHeight: 34, marginTop: 0, letterSpacing: -0.3 },
   titleLonger: { fontSize: 22, lineHeight: 29 },
   same: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  button: { position: 'absolute', left: 0, right: 0, bottom: 16 },
+  button: { position: 'absolute', left: 0, right: 0, bottom: 4 },
   buttonIn: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 24 },
   go: { minHeight: 52, borderRadius: Radius.big },
-  back: { minHeight: 52, borderRadius: Radius.big, backgroundColor: '#45464C', alignItems: 'center', justifyContent: 'center' },
-  backText: { fontSize: 17, fontWeight: '600' },
+  back: { minHeight: 44, alignSelf: 'center', paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
+  backText: { fontSize: 16 },
   pressed: { opacity: 0.6 },
 });
