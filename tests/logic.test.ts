@@ -2540,24 +2540,6 @@ t("lot 23c : notes du bloc-notes dans « Notes du jour »", () => {
 
 // ——— Chantier Séances, S1 : onglet Séances ———
 
-t("S1 : pastilles de la semaine (faite, prévue, manquée, repos) et compteur", () => {
-  const d = empty();
-  const seance = (id: string, date: string, done = false) => ({ id, date, start: "18:00", end: "19:00", title: "Push", habitId: null, ruleId: null, done, kind: "seance" as const });
-  // Semaine du lundi 7 déc. 2026 ; aujourd'hui jeudi 10.
-  d.slots["2026-12-07"] = [seance("a", "2026-12-07", true)];
-  d.slots["2026-12-08"] = [seance("b", "2026-12-08")]; // passée, pas faite
-  d.slots["2026-12-09"] = [{ ...seance("c", "2026-12-09"), kind: "tache" as const }]; // pas une séance
-  d.slots["2026-12-10"] = [seance("e", "2026-12-10")];
-  d.slots["2026-12-12"] = [seance("f", "2026-12-12"), { ...seance("g", "2026-12-12"), skipped: true }];
-  d.workouts = [{ id: "w", slotId: "f", date: "2026-12-12", programId: null, planId: null, durationSec: 3000, rpe: null }]; // finie = faite
-  const week = L.sessionWeek(d, "2026-12-10", "2026-12-10");
-  assert.deepEqual(week.map((x) => x.day), ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"]);
-  assert.deepEqual(week.map((x) => x.state), ["faite", "manquee", "repos", "prevue", "repos", "faite", "repos"]);
-  assert.deepEqual(L.sessionWeekCount(d, week), { done: 2, planned: 4 }); // bloc sauté et tâche non comptés
-  // Un dimanche ouvre la même semaine (lundi → dimanche).
-  assert.equal(L.sessionWeek(d, "2026-12-13", "2026-12-10")[0].day, "2026-12-07");
-});
-
 t("S1 : ce qui a été fait par exercice (séries identiques ou non, charge, durée, distance)", () => {
   const reps = { kind: "reps" as const };
   assert.equal(L.doneSummary(reps, [{ value: 8, load: 70 }, { value: 8, load: 70 }, { value: 8, load: 70 }, { value: 8, load: 70 }]), "4 × 8 · 70 kg");
@@ -2578,9 +2560,7 @@ t("S1 : résumé d'une séance prévue (exercices, séries, semaine du programme
   ] }];
   d.imports = [{ id: "pl", name: "Force", weeks: 8, start: "2026-11-23" }];
   const s = { id: "s", date: "2026-12-10", start: "18:00", end: "19:00", title: "Pull B", habitId: null, ruleId: null, done: false, kind: "seance" as const, programId: "p" };
-  assert.equal(L.sessionMeta(d, s), "2 exercices · 7 séries · semaine 3/8");
   d.imports[0].removed = true;
-  assert.equal(L.sessionMeta(d, s), "2 exercices · 7 séries");
   d.measures["2026-12-10"] = [
     { id: "m1", date: "2026-12-10", typeId: "t1", value: 8, time: "18:05", slotId: "s" },
     { id: "m2", date: "2026-12-10", typeId: "t1", value: 7, time: "18:08", slotId: "s" },
@@ -2589,16 +2569,8 @@ t("S1 : résumé d'une séance prévue (exercices, séries, semaine du programme
   assert.deepEqual(L.doneExercises(d, s), [{ name: "Tractions", summary: "8 · 7" }, { name: "Rowing", summary: "—" }]);
 });
 
-t("S1b : ligne Programme, modèles listés, historique des séances faites", () => {
+t("S1b : modèles listés, historique des séances faites", () => {
   const d = empty();
-  assert.equal(L.planLabel(d, "2026-12-10"), "Aucun");
-  d.imports = [{ id: "a", name: "Force", weeks: 8, start: "2026-11-23" }, { id: "b", name: "Course", weeks: 4, start: "2027-01-04" }];
-  assert.equal(L.planLabel(d, "2026-12-10"), "Force · 3 / 8");
-  assert.equal(L.planLabel(d, "2026-11-23"), "Force · 1 / 8");
-  assert.equal(L.planLabel(d, "2027-01-17"), "Force · 8 / 8"); // dernier jour de Force
-  assert.equal(L.planLabel(d, "2027-01-18"), "Course · 3 / 4");
-  d.imports[0].removed = true;
-  assert.equal(L.planLabel(d, "2026-12-10"), "Course · dès le 4 janv.");
   d.programs = [
     { id: "p", name: "Pull", exercises: [] },
     { id: "q", name: "Vieux", exercises: [], archived: true },
@@ -3823,7 +3795,6 @@ t("P3a : semaines d'un programme — deload, états, saisie d'une séance, doubl
   assert.deepEqual(L.sessionProgram(data, s4)!.exercises.map((x) => [x.sets, x.target, x.load]), [[3, 10, 40], [1, 10, 40]]);
   assert.equal(programs[0].exercises[0].sets, 4);
   assert.equal(L.planSessionSummary(data, s4), "2 exercices · 4 séries");
-  assert.equal(L.sessionMeta(data, s4), "2 exercices · 4 séries · semaine 2/3 · deload");
   // Modèle déjà « deload » : jamais allégé deux fois.
   assert.equal(L.sessionProgram(data, { ...slots[3], programId: "o" } as never)!.exercises[0].sets, 3);
 
@@ -4049,7 +4020,7 @@ t("lot 44a : la séance de la routine n'est dans aucune liste du jour, mais rest
   const d = routineData();
   const day = "2026-12-25";
   d.slots[day] = [{ id: "s", date: day, start: "", end: "", untimed: true, title: "Push ups", habitId: null, ruleId: null, done: true, kind: "seance", programId: "pu", routineStep: "session-pu" }];
-  assert.deepEqual(L.sessionWeek(d, day, day).flatMap((x) => x.sessions), []);
+  assert.deepEqual(L.daySessions(d, day), []);
   assert.equal(L.untimedSession(d, day), undefined);
   assert.deepEqual(L.todoItems(d, day).filter((i) => i.kind === "slot"), []);
   assert.deepEqual(L.planBalance(d, day), { done: 0, total: 0 });
@@ -4503,9 +4474,9 @@ t("montagne : points sur le sentier, doigt et semaines (lot 48a)", () => {
   for (const n of [1, 2, 24, 72]) {
     const xs = Array.from({ length: n }, (_, i) => L.climbPoint(i, n));
     for (let i = 1; i < n; i++) assert.ok(xs[i].x > xs[i - 1].x && xs[i].y < xs[i - 1].y + 0.01, "le sentier monte toujours");
-    for (let i = 0; i < n; i++) assert.equal(L.climbNearest(xs[i].x, n), i);
-    assert.equal(L.climbNearest(-50, n), 0);
-    assert.equal(L.climbNearest(900, n), n - 1);
+    for (let i = 0; i < n; i++) assert.equal(L.nearestSpot(xs[i].x, L.climbSpots(n)), i);
+    assert.equal(L.nearestSpot(-50, L.climbSpots(n)), 0);
+    assert.equal(L.nearestSpot(900, L.climbSpots(n)), n - 1);
     assert.deepEqual([Math.round(L.climbPoint(n, n).x), Math.round(L.climbPoint(n, n).y)], [322, 138]); // le drapeau
   }
   const d = climbData(24);
@@ -4676,6 +4647,79 @@ t("lot 49 : lignes de l'Analyse (chiffre clé, pas noté distinct d'un zéro ou 
   const sleep = L.analysisLines(d, "30", today).sleep;
   assert.deepEqual([sleep.value, sleep.facts], ["5 h 30 par nuit", ["1 nuit de moins de 6 h."]]); // pas assez de soirs : aucune comparaison
 });
+
+// ——— Lot 48b : sans programme, les 30 derniers jours en relief ———
+const freeData = (days: string[], title = "Pull B") => {
+  const d = empty();
+  const ex = { id: "e", name: "Tractions", kind: "reps" as const, sets: 4, target: 8, restSec: 90, measureTypeId: "t", load: null };
+  d.programs = [
+    { id: "b", name: "Pull B", exercises: [ex] },
+    { id: "l", name: "Séance libre", exercises: [ex], sourceId: "l" },
+    { id: "vide", name: "Vide", exercises: [] },
+  ] as Data["programs"];
+  days.forEach((date, i) => (d.slots[date] ??= []).push({ id: `s${i}`, date, start: `${String(7 + i).padStart(2, "0")}:00`, end: "", title, habitId: null, ruleId: null, done: true, kind: "seance", programId: "b" } as Slot));
+  return d;
+};
+
+t("relief : séances faites des 30 derniers jours, plus haut quand elles sont rapprochées (lot 48b)", () => {
+  const d = freeData(["2026-10-26", "2026-10-27", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-25"]);
+  d.slots["2026-11-13"] = [{ ...slotOf(d, "s2"), id: "pas-faite", date: "2026-11-13", done: false }];
+  d.slots["2026-11-14"] = [{ ...slotOf(d, "s2"), id: "routine", date: "2026-11-14", routineStep: "session-b" }];
+  const r = L.sessionRelief(d, "2026-11-25");
+  assert.deepEqual(r.sessions.map((s) => s.slot.id), ["s1", "s2", "s3", "s4", "s5"]); // le 26 oct. est sorti des 30 jours
+  assert.equal(r.spots.length, 6); // et la place d'aujourd'hui
+  assert.ok(r.spots[2].y < r.spots[0].y - 20, "trois jours de suite plus haut qu'une séance seule");
+  for (let i = 1; i < 6; i++) assert.ok(r.spots[i].x > r.spots[i - 1].x);
+  assert.ok(r.spots[5].x - r.spots[4].x >= 16, "la séance d'aujourd'hui ne se cache pas sous le soleil");
+  r.spots.forEach((p, i) => assert.equal(L.nearestSpot(p.x, r.spots), i));
+  assert.equal(L.reliefCount(5), "5 séances en 30 jours");
+  assert.equal(L.reliefCount(1), "1 séance en 30 jours");
+  // Aucune séance : une plaine, le soleil à aujourd'hui.
+  const none = L.sessionRelief(empty(), "2026-11-25");
+  assert.equal(none.spots.length, 1);
+  assert.equal(none.ground(100), none.spots[0].y);
+  assert.equal(L.reliefCount(0), "aucune séance en 30 jours");
+});
+
+t("relief : plusieurs séances par jour restent séparées et sous le titre (lot 48b)", () => {
+  const days = L.range("2026-10-27", "2026-11-25").flatMap((k) => [k, k, k]);
+  const r = L.sessionRelief(freeData(days), "2026-11-25");
+  assert.equal(r.sessions.length, 90);
+  for (let i = 1; i < r.spots.length; i++) assert.ok(r.spots[i].x - r.spots[i - 1].x > 2);
+  for (let x = 0; x <= 400; x += 5) assert.ok(r.ground(x) > 145 && r.ground(x) <= 262);
+});
+
+t("sans programme : titre, séance prévue aujourd'hui, programme à venir (lot 48b)", () => {
+  const today = "2026-11-25";
+  const d = freeData(["2026-11-21"]);
+  assert.deepEqual(L.freeHead(d, today), { title: "Séance libre", sub: "Aucun programme en cours", slot: null, start: false });
+  d.imports = [{ id: "p", name: "Force", weeks: 4, start: "2026-11-30" }] as Data["imports"];
+  assert.equal(L.freeHead(d, today).sub, "Ton programme commence lundi");
+  assert.equal(L.comingPlan(d, "2026-11-30"), undefined);
+  const plan = (id: string, x: Partial<Slot> = {}) => ({ ...slotOf(d, "s0"), id, date: today, start: "18:00", title: id, done: false, ...x });
+  d.slots[today] = [plan("sans-modele", { start: "07:00", programId: null }), plan("Push"), plan("Jambes", { start: "19:00" })];
+  assert.equal(L.freeHead(d, today).title, "Push"); // un bloc sans exercices n'a rien à commencer
+  assert.equal(L.freeHead(d, today).start, true);
+  d.measures[today] = [{ id: "m", date: today, typeId: "t", value: 8, time: "19:05", slotId: "Jambes" }] as never;
+  assert.equal(L.freeHead(d, today).title, "Jambes"); // déjà commencée : elle passe devant
+  d.sessionFails[today] = ["Push", "Jambes"];
+  assert.equal(L.freeHead(d, today).title, "Séance libre");
+  d.sessionFails[today] = [];
+  d.slots[today].forEach((s) => (s.done = true));
+  assert.equal(L.freeHead(d, today).title, "Séance libre");
+});
+
+t("refaire : la dernière séance faite qui a des exercices ; une séance libre garde son titre comme type (lot 48b)", () => {
+  const d = freeData(["2026-11-20", "2026-11-21"]);
+  assert.equal(L.lastToRedo(d)?.id, "s1");
+  d.slots["2026-11-22"] = [{ ...slotOf(d, "s0"), id: "vide", date: "2026-11-22", programId: "vide" }, { ...slotOf(d, "s0"), id: "sans", date: "2026-11-22", programId: null }];
+  assert.equal(L.lastToRedo(d)?.id, "s1");
+  assert.equal(L.lastToRedo(empty()), undefined);
+  const s = slotOf(d, "s1");
+  assert.equal(L.sessionType(d, { ...s, programId: "l", title: "Pull B" }), L.sessionType(d, s));
+  assert.notEqual(L.sessionType(d, { ...s, programId: "l", title: "Séance libre" }), L.sessionType(d, s));
+});
+console.log(`${passed} groupes au total (avec lot 48b)`);
 console.log(`${passed} groupes au total (avec lot 49)`);
 
 // ——— Lot 50 : onglet Journal ———

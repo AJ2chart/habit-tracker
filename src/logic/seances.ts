@@ -1,52 +1,16 @@
-// Onglet Séances (chantier Séances, S1) : semaine des pastilles, compteur, carte d'un jour.
+// Séances (chantier Séances, S1) : ce qui a été fait, prévu, noté.
 import { addDays, fromKey, mondayOf, plural } from "./dates";
 import { planTotalSec } from "./intervals";
-import { slotsForDay } from "./reminders";
 import { formatDuration } from "./sleep";
 import { exerciseKey } from "./exercises";
 import { formatClock, formatSeconds } from "./timer";
-import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, parseCount, parseDecimal, parseDuration, totalSets } from "./workout";
+import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, parseCount, parseDecimal, parseDuration } from "./workout";
 import type { Data, DayKey, Exercise, Measure, Plan, Program, Slot, Workout } from "./types";
-
-/** État d'un jour dans la rangée des pastilles. */
-export type SessionDayState = "faite" | "prevue" | "manquee" | "repos";
-
-export interface SessionDay {
-  day: DayKey;
-  state: SessionDayState;
-  /** Blocs Séance du jour (répétitions à venir comprises), dans l'ordre de la journée */
-  sessions: Slot[];
-}
 
 const isSession = (s: Slot) => s.kind === "seance" && !s.skipped;
 
 /** Séance faite : bloc coché, ou séance finie (durée enregistrée). */
 export const sessionDone = (data: Data, s: Slot) => s.done || data.workouts.some((w) => w.slotId === s.id && w.durationSec != null);
-
-/** État d'un jour : rien de prévu (repos), une séance pas faite un jour passé (manquée), à venir (prévue), sinon faite. */
-export function sessionDayState(data: Data, sessions: Slot[], day: DayKey, today: DayKey): SessionDayState {
-  if (!sessions.length) return "repos";
-  const left = sessions.filter((s) => !sessionDone(data, s));
-  if (!left.length) return "faite";
-  return day < today ? "manquee" : "prevue";
-}
-
-/** Les 7 jours (lundi → dimanche) de la semaine qui contient `day`. */
-export function sessionWeek(data: Data, day: DayKey, today: DayKey): SessionDay[] {
-  const monday = mondayOf(day);
-  return Array.from({ length: 7 }, (_, i) => {
-    const k = addDays(monday, i);
-    // Lot 44a : une séance de la routine du matin n'est pas dans la liste du jour (ses séries restent dans l'Historique).
-    const sessions = slotsForDay(data, k).filter((s) => isSession(s) && !s.routineStep);
-    return { day: k, state: sessionDayState(data, sessions, k, today), sessions };
-  });
-}
-
-/** Compteur « faites / prévues » de la semaine : blocs Séance seulement. */
-export function sessionWeekCount(data: Data, week: SessionDay[]): { done: number; planned: number } {
-  const all = week.flatMap((d) => d.sessions);
-  return { done: all.filter((s) => sessionDone(data, s)).length, planned: all.length };
-}
 
 /** Une valeur de série : répétitions, durée ou distance. */
 function setValue(kind: Exercise["kind"], v: number): string {
@@ -95,35 +59,6 @@ export function doneExercises(data: Data, s: Slot): { name: string; summary: str
   return program.exercises.map((e) => ({ name: e.name, summary: doneSummary(e, measures.filter((m) => m.typeId === e.measureTypeId)) }));
 }
 
-/** « 6 exercices · 18 séries · semaine 3/8 · deload » (semaine seulement pour un programme importé encore suivi). */
-export function sessionMeta(data: Data, s: Slot): string {
-  const program = sessionProgram(data, s);
-  if (!program) return "";
-  const n = program.exercises.length;
-  const sets = totalSets(program);
-  const plan = program.planId ? data.imports.find((p) => p.id === program.planId && !p.removed) : undefined;
-  const week = plan ? Math.floor((fromKey(s.date).getTime() - fromKey(plan.start).getTime()) / (7 * 86_400_000)) + 1 : 0;
-  return [
-    `${n} exercice${n > 1 ? "s" : ""}`,
-    `${sets} série${sets > 1 ? "s" : ""}`,
-    plan && week >= 1 && week <= plan.weeks ? `semaine ${week}/${plan.weeks}` : "",
-    isDeloadSession(s, program) ? "deload" : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-/** Ligne « Programme » de l'onglet : « Force · 3 / 8 » (semaine en cours), « Force · dès le 14 déc. », sinon « Aucun ». */
-export function planLabel(data: Data, today: DayKey): string {
-  const plans = data.imports.filter((p) => !p.removed).sort((a, b) => a.start.localeCompare(b.start));
-  const days = (p: { start: DayKey }) => Math.floor((fromKey(today).getTime() - fromKey(p.start).getTime()) / 86_400_000);
-  const current = plans.find((p) => days(p) >= 0 && days(p) < p.weeks * 7);
-  if (current) return `${current.name} · ${Math.floor(days(current) / 7) + 1} / ${current.weeks}`;
-  const next = plans.find((p) => days(p) < 0);
-  if (next) return `${next.name} · dès le ${fromKey(next.start).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`;
-  return "Aucun";
-}
-
 /** Modèles de séance listés (ni archivés, ni copies « juste aujourd'hui »). */
 export const sessionModels = (data: Pick<Data, "programs">): Program[] => data.programs.filter((p) => !p.archived && !p.sourceId);
 
@@ -168,6 +103,7 @@ export function sessionHistory(data: Data): HistoryItem[] {
         kind: "seance",
         untimed: !slot?.start,
         programId: w.programId,
+        routineStep: slot?.routineStep,
         removed: true,
       };
     });

@@ -94,7 +94,8 @@ export function ClimbDetail({
 }: {
   data: Data;
   session: ClimbSession;
-  onEdit: () => void;
+  /** Absent : le bloc a été retiré du planning */
+  onEdit?: () => void;
   onView: () => void;
   onDoNow: () => void;
   onMove: () => void;
@@ -119,8 +120,10 @@ export function ClimbDetail({
     lines.push(...list.map((l, i) => <ClimbLine key={i} icon="haltere" label={l.name} value={l.summary} />));
     const next = state === 'faite' ? data.workouts.find((w) => w.slotId === slot.id)?.note : '';
     if (next) lines.push(<ClimbLine key="note" icon="crayon" label="Pour la prochaine fois" value={next} />);
-    if (opensSession(slot)) buttons.push(state === 'faite' ? ghost('Modifier', onEdit, `Modifier la séance faite ${slot.title}`) : ghost('Voir la séance', onView));
-    else buttons.push(ghost('Modifier le bloc', onMove));
+    if (state === 'faite' && opensSession(slot)) {
+      if (onEdit) buttons.push(ghost('Modifier', onEdit, `Modifier la séance faite ${slot.title}`));
+    } else if (opensSession(slot)) buttons.push(ghost('Voir la séance', onView));
+    else if (onEdit) buttons.push(ghost('Modifier le bloc', onMove));
   }
   if (note) lines.push(<ClimbLine key="bloc" icon="crayon" label={note} />);
   return (

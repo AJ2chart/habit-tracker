@@ -1,8 +1,9 @@
-import { memo } from 'react';
+import { useMemo } from 'react';
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LineIcon } from '@/components/line-icon';
+import { Relief, RELIEF_COLUMNS } from '@/components/relief';
 import { SkyTitle } from '@/components/today/sky';
 import { Gradients, MaxContentWidth } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -15,44 +16,18 @@ const STEP = 23;
 /** Pied du relief, qui se fond dans l'écran. */
 const FOOT = 40;
 const LINE = 2;
-/** Colonnes fines sous la ligne : assez étroites pour que la ligne cache leurs marches. */
-const COLUMNS = 160;
-
-/** Montagne de l'humeur, faite de Views (aucune bibliothèque de dessin dans l'appli). Redessinée seulement si l'humeur ou la largeur change. */
-const Relief = memo(function Relief({ points, width }: { points: number[]; width: number }) {
-  const c = useTheme();
-  const dx = width / COLUMNS;
-  const y = (i: number) => LOW + reliefAt(points, i / COLUMNS) * STEP;
-  const columns = Array.from({ length: COLUMNS }, (_, i) => ({ left: i * dx, middle: (y(i) + y(i + 1)) / 2, rise: y(i + 1) - y(i) }));
-  return (
-    <>
-      {columns.map(({ left, middle }) => (
-        <View key={left} style={{ position: 'absolute', left, bottom: 0, width: dx + 0.5, height: middle, backgroundColor: '#191612' }} />
-      ))}
-      {/* La ligne après toute la montagne : sinon chaque colonne cache le bout du trait d'à côté, et les pentes paraissent hachées. */}
-      {columns.map(({ left, middle, rise }) => {
-        const length = Math.hypot(dx, rise) + 1;
-        return (
-          <View
-            key={left}
-            style={{ position: 'absolute', left: left + (dx - length) / 2, bottom: middle - LINE / 2, width: length, height: LINE, backgroundColor: c.accent, transform: [{ rotate: `${Math.atan2(-rise, dx)}rad` }] }}
-          />
-        );
-      })}
-    </>
-  );
-});
 
 /** Ciel de l'Analyse (lot 49) : ce qui pèse le plus en grand, l'humeur de la période en relief. Toucher le titre montre tous les écarts. */
 export function MoodSky({ title, line, noted, points, period, onOpen }: { title: string; line: string; noted: string; points: number[]; period: string; onOpen: () => void }) {
   const c = useTheme();
   const { top } = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const heights = useMemo(() => (points.length ? Array.from({ length: RELIEF_COLUMNS + 1 }, (_, i) => LOW + reliefAt(points, i / RELIEF_COLUMNS) * STEP) : []), [points]);
   return (
     <View style={{ height: HEIGHT + top, backgroundColor: c.background, backgroundImage: Gradients.skyGlow }}>
       {points.length ? (
         <View {...{ dataSet: { decor: 'ciel' } }} style={[StyleSheet.absoluteFill, styles.clip]} pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel={`Ton humeur en relief, ${period}`}>
-          <Relief points={points} width={width} />
+          <Relief heights={heights} width={width} fill="#191612" line={c.accent} lineWidth={LINE} />
           <View style={[styles.foot, { backgroundImage: 'linear-gradient(180deg, rgba(11,11,12,0) 0%, #0B0B0C 100%)' }]} />
         </View>
       ) : (

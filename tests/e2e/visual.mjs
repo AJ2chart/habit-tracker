@@ -1682,17 +1682,15 @@ async function sessionPass(browser) {
   await openBlock('Séance haut du corps', 'Voir la séance'); // bouton « Voir » : le bloc est coché
   await page.keyboard.press('Escape');
 
-  // S2 : la note revient sur la carte de la prochaine séance du même modèle (Séance du soir = Haut du corps), puis
+  // S2 : la note revient à l'ouverture de la prochaine séance du même modèle (Séance du soir = Haut du corps), puis
   // pré-remplie à la fin de cette séance, avec « Reprise de la dernière fois ».
   where.current = 'Séance · note pour la prochaine fois';
   await page.goto(`${BASE}/seances`);
-  const lastNote = page.getByText(/Forme au rowing · Ajouter des dips — 2 séries en plus$/).filter({ visible: true });
-  await lastNote.first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'note absente', 'la note de fin de séance n’apparaît pas sur la carte de la séance suivante du même modèle'));
-  await has(/^Note de la dernière fois : /, 'sur la carte de la séance suivante');
-  await has(/^~\d+ min$|^~\d+ h/, 'durée estimée sur la carte du jour');
+  await page.getByRole('button', { name: 'Commencer Séance du soir' }).waitFor({ timeout: 30_000 });
   await check(page, where.current);
   await page.getByRole('button', { name: 'Commencer Séance du soir' }).click();
   await validate.waitFor({ timeout: 30_000 });
+  await has(/^Note de la dernière fois : .*Forme au rowing · Ajouter des dips — 2 séries en plus$/, 'à l’ouverture de la séance suivante du même modèle');
   for (let i = 0; i < 12 && (await validate.count()); i++) {
     await tap();
     await page.waitForTimeout(400);
@@ -1710,9 +1708,7 @@ async function sessionPass(browser) {
   await page.getByRole('button', { name: 'Terminer', exact: true }).click();
   await page.waitForTimeout(800);
   await page.goto(`${BASE}/seances`);
-  await page.getByText(/cette semaine$/).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
-  if (await page.getByText(/^Note de la dernière fois : /).filter({ visible: true }).count()) report(where.current, 'note pas effacée', 'la note effacée apparaît encore sur la carte d’une séance du même modèle');
-  if (!(await page.getByText(/^AUJOURD'HUI · 22:15 · FAITE$/).filter({ visible: true }).count())) report(where.current, 'séance non faite', 'la Séance du soir n’est pas « FAITE » après « Terminer »');
+  await page.getByRole('button', { name: 'Modifier la séance faite Séance du soir' }).filter({ visible: true }).waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'séance non faite', 'la Séance du soir n’est pas « faite » après « Terminer »'));
 
   // f) Programme extrême : nom très long, 20 séries (points), sans repos entre les séries.
   where.current = 'Séance · programme extrême';
@@ -1842,12 +1838,13 @@ async function sessionPass(browser) {
   if ((await page.getByRole('button', { name: 'Effort 7 sur 10' }).getAttribute('aria-selected')) !== 'true') report(where.current, 'ressenti non noté', '« Effort 7 sur 10 » non sélectionné après un toucher');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-fin-ressenti.png` });
-  // Le détail des séries a quitté la fin de séance : il est dans la carte du jour (charges, distance et temps).
-  await page.goto(`${BASE}/seances`);
-  await page.getByText(/cette semaine$/).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
-  await has(/^8 · 7 · 72,5 kg$/, 'dans la carte du jour (charges)');
-  await has(/^5,25 km en 27:18$/, 'dans la carte du jour (distance)');
-  await has(/· ressenti 7\/10$/, 'dans la carte du jour (ressenti)');
+  // Le détail des séries a quitté la fin de séance : il est dans la carte de l'Historique (charges, distance et temps).
+  await page.goto(`${BASE}/historique`);
+  await page.getByRole('button', { name: /^mer\. 25 nov\., Séance course et force/ }).filter({ visible: true }).first().click({ timeout: 30_000 });
+  await has(/^AUJOURD'HUI · FAITE$/, 'de la carte de l’Historique');
+  await has(/^8 · 7 · 72,5 kg$/, 'dans la carte de l’Historique (charges)');
+  await has(/^5,25 km en 27:18$/, 'dans la carte de l’Historique (distance)');
+  await has(/· ressenti 7\/10$/, 'dans la carte de l’Historique (ressenti)');
 
   // i) Modifier depuis l'écran Séance : « Juste aujourd'hui » (la séance reprend avec la copie ; le modèle ne change pas).
   where.current = 'Séance · modifier juste aujourd’hui';
@@ -2448,7 +2445,7 @@ async function routineAt(browser, vp) {
   await wait(button('Push ups, fait'), 'étapes dépliées');
   await button('Routine du matin, faite').click();
   await page.goto(`${BASE}/seances`);
-  await page.getByRole('button', { name: /^mercredi 25 novembre/ }).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+  await page.getByText(/en 30 jours$/).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
   await page.waitForTimeout(500);
   if (await page.getByText(/Push ups|Pompes du matin/).filter({ visible: true }).count()) report(where.current, 'séance en trop', 'la séance de la routine est dans l’onglet Séances');
   await page.goto(`${BASE}/historique`);
@@ -4868,9 +4865,139 @@ async function programmePass(browser) {
 }
 
 /**
- * Onglet Séances (chantier Séances, S1a). Jour fixé au mercredi 25 nov. 2026 : lundi fait (seed), mardi manqué,
- * mercredi aujourd'hui, jeudi prévu. Toucher une pastille change la carte sans quitter l'écran ; chaque texte qui
- * n'apparaît que dans un cas (FAITE, Manquée, Repos…) est affiché et cherché parmi les éléments visibles.
+ * Lot 48b : onglet Séances sans programme (`?seed=seances-libres`, mercredi 25 nov. 2026, 13 séances en 30 jours) : relief
+ * parcouru au doigt, séances du même type, « Composer », « Refaire la dernière » (liste préremplie, rien d'écrit avant
+ * « Commencer ») ; séance prévue aujourd'hui (`seances-prevue`) : c'est elle le titre, puis « Séance libre » une fois faite.
+ */
+async function reliefPass(browser) {
+  const open = async (vp, seed, name) => {
+    const where = { current: name };
+    const context = await browser.newContext({ viewport: vp, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+    const page = await context.newPage();
+    watchConsole(page, where);
+    await page.clock.setFixedTime(new Date(MORNING));
+    await page.goto(`${BASE}/?seed=${seed}`);
+    await waitReady(page);
+    const visible = (t) => (typeof t === 'string' ? page.getByText(t, { exact: true }) : page.getByText(t)).filter({ visible: true });
+    const has = (t, what) => visible(t).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', `« ${t} » absent ${what}`));
+    const none = async (t, what) => (await visible(t).count()) && report(where.current, 'texte en trop', `« ${t} » affiché ${what}`);
+    const tab = async () => {
+      await page.goto(`${BASE}/seances`);
+      await visible(/en 30 jours$/).first().waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'relief absent', 'pas de « n séances en 30 jours »'));
+      await page.waitForTimeout(1100); // le soleil a fini de se poser
+    };
+    await tab();
+    return { context, page, has, none, tab, where };
+  };
+  const AGO = [29, 28, 26, 24, 23, 21, 19, 10, 8, 6, 5, 3, 1];
+  const free = async (vp) => {
+    const { context, page, has, none, tab, where } = await open(vp, 'seances-libres', `Sans programme · ${vp.width}`);
+    const yellow = async (n) => {
+      const list = await yellowButtons(page);
+      if (list.length !== n) report(where.current, 'boutons jaunes', `${list.length} bouton(s) jaune(s) (attendu : ${n})`);
+    };
+    for (const t of ['13 séances en 30 jours', 'Aucun programme en cours', 'Séance libre', 'il y a 30 jours', 'aujourd’hui', 'Composer', 'Refaire la dernière', 'Pull B, hier', 'Lancer un programme', '13 en 30 jours']) await has(t, 'de l’onglet Séances');
+    await none('Revenir à aujourd’hui', 'alors que le soleil est à sa place');
+    await yellow(1);
+    if (await btn(page, /^Montrer les autres/, false).count()) report(where.current, 'bouton en trop', '« Montrer les autres » sans séance montrée');
+    const end = await btn(page, /^Historique, /, false).boundingBox();
+    if (vp === VIEWPORTS.telephone && end.y + end.height > 713) report(where.current, 'écran trop long', `« Historique » finit à ${Math.round(end.y + end.height)} px (713 au plus)`);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/relief-${vp.width}.png` });
+
+    // Glisser d'aujourd'hui à la 6e séance : une vibration par cran, rien ne s'ouvre au relâcher.
+    where.current = `Sans programme · glisser · ${vp.width}`;
+    const zone = page.getByRole('slider', { name: /^Tes séances/ }).filter({ visible: true });
+    const x = AGO.map((ago) => ((16 + (29 - ago) * 11.4) * vp.width) / 400);
+    const y = (await zone.boundingBox()).y + 185;
+    await page.evaluate(() => {
+      window.__vibrations = 0;
+      navigator.vibrate = () => ++window.__vibrations > 0;
+    });
+    await page.mouse.move((366 * vp.width) / 400, y);
+    await page.mouse.down();
+    for (let i = 12; i >= 5; i--) await page.mouse.move(x[i], y, { steps: 2 });
+    await has('Mercredi 4 novembre, faite', 'pendant le geste');
+    await page.mouse.up();
+    for (const t of ['Jambes', 'Squat', '4 × 8 · 60 kg', '40 min', 'Modifier', 'Revenir à aujourd’hui', '13 séances en 30 jours']) await has(t, 'de la 6e séance');
+    await none('Composer', 'pendant qu’une séance est montrée');
+    await yellow(0);
+    const notches = await page.evaluate(() => window.__vibrations);
+    if (notches < 7 || notches > 8) report(where.current, 'vibrations', `${notches} vibration(s) pour 8 crans`);
+    if (!page.url().includes('/seances')) report(where.current, 'toucher au relâcher', `relâcher le glisser a ouvert ${page.url()}`);
+    await page.waitForTimeout(700);
+    await check(page, where.current);
+
+    // Même type : 3 « Jambes » sur 13, les autres s'estompent.
+    where.current = `Sans programme · même type · ${vp.width}`;
+    await btn(page, 'Montrer les autres Jambes').click();
+    await page.waitForTimeout(600);
+    const faded = await page.evaluate(() => [...document.querySelectorAll('div')].filter((n) => n.offsetWidth === 8 && Math.abs(getComputedStyle(n).opacity - 0.4) < 0.01).length);
+    if (faded !== 10) report(where.current, 'points estompés', `${faded} point(s) estompé(s) (attendu : 10 sur 13)`);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/relief-type-${vp.width}.png` });
+    // Ramener le doigt à droite : aujourd'hui, comme le bouton.
+    await page.mouse.click((375 * vp.width) / 400, (await zone.boundingBox()).y + 185);
+    await has('Composer', 'après un toucher sur aujourd’hui');
+    await page.mouse.click(x[0], (await zone.boundingBox()).y + 185);
+    await has('Mardi 27 octobre, faite', 'pour la première séance');
+    await btn(page, 'Revenir à aujourd’hui').click();
+    await has('Refaire la dernière', 'après « Revenir à aujourd’hui »');
+
+    // Refaire la dernière : liste préremplie ; revenir en arrière n'écrit rien ; « Commencer » garde le nom.
+    where.current = `Sans programme · refaire · ${vp.width}`;
+    await btn(page, 'Refaire la dernière, Pull B, hier').click();
+    for (const t of ['Commencer · 2 exercices', 'Tirage vertical', '4 × 10 · 45 kg', 'Curl']) await has(t, 'de la séance à refaire');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/relief-refaire-${vp.width}.png` });
+    await tab();
+    await has('13 séances en 30 jours', 'après être revenu sans commencer');
+    await none('Pull B', 'après être revenu sans commencer');
+    await btn(page, 'Refaire la dernière, Pull B, hier').click();
+    await btn(page, 'Commencer · 2 exercices').click();
+    await btn(page, 'Valider la série').click({ timeout: 30_000 });
+    await page.waitForTimeout(600);
+    await tab();
+    for (const t of ['Pull B', 'Reprendre', 'Séance libre']) await has(t, 'une fois la séance refaite commencée');
+    await check(page, `${where.current} · commencée`);
+    await context.close();
+  };
+  const planned = async () => {
+    const { context, page, has, none, tab, where } = await open(VIEWPORTS.telephone, 'seances-prevue', 'Sans programme · séance prévue');
+    for (const t of ['Push A', '18:00, 40 min, 2 exercices', 'Commencer', 'Séance libre', 'Course', 'échec', 'Refaire la dernière']) await has(t, 'd’un jour avec une séance prévue');
+    await none('Composer', 'alors qu’une séance est prévue');
+    if ((await yellowButtons(page)).length !== 1) report(where.current, 'boutons jaunes', 'un seul bouton jaune attendu');
+    const end = await btn(page, /^Historique, /, false).boundingBox();
+    if (end.y + end.height > 713) report(where.current, 'écran trop long', `« Historique » finit à ${Math.round(end.y + end.height)} px (713 au plus)`);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/relief-prevue.png` });
+    await btn(page, 'Séance libre').click();
+    await has('Touche les exercices à faire : ils s’ajoutent ici avec leurs derniers réglages.', 'après « Séance libre »');
+    // Faite : le titre redevient « Séance libre », un point de plus, sa ligne dit « faite ».
+    where.current = 'Sans programme · séance prévue faite';
+    await tab();
+    await btn(page, 'Commencer Push A').click();
+    const validate = btn(page, 'Valider la série');
+    const skip = btn(page, 'Passer le repos');
+    for (let i = 0; i < 7; i++) {
+      // Une minute par série : sans cela, l'appli demande « Valider quand même ? » (double appui).
+      await page.clock.setFixedTime(new Date(new Date(MORNING).getTime() + (i + 1) * 60_000));
+      await validate.click({ timeout: 30_000 });
+      if (i < 6) await skip.click({ timeout: 10_000 });
+    }
+    await btn(page, 'Terminer').click({ timeout: 30_000 });
+    await page.waitForTimeout(800);
+    await tab();
+    for (const t of ['14 séances en 30 jours', 'Composer', 'faite', 'Push A, aujourd’hui']) await has(t, 'une fois la séance prévue faite');
+    await check(page, where.current);
+    await context.close();
+  };
+  await Promise.all([free(VIEWPORTS.telephone), free(VIEWPORTS.petit), planned()]);
+}
+
+/**
+ * Onglet Séances sur la base extrême (mercredi 25 nov. 2026) : plusieurs séances aujourd'hui, un programme à venir,
+ * séance faite à corriger, tuiles et préréglages, Programmes, Modèles, Historique ; puis base vide.
  */
 async function seancesPass(browser) {
   const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
@@ -4884,42 +5011,30 @@ async function seancesPass(browser) {
   };
   const open = async () => {
     await page.goto(`${BASE}/seances`);
-    await visible(/cette semaine$/).first().waitFor({ timeout: 120_000 });
+    await visible(/en 30 jours$/).first().waitFor({ timeout: 120_000 });
     await page.waitForTimeout(400);
   };
-  const pill = (day) => page.getByRole('button', { name: new RegExp(`^${day} novembre`) }).filter({ visible: true }).first();
 
   await page.goto(`${BASE}/?seed=extreme`);
   await waitReady(page);
   await open();
 
-  // a) Aujourd'hui (mercredi) : compteur, pastille du jour, « Commencer », tuiles.
+  // a) Aujourd'hui (mercredi) : la première séance à faire, les autres du jour dessous, le programme à venir, tuiles.
   where.current = 'Séances · aujourd’hui';
-  await expect(/^\d+ \/ \d+ cette semaine$/, 'du compteur de la semaine');
-  if (!(await page.getByRole('button', { name: /^mercredi 25 novembre, aujourd'hui : séance prévue$/ }).filter({ visible: true }).count()))
-    report(where.current, 'pastille', 'la pastille du jour n’est pas « aujourd’hui · séance prévue »');
-  await expect('Commencer', 'de la carte du jour');
-  for (const t of ['LANCER', 'Stretching', 'Méditation', 'Fractionné']) await expect(t, 'des tuiles « Lancer »');
+  await btn(page, /^Commencer Séance /, false).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'bouton absent', '« Commencer » absent alors qu’une séance est prévue aujourd’hui'));
+  for (const t of ['Stretching', 'Méditation', 'Fractionné', 'Séance libre', 'Programme', 'commence lundi']) await expect(t, 'de l’onglet Séances');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seances-aujourdhui.png`, fullPage: true });
-
-  // b) Lundi : séance faite (pastille pleine, carte FAITE avec le détail des séries).
-  where.current = 'Séances · jour fait';
-  if (!(await page.getByRole('button', { name: /^lundi 23 novembre : séance faite$/ }).filter({ visible: true }).count()))
-    report(where.current, 'pastille', 'lundi n’est pas marqué « séance faite »');
-  await pill('lundi 23').click();
-  await page.waitForTimeout(400);
-  if (!page.url().includes('/seances')) report(where.current, 'écran quitté', `toucher une pastille a quitté l’écran : ${page.url()}`);
-  await expect(/^LUN\. 23 · .*FAITE$/, 'du jour fait');
-  await expect('Squat', 'du détail de la séance faite');
-  await expect(/^8 · \d+(,\d+)? kg$/, 'des séries faites (« 8 · 70 kg »)');
-  if (await visible('Commencer').count()) report(where.current, 'bouton en trop', '« Commencer » sur un jour passé');
-  await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/seances-faite.png`, fullPage: true });
 
   // b2) « Modifier » une séance faite (S2b) : erreur lisible, série corrigée, ajoutée, retirée, durée, ressenti, note.
   where.current = 'Séances · modifier une séance faite';
   const editBtn = page.getByRole('button', { name: 'Modifier la séance faite Séance course et force' }).filter({ visible: true }).first();
+  // Lundi 23 : au jour 27 du relief ; deux séances ce jour-là, « course et force » à 18:00 est la première.
+  await page.mouse.click(((16 + (27 - 0.15) * 11.4) * VIEWPORTS.petit.width) / 400, 104 + 185);
+  await visible('Lundi 23 novembre, faite').first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance non choisie', 'toucher le relief ne montre pas la séance de lundi'));
+  await visible('Squat').first().waitFor({ timeout: 10_000 }).catch(() => {}); // le détail attend l'arrêt du doigt
+  await expect('Squat', 'du détail de la séance faite');
+  await expect(/^8 · \d+(,\d+)? kg$/, 'des séries faites (« 8 · 70 kg »)');
   await editBtn.click();
   await visible('Modifier la séance').first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'fenêtre absente', '« Modifier » n’ouvre pas la correction de la séance'));
   await check(page, where.current);
@@ -4940,48 +5055,14 @@ async function seancesPass(browser) {
   await page.getByRole('button', { name: 'Enregistrer les corrections' }).click();
   await visible('2 × 6 · 72,5 kg').first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'correction absente', '« 2 × 6 · 72,5 kg » absent de la carte après correction'));
   await expect('50 min · ressenti 8/10', 'de la carte après correction');
-  await expect(/Corrigé après coup$/, 'de la carte après correction (note)');
-  await expect('Pour la prochaine fois : ', 'de la carte d’une séance faite avec note');
+  await expect('Corrigé après coup', 'de la carte après correction (note)');
+  await expect('Pour la prochaine fois', 'du détail d’une séance faite avec note');
   await editBtn.click();
   await page.getByRole('button', { name: 'Retirer la série 2 de Squat' }).click();
   if (await page.getByLabel('Squat, série 2 : répétitions', { exact: true }).count()) report(where.current, 'série non retirée', '« × » ne retire pas la série');
   await page.getByRole('button', { name: 'Enregistrer les corrections' }).click();
   await visible('6 · 72,5 kg').first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'série non retirée', 'la carte ne montre pas « 6 · 72,5 kg » après avoir retiré une série'));
   await check(page, where.current);
-
-  // c) Mardi : séance manquée (rouge discret), « Faire maintenant » et « Déplacer ».
-  where.current = 'Séances · jour manqué';
-  await pill('mardi 24').click();
-  await page.waitForTimeout(400);
-  for (const t of ['MANQUÉE', 'Faire maintenant', 'Déplacer', 'Gourde et serviette']) await expect(t, 'de la séance manquée');
-  await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/seances-manquee.png`, fullPage: true });
-  await visible('Déplacer').first().click();
-  await visible('Modifier le bloc').first().waitFor({ timeout: 15_000 }).catch(() => {});
-  await expect('Modifier le bloc', ': « Déplacer » n’ouvre pas l’éditeur du bloc');
-  await check(page, `${where.current} · Déplacer`);
-
-  // d) Jeudi : séance prévue, « Voir la séance » ouvre la fiche (exercices, Commencer la séance).
-  where.current = 'Séances · jour prévu';
-  await open();
-  await pill('jeudi 26').click();
-  await page.waitForTimeout(400);
-  await expect('Pompes', 'des exercices prévus');
-  if (await visible('Commencer').count()) report(where.current, 'bouton en trop', '« Commencer » (jaune) sur un autre jour que le jour même');
-  await visible('Voir la séance').first().click();
-  await visible('Commencer la séance').first().waitFor({ timeout: 15_000 }).catch(() => {});
-  await expect('Commencer la séance', 'de la fiche « Voir la séance »');
-  await check(page, where.current);
-
-  // e) « Faire maintenant » : la séance de mardi passe à aujourd'hui et s'ouvre.
-  where.current = 'Séances · faire maintenant';
-  await open();
-  await pill('mardi 24').click();
-  await visible('Faire maintenant').first().click();
-  await page.getByRole('button', { name: 'Valider la série' }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'séance non ouverte', '« Faire maintenant » n’ouvre pas la séance'));
-  await open();
-  if (!(await page.getByRole('button', { name: /^mardi 24 novembre : repos$/ }).filter({ visible: true }).count()))
-    report(where.current, 'séance non déplacée', 'mardi n’est pas passé en repos après « Faire maintenant »');
 
   // f) Tuile « Stretching » : le minuteur d'intervalles s'ouvre.
   where.current = 'Séances · tuile';
@@ -5145,48 +5226,19 @@ async function seancesPass(browser) {
   await open();
   if (!(await page.getByRole('button', { name: 'Lancer Méditation, 10 min' }).filter({ visible: true }).count())) report(where.current, 'défaut changé', 'lancer une ligne du panneau a changé le préréglage par défaut');
 
-  // f1) Flèches ‹ › : semaine suivante (séances à venir), « Revenir à aujourd’hui », semaine précédente.
-  where.current = 'Séances · semaines';
-  await open();
-  await page.getByRole('button', { name: 'Semaine suivante' }).click();
-  await visible(/^Semaine prochaine · \d+ \/ \d+$/).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', 'le compteur ne dit pas « Semaine prochaine · 0 / n »'));
-  await expect('30 nov. – 6 déc.', 'des dates de la semaine prochaine');
-  await expect('Revenir à aujourd’hui', 'hors de la semaine en cours');
-  await pill('lundi 30').click().catch(() => report(where.current, 'pastille absente', 'pas de pastille « lundi 30 novembre »'));
-  await page.waitForTimeout(300);
-  await expect('Séance A importée', 'de la séance importée de la semaine prochaine');
-  await expect('Voir la séance', 'd’une séance à venir');
-  await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/seances-semaine-prochaine.png`, fullPage: true });
-  await visible('Revenir à aujourd’hui').first().click();
-  await page.waitForTimeout(300);
-  if (!(await visible(/^\d+ \/ \d+ cette semaine$/).count())) report(where.current, 'retour raté', '« Revenir à aujourd’hui » ne ramène pas à la semaine en cours');
-  if (await visible('Revenir à aujourd’hui').count()) report(where.current, 'lien en trop', '« Revenir à aujourd’hui » affiché sur la semaine en cours');
-  await page.getByRole('button', { name: 'Semaine précédente' }).click();
-  await visible(/^Semaine dernière · /).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', 'le compteur ne dit pas « semaine dernière »'));
-  await expect('16 – 22 nov.', 'des dates de la semaine dernière');
-  await page.getByRole('button', { name: 'Semaine précédente' }).click();
-  await visible(/^Il y a 2 semaines · /).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', 'le compteur ne dit pas « il y a 2 semaines »'));
-  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Semaine suivante' }).click();
-  await visible(/^Dans 2 semaines · /).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', 'le compteur ne dit pas « dans 2 semaines »'));
-  await check(page, where.current);
-
-  // f2) Programme, Modèles, Historique (S1b, déplacés de Réglages) : lignes de l'onglet, écrans, carte de l'historique.
+  // f2) Programme ouvre les programmes, où sont Modèles et Exercices.
   where.current = 'Séances · liens';
   await open();
-  for (const [label, value] of [['Programme', /^Programme : Programme importé .+ · dès le /], ['Modèles', /^Modèles : \d+$/], ['Historique', /^Historique : \d+$/]])
-    if (!(await page.getByRole('button', { name: value }).filter({ visible: true }).count())) report(where.current, 'ligne absente', `ligne « ${label} » absente ou mal remplie`);
-  await page.getByRole('button', { name: /^Programme : / }).click();
+  await btn(page, 'Programme, commence lundi').click();
   await page.getByRole('button', { name: 'Importer un programme' }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', 'Programme n’ouvre pas la liste des programmes'));
   await expect(/^Programme importé /, 'de l’écran Programmes');
   await check(page, `${where.current} · Programmes`);
-  await open();
-  await page.getByRole('button', { name: /^Modèles : / }).click();
+  await btn(page, /^Modèles, \d+$/, false).click();
   await page.getByRole('button', { name: 'Modifier le modèle Haut du corps' }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', 'Modèles n’ouvre pas la liste des modèles'));
   await check(page, `${where.current} · Modèles`);
   where.current = 'Séances · historique';
   await open();
-  await page.getByRole('button', { name: /^Historique : / }).click();
+  await page.getByRole('button', { name: /^Historique, / }).click();
   await visible(/^\d+ séances? faites?$/).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', 'Historique ne s’ouvre pas'));
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seances-historique.png`, fullPage: true });
@@ -5207,18 +5259,18 @@ async function seancesPass(browser) {
   await page.getByText('Réglages', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
   if (await page.getByRole('button', { name: 'Importer un programme' }).filter({ visible: true }).count()) report('Réglages', 'rubrique en trop', 'Réglages montre encore les programmes (déplacés dans Séances)');
 
-  // g) Base vide : semaine de repos, « + Planifier une séance » ouvre un nouveau bloc.
+  // g) Base vide : une plaine, « Composer », rien à refaire.
   where.current = 'Séances · base vide';
   await page.goto(`${BASE}/?seed=empty`);
   await waitReady(page);
   await open();
-  for (const t of ['Aucune séance prévue cette semaine', 'Repos', 'Aucune séance ce jour-là', '+ Planifier une séance']) await expect(t, 'de la semaine vide');
+  for (const t of ['aucune séance en 30 jours', 'Séance libre', 'Aucun programme en cours', 'Composer', 'Lancer un programme', 'rien encore']) await expect(t, 'sans aucune séance');
+  if (await visible('Refaire la dernière').count()) report(where.current, 'ligne en trop', '« Refaire la dernière » sans aucune séance faite');
+  await page.mouse.click(60, 104 + 185); // aucune séance où aller : rien ne change
+  await page.waitForTimeout(300);
+  await expect('Composer', 'après un toucher sur la plaine');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seances-vide.png`, fullPage: true });
-  await visible('+ Planifier une séance').first().click();
-  await visible('Nouveau bloc').first().waitFor({ timeout: 15_000 }).catch(() => {});
-  await expect('Nouveau bloc', ': « + Planifier une séance » n’ouvre pas un nouveau bloc');
-  await check(page, `${where.current} · nouveau bloc`);
   await page.goto(`${BASE}/historique`);
   await visible('0 séance faite').first().waitFor({ timeout: 30_000 }).catch(() => {});
   for (const t of ['0 séance faite', 'Aucune séance faite pour l’instant. Elles s’ajoutent ici à la fin de chaque séance.']) await expect(t, 'de l’historique vide');
@@ -5649,7 +5701,7 @@ async function fichePass(browser) {
 
 /**
  * Lot 15c : écran Exercices. Doublons proposés (noms proches, même nom écrit autrement), fusion en gardant l'un
- * des noms, fusion à la main d'une traduction, annoncée puis annulée, nom fusionné tapé dans un modèle (lot 31b) ; ligne de l'onglet Séances ; base vide.
+ * des noms, fusion à la main d'une traduction, annoncée puis annulée, nom fusionné tapé dans un modèle (lot 31b) ; ligne de l'écran Programmes ; base vide.
  */
 async function exercicesPass(browser) {
   const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
@@ -5660,11 +5712,11 @@ async function exercicesPass(browser) {
   await page.goto(`${BASE}/?seed=extreme`);
   await waitReady(page);
   const visibleText = (t) => page.getByText(t, { exact: typeof t === 'string' }).filter({ visible: true });
-  // Ligne « Exercices » de l'onglet Séances : nombre et doublons.
-  where.current = 'Exercices · onglet Séances';
-  await page.goto(`${BASE}/seances`);
-  const link = page.getByRole('button', { name: /^Exercices : \d+ · 2 doublons$/ }).filter({ visible: true }).first();
-  await link.waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'ligne absente', '« Exercices : N · 2 doublons » absent de l’onglet Séances'));
+  // Ligne « Exercices » de l'écran Programmes : nombre et doublons.
+  where.current = 'Exercices · écran Programmes';
+  await page.goto(`${BASE}/programmes`);
+  const link = page.getByRole('button', { name: /^Exercices, \d+ · 2 doublons$/ }).filter({ visible: true }).first();
+  await link.waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'ligne absente', '« Exercices, N · 2 doublons » absent de Programmes'));
   await link.click();
   where.current = 'Exercices · liste';
   await visibleText('Doublons possibles').first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'carte absente', '« Doublons possibles » absent'));
@@ -6038,11 +6090,11 @@ async function librePass(browser) {
   // c) Séance libre depuis l'onglet Séances.
   where.current = 'P3b · séance libre';
   await page.goto(`${BASE}/seances`);
-  await btn(page, /^Séance libre/, false).waitFor({ timeout: 60_000 });
+  await btn(page, /^(Séance libre|Composer une séance libre)$/, false).waitFor({ timeout: 60_000 });
   await check(page, `${where.current} · onglet`);
-  await btn(page, /^Séance libre/, false).scrollIntoViewIfNeeded();
+  await btn(page, /^(Séance libre|Composer une séance libre)$/, false).scrollIntoViewIfNeeded();
   await shot('p3b-onglet');
-  await btn(page, /^Séance libre/, false).click();
+  await btn(page, /^(Séance libre|Composer une séance libre)$/, false).click();
   await has('Touche les exercices à faire : ils s’ajoutent ici avec leurs derniers réglages.', 'sur une séance libre vide');
   if ((await btn(page, 'Commencer').getAttribute('aria-disabled')) !== 'true') report(where.current, 'bouton actif', '« Commencer » n’est pas grisé sans exercice');
   await atBottom('Commencer');
@@ -6058,7 +6110,7 @@ async function librePass(browser) {
   await page.waitForTimeout(1500);
   if (await text('Séance libre').count()) report(where.current, 'bloc de trop', 'une séance libre quittée sans commencer est dans l’Historique');
   await page.goto(`${BASE}/seances`);
-  await btn(page, /^Séance libre/, false).click();
+  await btn(page, /^(Séance libre|Composer une séance libre)$/, false).click();
   await tile('Tractions').waitFor({ timeout: 30_000 });
   await tile('Tractions').click();
   await btn(page, 'Commencer · 1 exercice').click();
@@ -6911,7 +6963,7 @@ async function retourPass(browser) {
 /**
  * Lot 41 : menu « ⋮ » de l'écran Séance. Séries annulées une à une jusqu'à la première, sur deux exercices, pendant et
  * hors du repos ; séance annulée après confirmation (« Garder » ne change rien) ; autre séance du jour intacte ;
- * séance commencée puis laissée un jour passé, rouverte depuis l'onglet Séances et annulée.
+ * séance commencée puis laissée un jour passé, rouverte depuis Aujourd'hui, annulée, puis « Faire maintenant ».
  */
 async function annulerPass(browser) {
   const context = await browser.newContext({ viewport: VIEWPORTS.petit, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
@@ -7011,29 +7063,31 @@ async function annulerPass(browser) {
   await openToday('Séance haut du corps', 'Commencer la séance');
   await openToday('Séance course et force', 'Reprendre la séance');
 
-  // d) Jour passé (mardi, séance manquée) : commencée depuis Aujourd'hui, puis annulée depuis l'onglet Séances.
+  // d) Jour passé (mardi, séance pas faite) : commencée depuis Aujourd'hui, puis annulée, puis faite aujourd'hui (lot 48b).
   where.current = 'Annuler · jour passé';
-  const tuesday = async () => {
-    await page.goto(`${BASE}/seances`);
-    await page.getByRole('button', { name: /^mardi 24 novembre/ }).filter({ visible: true }).first().click({ timeout: 60_000 });
-    await expect('MANQUÉE', 'de la carte de mardi');
+  const tuesday = async (action) => {
+    await page.goto(`${BASE}/?w=1&day=2026-11-24`);
+    await page.getByRole('button', { name: /Séance du soir.*Ouvrir$/ }).filter({ visible: true }).first().click({ timeout: 60_000 });
+    await btn(page, action).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'bouton absent', `« ${action} » absent de la fiche de mardi`));
   };
-  await tuesday();
-  if (await btn(page, 'Voir la séance').count()) report(where.current, 'bouton en trop', '« Voir la séance » sur une séance manquée jamais commencée');
-  await page.goto(`${BASE}/?w=1&day=2026-11-24`);
-  await page.getByRole('button', { name: /Séance du soir.*Ouvrir$/ }).filter({ visible: true }).first().click({ timeout: 60_000 });
+  await tuesday('Commencer la séance');
   await btn(page, 'Commencer la séance').click();
   await tap();
-  await tuesday();
-  await check(page, `${where.current} · carte`);
+  await tuesday('Reprendre la séance');
+  await check(page, `${where.current} · fiche`);
   await page.screenshot({ path: `${OUT}/seances-manquee-commencee.png`, fullPage: true });
-  await btn(page, 'Voir la séance').click();
   await btn(page, 'Reprendre la séance').click();
   await (await menu('Annuler la séance')).click();
   await btn(page, 'Annuler la séance').click();
-  await expect('MANQUÉE', 'au retour dans l’onglet Séances');
-  await btn(page, 'Voir la séance').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => report(where.current, 'séance commencée', 'la séance de mardi est encore commencée après « Annuler la séance »'));
-  if (!(await btn(page, 'Faire maintenant').count())) report(where.current, 'séance perdue', 'la séance de mardi n’est plus à sa place');
+  await btn(page, 'Reprendre').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {});
+  await page.waitForTimeout(600);
+  await tuesday('Commencer la séance');
+  await btn(page, 'Faire maintenant Séance du soir').click();
+  await page.getByRole('button', { name: 'Valider la série' }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'séance non ouverte', '« Faire maintenant » n’ouvre pas la séance'));
+  await page.goto(`${BASE}/?w=1&day=2026-11-24`);
+  await btn(page, 'Écrire une note').waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(500);
+  if (await page.getByRole('button', { name: /Séance du soir.*Ouvrir$/ }).filter({ visible: true }).count()) report(where.current, 'séance non déplacée', 'la séance de mardi est encore à mardi après « Faire maintenant »');
   await context.close();
 }
 
@@ -7070,6 +7124,7 @@ try {
   if (run('session')) await sessionPass(browser);
   if (run('seances')) await seancesPass(browser);
   if (run('seances') || run('programme')) await programmePass(browser);
+  if (run('seances') || run('relief')) await reliefPass(browser);
   if (run('annuler')) await annulerPass(browser);
   if (run('gardes')) await gardesPass(browser);
   if (run('reglages')) await reglagesPass(browser);
