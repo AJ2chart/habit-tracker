@@ -4,6 +4,7 @@
 // Humeur et énergie sont notées de 0 à 4 (affichées de 1 à 5).
 import { addDays, fromKey, mondayOf, range, weekday } from "./dates";
 import { goalProgress, isActiveAt } from "./goals";
+import { planBalance } from "./planning";
 import { plannedOccurrences } from "./recurring";
 import { fold, search, tagsOf } from "./search";
 import { isDayNoted } from "./reminders";
@@ -184,6 +185,60 @@ export function weekBars(data: Data, monday: DayKey, newId: () => string): WeekB
     bars.push({ label: g.title, done: p.current, target: p.target, hint: habit ? `Suivi via « ${habit.name} »` : undefined });
   }
   return bars;
+}
+
+// ——— Semaine : planning tenu (lot 47) ———
+
+/** Sous ce pourcentage, le soleil d'un jour passé est rouge clair, posé sur l'horizon. */
+export const PLAN_LOW = 50;
+
+/** passe : jour fini ; aujourdhui : monte au fil de la journée ; avenir : contour clair ; vide : rien de prévu, petit contour gris. */
+export type WeekPlanState = "passe" | "aujourdhui" | "avenir" | "vide";
+
+export interface WeekPlanDay {
+  day: DayKey;
+  state: WeekPlanState;
+  done: number;
+  total: number;
+  /** Part tenue, de 0 à 100 ; null pour un jour à venir ou sans rien de prévu */
+  pct: number | null;
+  /** Rouge clair : seulement un jour passé sous 50 %, jamais aujourd'hui */
+  low: boolean;
+}
+
+export interface WeekPlan {
+  days: WeekPlanDay[];
+  /** Total fait / total prévu des jours passés ; null s'il n'y a encore rien à compter (le lundi, par exemple) */
+  pct: number | null;
+}
+
+const share = (done: number, total: number) => (total ? Math.round((done / total) * 100) : null);
+
+/**
+ * « Planning tenu » : `planBalance` de chaque jour, plus deux choses qu'il ne voit pas dans un jour passé :
+ * - une tâche reportée a changé de date ; elle compte comme non tenue chacun des `carried` jours qui précèdent ;
+ * - un bloc répété n'est créé qu'en ouvrant le jour ; prévu un jour où l'appli est restée fermée, il compte aussi.
+ * Limite : une tâche reportée puis déplacée à la main garde `carried`, ses jours manqués sont alors comptés
+ * juste avant sa nouvelle date.
+ */
+export function weekPlan(data: Data, monday: DayKey, today: DayKey): WeekPlan {
+  const carried = Object.values(data.slots)
+    .flat()
+    .filter((s) => s.carried && !s.skipped && !s.routineStep)
+    .map((s) => ({ from: addDays(s.date, -s.carried!), to: s.date }));
+  let n = 0;
+  const days = range(monday, addDays(monday, 6)).map((day): WeekPlanDay => {
+    if (day > today) return { day, state: "avenir", done: 0, total: 0, pct: null, low: false };
+    const slots = [...(data.slots[day] ?? []), ...plannedOccurrences(data, day, () => `prevu-${n++}`)];
+    const { done, total: kept } = planBalance({ ...data, slots: { [day]: slots } }, day);
+    const total = kept + (day < today ? carried.filter((c) => c.from <= day && day < c.to).length : 0);
+    const pct = share(done, total);
+    if (pct == null) return { day, state: "vide", done, total, pct, low: false };
+    return day === today ? { day, state: "aujourdhui", done, total, pct, low: false } : { day, state: "passe", done, total, pct, low: pct < PLAN_LOW };
+  });
+  const past = days.filter((d) => d.state === "passe");
+  const sum = (f: (d: WeekPlanDay) => number) => past.reduce((a, d) => a + f(d), 0);
+  return { days, pct: share(sum((d) => d.done), sum((d) => d.total)) };
 }
 
 // ——— Analyse : période ———
