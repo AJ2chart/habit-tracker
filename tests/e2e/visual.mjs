@@ -476,6 +476,19 @@ async function yellowButtons(page) {
   });
 }
 
+/**
+ * Boutons jaunes, une fois l'écran stable : le check-in en plein écran met un instant à disparaître après « Enregistrer »
+ * (fausse alerte vue au Contrôle béton du lot 44b). Attend au plus 3 s la liste attendue, puis rend ce qui est affiché.
+ */
+async function settledYellow(page, expected) {
+  let y = await yellowButtons(page);
+  for (let i = 0; i < 12 && y.join() !== expected.join(); i++) {
+    await page.waitForTimeout(250);
+    y = await yellowButtons(page);
+  }
+  return y;
+}
+
 /** Ouvre le check-in et passe en modification (carte « Ce matin » ouverte : nuit et énergie). */
 async function openCheckInEdit(page) {
   await openTile(page, 'Check-in');
@@ -2174,12 +2187,7 @@ async function routineAt(browser, vp) {
   const wait = (loc, what) => loc.first().waitFor({ timeout: 20_000 }).then(() => true, () => (report(where.current, 'élément absent', what), false));
   const yellow = async (expected) => {
     if (!(await wait(button(expected), `bouton « ${expected} »`))) return;
-    let y = await yellowButtons(page);
-    // Le check-in en plein écran met un instant à disparaître.
-    for (let i = 0; i < 12 && (y.length !== 1 || y[0] !== expected); i++) {
-      await page.waitForTimeout(250);
-      y = await yellowButtons(page);
-    }
+    const y = await settledYellow(page, [expected]);
     if (y.length !== 1 || y[0] !== expected) report(where.current, 'bouton jaune', `« ${expected} » attendu seul, trouvé ${y.join(', ') || 'aucun'}`);
   };
   const shot = async (name) => {
@@ -2640,7 +2648,7 @@ async function cielPass(browser) {
         read = await h.evaluate((e) => [e.textContent, e.previousElementSibling?.textContent ?? '']);
       }
       if (!ok(read)) report(where.current, 'titre du ciel', `« ${sub} / ${title} » attendu, lu « ${read[1]} / ${read[0]} »`);
-      const y = await yellowButtons(page);
+      const y = await settledYellow(page, yellow ? [yellow] : []);
       if (y.length !== (yellow ? 1 : 0) || (yellow && y[0] !== yellow)) report(where.current, 'bouton jaune', `${yellow ? `« ${yellow} » attendu seul` : 'aucun attendu'}, trouvé ${y.join(', ') || 'aucun'}`);
     };
     /** Centre du soleil ou de la lune à l'écran. */
@@ -2841,7 +2849,7 @@ async function checkInOubliePass(browser) {
       await fold().click();
       await nights().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'saisie fermée', 'un toucher sur la ligne n’ouvre pas la saisie du check-in'));
       await calm();
-      const y = await yellowButtons(page);
+      const y = await settledYellow(page, ['Enregistrer']);
       if (y.length !== 1 || y[0] !== 'Enregistrer') report(where.current, 'bouton jaune', `« Enregistrer » attendu seul : ${y.join(', ') || 'aucun'}`);
     };
 
@@ -2877,7 +2885,7 @@ async function checkInOubliePass(browser) {
     const now = await yellowButtons(page);
     if (now.length !== 1) report(where.current, 'bouton jaune', `un seul attendu : ${now.join(', ') || 'aucun'}`);
     const only = async (name, when) => {
-      const y = await yellowButtons(page);
+      const y = await settledYellow(page, [name]);
       if (y.length !== 1 || y[0] !== name) report(where.current, 'bouton jaune', `${when} : « ${name} » attendu seul, trouvé ${y.join(', ') || 'aucun'}`);
     };
     await openCheckInEdit(page);
@@ -2911,7 +2919,7 @@ async function checkInOubliePass(browser) {
       await routine.click();
       await nights().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'saisie fermée', 'toucher la ligne n’ouvre pas la saisie du check-in'));
       await page.waitForTimeout(400);
-      const y = await yellowButtons(page);
+      const y = await settledYellow(page, ['Enregistrer']);
       if (y.length !== 1 || y[0] !== 'Enregistrer') report(where.current, 'bouton jaune', `« Enregistrer » attendu seul : ${y.join(', ') || 'aucun'}`);
       await check(page, where.current);
       await page.screenshot({ path: `${OUT}/checkin-routine-extreme-${VIEWPORTS[vp].width}.png`, fullPage: true });
@@ -2924,7 +2932,7 @@ async function checkInOubliePass(browser) {
     await waitReady(page);
     await fold().waitFor({ timeout: 60_000 });
     const evening = async (when) => {
-      const y = await yellowButtons(page);
+      const y = await settledYellow(page, ['Écrire : Journal']);
       if (y.length !== 1 || y[0] !== 'Écrire : Journal') report(where.current, 'bouton jaune', `${when} : « Écrire » attendu seul, trouvé ${y.join(', ') || 'aucun'}`);
     };
     await evening('check-in oublié');
