@@ -6,7 +6,7 @@ import { LineIcon } from '@/components/line-icon';
 import { SessionSheet } from '@/components/session/session-sheet';
 import { JournalScreen } from '@/components/today/journal-screen';
 import { GhostMenu } from '@/components/today/activity-parts';
-import { activityLabel, DayActivities } from '@/components/today/day-activities';
+import { DayActivities } from '@/components/today/day-activities';
 import { MorningEntryCard } from '@/components/today/morning-entry-card';
 import { NotesSheet } from '@/components/today/notes-card';
 import { PracticeSheet } from '@/components/today/practice-sheet';
@@ -442,12 +442,12 @@ export default function TodayScreen() {
   const skyView = (
     <Sky state={sky} bar={bar} button={go ? <Button label={go.label} accessibilityLabel={`${go.label} : ${go.title}`} onPress={go.onPress} style={styles.go} /> : null}>
       {heroSlot ? (
-        // Le bloc du moment n'est pas dans la liste : son titre l'ouvre, comme une ligne.
+        // Le titre ouvre le bloc du moment, comme sa ligne ; ses actions s'affichent sous elle.
         <Pressable
           onPress={() => openSlot(heroSlot.slot)}
           onLongPress={() => setMenu(heroSlot.key)}
           accessibilityRole="button"
-          accessibilityLabel={activityLabel(heroSlot, ', en cours')}
+          accessibilityLabel={`Activité du moment : ${heroSlot.title}. Ouvrir`}
           accessibilityHint="Appui long : fait, planifier, retirer"
           style={({ pressed }) => pressed && { opacity: 0.7 }}>
           <SkyTitle sub={hero.sub} title={hero.title} />

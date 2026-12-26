@@ -141,7 +141,7 @@ Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, coc
     (2) Une séance pas faite garde la place après son heure de fin (« Prévue à 07:00 »), jusqu'au début de l'activité suivante.
     (3) Icône d'une tâche : une liste, au lieu d'une case qui paraissait cochée.
     Fin : sur le téléphone, revenir à Aujourd'hui pendant une séance montre « Reprendre » (contrôle visuel `ONLY=matin`).
-  - [ ] Lot 44f (cadré dans le chat le 26 déc. 2026 ; à faire avant le 45a1 ; mise à jour à distance suffisante) — L'activité du moment reste dans la liste d'Aujourd'hui. Maquette : docs/maquettes/lot-45-tous-les-onglets.html, Aujourd'hui, états Journée et Soir.
+  - [x] Lot 44f (26 déc. 2026, à vérifier sur le téléphone ; cadré dans le chat le 26 déc. 2026 ; à faire avant le 45a1 ; mise à jour à distance suffisante) — L'activité du moment reste dans la liste d'Aujourd'hui. Maquette : docs/maquettes/lot-45-tous-les-onglets.html, Aujourd'hui, états Journée et Soir.
     (1) L'activité affichée dans le ciel garde aussi sa ligne, à sa place dans l'ordre des heures (aujourd'hui, `heroKey` la retire de la liste dans `day-activities.tsx`). À droite : « en cours » si elle a commencé, sinon son heure.
     (2) Icône, nom et valeur en jaune, sur une lumière rasante : dégradé jaune discret (environ 16 % à gauche, transparent à droite), d'un bord à l'autre de l'écran, sans carte ni coins ; même taille que les autres lignes.
     (3) Une seule ligne éclairée à la fois ; aucune pendant un temps libre, ni les autres jours. Étapes de la routine du matin et ciel inchangés.

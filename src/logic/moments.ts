@@ -5,6 +5,7 @@ import { activeRules } from "./settings-home";
 import { isRoutineSlot, matchStep, type MorningItem } from "./routine";
 import type { Data, DayKey, Slot } from "./types";
 import { EVENING_TIME } from "./blocks";
+import { opensSession } from "./workout";
 
 export type MomentKey = "matin" | "journee" | "soir";
 export const MOMENT_LABELS: Record<MomentKey, string> = { matin: "Matin", journee: "Journée", soir: "Soir" };
@@ -157,6 +158,15 @@ export function isMissed(a: Activity, day: DayKey, today: DayKey, now: string): 
 /** Séance en cours (lot 44e) : une série au moins est validée, et elle n'est pas finie. */
 export const isSessionRunning = (data: Pick<Data, "workouts">, a: Activity): boolean =>
   a.kind === "slot" && a.slot.kind === "seance" && !a.done && data.workouts.some((w) => w.slotId === a.slot.id);
+
+/**
+ * Activité du moment, à droite de sa ligne (lot 44f) : « en cours » si elle a commencé, sinon son heure. Une séance avec
+ * modèle n'a commencé qu'à sa première série (lot 44e) ; le journal, à écrire d'un coup, garde son heure.
+ */
+export function currentLabel(data: Pick<Data, "workouts">, a: Activity, day: DayKey, today: DayKey, now: string): string {
+  const begun = a.kind === "slot" && (opensSession(a.slot) ? isSessionRunning(data, a) : a.time <= now && !isMissed(a, day, today, now));
+  return begun ? "en cours" : a.time;
+}
 
 export interface MomentsInput {
   day: DayKey;

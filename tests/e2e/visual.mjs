@@ -2753,7 +2753,7 @@ async function aujourdhuiPass(browser) {
       await page.getByRole('button', { name: 'Écrire une note' }).first().waitFor({ timeout: 120_000 });
       await page.waitForTimeout(600);
       if (open) await openTile(page, open);
-      // Le ciel porte un titre et un seul ; l'activité du moment n'est pas répétée dans la liste.
+      // Le ciel porte un titre et un seul.
       const titles = await page.getByRole('heading').filter({ visible: true }).allTextContents();
       // Journal ouvert en plein écran (lot 45a1) : son titre s'ajoute à celui du ciel, derrière lui.
       if (titles.length !== (open ? 2 : 1)) report(where.current, 'titre du ciel', `${titles.length} titres (${open ? 2 : 1} attendu) : ${titles.join(' / ')}`);
@@ -2870,6 +2870,18 @@ async function cielPass(browser) {
       });
       if (viewport === phone && slack < 0) report(where.current, 'écran qui défile', `les notes dépassent de ${-slack} px : tout doit tenir sans défiler`);
     };
+    /** Lot 44f : lignes éclairées (texte jaune sur la lumière rasante, d'un bord à l'autre de l'écran) ; `null` : aucune. */
+    const lit = async (text) => {
+      const rows = await page.getByRole('button').filter({ visible: true }).evaluateAll((els) =>
+        els.filter((e) => /90deg/.test(getComputedStyle(e).backgroundImage)).map((e) => {
+          const r = e.getBoundingClientRect();
+          const colors = new Set([...e.querySelectorAll('*')].filter((x) => [...x.childNodes].some((n) => n.nodeType === 3)).map((x) => getComputedStyle(x).color));
+          return { text: e.innerText.replace(/\s+/g, ' ').trim(), full: r.left <= 0 && r.right >= innerWidth, tall: Math.round(r.height), colors: [...colors].join('/') };
+        }),
+      );
+      if (rows.map((r) => r.text).join(' | ') !== (text ?? '')) report(where.current, 'ligne éclairée', `« ${text ?? 'aucune'} » attendu, lu « ${rows.map((r) => r.text).join(' | ') || 'aucune'} »`);
+      for (const r of rows) if (!r.full || r.tall !== 44 || r.colors !== 'rgb(255, 210, 63)') report(where.current, 'ligne éclairée', `bord à bord : ${r.full}, hauteur ${r.tall}, couleurs ${r.colors}`);
+    };
     const shot = async (name) => {
       await check(page, where.current);
       await page.screenshot({ path: `${OUT}/ciel-${viewport.width}-${name}.png` });
@@ -2908,17 +2920,24 @@ async function cielPass(browser) {
     if (heights.length !== 5 || heights.some((h, i) => i && h > heights[i - 1] - 10)) report(where.current, 'soleil', `il ne monte pas à chaque étape : ${heights.join(', ')}`);
     step('routine finie');
     await hero('Respiration', 'Routine faite, à 07:00', 'Fait : Respiration');
+    await lit('Respiration 07:00');
     await fits();
     await shot('plein-jour');
 
-    // b) L'activité du moment est dans le ciel, pas dans la liste ; son titre l'ouvre, appui long : ses actions.
+    // b) L'activité du moment est dans le ciel et, éclairée, dans la liste (lot 44f) ; les deux l'ouvrent ; appui long : ses actions, une fois.
     step('activité du moment');
     await load('10:00');
     await hero('Travail au bureau', 'Jusqu’à 17:00', 'Terminé : Travail au bureau');
     const work = button(/^Travail au bureau, 09:00 à 17:00/);
-    if ((await work.count()) !== 1) report(where.current, 'activité en double', `« Travail au bureau » ${await work.count()} fois (une seule, dans le ciel)`);
+    if ((await work.count()) !== 1) report(where.current, 'activité en double', `ligne « Travail au bureau » ${await work.count()} fois (une seule)`);
+    await lit('Travail au bureau en cours');
+    await fits();
+    const title = button('Activité du moment : Travail au bureau. Ouvrir');
+    await longPress(page, title);
+    if ((await button('Planifier : Travail au bureau').count()) !== 1) report(where.current, 'menu en double', `${await button('Planifier : Travail au bureau').count()} menu(s) après l’appui long sur le titre du ciel (1 attendu)`);
+    await button('Annuler : Travail au bureau').click();
     await longPress(page, work);
-    await button('Planifier : Travail au bureau').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'menu absent', 'l’appui long sur le titre ne montre pas ses actions'));
+    await button('Planifier : Travail au bureau').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'menu absent', 'l’appui long sur la ligne ne montre pas ses actions'));
     if (await page.getByLabel('Titre du bloc').count()) report(where.current, 'toucher au relâcher', 'relâcher l’appui long a ouvert la fiche');
     await shot('actions');
     await button('Annuler : Travail au bureau').click();
@@ -2943,11 +2962,13 @@ async function cielPass(browser) {
     step('temps libre');
     await load('17:45');
     await hero('Temps libre', 'Journal à 21:00', null);
+    await lit(null);
     await fits();
     await shot('temps-libre');
     step('soir');
     await load('21:10');
     await hero('Journal', 'Comment s’est passée ta journée ?', 'Écrire : Journal');
+    await lit('Journal 21:00');
     await fits();
     await shot('soir');
 
@@ -2956,6 +2977,7 @@ async function cielPass(browser) {
     await button('Jour précédent').click();
     await page.waitForTimeout(1300);
     await hero('Hier', 'Routine 3 sur 4', null);
+    await lit(null);
     if ((await sun()).x < viewport.width * 0.8) report(where.current, 'soleil', `pas au bord droit (${(await sun()).x} px)`);
     await shot('hier');
     await button('Jour précédent').click();
@@ -2965,6 +2987,7 @@ async function cielPass(browser) {
     await button('Jour suivant').click();
     await page.waitForTimeout(1300);
     await hero('Demain', '5 activités prévues', 'Ajouter une activité : Demain');
+    await lit(null);
     if ((await sun()).x > viewport.width * 0.2) report(where.current, 'soleil', `pas au bord gauche (${(await sun()).x} px)`);
     if (!(await page.getByText('4 étapes', { exact: true }).filter({ visible: true }).count())) report(where.current, 'texte absent', '« Routine du matin · 4 étapes » absent de demain');
     await shot('demain');

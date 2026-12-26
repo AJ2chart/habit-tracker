@@ -3,14 +3,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { GhostMenu, Glyph, SlotMenu, type RemoveMode } from '@/components/today/activity-parts';
-import { Display } from '@/constants/theme';
+import { Display, Gradients } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { isMissed, isSessionRunning, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, type Activity, type ActivityIcon, type Data, type MorningItem, type Slot } from '@/logic';
+import { currentLabel, isMissed, isSessionRunning, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, type Activity, type ActivityIcon, type Data, type MorningItem, type Slot } from '@/logic';
 
 const NUM = { fontFamily: Display.regular, fontVariant: ['tabular-nums' as const] };
 
 /** Libellé d'une activité pour un lecteur d'écran : « Titre, 18:00 à 18:45, en cours. Ouvrir » pour un bloc. */
-export function activityLabel(a: Activity, state: string) {
+function activityLabel(a: Activity, state: string) {
   return a.kind === 'slot' ? `${a.title}, ${a.time} à ${a.end}${state}. Ouvrir` : `${a.title}${a.time ? `, ${a.time}` : ''}${state}`;
 }
 
@@ -23,6 +23,7 @@ function Line({
   value,
   fold,
   dim,
+  lit,
   label,
   expanded,
   hint,
@@ -38,6 +39,8 @@ function Line({
   /** Flèche à droite : la ligne se déplie */
   fold?: LineIconName;
   dim?: boolean;
+  /** Activité du moment (lot 44f) : tout en jaune, sur une lumière rasante d'un bord à l'autre de l'écran */
+  lit?: boolean;
   label: string;
   expanded?: boolean;
   hint?: string;
@@ -45,6 +48,7 @@ function Line({
   onLongPress?: () => void;
 }) {
   const c = useTheme();
+  const soft = lit ? c.accent : c.textSecondary;
   return (
     <Pressable
       disabled={!onPress}
@@ -55,10 +59,10 @@ function Line({
       accessibilityHint={hint}
       aria-expanded={expanded}
       accessibilityState={expanded == null ? undefined : { expanded }}
-      style={({ pressed }) => [styles.line, !!sub && styles.tall, pressed && styles.pressed]}>
-      <View style={styles.icon}>{mark ? <LineIcon name={mark} color={c.textSecondary} /> : <Glyph icon={icon!} color={c.textSecondary} />}</View>
+      style={({ pressed }) => [styles.line, !!sub && styles.tall, lit && styles.lit, pressed && styles.pressed]}>
+      <View style={styles.icon}>{mark ? <LineIcon name={mark} color={soft} /> : <Glyph icon={icon!} color={soft} />}</View>
       <View style={styles.main}>
-        <Text style={[styles.title, { color: dim ? c.textSecondary : c.text }]} numberOfLines={2}>
+        <Text style={[styles.title, { color: lit ? c.accent : dim ? c.textSecondary : c.text }]} numberOfLines={2}>
           {title}
         </Text>
         {sub ? (
@@ -67,7 +71,7 @@ function Line({
           </Text>
         ) : null}
       </View>
-      {value ? <Text style={[styles.value, NUM, { color: c.textSecondary }]}>{value}</Text> : null}
+      {value ? <Text style={[styles.value, NUM, { color: soft }]}>{value}</Text> : null}
       {fold ? <LineIcon name={fold} color={c.textSecondary} /> : null}
     </Pressable>
   );
@@ -75,7 +79,7 @@ function Line({
 
 /**
  * Sous le ciel (lot 44b) : les étapes de la routine en une rangée tant qu'elle est l'action du moment, puis les
- * activités du jour, une ligne chacune. L'activité du moment n'y est pas : elle est dans le ciel. Dès deux activités
+ * activités du jour, une ligne chacune ; celle du ciel, l'activité du moment, est éclairée (lot 44f). Dès deux activités
  * faites, elles se regroupent en « 3 activités faites », à déplier. Appui long sur une étape ou un bloc : ses actions.
  */
 export function DayActivities({
@@ -105,7 +109,7 @@ export function DayActivities({
   /** Jour à venir : nombre d'étapes de la routine prévue ; 0 sans routine */
   plannedSteps: number;
   items: Activity[];
-  /** Activité affichée dans le ciel */
+  /** Activité affichée dans le ciel : sa ligne est éclairée */
   heroKey: string | null;
   day: string;
   today: string;
@@ -128,8 +132,8 @@ export function DayActivities({
   const [doneOpen, setDoneOpen] = useState(false);
   const next = routine.find((i) => !i.done);
   const held = routine.length > 0 && !next;
-  const done = items.filter((a) => a.done && a.key !== heroKey);
-  const left = items.filter((a) => !a.done && a.key !== heroKey);
+  const done = items.filter((a) => a.done);
+  const left = items.filter((a) => !a.done);
   const doneCount = done.length + (held ? 1 : 0);
   const grouped = doneCount > 1;
   const showDone = !grouped || doneOpen;
@@ -168,7 +172,9 @@ export function DayActivities({
   const slotMenu = menuSlot ? <SlotMenu slot={menuSlot} onClose={() => setMenu(null)} onToggle={() => onToggleSlot(menuSlot)} onPlan={() => onPlanSlot(menuSlot)} onRemove={(mode) => onRemoveSlot(menuSlot, mode)} /> : null;
   const row = (a: Activity) => {
     // Séance laissée en route aujourd'hui : « en cours », jamais « non fait ».
-    const state = a.done ? 'fait' : day === today && isSessionRunning(data, a) ? 'en cours' : isMissed(a, day, today, now) ? 'non fait' : '';
+    const lit = a.key === heroKey;
+    const value = lit ? currentLabel(data, a, day, today, now) : '';
+    const state = lit ? (value === a.time ? '' : value) : a.done ? 'fait' : day === today && isSessionRunning(data, a) ? 'en cours' : isMissed(a, day, today, now) ? 'non fait' : '';
     return (
       <View key={a.key}>
         <Line
@@ -176,6 +182,7 @@ export function DayActivities({
           title={a.title}
           value={state || a.time}
           dim={a.done}
+          lit={lit}
           label={activityLabel(a, state && `, ${state}`)}
           hint={a.kind === 'slot' ? 'Appui long : fait, planifier, retirer' : undefined}
           onPress={() => onOpen(a)}
@@ -188,8 +195,6 @@ export function DayActivities({
 
   return (
     <View>
-      {/* Actions de l'activité du ciel : juste dessous ; celles d'une ligne ou d'une étape, sous elle. */}
-      {menu === heroKey ? slotMenu : null}
       {routineCurrent ? steps : null}
       {next && !routineCurrent ? (
         <View style={styles.routineLine}>
@@ -231,6 +236,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 44 },
   tall: { minHeight: 58 },
+  // Déborde des marges de l'écran (24), sans carte ni coins.
+  lit: { marginHorizontal: -24, paddingHorizontal: 24, backgroundImage: Gradients.now },
   icon: { width: 24, alignItems: 'center' },
   main: { flex: 1, minWidth: 0 },
   title: { fontSize: 16, lineHeight: 21 },

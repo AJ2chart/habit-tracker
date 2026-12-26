@@ -4172,3 +4172,18 @@ t("lot 45a1 : texte gris de la note (échecs d'abord, puis humeur) et résumé d
   assert.equal(night({ moodLabel: "Bof", habits: { done: 0, total: 0 } }), "Bof");
 });
 console.log(`${passed} groupes au total (avec lot 45a1)`);
+
+// ——— Lot 44f : l'activité du moment reste dans la liste ———
+t("lot 44f : « en cours » si l'activité du moment a commencé, sinon son heure ; une séance, à sa première série", () => {
+  const d = skyData();
+  const label = (title: string, now: string) => {
+    const items = L.dayItems(L.dayMoments(d, { day: skyDay, today: skyDay, now, wake: "06:00", checkInDone: true, journalDone: false }));
+    return L.currentLabel(d, items.find((a) => a.title === title)!, skyDay, skyDay, now);
+  };
+  assert.deepEqual([label("Travail", "08:20"), label("Travail", "08:30"), label("Journal", "21:10")], ["08:30", "en cours", "21:00"]);
+  Object.assign(d.slots[skyDay][0], { kind: "seance", programId: "p" });
+  assert.deepEqual([label("Pull A", "07:10"), label("Pull A", "07:50")], ["07:00", "07:00"]);
+  d.workouts = [{ id: "w", slotId: "Pull A", date: skyDay, programId: "p", planId: null, durationSec: null, rpe: null }];
+  assert.deepEqual([label("Pull A", "07:10"), label("Pull A", "07:50")], ["en cours", "en cours"]);
+});
+console.log(`${passed} groupes au total (avec lot 44f)`);
