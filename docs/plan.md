@@ -170,7 +170,7 @@ Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, coc
     (1) Journal de la veille vide : après le check-in, « Hier soir » (« Pas rempli. Fais-le maintenant. »), même écran pour la veille (« Habitudes d'hier », « Que changes-tu aujourd'hui ? »), avec « Passer ». Rien si la veille est remplie.
     (2) Échec la veille et note écrite : la note est affichée au check-in.
     Fin : un soir oublié se rattrape le lendemain et s'enregistre sur la veille (tests).
-  - [ ] Lot 45b2 — Analyse fiable.
+  - [x] Lot 45b2 (26 déc. 2026, à vérifier sur le téléphone) — Analyse fiable.
     (1) Comparer seulement les jours notés. Aujourd'hui, `moodFactors` (`src/logic/days.ts`) compte une nuit non notée comme une nuit de 6 h ou plus, et une habitude non cochée comme non faite. Vérifier aussi les autres comparaisons (habitudes, sommeil, points communs). S'il n'y a pas encore assez de jours, le dire comme aujourd'hui.
     (2) Analyse › Habitudes, par habitude : faits, échecs, pas notés, puis les causes avec le nombre de la période précédente (« téléphone 4, 7 avant »). Causes réglées en gris avec ✓ dessous.
     (3) Une cause absente depuis 30 jours : proposer « Réglée ? », seulement si les soirs ont été remplis et l'habitude faite entre-temps ; jamais sans demander.

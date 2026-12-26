@@ -3602,6 +3602,10 @@ async function suiviPass(browser) {
   const expectAll = async (texts) => {
     for (const [text, n] of texts) if ((await visible(text).count()) !== n) report(where.current, 'texte', `« ${text} » attendu ${n} fois, trouvé ${await visible(text).count()} fois`);
   };
+  const expectCauses = async (want) => {
+    const got = await page.locator('[aria-label^="Cause "]').filter({ visible: true }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label').slice(6)));
+    if (got.join(' | ') !== want.join(' | ')) report(where.current, 'causes', `« ${want.join(' | ')} » attendu, trouvé « ${got.join(' | ')} »`);
+  };
   const back = async (texte) => {
     await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
     await page.getByText(texte, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 15_000 });
@@ -3631,7 +3635,10 @@ async function suiviPass(browser) {
     await rowOf('Méditation').click();
     await visible('Par semaine').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'sans effet', 'toucher la ligne n’ouvre pas le détail'));
     await page.waitForTimeout(400);
-    await expectAll([['30 derniers jours', 1], ['jours tenus sur 30', 1], ['En hausse', 1], ['en cours', 1], ['Jours avec (11 jours)', 1], ['Jours sans (3 jours)', 1], ['4,0/5', 1], ['3,0/5', 1], ['Un lien, pas forcément une cause.', 1]]);
+    await expectAll([['30 derniers jours', 1], ['15 faits', 1], ['3 échecs', 1], ['12 pas notés', 1], ['En hausse', 1], ['en cours', 1], ['Faite (11 jours)', 1], ['Échec (3 jours)', 1], ['4,0/5', 1], ['3,0/5', 1], ['Un lien, pas forcément une cause.', 1]]);
+    // Lot 45b2 : causes face aux 30 jours d'avant, réglée en gris dessous, « Réglée ? » pour celle qui a disparu.
+    await expectCauses(['téléphone : 2 échecs, 4 avant', 'fatigue : 2 échecs, 1 avant', 'mal organisé : 0 échec, 2 avant', 'flemme, réglée : 0 échec, 1 avant']);
+    await expectAll([['Plus notée depuis 32 jours.', 1], ['Réglée\u00a0?', 1]]);
     const bars = await page.locator('[aria-label^="Semaine du "]').filter({ visible: true }).evaluateAll((els) =>
       els.map((e) => ({ label: e.getAttribute('aria-label'), n: Number(e.innerText), top: e.lastElementChild.getBoundingClientRect().top, color: getComputedStyle(e.lastElementChild).backgroundColor })));
     const line = await page.getByTestId('objectif').filter({ visible: true }).evaluate((e) => e.getBoundingClientRect().bottom);
@@ -3649,7 +3656,7 @@ async function suiviPass(browser) {
     await rowOf('Boire').click();
     await visible('Par semaine').waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
-    await expectAll([['jour tenu sur 5', 1], ['La tendance apparaît après 3 semaines complètes.', 1], ['Pas encore assez de soirs notés pour comparer\u00a0: il en faut 4 avec l’habitude et 2 sans.', 1]]);
+    await expectAll([['1 fait', 1], ['0 échec', 1], ['4 pas notés', 1], ['Aucune cause notée. Elle se choisit dans le journal du soir, sous un échec.', 1], ['La tendance apparaît après 3 semaines complètes.', 1], ['Pas encore assez de soirs notés pour comparer\u00a0: il en faut 4 avec l’habitude faite et 2 avec un échec noté.', 1]]);
     await check(page, `${where.current} · récente`);
     await page.screenshot({ path: `${OUT}/habitude-recente-${size}.png`, fullPage: true });
     await back('Étirements');
@@ -3666,6 +3673,14 @@ async function suiviPass(browser) {
   await page.waitForTimeout(400);
   const count = await page.locator('[aria-label^="Semaine du "]').filter({ visible: true }).count();
   if (count !== 12) report(where.current, 'barres', `${count} barres (12 attendues)`);
+  // Échecs suivis depuis moins de deux périodes : aucun nombre « avant », mais la date où il viendra.
+  await expectAll([['Comparaison avec la période d’avant à partir du 24 mars', 1]]);
+  await expectCauses(['téléphone : 7 échecs', 'fatigue : 3 échecs', 'mal organisé : 2 échecs', 'flemme, réglée : 1 échec']);
+  // « Réglée ? » : rien avant le toucher ; ensuite la cause passe en gris, sans question.
+  await page.getByRole('button', { name: 'mal organisé : réglée ?' }).filter({ visible: true }).click();
+  await page.locator('[aria-label="Cause mal organisé, réglée : 2 échecs"]').filter({ visible: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'sans effet', '« Réglée ? » ne règle pas la cause'));
+  await expectAll([['Réglée\u00a0?', 0]]);
+  await check(page, `${where.current} · cause réglée`);
   await expectAll([['90 derniers jours', 1]]);
   await check(page, `${where.current} · détail`);
   await page.screenshot({ path: `${OUT}/habitude-detail-90j.png`, fullPage: true });
@@ -3673,6 +3688,17 @@ async function suiviPass(browser) {
   await page.goto(`${BASE}/analyse-habitude?habitude=inconnue`);
   await visible('Cette habitude n’est plus suivie.').waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'texte absent', 'habitude inconnue : phrase absente'));
   await check(page, where.current);
+  // Lot 45b2, données extrêmes, à 360 px : cause de 24 lettres sans espace, et cause réglée le jour même.
+  where.current = 'lot 45b2 · cause très longue';
+  await page.goto(`${BASE}/?seed=extreme`);
+  await waitReady(page);
+  await page.goto(`${BASE}/analyse-habitudes`);
+  await rowOf('Habitude numéro 10').click({ timeout: 60_000 });
+  await visible('Causes des échecs').waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(400);
+  await expectCauses(['anticonstitutionnellemen : 1 échec', 'flemme, réglée : 1 échec']);
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/habitude-causes-extreme.png`, fullPage: true });
   await context.close();
 }
 

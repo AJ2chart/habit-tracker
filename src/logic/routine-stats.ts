@@ -57,7 +57,7 @@ export function routineStats(data: Data, period: Period, today: DayKey): Routine
   const [top] = [...steps.values()].filter((s) => s.skipped && s.days >= FACTOR_MIN_DAYS).sort((a, b) => b.skipped / b.days - a.skipped / a.days || b.skipped - a.skipped);
   const nights = known.flatMap((k) => (data.sleep[k] ? [{ k, minutes: sleepMinutes(data.sleep[k].bed, data.sleep[k].wake) }] : []));
   return {
-    stats: heldStats(data, { id: ROUTINE_ID, name: ROUTINE_NAME, perWeek: 7 }, start, (k) => isRoutineHeld(data, k), period, today),
+    stats: heldStats(data, { id: ROUTINE_ID, name: ROUTINE_NAME, perWeek: 7 }, start, (k) => (isRoutineHeld(data, k) ? "fait" : k < today && data.routineDays[k] ? "echec" : null), period, today),
     known: known.length,
     mostSkipped: top ?? null,
     byNight: compare(

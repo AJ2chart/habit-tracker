@@ -61,9 +61,9 @@ export function FactorsCard({ factors, moodOf, onOpen }: { factors: MoodFactor[]
   return (
     <Card title="Ce qui pèse sur tes journées">
       {factors.length ? (
-        <Muted>Humeur du soir les jours avec chaque élément, comparée aux autres jours (en points sur 5). Un lien, pas forcément une cause.</Muted>
+        <Muted>Humeur du soir les jours avec chaque élément, comparée aux autres jours notés (en points sur 5). Un lien, pas forcément une cause.</Muted>
       ) : (
-        <Muted>{`Pas encore assez de jours notés. Un élément (séance, nuit courte, #étiquette, habitude) apparaît ici dès ${FACTOR_MIN_DAYS} jours avec lui et une humeur du soir notée.`}</Muted>
+        <Muted>{`Pas encore assez de jours notés. Un élément (séance, nuit courte, #étiquette, habitude) apparaît ici dès ${FACTOR_MIN_DAYS} soirs notés avec lui et 2 sans. Une nuit ou une habitude pas notée ne compte pas.`}</Muted>
       )}
       {factors.map((f) => {
         const pct = (Math.abs(f.delta) / max) * 50;
