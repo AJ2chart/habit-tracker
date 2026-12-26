@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aube, programme fini</title>
+<meta name="claude:search" content="Maquette interactive de l'onglet Séances de l'appli Aube quand un programme de sport est terminé : le soleil se lève derrière le sommet de la montagne, avec le bilan des séances tenues, des échecs et de la progression. On glisse le doigt sur le sentier pour revoir chaque séance. Écran mobile sombre et doré.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.31.0/dist/tabler-icons.min.css">
+<style>
+:root{color-scheme:dark;--bg:#0B0B0C;--ink:#F4F2EC;--soft:#B0ADA6;--sun:#FFD23F;--line:#3B3A38}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,Roboto,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:start}
+:focus-visible{outline:2px solid var(--sun);outline-offset:3px;border-radius:8px}
+h1,h2,.num{font-family:"Space Grotesk",system-ui,sans-serif;margin:0;font-weight:500}
+main{max-width:440px;margin:auto;position:relative;padding-bottom:70px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.tabs{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:440px;height:70px;background:#0B0B0C;border-top:1px solid #242322;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));z-index:2}
+.tabs button{display:grid;justify-items:center;align-content:center;gap:3px;font-size:12px;color:var(--soft)}
+.tabs i{font-size:21px;width:56px;height:30px;border-radius:15px;display:grid;place-items:center}
+.tabs [aria-current=page]{color:var(--ink)}.tabs [aria-current=page] i{background:#2A2B2F}
+.hz{position:relative;height:300px;overflow:hidden;padding:18px 24px 0;background:linear-gradient(#121110,#33240F 50%,#A5641B 88%)}
+.hz header{position:relative;display:flex;align-items:center;justify-content:space-between;min-height:44px;color:#D5D1C7}.hz header button{width:44px;height:44px;display:grid;place-items:center;font-size:20px;color:var(--soft)}
+.tab .hz p{position:relative;margin:4px 0 0;color:#D5D1C7;font-size:15px}.tab .hz h1{position:relative;font-size:40px;line-height:1.05;letter-spacing:-.02em;margin-top:2px}
+.ln{padding:4px 24px 0}.ln>button{display:flex;align-items:center;gap:14px;width:100%;min-height:50px}.ln>button>i:first-child{font-size:20px;color:var(--soft);width:24px;text-align:center}.ln .num{margin-left:auto;color:var(--soft);font-weight:400;font-size:15px}.ln .bad{color:#FF8A75}
+.hz.mt{height:380px;background:linear-gradient(#121110,#33240F 42%,#C97F22 74%)}.mt{touch-action:pan-y;user-select:none;-webkit-user-select:none}.mt .back{background:#45464C;color:var(--ink)}.mt svg{position:absolute;inset:0;width:100%;height:100%}.mt text{font:13px "Space Grotesk",system-ui,sans-serif;fill:#B0ADA6}
+.lan{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:12px 24px 0}.lan button{display:grid;justify-items:center;gap:6px;font-size:14px;color:var(--soft);min-height:62px}.lan i{font-size:23px;color:var(--ink)}
+main{padding-bottom:140px}.go{position:absolute;left:24px;right:24px;bottom:16px;height:52px;border-radius:16px;background:var(--sun);color:#0B0B0C;font-weight:600;text-align:center;font-size:17px}
+.day{position:absolute;inset:0;background:linear-gradient(#2A1E0F,#7A4F16 40%,#F0AE3A 72%);opacity:0;transition:opacity 1.2s}.fin .day{opacity:1}
+#big{transition:transform 1.4s cubic-bezier(.3,.7,.2,1),opacity .5s;transform:translateY(80px);opacity:0}.fin.top #big{transform:none;opacity:1}
+#me{transition:transform .9s cubic-bezier(.3,.7,.2,1),opacity .3s}.drag #me{transition-duration:.16s}.fin.top #me{opacity:0}
+.tab .hz.fin p,.hz.fin header{color:#F4F2EC}.ln small{display:block;font-size:14px;color:var(--soft)}.ln .num{white-space:nowrap}
+.see{max-width:440px;position:fixed;bottom:70px;left:50%;transform:translateX(-50%);width:100%;background:#17171A;display:flex;gap:18px;padding:0 24px;font-size:13px;color:var(--soft);align-items:center}.see button{min-height:44px}.see [aria-pressed=true]{color:var(--ink);text-decoration:underline;text-underline-offset:5px}
+</style></head><body><main><section class="tab"><div class="hz mt" id="sky"><div class="day"></div>
+<svg viewBox="0 0 400 380" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Programme en montagne, un point par séance, soleil au sommet">
+<defs><radialGradient id="h"><stop offset="0" stop-color="#FFE48A" stop-opacity=".75"/><stop offset="1" stop-color="#FFD23F" stop-opacity="0"/></radialGradient></defs>
+<g id="big"><circle cx="322" cy="134" r="120" fill="url(#h)"/><circle cx="322" cy="134" r="36" fill="#FFD23F"/></g>
+<g transform="translate(0 30)"><path d="M0 197.7 C50 179.8 90 172.9 130 179.8 S220 197.7 270 172.9 S350 159.1 400 145.3 V325.8 H0 z" fill="#4A351A"/>
+<path id="rg" d="M0 218.4 C40 217 58 203.2 92 201.8 S140 197.7 166 179.8 S208 172.9 234 152.2 S282 138.4 322 108" fill="none"/>
+<path d="M0 218.4 C40 217 58 203.2 92 201.8 S140 197.7 166 179.8 S208 172.9 234 152.2 S282 138.4 322 108 C340 124.6 352 127.3 362 143.9 S386 159.1 400 164.6 V325.8 H0 z" fill="#1D1812"/>
+<path id="fl" d="M322 109V70" fill="none" stroke="#F4F2EC" stroke-width="2" stroke-linecap="round"/><path d="M323 71C330 67 336 75 347 71L342 79L347 87C336 91 330 83 323 87z" fill="#D7372B"/><path d="M331 70.6C335 72.4 340 73.4 347 71L342 79L347 87C340 89.400 335 88.400 331 86.600z" fill="#A82318"/></g>
+<path d="M0 324C90 308 160 326 240 320S350 308 400 316V380H0z" fill="#0B0B0C"/><g id="pts"></g>
+<g id="me"><circle r="40" fill="url(#h)"/><circle id="ms" r="13" fill="#FFD23F"/></g></svg>
+<header><span>Séances</span><span id="n"></span></header><p id="p"></p><h1 id="t"></h1><button class="go" id="go"></button></div>
+<div class="lan"><button><i class="ti ti-stretching"></i>Stretching</button><button><i class="ti ti-yoga"></i>Méditation</button><button><i class="ti ti-stopwatch"></i>Fractionné</button></div>
+<div class="ln" id="l"></div></section>
+<div class="see"><span>Maquette, chiffres d'exemple</span><button data-f="0">Dernière séance</button><button data-f="1">Programme fini</button></div><nav class="tabs" aria-label="Onglets"><button data-v="auj"><i class="ti ti-sun" aria-hidden="true"></i>Aujourd'hui</button><button data-v="Semaine"><i class="ti ti-calendar" aria-hidden="true"></i>Semaine</button><button aria-current="page"><i class="ti ti-barbell" aria-hidden="true"></i>Séances</button><button data-v="Analyse"><i class="ti ti-chart-bar" aria-hidden="true"></i>Analyse</button><button data-v="Journal"><i class="ti ti-notebook" aria-hidden="true"></i>Journal</button></nav></main>
+<script>{
+const $=i=>document.getElementById(i),N=24,KO={4:'fatigue',9:'fatigue',10:'flemme'},NM=['Pull A','Push A','Jambes','Push B','Pull B','Push A'];
+const EX=[['Tractions','4 × 5 → 4 × 8'],['Développé couché','45 → 50 kg'],['Rowing barre','35 → 40 kg'],['Dips','3 × 8 → 3 × 10'],['Squat','stable, 60 kg'],['Curl','stable, 12 kg']];
+let fin=1,sel=-1,view='',drag=0;
+const R=$('rg'),T=R.getTotalLength(),at=i=>{const p=R.getPointAtLength(T*(i>=N?1:.03+.92*i/(N-1)));return{x:p.x,y:p.y+30}};
+const row=(ic,a,b='',h='',o='',bad='')=>`<button ${o?`data-o="${o}"`:''}><i class="ti ti-${ic} ${bad}"></i><span>${a}${h?`<small>${h}</small>`:''}</span><span class="num">${b}</span></button>`;
+const day=i=>new Date(2026,10,30+Math.floor(i/6)*7+i%6).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+function draw(){
+ const home=fin?N:N-1,c=sel<0?home:sel,q=at(c),k=sel>=0&&KO[sel],top=fin&&sel<0;
+ $('sky').classList.toggle('fin',!!fin);$('sky').classList.toggle('top',!!top);
+ $('fl').setAttribute('stroke',top?'#1D1812':'#F4F2EC');
+ $('me').style.transform=`translate(${q.x}px,${q.y}px)`;$('ms').setAttribute('fill',k?'#FF8A75':'#FFD23F');
+ $('pts').innerHTML=Array.from({length:N},(_,i)=>{const p=at(i);return (i===N-1&&!fin?'':`<circle cx="${p.x}" cy="${p.y}" r="4" fill="${KO[i]?'#FF8A75':'#FFD23F'}"/>`)+(i%6?'':`<text x="${p.x-4}" y="${p.y+21}">S${i/6+1}</text>`)}).join('');
+ $('n').textContent=sel>=0||!fin?`séance ${c+1} sur 24`:'4 semaines';
+ $('p').textContent=sel>=0?day(sel)+(k?', échec':', faite'):fin?'Programme fini, séances tenues':'07:00, 35 min, 5 exercices';
+ $('t').textContent=sel>=0||!fin?NM[c%6]:'21 sur 24';
+ $('go').textContent=sel>=0?(fin?'Revenir au bilan':"Revenir à aujourd'hui"):fin?'Choisir la suite':'Commencer';$('go').classList.toggle('back',sel>=0);
+ $('l').innerHTML=sel>=0?(k?row('x','Cause',k,'','','bad'):EX.slice(0,3).map(e=>row('barbell',e[0],e[1].split(' → ').pop())).join('')):
+ !fin?row('calendar','Programme','semaine 4 sur 4')+row('history','Historique')+row('plus','Séance libre'):
+ view==='ex'?row('chevron-left','Bilan','','','back')+EX.map(e=>row('barbell',e[0],e[1])).join(''):
+ view==='ko'?row('chevron-left','Bilan','','','back')+Object.keys(KO).map(i=>row('x',NM[i%6],KO[i],day(+i),'','bad')).join(''):
+ row('x','3 échecs','fatigue 2, flemme 1','','ko','bad')+row('trending-up','Tractions','4 × 5 → 4 × 8','Plus gros progrès','ex')+row('minus','Sans progrès','Squat, Curl','','ex')+row('list','Tous les exercices','4 en progrès sur 6','','ex')+row('plus','Séance libre');
+ document.querySelectorAll('[data-f]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.f===fin));
+}
+const sky=$('sky'),pick=e=>{const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(sky.querySelector('svg').getScreenCTM().inverse());let b=0;for(let i=0;i<=(fin?N:N-1);i++)if(Math.abs(at(i).x-p.x)<Math.abs(at(b).x-p.x))b=i;
+ if(!drag&&p.y<at(b).y-40)return;drag=1;const n=b===(fin?N:N-1)?-1:b;if(n!==sel){sel=n;view='';draw()}};
+sky.addEventListener('pointerdown',e=>{if(!e.target.closest('button'))pick(e)});
+addEventListener('pointermove',e=>{if(drag){sky.classList.add('drag');pick(e)}});for(const n of['pointerup','pointercancel'])addEventListener(n,()=>{drag=0;sky.classList.remove('drag')});
+$('go').addEventListener('click',()=>{if(sel>=0)sel=-1;else if(!fin)fin=1;draw()});
+$('l').addEventListener('click',e=>{const o=e.target.closest('[data-o]')?.dataset.o;if(o){view=o==='back'?'':o;draw()}});
+document.querySelector('.see').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(b){fin=+b.dataset.f;sel=-1;view='';draw()}});
+draw();
+}</script></body></html>
