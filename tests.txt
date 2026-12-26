@@ -1,0 +1,289 @@
+ok - dates
+ok - règles de répétition
+ok - séries et alertes
+ok - objectifs
+ok - recherche
+ok - analyse des jours difficiles
+
+6 groupes de tests réussis
+ok - objectifs : périodes et renouvellement
+
+7 groupes de tests réussis (avec périodes)
+ok - challenges
+ok - questions du matin : réglages lus, abîmés, absents
+ok - réponses du matin : lecture robuste
+ok - recherche dans les réponses du matin
+11 groupes au total
+ok - sommeil
+12 groupes au total (avec sommeil)
+ok - rappel du soir
+13 groupes au total (avec rappels)
+ok - rappel du matin
+14 groupes au total (avec matin)
+ok - pistes de l'analyse
+15 groupes au total (avec pistes)
+ok - bilan de challenge
+16 groupes au total (avec bilan)
+ok - routine du matin configurable
+17 groupes au total (avec matin)
+ok - étiquettes suggérées
+18 groupes au total (avec étiquettes)
+ok - notes rapides
+ok - champ d'heure : pas de 15 min
+ok - créneau en cours / ensuite
+ok - jour noté dans le journal
+ok - données extrêmes
+23 groupes au total
+ok - sommeil
+24 groupes au total (avec sommeil)
+ok - rappel du soir
+25 groupes au total (avec rappels)
+ok - rappel du matin
+26 groupes au total (avec matin)
+ok - pistes de l'analyse
+27 groupes au total (avec pistes)
+ok - bilan de challenge
+28 groupes au total (avec bilan)
+ok - routine du matin configurable
+29 groupes au total (avec matin)
+ok - étiquettes suggérées
+30 groupes au total (avec étiquettes)
+ok - notes rapides
+ok - champ d'heure : pas de 15 min
+ok - créneau en cours / ensuite
+ok - jour noté dans le journal
+ok - données extrêmes
+ok - chrono de repos : temps restant calculé depuis l'heure de fin, +15 s, passer
+ok - repos : fin vue en direct ou constatée au retour (« Repos terminé »)
+ok - chrono : reprise après arrière-plan, pause et reprise (méditation)
+ok - séance : position, repos, « Ensuite », reprise d'après les séries déjà notées
+ok - saisie d'un programme : durées tapées, erreurs simples, aller-retour
+ok - routine : étape minutée (méditation), durées réglées et relues
+41 groupes au total
+ok - pluriels en français
+ok - jours off et vacances : les règles liées au travail ne créent pas de bloc
+ok - blocs sans heure : tri, bloc en cours, libellé, rappel du matin et recherche
+ok - Volt : charge de la routine, puis de la journée
+ok - Volt : habitudes comptées dans la charge, journal du soir à 21:00
+ok - roue d'heure : valeur la plus proche
+ok - frise du jour : check-in au réveil, blocs, journal du soir
+ok - arc de la journée : du réveil au coucher
+ok - rappels avant les blocs : délai, blocs faits, retirés, sans heure, passés, répétitions et jours off
+ok - blocs retirés « juste aujourd'hui » : jamais recréés par la répétition
+ok - lot 15 : fiche Nouveau bloc — trois types, lignes Quand et Rappel, résumé du modèle, rappel par défaut
+52 groupes au total (avec séances)
+ok - questions du matin : anciens libellés mis à jour, réponses gardées
+ok - priorité épinglée : bloc du planning, sinon ancienne priorité écrite
+ok - étiquettes : 6 plus utilisées, recherche, nettoyage
+ok - rappel du matin insistant : répété toutes les 20 min, 6 fois
+ok - lot 8 : une seule étape « Nuit et énergie » ; l'ancienne étape « Énergie du matin » s'y fond
+ok - lot 3 : rappels à l'heure, 5, 15, 30 min ; anciens rappels lisibles
+ok - lot 15c : doublons d'exercices — clé (tirets, accents, majuscules), noms proches, paires proposées
+ok - lot 15b : choix du modèle — programme en cours, versions deload (tirets, accents, majuscules), autres modèles
+ok - lot 29 : modèles rangés par programme — en cours, à venir, terminés, puis « Mes modèles »
+ok - lot 3 : répétition choisie dans l'éditeur (chaque semaine = jour du bloc)
+ok - lot 3 : liste À faire (tâches puis habitudes, cochées en bas de chaque groupe)
+ok - bilan du soir : blocs du planning faits sur prévus (lot 9)
+ok - lot 3 : ligne « maintenant » dans la frise
+ok - lot 3 : description et catégorie d'un bloc répété
+ok - lot 3 : « Ressenti au réveil », question fixe en tête
+ok - lot 4 : intervalles à plat, position dans le temps, résumé, préréglages, séquence abîmée refusée
+ok - lot 4 : chrono raccourci (−15 s) sans passer sous zéro, et saut à un intervalle
+ok - lot 4 : modes charge, distance et intervalles dans l'éditeur ; résumés, allure
+ok - lot 4 : lecture JSON avec lignes, identique à JSON.parse sur un texte valide
+ok - lot 4 : import d'un programme — erreurs lisibles avec la ligne, dates des séances, aperçu
+ok - lot 4 : étape du matin liée à un préréglage d'intervalles (prime sur la durée), réglage relu et nettoyé
+ok - lot 4 : glisser-déposer — place d'arrivée et déplacement dans la liste
+ok - lot 4 : l'exemple de docs/format-programme.md est accepté tel quel (4 modèles, 8 séances)
+75 groupes au total (avec lots 3 et 4)
+ok - phase A2 : écran plein au réveil — prochain matin pas fait, à l'heure exacte du rappel
+76 groupes au total (avec écran plein au réveil)
+ok - lot 5 : résumé d'un jour (sommeil, énergie, humeur, sport, habitudes, étiquettes)
+ok - lot 5 : grille et constats de la semaine, objectifs en barres
+ok - lot 5 : ce qui pèse sur l'humeur (facteurs ≥ 4 jours, top 6, écart signé)
+ok - lot 5 : jours difficiles, 30 jours, période et bandeau
+ok - lot 31 : extrait de la note du soir et points communs des jours difficiles
+ok - lot 5 : sport sur la période (séances, période précédente, progression, semaines)
+ok - lot 32 : progression d'un exercice (séries × reps, charge, durée, distance, écart en clair)
+ok - lot 33 : détail d'un exercice (record, courbe, prévu gardé, fusion, exercice retiré des modèles)
+ok - lot 30 : tuiles de l'accueil Analyse (accords, avant, dernier jour difficile, période)
+ok - lot 34 : habitudes dans le temps (semaines, tendance, semaine en cours, humeur, tuile)
+ok - lot 35 : sommeil (moyenne, nuits courtes, réveils, barres par nuit ou par semaine, tuile)
+ok - lot 35 : humeur du soir selon la nuit et les réveils, aucun chiffre sans assez de jours (4 d'un côté, 2 de l'autre)
+ok - lot 35 : effet du sport (nuit rattachée à la séance de la veille, énergie, séances faites selon la nuit d'avant)
+ok - Journal : regroupement par mois et résumé (jours, difficiles, avec sport)
+ok - lot 5 : Journal — recherche texte et #étiquette (tirets, accents, majuscules), filtres
+ok - lot 6 : widgets, blocs de chaque jour et charge de Volt
+92 groupes au total (avec lot 6)
+ok - tables modifiées par une requête
+93 groupes au total (avec fluidité)
+ok - changements qui concernent les rappels
+ok - lot 23 : bloc-notes (lignes, aperçu, tri, recherche, date, colonnes, hors widgets)
+ok - lot 23b : éditeur d'une note (blocs, cases cochées en fin de liste, icônes, dates)
+ok - lot 38 : icônes au trait à la place des caractères, police livrée avec l'appli (hors connexion)
+ok - lot 23c : notes du bloc-notes dans « Notes du jour »
+ok - S1 : pastilles de la semaine (faite, prévue, manquée, repos) et compteur
+ok - S1 : ce qui a été fait par exercice (séries identiques ou non, charge, durée, distance)
+ok - S1 : résumé d'une séance prévue (exercices, séries, semaine du programme)
+ok - S1b : ligne Programme, modèles listés, historique des séances faites
+ok - lot 20 : séries de la dernière séance du même nom (Push A), charge préremplie série par série, ligne grise
+ok - S2 : note « pour la prochaine fois » reprise du même modèle (copie du jour comprise), effacée = rien
+ok - S2 : durée estimée (moyenne des 3 dernières, sinon calcul arrondi à 5 min)
+ok - S2 : semaines de l'onglet Séances (relative, dates)
+ok - S2b : corriger une séance faite (brouillon, ajout de série, vérification)
+ok - Lot 18 : pratique d'un bloc (tuile:préréglage, préréglage supprimé → défaut, libellé)
+ok - S3 : tuiles « Lancer » (préréglages, défaut, réglages abîmés, habitude proposée)
+ok - Lot 21 : préréglages de respiration (mode Respiration, ajoutés aux anciens réglages une seule fois)
+ok - Lot 21 : créer un préréglage de respiration (cycles, Inspire, Bloque, Expire, Bloque)
+ok - Lot 21 : mode Respiration (cercle, phase, points des secondes, cycles)
+ok - Lot 44c : l'animation du soleil garde le rythme exact (même taille à tout instant que le calcul, sans saut entre deux phases)
+ok - S3 : pratiques chronométrées hors séance dans l'Analyse
+ok - S3b : tuiles, créer et modifier un préréglage (minuteur, séquence, erreurs, nom en double)
+ok - S4 : import, une heure par jour de la semaine (proposée d'après le fichier, vide = sans heure, minuit, plusieurs séances)
+ok - P1 : heures d'un programme importé (jours, résumé, changements, erreurs)
+ok - S5 : garde-fous séances (séance au bloc retiré dans l'Historique, ce qui est noté, séance sans heure à planifier)
+118 groupes au total (avec lot F3)
+ok - lot 14 : état des lignes de l'accueil de Réglages
+119 groupes au total (avec lot 14)
+ok - lot 37 : check-in oublié — manqué une fois le Matin passé, nommé en premier dans le repli
+ok - lot 43 : check-in fait = nuit et énergie, même avec un ancien réglage qui contient l'étape planning
+ok - lot 16a : Aujourd'hui en trois temps (bornes, jour sans travail, bloc à cheval)
+ok - lot 17 : signaux des chronos, une catégorie Android par cas
+ok - lot 22 : signaux des séquences à l'heure exacte (3-5-3-5 ×25), écran ouvert ou notifications, jamais en double
+ok - dépendances : chaque brique Expo demandée par une bibliothèque est installée directement
+ok - lot 19c : widget « Ajout rapide » en 2×1, deux moitiés égales (icône et mot), sans bouton étiré
+ok - widgets Android : aucun élément <View> nu (refusé par Android, le widget ne se chargerait pas)
+ok - widgets Android : chaque élément utilisé par le dessin existe (identifiant, mise en page, icône, couleur)
+ok - lot 19d : copie du widget Journée — temps des blocs, bornes, icônes, habitudes du jour
+ok - lot 25 : retour dans une feuille — question, sous-page, saisie modifiée
+ok - P2a : programme en tableau (.xlsx)
+ok - P2b : lecture d'un tableau modifié dans Excel
+ok - P2b : réimport — séances à venir remplacées, variantes, historique gardé
+ok - P2b : aller-retour — le tableau exporté, relu tel quel, ne change rien
+ok - heure tapée au clavier des chiffres : deux-points placés d'eux-mêmes
+ok - P3a : semaines d'un programme — deload, états, saisie d'une séance, doubles deload
+ok - P3b : type d'un exercice deviné d'après son nom (accents, tirets, majuscules, pluriels)
+ok - lot 31b : fusion annoncée en clair, nom fusionné tapé dans un modèle, annulation proposée
+ok - P3b : tuiles (derniers réglages), séance libre, colonne Type du tableau
+ok - lot 36b : la sauvegarde automatique d'Android est interdite dans le projet Android généré
+140 groupes au total (avec P3b)
+ok - lot 44a : l'ancienne routine à cocher est reprise, le nouveau format relu, les étapes abîmées ignorées
+ok - lot 44a : étapes faites selon leur genre, avancement, ce qui reste ; le check-in seul n'est pas une routine
+ok - lot 44a : la routine garde la place le matin, et passe en ligne quand une autre activité commence
+ok - lot 44a : la séance de la routine n'est dans aucune liste du jour, mais reste dans l'Historique et le sport
+ok - lot 44a : blocs répétés en double (habitude, tuile, modèle, nom avec accents), du matin seulement, sauf ceux gardés
+ok - lot 44a : Analyse de la routine (jours tenus, étape sautée, nuits courtes), sans compter aujourd'hui comme sauté
+ok - lot 44b : l'action du moment, du réveil au coucher (routine, activité, temps libre, journal, bonne nuit)
+ok - lot 44b : autres jours (Hier, Demain, sinon le jour ; résumé et activités prévues au bon nombre)
+ok - lot 44b : le soleil monte d'un cran par étape quelle que soit l'heure, reste en journée, descend le soir ; lune à 21:00
+149 groupes au total (avec lot 44b)
+ok - lot 44d : nom court d'une étape (« du matin » et émojis retirés, jamais vide)
+ok - lot 44d : bloc déjà fait avant de régler la routine = étape faite ; il ne prend pas la place de la routine
+ok - lot 44d : habitude du même nom que la séance de la routine : une seule chose à cocher
+152 groupes au total (avec lot 44d)
+ok - lot 44e : séance pas faite gardée dans le ciel jusqu'à l'activité suivante ; « Séance en cours » dès la première série
+153 groupes au total (avec lot 44e)
+ok - migration depuis une base vide, puis relancée sans effet
+ok - migration v12 → v13 : note de fin de séance ajoutée, séances gardées
+ok - migration v16 → v17 : repos en cours gardé dans la séance, séances gardées
+ok - migration d'une base v3 existante (données gardées)
+ok - matin, soir, planning validé et notes : enregistrés et relus
+ok - textes extrêmes et beaucoup de notes
+ok - migration v5 → v6 sans perte : l'ancienne intention devient la priorité
+ok - réponses du matin et priorité tenue : enregistrées et relues sans s'écraser
+ok - deux champs du matin enregistrés en même temps : aucun ne se perd
+ok - réponses abîmées dans la base ou textes extrêmes
+ok - sauvegarde v5 restaurée dans une base v6
+ok - réglages enregistrés en même temps (renommer puis ajouter une question vite) : aucun ne se perd
+ok - deux habitudes cochées coup sur coup et réglage changé en même temps : tout est gardé
+ok - migration v6 → v7 sans perte : blocs, règles et tout le reste gardés, nouveaux champs par défaut
+ok - migration v7 interrompue par une erreur : la base reste en v6, intacte, et l'erreur remonte
+ok - lot 18 : pratique d'un bloc (base v16) gardée par les blocs, les répétitions, la copie et la sauvegarde
+ok - lot 18b : bloc « Méditation » 07:00 tous les jours, lancé depuis Aujourd'hui : bloc coché, pratique dans l'Analyse, habitude de la tuile cochée
+ok - blocs : type, sans heure, rappel ; règle liée au travail ; valeurs refusées
+ok - jours off et vacances : pas de bloc lié au travail, blocs déjà créés retirés sans rien perdre
+ok - mesures : types, saisie, modification, ordre, toutes ou aucune, bloc supprimé
+ok - lot 34 : jour de création d'une habitude, à l'heure du téléphone
+ok - écritures simultanées (jour off, mesures, habitude, bloc supprimé) : aucune ne se perd
+ok - sauvegarde v6 restaurée dans une base v7, et sauvegarde v7 complète
+ok - migration v7 → v8 sans perte : blocs retirés et mesures à noter par défaut
+ok - bloc retiré « juste aujourd'hui » et « ne plus répéter »
+ok - mesures à noter dans un bloc : enregistrées, recopiées par la répétition, modifiées, lues malgré un contenu abîmé
+ok - sauvegarde v7 restaurée dans une base à jour
+ok - migration v8 → v9 sans perte : programmes vides, blocs et règles sans programme
+ok - programmes : création, ordre des exercices, types de mesure repris, modification, valeurs refusées
+ok - bloc et règle liés à un programme : enregistrés, recopiés par la répétition, modifiés, retirés
+ok - séance : chaque série notée comme mesure du bloc, bloc coché à la fin ; méditation notée et étape cochée
+ok - sauvegarde v8 restaurée dans une base v9, et programmes sauvegardés puis restaurés
+ok - v10 : priorité épinglée (bloc du planning), anciennes entrées intactes
+ok - lot 15c : doublons d'exercices — import qui reprend l'exercice existant, fusion sans perte, nom fusionné reconnu
+ok - lot 31b : fusion annulée — état d'avant rendu à l'identique, suites de la fusion gardées, sauvegarde
+ok - lot 15 : migration v14, blocs TSSR et Routine passés en Tâche sans rien perdre
+ok - lot 3 : migration v11 sans perte, catégories de départ, TSSR et Séance classés
+ok - lot 3 : report des tâches non cochées au lendemain (reportée ×N)
+ok - lot 3 : éditeur de bloc (tout modifier, déplacer une occurrence, dupliquer, répéter, arrêter)
+ok - lot 37 : arrêter une répétition fait ce que dit la phrase (aujourd'hui compris ; fait ou décrit : reste)
+ok - lot 3 : catégories éditables et note rapide réutilisable (widget)
+ok - lot 4 : migration v11 → v12 sans perte (exercices recopiés, mesures, blocs liés)
+ok - lot 4 : modes distance et intervalles, charge et note ; types de mesure séparés par genre
+ok - lot 4 : « Juste aujourd'hui » crée une copie liée au bloc, le modèle et les autres blocs ne changent pas
+ok - lot 20 : les kg de chaque série sont gardés (fin de séance, « juste aujourd'hui ») et repris à la Push A suivante
+ok - lot 26 : « Annuler la série » retire la dernière série ; plus rien de noté, la séance redevient prévue
+ok - lot 4 : séance réalisée (début, fin, durée, ressenti), séries avec charge et temps, lectures sport
+ok - lot 41 : annuler plusieurs séries de suite sur deux exercices, puis toute la séance ; l'autre séance du jour intacte
+ok - lot 4 : import d'un programme (modèles, blocs Séance Sport datés), retrait sans toucher aux séances faites
+ok - P1 : heures appliquées aux séances à venir non commencées d'un programme
+ok - P2b : réimport d'un tableau (remplacement, modèles, historique)
+ok - lot 7 : séance importée sans heure planifiée à une heure, affichée une seule fois
+ok - données de test extrêmes chargées sans erreur, avec les blocs visés par le widget
+ok - données de test sur 3 ans chargées sans erreur, répétables
+ok - données partagées : relues après une écriture, une fois par transaction, et au changement de jour
+ok - relecture partielle identique à une relecture complète, rappels seulement si besoin
+ok - lot 23 : bloc-notes (migration v17 → v18, écriture, épingle, sauvegarde, à part des notes du jour)
+ok - P3a : migration v18 → v19 (modèles deload rangés), semaine deload, séance ajoutée ou modifiée
+ok - P3b : migration v19 → v20 (type d'exercice), séance libre, « Garder comme modèle », colonne Type
+ok - lot 33 : migration v21 → v22, le prévu d'une séance faite ne change pas avec son modèle
+ok - lot 36a : la durée d'une séance finie ne change plus, une séance saisie à la main n'en reçoit pas
+ok - lot 36a : clé perdue, jamais remplacée en silence
+ok - lot 36a : base abîmée mise de côté, jamais effacée ; tout est défait si un renommage échoue
+ok - lot 44a : routine du matin (migration v22 → v23, étapes, séance quittée en route, jour gardé, sauvegardes)
+ok - lot 44d : bloc fait avant de régler la routine rattaché à son étape ; séance de la routine et habitude du même nom liées
+65 groupes de tests base de données réussis
+ok - base64
+ok - chiffrement : aller-retour, accents compris
+ok - mauvais mot de passe et fichier modifié refusés
+ok - export puis restauration de la base
+ok - lot 36a : annuler le choix du dossier annule tout ; partage seulement si le dossier est inutilisable
+ok - lot 36a : une sauvegarde restaurée devient la dernière connue
+
+6 tests de sauvegarde réussis
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::load has been called by org.jetbrains.kotlin.org.fusesource.jansi.internal.JansiLoader in an unnamed module (file:/usr/share/gradle-9.9.4/lib/kotlin-compiler-embeddable-2.4.21-min.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::invokeCleaner has been called by org.jetbrains.kotlin.cli.jvm.compiler.jarfs.FastJarFileSystemKt (file:/usr/share/gradle-9.9.4/lib/kotlin-compiler-embeddable-2.4.21-min.jar)
+WARNING: Please consider reporting this to the maintainers of class org.jetbrains.kotlin.cli.jvm.compiler.jarfs.FastJarFileSystemKt
+WARNING: sun.misc.Unsafe::invokeCleaner will be removed in a future release
+ok - blocs restants et ligne « maintenant »
+ok - ce qui ne tient pas devient « +N autres »
+ok - largeur : format étroit en 2 et 3 cases, large en 4
+ok - textes de l'en-tête et des heures (format large)
+ok - format étroit : répartition en trois temps
+ok - format étroit : non faits et « +N autres »
+ok - format étroit : rangée d'habitudes et débordement
+ok - prochain rafraîchissement
+ok - jour du widget et semaine
+ok - liens vers l'appli
+10 groupes (widgets Kotlin)
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::load has been called by org.jetbrains.kotlin.org.fusesource.jansi.internal.JansiLoader in an unnamed module (file:/usr/share/gradle-9.9.4/lib/kotlin-compiler-embeddable-2.4.21-min.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::invokeCleaner has been called by org.jetbrains.kotlin.cli.jvm.compiler.jarfs.FastJarFileSystemKt (file:/usr/share/gradle-9.9.4/lib/kotlin-compiler-embeddable-2.4.21-min.jar)
+WARNING: Please consider reporting this to the maintainers of class org.jetbrains.kotlin.cli.jvm.compiler.jarfs.FastJarFileSystemKt
+WARNING: sun.misc.Unsafe::invokeCleaner will be removed in a future release
+Code Android des widgets compilé sans alerte (5 fichiers)
