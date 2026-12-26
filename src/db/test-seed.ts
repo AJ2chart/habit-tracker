@@ -497,6 +497,7 @@ async function seedMatin(db: SQLiteDatabase) {
   const breath = await addRule(db, { title: 'Respiration 🌬️', start: '06:05', end: '06:10', habitId: null, type: 'daily', days: [], from, kind: 'tache' });
   await addRule(db, { title: 'Pull A', start: '07:00', end: '08:00', habitId: null, type: 'daily', days: [], from, kind: 'seance', programId: pull });
   await addRule(db, { title: 'Travail', start: '08:30', end: '17:00', habitId: null, type: 'daily', days: [], from, work: true, kind: 'tache' });
+  await addRule(db, { title: 'Tests du scanner', start: '17:30', end: '18:00', habitId: null, type: 'daily', days: [], from, kind: 'tache' });
   await addRule(db, { title: 'TSSR', start: '18:30', end: '20:00', habitId: null, type: 'daily', days: [], from, kind: 'tache' });
   await ensureOccurrences(db, await loadData(db), today);
   const slot = (await loadData(db)).slots[today].find((s) => s.ruleId === breath);

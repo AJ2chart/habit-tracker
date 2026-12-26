@@ -2222,6 +2222,28 @@ async function matinPass(browser) {
     await wait(seen('Routine faite, à 07:00'), 'Pull A avant son heure');
     await page.clock.setFixedTime(new Date('2026-11-25T07:00:01+01:00'));
     await wait(seen('Jusqu’à 08:00'), 'heure qui avance sans toucher l’écran');
+
+    // Lot 44e : pas commencée à 08:05, la séance garde la place ; une série validée, elle est « en cours ».
+    step('séance en retard');
+    await page.clock.setFixedTime(new Date('2026-11-25T08:05:00+01:00'));
+    await page.goto(`${BASE}/`);
+    await wait(seen('Prévue à 07:00'), 'séance pas faite gardée après son heure de fin');
+    await wait(button('Commencer : Pull A'), 'bouton de la séance pas commencée');
+    await shot('retard');
+    step('séance en cours');
+    await button('Commencer : Pull A').click();
+    await button('Valider la série').click();
+    await wait(button(/^Passer|^\+15 s/), 'repos après la première série');
+    await page.goBack();
+    await wait(seen('Séance en cours'), '« Séance en cours » une fois la première série validée');
+    await wait(button('Reprendre : Pull A'), 'bouton « Reprendre »');
+    await shot('en-cours');
+    step('activité suivante');
+    await page.clock.setFixedTime(new Date('2026-11-25T08:31:00+01:00'));
+    await page.goto(`${BASE}/`);
+    await wait(seen('Jusqu’à 17:00'), 'le travail prend la place à son heure');
+    await wait(button('Pull A, 07:00 à 08:00, en cours. Ouvrir'), 'séance laissée en route « en cours » dans la liste');
+    await shot('suivante');
     await context.close();
   }));
 }

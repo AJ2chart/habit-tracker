@@ -62,6 +62,7 @@ import {
   isRoutineCurrent,
   mondayOf,
   morningChecklist,
+  isSessionRunning,
   opensSession,
   nowHM,
   parseMorningSettings,
@@ -389,7 +390,7 @@ export default function TodayScreen() {
   const goLabel = (a: Activity) => {
     if (a.kind === 'checkin') return 'Commencer';
     if (a.kind === 'journal') return 'Écrire';
-    if (opensSession(a.slot)) return 'Commencer';
+    if (opensSession(a.slot)) return isSessionRunning(data, a) ? 'Reprendre' : 'Commencer';
     if (a.slot.practice && !a.slot.done) return 'Lancer';
     return a.slot.start <= now ? 'Terminé' : 'Fait';
   };
@@ -516,6 +517,7 @@ export default function TodayScreen() {
           />
         ) : null}
         <DayActivities
+          data={data}
           key={`jour-${day}`}
           routine={routine}
           routineCurrent={routineCurrent}

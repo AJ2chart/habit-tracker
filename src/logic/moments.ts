@@ -154,6 +154,10 @@ export function isMissed(a: Activity, day: DayKey, today: DayKey, now: string): 
   return day < today || (day === today && !!a.end && a.end <= now);
 }
 
+/** Séance en cours (lot 44e) : une série au moins est validée, et elle n'est pas finie. */
+export const isSessionRunning = (data: Pick<Data, "workouts">, a: Activity): boolean =>
+  a.kind === "slot" && a.slot.kind === "seance" && !a.done && data.workouts.some((w) => w.slotId === a.slot.id);
+
 export interface MomentsInput {
   day: DayKey;
   today: DayKey;

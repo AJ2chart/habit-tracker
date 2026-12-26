@@ -1,7 +1,7 @@
 // Aujourd'hui, « le lever du jour » (lot 44b) : action du moment, liste des activités et hauteur du soleil.
 import { EVENING_TIME } from "./blocks";
 import { addDays, fromKey } from "./dates";
-import { isMissed, momentOf, workBounds, type Activity, type Moment } from "./moments";
+import { isMissed, isSessionRunning, momentOf, workBounds, type Activity, type Moment } from "./moments";
 import type { MorningItem } from "./routine";
 import type { Data, DayKey } from "./types";
 
@@ -40,12 +40,16 @@ export const dayItems = (moments: Moment[]): Activity[] => moments.flatMap((m) =
 /**
  * Activité du moment, aujourd'hui : la première commencée, ni faite ni manquée ; sinon la suivante, si elle commence
  * dans moins d'un quart d'heure, ou si elle est du matin et qu'on y est encore (elle vient après la routine).
+ * Lot 44e : une séance pas faite garde la place après son heure de fin, jusqu'au début de l'activité suivante.
  */
 export function heroActivity(data: Data, moments: Moment[], day: DayKey, today: DayKey, now: string): Activity | null {
   if (day !== today) return null;
-  const left = dayItems(moments).filter((a) => !a.done && !isMissed(a, day, today, now));
+  const items = dayItems(moments);
+  const left = items.filter((a) => !a.done && !isMissed(a, day, today, now));
   const begun = left.find((a) => a.kind === "checkin" || a.time <= now);
   if (begun) return begun;
+  const late = items.findLast((a) => a.time <= now);
+  if (late?.kind === "slot" && late.slot.kind === "seance" && !late.done) return late;
   const next = left[0];
   if (!next) return null;
   const bounds = workBounds(data, day);
@@ -90,7 +94,11 @@ export function dayHero(data: Data, moments: Moment[], input: HeroInput): Hero {
         ? "Nuit et énergie · 30 s"
         : activity.kind === "journal"
           ? "Comment s’est passée ta journée ?"
-          : activity.time > now
+          : isSessionRunning(data, activity)
+            ? "Séance en cours"
+            : isMissed(activity, day, today, now)
+              ? `Prévue à ${activity.time}`
+              : activity.time > now
             ? ready
               ? `Routine faite, à ${activity.time}`
               : `À ${activity.time}`

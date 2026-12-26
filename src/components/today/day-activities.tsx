@@ -5,7 +5,7 @@ import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { GhostMenu, Glyph, SlotMenu, type RemoveMode } from '@/components/today/activity-parts';
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { isMissed, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, type Activity, type ActivityIcon, type MorningItem, type Slot } from '@/logic';
+import { isMissed, isSessionRunning, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, type Activity, type ActivityIcon, type Data, type MorningItem, type Slot } from '@/logic';
 
 const NUM = { fontFamily: Display.regular, fontVariant: ['tabular-nums' as const] };
 
@@ -79,6 +79,7 @@ function Line({
  * faites, elles se regroupent en « 3 activités faites », à déplier. Appui long sur une étape ou un bloc : ses actions.
  */
 export function DayActivities({
+  data,
   routine,
   routineCurrent,
   plannedSteps,
@@ -99,6 +100,7 @@ export function DayActivities({
   menu,
   setMenu,
 }: {
+  data: Data;
   routine: MorningItem[];
   routineCurrent: boolean;
   /** Jour à venir : nombre d'étapes de la routine prévue ; 0 sans routine */
@@ -168,15 +170,16 @@ export function DayActivities({
   );
   const slotMenu = menuSlot ? <SlotMenu slot={menuSlot} onClose={() => setMenu(null)} onToggle={() => onToggleSlot(menuSlot)} onPlan={() => onPlanSlot(menuSlot)} onRemove={(mode) => onRemoveSlot(menuSlot, mode)} /> : null;
   const row = (a: Activity) => {
-    const missed = isMissed(a, day, today, now);
+    // Séance laissée en route aujourd'hui : « en cours », jamais « non fait ».
+    const state = a.done ? 'fait' : day === today && isSessionRunning(data, a) ? 'en cours' : isMissed(a, day, today, now) ? 'non fait' : '';
     return (
       <View key={a.key}>
         <Line
           icon={a.icon}
           title={a.title}
-          value={a.done ? 'fait' : missed ? 'non fait' : a.time}
+          value={state || a.time}
           dim={a.done}
-          label={activityLabel(a, a.done ? ', fait' : missed ? ', non fait' : '')}
+          label={activityLabel(a, state && `, ${state}`)}
           expanded={a.kind === 'journal' ? openKey === a.key : undefined}
           hint={a.kind === 'slot' ? 'Appui long : fait, planifier, retirer' : undefined}
           onPress={() => onOpen(a)}

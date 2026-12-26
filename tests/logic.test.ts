@@ -4112,3 +4112,28 @@ t("lot 44d : habitude du même nom que la séance de la routine : une seule chos
   assert.equal(step().habitId, undefined);
 });
 console.log(`${passed} groupes au total (avec lot 44d)`);
+
+// ——— Lot 44e : séance en cours ou en retard ———
+t("lot 44e : séance pas faite gardée dans le ciel jusqu'à l'activité suivante ; « Séance en cours » dès la première série", () => {
+  const d = skyData();
+  const routine = steps44b(4);
+  const at = (now: string) => heroAt(d, now, { routine });
+  d.slots[skyDay][0].kind = "seance";
+  assert.deepEqual(at("07:10"), ["activity", "Jusqu’à 07:35", "Pull A"]);
+  assert.deepEqual(at("07:35"), ["activity", "Prévue à 07:00", "Pull A"]);
+  assert.deepEqual(at("08:20"), ["activity", "Prévue à 07:00", "Pull A"]); // même à moins d'un quart d'heure de la suivante
+  assert.deepEqual(at("08:30"), ["activity", "Jusqu’à 17:00", "Travail"]);
+  assert.deepEqual(at("17:45"), ["free", "TSSR à 18:30", "Temps libre"]); // elle ne revient pas ensuite
+  d.workouts = [{ id: "w", slotId: "Pull A", date: skyDay, programId: "p", planId: null, durationSec: null, rpe: null }];
+  assert.deepEqual([at("07:10"), at("08:20")], [["activity", "Séance en cours", "Pull A"], ["activity", "Séance en cours", "Pull A"]]);
+  assert.deepEqual(at("08:30"), ["activity", "Jusqu’à 17:00", "Travail"]);
+  d.slots[skyDay][0].done = true;
+  assert.deepEqual(at("07:40"), ["free", "Travail à 08:30", "Temps libre"]);
+  // Séance du soir : le journal prend la suite. Une simple tâche ne reste pas.
+  d.slots[skyDay][2].kind = "seance";
+  assert.deepEqual(at("20:30"), ["activity", "Prévue à 18:30", "TSSR"]);
+  assert.deepEqual(at("21:00")[2], "Journal");
+  d.slots[skyDay][2].kind = "tache";
+  assert.deepEqual(at("20:30")[0], "free");
+});
+console.log(`${passed} groupes au total (avec lot 44e)`);
