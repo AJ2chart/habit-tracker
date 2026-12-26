@@ -2,13 +2,15 @@ import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { CatchUpSheet } from '@/components/session/catch-up-sheet';
 import { PlanSessionSheet } from '@/components/session/plan-session-sheet';
 import { Button, Card, Muted, Screen } from '@/components/ui';
 import { Display, Radius, Spacing } from '@/constants/theme';
 import { savePlanSession, setPlanDeload } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
+import { catchUp } from '@/hooks/use-block-editor';
 import { useTheme } from '@/hooks/use-theme';
-import { currentPlanWeek, formatDayShort, planSessionSummary, planWeeks, weekRange, weekRelative, type Slot } from '@/logic';
+import { currentPlanWeek, formatDayShort, missedTwin, planSessionSummary, planWeeks, weekRange, weekRelative, type PlanSessionInput, type Slot } from '@/logic';
 
 const PILL = 66;
 const GAP = Spacing.two;
@@ -26,6 +28,8 @@ export default function PlanWeeksScreen() {
   const [picked, setPicked] = useState<number | null>(null);
   /** Séance ouverte dans la feuille ; 'new' = ajout */
   const [editing, setEditing] = useState<Slot | 'new' | null>(null);
+  /** Lot 48d : la séance ajoutée vient d'être ratée — la rattraper, ou en ajouter une de plus ? */
+  const [asking, setAsking] = useState<{ value: PlanSessionInput; missed: Slot } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const pills = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -42,6 +46,19 @@ export default function PlanWeeksScreen() {
 
   const weeks = planWeeks(data, plan, today);
   const week = weeks[Math.min(picked ?? currentPlanWeek(plan, weeks.length, today), weeks.length) - 1];
+
+  const answer = async (yes: boolean) => {
+    if (!asking) return;
+    const { value, missed } = asking;
+    setAsking(null);
+    setError('');
+    try {
+      if (yes) await catchUp(db, data, missed, { ...value, programId: value.model?.id ?? null });
+      else await savePlanSession(db, plan.id, today, value);
+    } catch {
+      setError('La séance n’a pas pu être enregistrée. Réessaie.');
+    }
+  };
 
   const toggle = async () => {
     if (busy) return;
@@ -166,9 +183,15 @@ export default function PlanWeeksScreen() {
           today={today}
           slot={editing === 'new' ? null : editing}
           onClose={() => setEditing(null)}
-          onSave={(v) => savePlanSession(db, plan.id, today, v)}
+          onSave={async (v) => {
+            const missed = v.id ? null : missedTwin(data, { date: v.date, programId: v.model?.id ?? null, title: v.model?.name ?? '' }, today);
+            if (!missed) return savePlanSession(db, plan.id, today, v);
+            // La feuille se ferme avant que la question s'ouvre (deux fenêtres à la suite).
+            setTimeout(() => setAsking({ value: v, missed }), 350);
+          }}
         />
       ) : null}
+      {asking ? <CatchUpSheet missed={asking.missed} today={today} onClose={() => setAsking(null)} onYes={() => void answer(true)} onNo={() => void answer(false)} /> : null}
     </Screen>
   );
 }

@@ -38,7 +38,7 @@ export interface Climb {
 /** « Pull A · S3 » (variante d'un tableau importé) et « Pull A – Déload » sont des « Pull A ». */
 const baseName = (name: string) => name.replace(/\s*[·–—-]\s*(S\d+|d[ée]load)\s*$/i, "").trim();
 
-export function sessionType(data: Data, s: Slot): string {
+export function sessionType(data: Data, s: Pick<Slot, "programId" | "title">): string {
   const id = modelId(data, s.programId);
   const model = data.programs.find((p) => p.id === id);
   // Une séance libre n'a pas de modèle : « Pull B » refaite garde son titre (lot 48b).
@@ -92,6 +92,27 @@ export function climbOf(data: Data, today: DayKey): Climb | null {
   }
   return finished;
 }
+
+/** Au-delà, une séance ratée n'est plus proposée à rattraper. */
+const CATCH_UP_DAYS = 7;
+
+/**
+ * Séance du programme en cours, du même type que celle qu'on ajoute, ratée depuis moins de 7 jours (lot 48d) : la plus
+ * récente. L'ajouter en plus compterait un échec et une séance de trop. Null pour une séance posée avant la ratée.
+ */
+export function missedTwin(data: Data, added: Pick<Slot, "date" | "programId" | "title">, today: DayKey): Slot | null {
+  const type = sessionType(data, added);
+  const twin = climbOf(data, today)?.sessions.findLast((s) => s.state === "echec" && s.type === type && s.slot.date < today && s.slot.date > addDays(today, -CATCH_UP_DAYS));
+  return twin && twin.slot.date < added.date ? twin.slot : null;
+}
+
+/** Exercices de la séance rattrapée : ceux choisis à l'ajout s'ils ont été changés ; undefined = elle garde les siens. */
+export const caughtProgram = (data: Data, missed: Slot, programId: string | null): string | undefined =>
+  programId && modelId(data, programId) !== modelId(data, missed.programId) ? programId : undefined;
+
+/** « Pull A de vendredi n'est pas faite. Tu la rattrapes ? » */
+export const catchUpQuestion = (missed: Slot, today: DayKey): string =>
+  `${missed.title} ${missed.date === addDays(today, -1) ? "d’hier" : `de ${dayWord(missed.date, today)}`} n’est pas faite. Tu la rattrapes\u00a0?`;
 
 // ——— Le sentier : même tracé que l'image `assets/images/ciel/montagne.png` (espace de 400 × 380) ———
 

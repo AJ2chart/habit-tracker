@@ -4528,6 +4528,28 @@ t("montagne : la séance du jour faite garde le soleil jusqu'à minuit (lot 48d)
   assert.deepEqual([L.climbFinished(end), end.next], [true, null]);
 });
 
+t("rattraper : même séance ratée depuis moins de 7 jours, la plus récente (lot 48d)", () => {
+  const d = climbData(24);
+  const today = "2026-11-25"; // ratées : Pull A les 9, 11, 13, 16, 18 et 20 nov., Push-A le 24
+  const twin = (programId: string | null, title: string, date = today, day = today) => L.missedTwin(d, { programId, title, date }, day)?.id ?? null;
+  assert.equal(twin("a3", "Pull A"), "s12"); // lundi 23
+  assert.equal(twin("b", "Push-A"), "s13");
+  slotOf(d, "s12").done = true;
+  assert.equal(twin("a", "Autre titre"), "s10"); // le modèle compte, variantes comprises
+  assert.equal(twin(null, "pull a"), "s10"); // séance libre refaite : son titre
+  assert.equal(twin(null, "Séance libre"), null);
+  slotOf(d, "s10").done = true;
+  assert.equal(twin("a", "Pull A"), null); // il y a 7 jours : trop tard
+  slotOf(d, "s10").done = false;
+  assert.equal(twin("a", "Pull A", "2026-11-19"), null); // posée avant la ratée
+  assert.equal(L.missedTwin({ ...d, imports: [] }, { programId: "a", title: "Pull A", date: today }, today), null); // pas de programme
+  const missed = slotOf(d, "s10");
+  assert.equal(L.caughtProgram(d, missed, missed.programId!), undefined);
+  assert.equal(L.caughtProgram(d, missed, "b"), "b");
+  assert.equal(L.catchUpQuestion(missed, today).replace(/\u00a0/g, " "), "Pull A de vendredi n’est pas faite. Tu la rattrapes ?");
+  assert.equal(L.catchUpQuestion(slotOf(d, "s13"), today).replace(/\u00a0/g, " "), "Push-A d’hier n’est pas faite. Tu la rattrapes ?");
+});
+
 t("montagne : quel programme est en cours (lot 48a)", () => {
   const d = climbData(12);
   assert.equal(L.climbOf(d, "2026-11-08"), null); // pas commencé

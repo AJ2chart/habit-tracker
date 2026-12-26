@@ -255,6 +255,12 @@ export async function updateSlotBlock(
         );
         await db.runAsync('UPDATE slots SET rule_id = NULL WHERE id = ?', id);
       }
+      if (cur && cur.date !== patch.date) {
+        // Ce qui est déjà noté suit le bloc (lot 48d), sinon une séance commencée puis rattrapée perd ses séries. Pas finie :
+        // son début ne compte plus, la durée irait d'un jour à l'autre.
+        await db.runAsync('UPDATE measures SET date = ? WHERE slot_id = ?', patch.date, id);
+        await db.runAsync('UPDATE workouts SET date = ?, started_ms = CASE WHEN duration_sec IS NULL THEN 0 ELSE started_ms END WHERE slot_id = ?', patch.date, id);
+      }
     }
     await db.runAsync(
       `UPDATE slots SET kind = COALESCE(?, kind), untimed = COALESCE(?, untimed),

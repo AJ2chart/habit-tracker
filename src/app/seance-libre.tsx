@@ -2,15 +2,16 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 
+import { CatchUpSheet } from '@/components/session/catch-up-sheet';
 import type { BlockDraft } from '@/components/today/block-sheet';
 import { Button, Muted, Screen } from '@/components/ui';
 import { createFreeSession } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
-import { writeBlock } from '@/hooks/use-block-editor';
+import { catchUp, writeBlock } from '@/hooks/use-block-editor';
 import { useExerciseComposer } from '@/hooks/use-exercise-composer';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
-import { checkProgramDraft, FREE_SESSION, plural, programToDraft, sessionHistory, sessionProgram, type DayKey } from '@/logic';
+import { checkProgramDraft, FREE_SESSION, missedTwin, plural, programToDraft, sessionHistory, sessionProgram, type DayKey, type Slot } from '@/logic';
 
 /** Bloc préparé dans la fiche d'une Séance (jour, heure, rappel…), passé en paramètre ; null s'il est illisible ou absent. */
 function readBlock(raw: string | undefined): BlockDraft | null {
@@ -54,6 +55,8 @@ export default function FreeSessionScreen() {
   const c = useTheme();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  /** Lot 48d : la même séance vient d'être ratée — la rattraper, ou en faire une de plus ? */
+  const [asking, setAsking] = useState<Slot | null>(null);
   const composer = useExerciseComposer(data, error, setError);
 
   const redo = data && refaire ? sessionHistory(data).find((s) => s.id === refaire) : undefined;
@@ -66,21 +69,27 @@ export default function FreeSessionScreen() {
   const now = !block || block.date === today;
   const n = composer.exercises.length;
 
-  const save = async () => {
+  /** `answer` : réponse à « Tu la rattrapes ? » ; absente, la question est posée s'il y a lieu. */
+  const save = async (answer?: { missed: Slot | null }) => {
     if (!data || busy) return;
     const r = checkProgramDraft({ name: FREE_SESSION, exercises: composer.exercises });
     if (!r.ok) {
       setError(r.error);
       return composer.showError(r.error);
     }
+    const sport = data.categories.find((x) => !x.archived && x.id === 'cat-sport');
+    const draft = block ?? todayBlock(today, sport?.id ?? null, redo?.title ?? FREE_SESSION);
+    const twin = answer || slotId || draft.repeat !== 'once' ? null : missedTwin(data, { ...draft, programId: null }, today);
+    if (twin) return setAsking(twin);
     setBusy(true);
     setError('');
     try {
-      const sport = data.categories.find((x) => !x.archived && x.id === 'cat-sport');
       const slot = slotId ? (Object.values(data.slots).flat().find((s) => s.id === slotId) ?? null) : null;
       if (slotId && !slot) throw new Error('Bloc introuvable.'); // jamais une deuxième séance à la place
       const programId = await createFreeSession(db, r.value.exercises);
-      const id = await writeBlock(db, data, today, { ...(block ?? todayBlock(today, sport?.id ?? null, redo?.title ?? FREE_SESSION)), programId }, 'one', slot);
+      let id = answer?.missed?.id ?? null;
+      if (answer?.missed) await catchUp(db, data, answer.missed, { ...draft, programId });
+      else id = await writeBlock(db, data, today, { ...draft, programId }, 'one', slot);
       await reload();
       if (now && id) router.replace({ pathname: '/seance', params: { slot: id } });
       else if (router.canGoBack()) router.back();
@@ -112,6 +121,21 @@ export default function FreeSessionScreen() {
         {composer.list}
       </Screen>
       {composer.sheet}
+      {asking ? (
+        <CatchUpSheet
+          missed={asking}
+          today={today}
+          onClose={() => setAsking(null)}
+          onYes={() => {
+            setAsking(null);
+            void save({ missed: asking });
+          }}
+          onNo={() => {
+            setAsking(null);
+            void save({ missed: null });
+          }}
+        />
+      ) : null}
     </>
   );
 }
