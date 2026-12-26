@@ -20,6 +20,7 @@ import {
   goalProgress,
   isActiveAt,
   isChallengeEnded,
+  wonWord,
   type ChallengeAction,
   type Data,
   type Goal,
@@ -177,7 +178,7 @@ export default function GoalsScreen() {
                     <Text style={[styles.endedTitle, { color: c.text }]} numberOfLines={1}>
                       {g.title}
                     </Text>
-                    {r ? <Muted>{`${r.succeeded}/${r.total} ${r.total > 1 ? r.unit[1] : r.unit[0]} réussie${r.succeeded > 1 ? 's' : ''} · ${r.rate} %`}</Muted> : null}
+                    {r ? <Muted>{`${r.succeeded}/${r.total} ${r.total > 1 ? r.unit[1] : r.unit[0]} ${wonWord(g.level, r.succeeded)} · ${r.rate} %`}</Muted> : null}
                   </View>
                   <TextButton label="Bilan" onPress={() => setReviewId(g.id)} accessibilityLabel={`Voir le bilan de ${g.title}`} />
                 </View>

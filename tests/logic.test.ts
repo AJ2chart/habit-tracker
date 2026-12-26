@@ -4853,4 +4853,10 @@ t("lot 45c : le bilan d'un challenge dit l'échec et quoi faire, sans excuse ni 
   for (const k of L.range("2026-10-26", "2026-11-22")) d.checks[k] = ["m"];
   assert.equal(first(goal("hebdo", "2026-10-26", "2026-11-22")), "Habitude tenue à 100 %. Continue, sans date de fin.");
 });
+t("lot 45c : rappel du matin répété, accord des mois", () => {
+  const m = { ...L.DEFAULT_MORNING, enabled: true };
+  assert.equal(L.morningMessage(empty(), "2026-11-23", m).title, "Routine du matin. Commence maintenant.");
+  assert.equal(L.morningMessage(empty(), "2026-11-23", m, true).title, "Routine du matin pas finie. Fais-la maintenant.");
+  assert.deepEqual([L.wonWord("mensuel", 2), L.wonWord("hebdo", 1), L.wonWord("annuel", 2)], ["réussis", "réussie", "réussies"]);
+});
 console.log(`${passed} groupes au total (avec lot 45c)`);

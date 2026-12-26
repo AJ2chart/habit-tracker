@@ -208,7 +208,7 @@ export function GoalSheet({
                   ))}
                 </View>
               ) : (
-                <Text style={{ color: c.warn, fontSize: 13 }}>Crée d’abord une habitude dans l’onglet Aujourd’hui.</Text>
+                <Text style={{ color: c.warn, fontSize: 13 }}>Crée d’abord une habitude, avec le « + » du journal du soir.</Text>
               )}
             </>
           ) : null}

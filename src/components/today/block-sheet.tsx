@@ -646,7 +646,7 @@ export function BlockEditor({
             ))}
           </Group>
         ) : (
-          <Muted>Aucune habitude pour l’instant : ajoute-la depuis Aujourd’hui › Habitudes › Gérer.</Muted>
+          <Muted>Aucune habitude. Crée-la avec le « + » du journal du soir.</Muted>
         )}
       </>
     );

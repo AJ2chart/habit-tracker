@@ -50,6 +50,9 @@ export interface ChallengeReview {
 export const isChallenge = (g: Goal) => g.kind === 'habit' && !!g.habitId && !!g.endDate;
 export const isChallengeEnded = (g: Goal, today: DayKey) => isChallenge(g) && g.endDate! < today;
 
+/** « réussie », « réussies », ou « réussis » pour des mois. */
+export const wonWord = (level: Level, n: number) => `réussi${level === 'mensuel' ? '' : 'e'}${n > 1 ? 's' : ''}`;
+
 const avg = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
 
 function dayTags(data: Data, k: DayKey) {

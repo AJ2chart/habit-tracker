@@ -4,7 +4,7 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Muted, Row, Sheet, TextButton } from '@/components/ui';
 import { EnergyLabels, MoodLabels, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDuration, type ChallengeAction, type ChallengeReview } from '@/logic';
+import { formatDuration, wonWord, type ChallengeAction, type ChallengeReview } from '@/logic';
 import { useOnChange } from '@/hooks/use-on-change';
 
 export type Reflection = { helped: string; hindered: string };
@@ -70,7 +70,7 @@ export function ChallengeSheet({
   return (
     <Sheet visible onClose={close} title={`Bilan · ${r.goal.title}`}>
       <View style={{ gap: 4 }}>
-        <Text style={[styles.big, { color: c.text }]}>{`${r.succeeded}/${r.total} ${r.total > 1 ? many : one} réussie${r.succeeded > 1 ? 's' : ''}`}</Text>
+        <Text style={[styles.big, { color: c.text }]}>{`${r.succeeded}/${r.total} ${r.total > 1 ? many : one} ${wonWord(r.goal.level, r.succeeded)}`}</Text>
         <Muted>
           {[`${r.rate} %`, r.bestRun > 1 ? `meilleure série : ${r.bestRun} ${many} d’affilée` : '', r.previousRate != null ? `challenge précédent : ${r.previousRate} %` : '']
             .filter(Boolean)

@@ -36,7 +36,7 @@ function Line({
   mark?: LineIconName;
   title: string;
   sub?: string;
-  /** Pas fait : la petite ligne passe en rouge clair (lot 45c) */
+  /** Oubli : la petite ligne « Pas fait : … », ou « non fait » à droite, passe en rouge clair (lot 45c) */
   miss?: boolean;
   value?: string;
   /** Flèche à droite : la ligne se déplie */
@@ -74,7 +74,7 @@ function Line({
           </Text>
         ) : null}
       </View>
-      {value ? <Text style={[styles.value, NUM, { color: soft }]}>{value}</Text> : null}
+      {value ? <Text style={[styles.value, NUM, { color: miss && !sub ? c.miss : soft }]}>{value}</Text> : null}
       {fold ? <LineIcon name={fold} color={c.textSecondary} /> : null}
     </Pressable>
   );
@@ -185,6 +185,7 @@ export function DayActivities({
           title={a.title}
           value={state || a.time}
           dim={a.done}
+          miss={state === 'non fait'}
           lit={lit}
           label={activityLabel(a, state && `, ${state}`)}
           hint={a.kind === 'slot' ? 'Appui long : fait, planifier, retirer' : undefined}

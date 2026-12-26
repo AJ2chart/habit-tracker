@@ -1117,6 +1117,11 @@ async function timedPass(browser, slow) {
   await page.getByRole('button', { name: /^Plus : / }).click();
   await page.getByRole('checkbox', { name: 'Lié au travail' }).click();
   await check(page, `${where.current} · Plus`);
+  // Lot 45c : sans habitude, l'aide dit où en créer une.
+  await page.getByRole('button', { name: /^Habitude/ }).filter({ visible: true }).click();
+  await expectText('Aucune habitude. Crée-la avec le « + » du journal du soir.', 'du choix d’habitude d’un bloc');
+  await check(page, `${where.current} · choix d’habitude`);
+  await btn(page, 'Retour').click();
   await btn(page, 'Retour').click();
   await page.waitForTimeout(300);
   await plusIs('Aucune habitude · lié au travail');
@@ -2880,6 +2885,9 @@ async function lendemainPass(browser) {
     await page.getByRole('button', { name: 'Passer le journal d’hier soir' }).waitFor({ state: 'detached', timeout: 10_000 });
 
     step('enregistré sur la veille');
+    // Humeur visible sur la veille avant de relancer : recharger plus tôt coupait l'écriture sur une machine chargée (lot 45c).
+    await button('Jour précédent').click();
+    await expect(page.getByText(/humeur bof$/).filter({ visible: true }), '« humeur bof » sur la veille, avant de relancer');
     await at('2026-11-25T06:40'); // appli relancée
     await openTile(page, 'Journal');
     await expect(box('NFP', 'pas noté'), 'NFP pas noté aujourd’hui');
@@ -2959,6 +2967,15 @@ async function challengePass(browser) {
     await page.getByRole('button', { name: 'Terminé', exact: true }).filter({ visible: true }).click();
     await page.waitForTimeout(600);
   }
+  where.current = 'objectif sans habitude';
+  await page.goto(`${BASE}/?seed=empty`);
+  await waitReady(page);
+  await page.goto(`${BASE}/objectifs`);
+  await page.getByRole('button', { name: '+ Nouvel objectif', exact: true }).click({ timeout: 60_000 });
+  await page.getByText('Avec une de mes habitudes', { exact: true }).click();
+  await page.waitForTimeout(400);
+  await expectText(page, where, 'Crée d’abord une habitude, avec le « + » du journal du soir.', 'de la fiche d’objectif');
+  await check(page, where.current);
   await context.close();
 }
 
@@ -3482,11 +3499,11 @@ async function cielPass(browser) {
 }
 
 /**
- * Lot 37 : check-in oublié. Le matin passé, sa ligne dit « non fait » (en gris depuis le lot 43) et ouvre la saisie
- * d'un seul toucher ; un jour passé aussi. Aucun oubli ne porte de « ! » ni de rouge (lot 43). Pendant une saisie, « Enregistrer » est le seul bouton jaune, puis il revient.
+ * Lot 37 : check-in oublié. Le matin passé, sa ligne dit « non fait » (en rouge clair depuis le lot 45c) et ouvre la saisie
+ * d'un seul toucher ; un jour passé aussi. Aucun oubli ne porte de « ! » (lot 43) ; seuls « non fait » et « Pas fait : … » sont en rouge clair (lot 45c). Pendant une saisie, « Enregistrer » est le seul bouton jaune, puis il revient.
  */
 async function checkInOubliePass(browser) {
-  const GREY = 'rgb(166, 169, 176)';
+  const RED = 'rgb(255, 138, 117)';
   for (const vp of ['maquette', 'petit']) {
     const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
@@ -3498,10 +3515,10 @@ async function checkInOubliePass(browser) {
       const t = fold().getByText(text, { exact: true });
       if (!(await t.count())) return report(where.current, 'check-in oublié', `« ${text} » absent de la ligne du check-in`);
       const s = await t.evaluate((e) => ({ color: getComputedStyle(e).color, cut: e.scrollWidth > e.clientWidth + 1 }));
-      if (s.color !== GREY) report(where.current, 'check-in oublié', `« ${text} » pas en gris : ${s.color}`);
+      if (s.color !== RED) report(where.current, 'check-in oublié', `« ${text} » pas en rouge clair : ${s.color}`);
       if (s.cut) report(where.current, 'texte coupé', `« ${text} »`);
     };
-    /** Aucun « ! » ni texte rouge léger dans l'écran (lot 43), sauf la ligne « Pas fait : … » de la routine, qui doit l'être (lot 45c). */
+    /** Aucun « ! » ni texte rouge léger dans l'écran (lot 43), sauf « non fait » et la ligne « Pas fait : … » de la routine, qui doivent l'être (lot 45c). */
     const calm = async () => {
       const loud = await page.locator('div, span').evaluateAll((els) =>
         els
@@ -3513,7 +3530,7 @@ async function checkInOubliePass(browser) {
       const wanted = await page.getByText(/^Pas fait\s:/).filter({ visible: true }).count();
       if (missed >= 0) loud.splice(missed, 1);
       else if (wanted) report(where.current, 'routine', '« Pas fait : … » n’est pas en rouge clair');
-      for (const x of loud) report(where.current, 'oubli marqué', `« ${x} » en rouge ou pastille « ! »`);
+      for (const x of loud) if (x !== 'non fait') report(where.current, 'oubli marqué', `« ${x} » en rouge ou pastille « ! »`);
     };
     const opened = async () => {
       await fold().click();
@@ -3575,8 +3592,8 @@ async function checkInOubliePass(browser) {
     await unfoldDone(page);
     await page.getByRole('button', { name: /^Check-in, \d\d:\d\d, fait$/ }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'check-in non fait', 'nuit et énergie notées, le check-in n’est pas fait'));
     await calm(); // d'autres activités sont manquées
-    await check(page, `${where.current} · oublis en gris`);
-    await page.screenshot({ path: `${OUT}/oublis-gris-${VIEWPORTS[vp].width}.png`, fullPage: true });
+    await check(page, `${where.current} · oublis en rouge clair`);
+    await page.screenshot({ path: `${OUT}/oublis-${VIEWPORTS[vp].width}.png`, fullPage: true });
 
     // b2) Lot 44a : mêmes données avec la routine : la ligne dit ce qui reste, la toucher ouvre la saisie du check-in.
     where.current = `check-in de la routine · données extrêmes · ${VIEWPORTS[vp].width} px`;
@@ -3925,7 +3942,7 @@ async function suiviPass(browser) {
     await back('Étirements');
     // Habitude toute récente : comptée depuis sa création, ni tendance ni humeur.
     await openHabit('Boire');
-    await expectAll([['1 jour', 1], ['Causes des échecs', 1], ['Aucune cause notée. Elle se choisit dans le journal du soir, sous un échec.', 1], ['La tendance apparaît après 3 semaines complètes.', 1], ['Pas encore assez de soirs notés pour comparer\u00a0: il en faut 4 avec l’habitude faite et 2 avec un échec noté.', 1]]);
+    await expectAll([['1 jour', 1], ['Causes des échecs', 1], ['Aucune cause notée. Choisis-en une dans le journal du soir, sous chaque échec.', 1], ['La tendance apparaît après 3 semaines complètes.', 1], ['Pas encore assez de soirs notés pour comparer\u00a0: il en faut 4 avec l’habitude faite et 2 avec un échec noté.', 1]]);
     await expectText(page, where, 'sur 5, 0 échec, 4 pas notés', 'du détail récent');
     await check(page, `${where.current} · récente`);
     await page.screenshot({ path: `${OUT}/habitude-recente-${size}.png`, fullPage: true });
@@ -4071,7 +4088,7 @@ async function lot5Pass(browser) {
   if (await page.getByLabel(/^Ton humeur en relief/).count()) report(where.current, 'relief en trop', 'un relief est dessiné sans aucun soir noté');
   await page.screenshot({ path: `${OUT}/analyse-vide.png` });
   await openAnalysis(page, where, 'Humeur', '30 derniers jours');
-  for (const t of [/^Pas encore assez de jours notés/, /^Aucun jour difficile/, /^Rien de noté ces 30 derniers jours/]) await expectText(page, where, t, 'de l’écran Humeur vide');
+  for (const t of [/^Pas encore assez de jours notés/, /^Aucun jour difficile/, /^Rien de noté depuis 30 jours\. Remplis/]) await expectText(page, where, t, 'de l’écran Humeur vide');
   if (await page.getByText('Points communs de tes jours difficiles', { exact: true }).count()) report(where.current, 'carte en trop', 'points communs affichés avec moins de 4 jours difficiles');
   await check(page, `${where.current} · Humeur`);
   await page.goto(`${BASE}/analyse`);
@@ -6587,7 +6604,7 @@ async function secoursPass(browser) {
     await field('Confirmer le mot de passe').fill(PASSWORD);
     await btn(page, 'Enregistrer').click();
   };
-  const NEVER = 'Aucune sauvegarde pour l’instant. Tes données n’existent que sur ce téléphone.';
+  const NEVER = 'Aucune sauvegarde. Tes données n’existent que sur ce téléphone. Fais-en une maintenant.';
 
   where.current = 'Sauvegarde · dossier annulé';
   await page.evaluate(() => { window.dossier = 'annule'; });
@@ -6607,7 +6624,7 @@ async function secoursPass(browser) {
   await check(page, where.current);
   await shot('question');
   await btn(page, 'Non').click();
-  await expectSeen('Sauvegarde non notée : tu peux recommencer quand tu veux.', 'réponse « Non »');
+  await expectSeen('Sauvegarde non notée. Refais-la.', 'réponse « Non »');
   if (!(await text(NEVER).count())) report(where.current, 'date changée', '« Non » note quand même la sauvegarde');
   await check(page, where.current);
 

@@ -85,7 +85,7 @@ export function BackupCard({ db, lastBackup, onDone }: { db: SQLiteDatabase; las
       <Muted>
         {lastBackup
           ? `Dernière sauvegarde : il y a ${daysSince === 0 ? "moins d'un jour" : `${daysSince} jour${daysSince! > 1 ? 's' : ''}`}.`
-          : 'Aucune sauvegarde pour l’instant. Tes données n’existent que sur ce téléphone.'}
+          : 'Aucune sauvegarde. Tes données n’existent que sur ce téléphone. Fais-en une maintenant.'}
       </Muted>
       {daysSince !== null && daysSince >= BACKUP_DUE_DAYS ? <Text style={{ color: c.warn, fontSize: 13 }}>Refais une sauvegarde maintenant.</Text> : null}
       {info && mode === 'idle' ? <Text style={{ color: c.text, fontSize: 13 }}>{info}</Text> : null}
@@ -114,7 +114,7 @@ export function BackupCard({ db, lastBackup, onDone }: { db: SQLiteDatabase; las
           <Text style={{ color: c.text, fontSize: 15, lineHeight: 21 }}>Le fichier est bien arrivé ?</Text>
           <Muted>Vérifie là où tu l’as envoyé. La sauvegarde n’est notée comme faite que si tu réponds oui.</Muted>
           <Row style={{ justifyContent: 'flex-end' }}>
-            <Button label="Non" variant="ghost" onPress={() => { forgetShared(name); reset(); setInfo('Sauvegarde non notée : tu peux recommencer quand tu veux.'); }} />
+            <Button label="Non" variant="ghost" onPress={() => { forgetShared(name); reset(); setInfo('Sauvegarde non notée. Refais-la.'); }} />
             <Button label="Oui" onPress={() => void arrived()} />
           </Row>
         </View>

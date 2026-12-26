@@ -139,7 +139,7 @@ export function HabitCausesSection({ causes, onSettle }: { causes: HabitCauses; 
   if (!lines.length)
     return (
       <Section title="Causes des échecs">
-        <Muted>Aucune cause notée. Elle se choisit dans le journal du soir, sous un échec.</Muted>
+        <Muted>Aucune cause notée. Choisis-en une dans le journal du soir, sous chaque échec.</Muted>
       </Section>
     );
   const value = main ? `${main.name}, ${main.count} fois` : 'aucune sur 30 jours';

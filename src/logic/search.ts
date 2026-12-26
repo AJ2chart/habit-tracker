@@ -50,7 +50,7 @@ export interface DayResult {
   hits: Hit[];
 }
 
-const REVIEW_LABELS = { good: "A marché", hard: "A coincé", change: "À changer" } as const;
+const REVIEW_LABELS = { good: "Bien fait", hard: "Échecs", change: "À changer" } as const;
 
 /**
  * Recherche dans le journal (soir, matin et ses réponses, notes rapides), les créneaux, leurs descriptions,

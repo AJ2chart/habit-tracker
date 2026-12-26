@@ -254,7 +254,7 @@ export function GlanceCard({ points, onOpen }: { points: GlancePoint[]; onOpen: 
 
   return (
     <Card title="30 jours en un coup d’œil">
-      {!any ? <Muted>Rien de noté ces 30 derniers jours : humeur du soir, nuit et séances s’afficheront ici.</Muted> : null}
+      {!any ? <Muted>Rien de noté depuis 30 jours. Remplis le check-in et le journal du soir.</Muted> : null}
       <Pressable
         onPress={() => onOpen(p.day)}
         accessibilityRole="button"

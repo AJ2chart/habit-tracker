@@ -125,10 +125,10 @@ export function syncReminders(data: Data, settings: ReminderSettings, morning: M
         });
       }
       for (const { day, at } of plannedMorning(data, morning, new Date())) {
-        const msg = morningMessage(data, day, morning);
         // Mode insistant : non balayable (Android 13 et avant) et reposté toutes les 20 min pendant 2 h, car
         // depuis Android 14 une notification « en cours » peut être balayée. Toutes disparaissent une fois le check-in fait.
         for (const r of morningRepeats(at, morning.sticky, new Date())) {
+          const msg = morningMessage(data, day, morning, r.repeat > 0);
           await Notifications.scheduleNotificationAsync({
             identifier: r.repeat ? `${MORNING}${day}-r${r.repeat}` : `${MORNING}${day}`,
             content: { title: msg.title, body: msg.body, data: { day }, sticky: morning.sticky, autoDismiss: !morning.sticky },
