@@ -5,13 +5,13 @@ import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { GhostMenu, Glyph, SlotMenu, type RemoveMode } from '@/components/today/activity-parts';
 import { Display, Gradients } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { currentLabel, isMissed, isMorningOver, isSessionRunning, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, type Activity, type ActivityIcon, type Data, type MorningItem, type Slot } from '@/logic';
+import { currentLabel, isMissed, isMorningOver, isSessionRunning, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, tapChecks, type Activity, type ActivityIcon, type Data, type MorningItem, type Slot } from '@/logic';
 
 const NUM = { fontFamily: Display.regular, fontVariant: ['tabular-nums' as const] };
 
-/** Libellé d'une activité pour un lecteur d'écran : « Titre, 18:00 à 18:45, en cours. Ouvrir » pour un bloc. */
-function activityLabel(a: Activity, state: string) {
-  return a.kind === 'slot' ? `${a.title}, ${a.time} à ${a.end}${state}. Ouvrir` : `${a.title}${a.time ? `, ${a.time}` : ''}${state}`;
+/** Libellé d'une activité pour un lecteur d'écran : « Titre, 18:00 à 18:45, en cours. Cocher » pour un bloc (ou « Décocher », « Ouvrir »). */
+function activityLabel(a: Activity, state: string, tap: string) {
+  return a.kind === 'slot' ? `${a.title}, ${a.time} à ${a.end}${state}. ${tap}` : `${a.title}${a.time ? `, ${a.time}` : ''}${state}`;
 }
 
 /** Une ligne du jour : icône, nom, heure ou état à droite. Ni fond ni trait ; la toucher ouvre. */
@@ -22,7 +22,6 @@ function Line({
   sub,
   miss,
   value,
-  fold,
   dim,
   lit,
   label,
@@ -36,11 +35,9 @@ function Line({
   mark?: LineIconName;
   title: string;
   sub?: string;
-  /** Oubli : la petite ligne « Pas fait : … », ou « non fait » à droite, passe en rouge clair (lot 45c) */
+  /** Oubli : la petite ligne « Pas fait : … » (lot 45c), ou sans elle le signe `mark` (lot 51), passe en rouge clair */
   miss?: boolean;
   value?: string;
-  /** Flèche à droite : la ligne se déplie */
-  fold?: LineIconName;
   dim?: boolean;
   /** Activité du moment (lot 44f) : tout en jaune, sur une lumière rasante d'un bord à l'autre de l'écran */
   lit?: boolean;
@@ -63,7 +60,7 @@ function Line({
       aria-expanded={expanded}
       accessibilityState={expanded == null ? undefined : { expanded }}
       style={({ pressed }) => [styles.line, !!sub && styles.tall, lit && styles.lit, pressed && styles.pressed]}>
-      <View style={styles.icon}>{mark ? <LineIcon name={mark} color={soft} /> : <Glyph icon={icon!} color={soft} />}</View>
+      <View style={styles.icon}>{mark ? <LineIcon name={mark} color={miss && !sub ? c.miss : soft} /> : <Glyph icon={icon!} color={soft} />}</View>
       <View style={styles.main}>
         <Text style={[styles.title, { color: lit ? c.accent : dim ? c.textSecondary : c.text }]} numberOfLines={2}>
           {title}
@@ -74,16 +71,15 @@ function Line({
           </Text>
         ) : null}
       </View>
-      {value ? <Text style={[styles.value, NUM, { color: miss && !sub ? c.miss : soft }]}>{value}</Text> : null}
-      {fold ? <LineIcon name={fold} color={c.textSecondary} /> : null}
+      {value ? <Text style={[styles.value, NUM, { color: soft }]}>{value}</Text> : null}
     </Pressable>
   );
 }
 
 /**
  * Sous le ciel (lot 44b) : les étapes de la routine en une rangée tant qu'elle est l'action du moment, puis les
- * activités du jour, une ligne chacune ; celle du ciel, l'activité du moment, est éclairée (lot 44f). Dès deux activités
- * faites, elles se regroupent en « 3 activités faites », à déplier. Appui long sur une étape ou un bloc : ses actions.
+ * activités du jour, une ligne chacune ; celle du ciel, l'activité du moment, est éclairée (lot 44f). Chacune
+ * reste à sa place (lot 51) : faite, elle est grise avec une coche ; pas faite, un « ! » cerclé remplace son icône. Appui long sur une étape ou un bloc : ses actions.
  */
 export function DayActivities({
   data,
@@ -100,7 +96,7 @@ export function DayActivities({
   onMark,
   onOpen,
   onToggleSlot,
-  onPlanSlot,
+  onEditSlot,
   onRemoveSlot,
   onAdd,
   menu,
@@ -123,7 +119,7 @@ export function DayActivities({
   onMark: (i: MorningItem, on: boolean) => void;
   onOpen: (a: Activity) => void;
   onToggleSlot: (s: Slot) => void;
-  onPlanSlot: (s: Slot) => void;
+  onEditSlot: (s: Slot) => void;
   onRemoveSlot: (s: Slot, mode: RemoveMode) => void;
   onAdd: () => void;
   /** Étape ou bloc dont les actions (appui long) sont affichées */
@@ -132,14 +128,8 @@ export function DayActivities({
 }) {
   const c = useTheme();
   const [stepsOpen, setStepsOpen] = useState(false);
-  const [doneOpen, setDoneOpen] = useState(false);
   const next = routine.find((i) => !i.done);
   const held = routine.length > 0 && !next;
-  const done = items.filter((a) => a.done);
-  const left = items.filter((a) => !a.done);
-  const doneCount = done.length + (held ? 1 : 0);
-  const grouped = doneCount > 1;
-  const showDone = !grouped || doneOpen;
   const menuStep = routine.find((i) => i.key === menu);
   const menuSlot = items.find((a): a is Extract<Activity, { kind: 'slot' }> => a.kind === 'slot' && a.key === menu)?.slot;
   const tapStep = (i: MorningItem) => {
@@ -172,23 +162,25 @@ export function DayActivities({
       {menuStep ? <GhostMenu title={menuStep.label} onClose={() => setMenu(null)} actions={[[menuStep.done ? 'Pas fait' : 'Fait', () => onMark(menuStep, !menuStep.done)]]} /> : null}
     </View>
   );
-  const slotMenu = menuSlot ? <SlotMenu slot={menuSlot} onClose={() => setMenu(null)} onToggle={() => onToggleSlot(menuSlot)} onPlan={() => onPlanSlot(menuSlot)} onRemove={(mode) => onRemoveSlot(menuSlot, mode)} /> : null;
+  const slotMenu = menuSlot ? <SlotMenu slot={menuSlot} onClose={() => setMenu(null)} onToggle={() => onToggleSlot(menuSlot)} onEdit={() => onEditSlot(menuSlot)} onRemove={(mode) => onRemoveSlot(menuSlot, mode)} /> : null;
   const row = (a: Activity) => {
-    // Séance laissée en route aujourd'hui : « en cours », jamais « non fait ».
+    // Séance laissée en route aujourd'hui : « en cours », jamais « pas fait ».
     const lit = a.key === heroKey;
     const value = lit ? currentLabel(data, a, day, today, now) : '';
-    const state = lit ? (value === a.time ? '' : value) : a.done ? 'fait' : day === today && isSessionRunning(data, a) ? 'en cours' : isMissed(a, day, today, now) ? 'non fait' : '';
+    const state = lit ? (value === a.time ? '' : value) : a.done ? 'fait' : day === today && isSessionRunning(data, a) ? 'en cours' : isMissed(a, day, today, now) ? 'pas fait' : '';
+    const miss = state === 'pas fait';
     return (
       <View key={a.key}>
         <Line
           icon={a.icon}
+          mark={a.done ? 'coche' : miss ? 'pas-fait' : undefined}
           title={a.title}
-          value={state || a.time}
+          value={a.done ? undefined : state === 'en cours' ? state : a.time}
           dim={a.done}
-          miss={state === 'non fait'}
+          miss={miss}
           lit={lit}
-          label={activityLabel(a, state && `, ${state}`)}
-          hint={a.kind === 'slot' ? 'Appui long : fait, planifier, retirer' : undefined}
+          label={activityLabel(a, state && `, ${state}`, tapChecks(a, day, today) ? (a.done ? 'Décocher' : 'Cocher') : 'Ouvrir')}
+          hint={a.kind === 'slot' ? 'Appui long : fait, modifier, retirer' : undefined}
           onPress={() => onOpen(a)}
           onLongPress={a.kind === 'slot' ? () => setMenu(a.key) : undefined}
         />
@@ -219,16 +211,12 @@ export function DayActivities({
         </View>
       ) : null}
       {next && !routineCurrent && (stepsOpen || menuStep) ? steps : null}
-      {grouped ? (
-        <Line mark={doneOpen ? 'haut' : 'coche'} title={doneOpen ? 'Replier' : `${doneCount} activités faites`} fold={doneOpen ? undefined : 'bas'} dim label={doneOpen ? 'Replier les activités faites' : `${doneCount} activités faites`} expanded={doneOpen} onPress={() => setDoneOpen(!doneOpen)} />
+      {held ? (
+        <Line mark="coche" title={ROUTINE_NAME} dim label={`${ROUTINE_NAME}, faite`} expanded={stepsOpen} onPress={() => setStepsOpen(!stepsOpen)} />
       ) : null}
-      {showDone && held ? (
-        <Line mark="coche" title={`${ROUTINE_NAME}, faite`} fold={stepsOpen ? 'haut' : 'bas'} dim label={`${ROUTINE_NAME}, faite`} expanded={stepsOpen} onPress={() => setStepsOpen(!stepsOpen)} />
-      ) : null}
-      {showDone && held && stepsOpen ? steps : null}
-      {showDone ? done.map(row) : null}
+      {held && stepsOpen ? steps : null}
       {plannedSteps ? <Line icon="checkin" title={ROUTINE_NAME} value={`${plannedSteps} étapes`} label={`${ROUTINE_NAME}, ${plannedSteps} étapes`} /> : null}
-      {left.map(row)}
+      {items.map(row)}
       {day === today && !items.some((a) => a.kind === 'slot') ? (
         <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Rien de prévu · Planifier un bloc" style={({ pressed }) => [styles.line, pressed && styles.pressed]}>
           <Text style={[styles.sub, { color: c.textSecondary }]}>+ Rien de prévu · Planifier un bloc</Text>

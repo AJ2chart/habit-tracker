@@ -83,6 +83,7 @@ import {
   eveningSessions,
   routineSnapshot,
   stepOpens,
+  tapChecks,
   sameDayLastYear,
   skyState,
   sleepMinutes,
@@ -180,6 +181,9 @@ export default function TodayScreen() {
     if (fromWidget) navigation.setParams({ note: undefined, task: undefined, add: undefined, habits: undefined, block: undefined, w: undefined } as never);
   }, [fromWidget, navigation]);
 
+  /** États demandés par un appui, pas encore relus dans les données (`toggleSlot`) */
+  const asked = useRef(new Map<string, boolean>());
+
   const day = picked ?? today;
   const isToday = day === today;
   /** Jour du journal ouvert : celui affiché, ou la veille à rattraper */
@@ -244,6 +248,15 @@ export default function TodayScreen() {
   const run = async (fn: () => Promise<unknown>) => {
     await fn();
     await reload();
+  };
+
+  /** Coche ou décoche un bloc. Deux appuis rapides s'annulent, même si le premier n'est pas encore relu (lot 51). */
+  const toggleSlot = (s: Slot) => {
+    const on = !(asked.current.get(s.id) ?? s.done);
+    asked.current.set(s.id, on);
+    void run(() => setSlotDone(db, s, on)).finally(() => {
+      if (asked.current.get(s.id) === on) asked.current.delete(s.id);
+    });
   };
 
   const slots = sortSlots(data.slots[day] ?? []);
@@ -382,6 +395,10 @@ export default function TodayScreen() {
   };
   const onTap = (a: Activity) => {
     if (a.kind === 'checkin' || a.kind === 'journal') return toggleOpen(a.key);
+    if (tapChecks(a, day, today)) {
+      setMenu(null);
+      return toggleSlot(a.slot);
+    }
     return openSlot(a.slot);
   };
   const onGo = (a: Activity) => {
@@ -448,13 +465,13 @@ export default function TodayScreen() {
   const skyView = (
     <Sky state={sky} bar={bar} button={go ? <Button label={go.label} accessibilityLabel={`${go.label} : ${go.title}`} onPress={go.onPress} style={styles.go} /> : null}>
       {heroSlot ? (
-        // Le titre ouvre le bloc du moment, comme sa ligne ; ses actions s'affichent sous elle.
+        // Le titre ouvre le bloc du moment (sa ligne, elle, le coche : lot 51) ; ses actions s'affichent sous elle.
         <Pressable
           onPress={() => openSlot(heroSlot.slot)}
           onLongPress={() => setMenu(heroSlot.key)}
           accessibilityRole="button"
           accessibilityLabel={`Activité du moment : ${heroSlot.title}. Ouvrir`}
-          accessibilityHint="Appui long : fait, planifier, retirer"
+          accessibilityHint="Appui long : fait, modifier, retirer"
           style={({ pressed }) => pressed && { opacity: 0.7 }}>
           <SkyTitle sub={hero.sub} title={hero.title} />
         </Pressable>
@@ -517,8 +534,8 @@ export default function TodayScreen() {
           onStep={openStep}
           onMark={(i, on) => void run(() => setRoutineStepDone(db, day, i, on))}
           onOpen={onTap}
-          onToggleSlot={(s) => run(() => setSlotDone(db, s, !s.done))}
-          onPlanSlot={planSlot}
+          onToggleSlot={toggleSlot}
+          onEditSlot={planSlot}
           onRemoveSlot={remove}
           onAdd={() => setEditor({ mode: 'new', day })}
           menu={menu}
@@ -528,7 +545,7 @@ export default function TodayScreen() {
         {/* Tâches toujours visibles, sur toute la largeur (lot 45a3 : les habitudes sont dans le journal) ; notes repliées en bas (« Il y a un an » dedans). */}
         <TasksSection
           slots={untimed}
-          onToggle={(s) => run(() => setSlotDone(db, s, !s.done))}
+          onToggle={toggleSlot}
           onOpen={openSlot}
           onPlan={planSlot}
           onRemove={remove}

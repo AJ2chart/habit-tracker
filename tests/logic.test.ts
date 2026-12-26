@@ -4102,15 +4102,57 @@ t("lot 44b : l'action du moment, du réveil au coucher (routine, activité, temp
   assert.deepEqual(heroAt(d, "07:40", { routine: steps44b(4) }), ["free", "Travail à 08:30", "Temps libre"]);
   assert.deepEqual(heroAt(d, "08:15", { routine: steps44b(4) }), ["activity", "À 08:30", "Travail"]); // un quart d'heure avant
   assert.deepEqual(heroAt(d, "08:30", { routine: steps44b(2) }), ["activity", "Jusqu’à 17:00", "Travail"]); // routine inachevée : au travail
+  d.slots[skyDay][1].done = true;
   assert.deepEqual(heroAt(d, "17:45", { routine: steps44b(4) }), ["free", "TSSR à 18:30", "Temps libre"]);
   assert.deepEqual(heroAt(d, "19:00", { routine: steps44b(4) }), ["activity", "Jusqu’à 20:00", "TSSR"]);
+  d.slots[skyDay][2].done = true;
   assert.deepEqual(heroAt(d, "20:10", { routine: steps44b(4) }), ["free", "Journal à 21:00", "Temps libre"]);
   assert.deepEqual(heroAt(d, "21:10", { routine: steps44b(4) }), ["activity", "Fais le point sur ta journée.", "Journal"]);
   assert.deepEqual(heroAt(d, "21:10", { routine: steps44b(4), journalDone: true }), ["free", "Ta journée est écrite", "Bonne nuit"]);
   assert.deepEqual(heroAt(empty(), "18:00", { checkInDone: true, journalDone: true }), ["free", "Rien d’autre de prévu", "Temps libre"]);
   // Sans routine : le check-in est l'activité du matin ; oublié, il ne prend pas la place l'après-midi.
   assert.deepEqual(heroAt(empty(), "07:00"), ["activity", "Nuit et énergie · 30 s", "Check-in"]);
-  assert.deepEqual(heroAt(empty(), "15:00"), ["free", "Journal à 21:00", "Temps libre"]);
+  assert.deepEqual(heroAt(empty(), "15:00"), ["free", "Pas fait. Journal à 21:00", "Check-in"]); // lot 51 : le titre le dit
+});
+
+t("lot 51 : une activité pas faite passe avant « Temps libre », la plus ancienne d'abord", () => {
+  const d = skyData();
+  const routine = steps44b(4);
+  const at = (now: string, o: Parameters<typeof heroAt>[2] = {}) => heroAt(d, now, { routine, ...o });
+  const [pull, work, tssr] = d.slots[skyDay];
+  assert.deepEqual(at("07:40"), ["free", "Pas fait. Travail à 08:30", "Pull A"]);
+  assert.deepEqual(at("08:15"), ["activity", "Routine faite, à 08:30", "Travail"]); // l'activité du moment reste prioritaire
+  assert.deepEqual(at("17:45"), ["free", "Pas fait. TSSR à 18:30", "Pull A"]);
+  pull.done = true;
+  assert.deepEqual(at("17:45"), ["free", "Pas fait. TSSR à 18:30", "Travail"]);
+  work.done = true;
+  assert.deepEqual(at("17:45"), ["free", "TSSR à 18:30", "Temps libre"]);
+  assert.deepEqual(at("20:10"), ["free", "Pas fait. Journal à 21:00", "TSSR"]);
+  assert.deepEqual(at("20:10", { journalDone: true }), ["free", "Pas fait.", "TSSR"]); // plus rien ensuite
+  assert.deepEqual(at("21:10"), ["activity", "Fais le point sur ta journée.", "Journal"]);
+  assert.deepEqual(at("21:10", { journalDone: true }), ["free", "Ta journée est écrite", "Bonne nuit"]);
+  // Le matin, la routine garde la place ; un autre jour, le titre reste celui du jour.
+  pull.done = false;
+  work.done = false;
+  assert.deepEqual(at("07:40", { routine: steps44b(1) })[0], "step");
+  assert.equal(at("10:00", { day: "2026-12-24" })[2], "Hier");
+});
+
+t("lot 51 : l'appui simple coche une activité ordinaire ; séance, pratique, check-in et journal s'ouvrent, un jour à venir aussi", () => {
+  const d = empty();
+  d.slots[skyDay] = [
+    skySlot("Travail", "08:30", "17:00"),
+    skySlot("Dentiste", "09:00", "10:00", { kind: "rdv", done: true }),
+    skySlot("Pull A", "18:00", "19:00", { kind: "seance", programId: "p" }),
+    skySlot("Footing", "19:00", "20:00", { kind: "seance" }),
+    skySlot("Méditation", "20:00", "20:10", { practice: "meditation:m10" }),
+  ];
+  const items = L.dayItems(L.dayMoments(d, { day: skyDay, today: skyDay, now: "12:00", wake: "06:00", checkInDone: false, journalDone: false }));
+  const checks = (today: string) => items.filter((a) => L.tapChecks(a, skyDay, today)).map((a) => a.title);
+  assert.equal(items.length, 7);
+  assert.deepEqual(checks(skyDay), ["Travail", "Dentiste"]);
+  assert.deepEqual(checks("2026-12-26"), ["Travail", "Dentiste"]); // jour passé
+  assert.deepEqual(checks("2026-12-24"), []); // jour à venir
 });
 
 t("lot 44b : autres jours (Hier, Demain, sinon le jour ; résumé et activités prévues au bon nombre)", () => {
@@ -4206,10 +4248,13 @@ t("lot 44e : séance pas faite gardée dans le ciel jusqu'à l'activité suivant
   assert.deepEqual(at("07:35"), ["activity", "Pas faite, prévue à 07:00", "Pull A"]);
   assert.deepEqual(at("08:20"), ["activity", "Pas faite, prévue à 07:00", "Pull A"]); // même à moins d'un quart d'heure de la suivante
   assert.deepEqual(at("08:30"), ["activity", "Jusqu’à 17:00", "Travail"]);
-  assert.deepEqual(at("17:45"), ["free", "TSSR à 18:30", "Temps libre"]); // elle ne revient pas ensuite
+  d.slots[skyDay][1].done = true;
+  assert.deepEqual(at("17:45"), ["free", "Pas fait. TSSR à 18:30", "Pull A"]); // elle ne revient pas comme activité du moment
+  d.slots[skyDay][1].done = false;
   d.workouts = [{ id: "w", slotId: "Pull A", date: skyDay, programId: "p", planId: null, durationSec: null, rpe: null }];
   assert.deepEqual([at("07:10"), at("08:20")], [["activity", "Séance en cours", "Pull A"], ["activity", "Séance en cours", "Pull A"]]);
   assert.deepEqual(at("08:30"), ["activity", "Jusqu’à 17:00", "Travail"]);
+  assert.deepEqual(at("17:45")[2], "Travail"); // lot 51 : une séance commencée n'est pas « Pas fait »
   d.slots[skyDay][0].done = true;
   assert.deepEqual(at("07:40"), ["free", "Travail à 08:30", "Temps libre"]);
   // Séance du soir : le journal prend la suite. Une simple tâche ne reste pas.

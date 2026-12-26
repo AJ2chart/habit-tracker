@@ -9,7 +9,7 @@ import type { Data, DayKey } from "./types";
 export type Hero =
   | { kind: "step"; sub: string; title: string; step: MorningItem }
   | { kind: "activity"; sub: string; title: string; activity: Activity }
-  /** Entre deux activités, ou plus rien de prévu : aucun bouton */
+  /** Entre deux activités, ou plus rien de prévu : temps libre, ou la plus ancienne activité pas faite (lot 51) ; aucun bouton */
   | { kind: "free"; sub: string; title: string }
   | { kind: "past"; sub: string; title: string }
   | { kind: "future"; sub: string; title: string };
@@ -108,10 +108,14 @@ export function dayHero(data: Data, moments: Moment[], input: HeroInput): Hero {
     return { kind: "activity", activity, title: activity.title, sub };
   }
   const next = items.find((a) => !a.done && a.time > now);
-  if (next) return { kind: "free", title: "Temps libre", sub: `${next.title} à ${next.time}` };
   const written = items.some((a) => a.kind === "journal" && a.done);
+  const night = !next && now >= EVENING_TIME && written;
+  // Lot 51 : tant qu'une activité du jour n'est pas faite, ce n'est pas du « temps libre » (une séance commencée n'est pas un oubli).
+  const missed = night ? undefined : items.find((a) => isMissed(a, day, today, now) && !isSessionRunning(data, a));
+  if (missed) return { kind: "free", title: missed.title, sub: next ? `Pas fait. ${next.title} à ${next.time}` : "Pas fait." };
+  if (next) return { kind: "free", title: "Temps libre", sub: `${next.title} à ${next.time}` };
   const tally = [input.moodLabel, input.habits?.total ? `${input.moodLabel ? "h" : "H"}abitudes ${input.habits.done} sur ${input.habits.total}` : ""].filter(Boolean).join(", ");
-  return now >= EVENING_TIME && written ? { kind: "free", title: "Bonne nuit", sub: tally || "Ta journée est écrite" } : { kind: "free", title: "Temps libre", sub: "Rien d’autre de prévu" };
+  return night ? { kind: "free", title: "Bonne nuit", sub: tally || "Ta journée est écrite" } : { kind: "free", title: "Temps libre", sub: "Rien d’autre de prévu" };
 }
 
 /** Le ciel, dans l'espace de la maquette (400 × 392) ; opacités de 0 à 1. */

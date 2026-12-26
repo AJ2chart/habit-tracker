@@ -55,15 +55,15 @@ export function GhostMenu({ title, actions, onClose }: { title: string; actions:
   );
 }
 
-/** Appui long sur un bloc : Fait, Planifier, Retirer (ou, pour un bloc répété, juste aujourd'hui / ne plus répéter). */
-export function SlotMenu({ slot, onClose, onToggle, onPlan, onRemove }: { slot: Slot; onClose: () => void; onToggle: () => void; onPlan: () => void; onRemove: (mode: RemoveMode) => void }) {
+/** Appui long sur un bloc : Fait, Modifier (lot 51 : l'appui simple coche), Retirer (ou, pour un bloc répété, juste aujourd'hui / ne plus répéter). */
+export function SlotMenu({ slot, onClose, onToggle, onEdit, onRemove }: { slot: Slot; onClose: () => void; onToggle: () => void; onEdit: () => void; onRemove: (mode: RemoveMode) => void }) {
   const remove: [string, () => void][] = slot.ruleId
     ? [
         ['Juste aujourd’hui', () => onRemove('today')],
         ['Ne plus répéter', () => onRemove('stop')],
       ]
     : [['Retirer', () => onRemove('today')]];
-  return <GhostMenu title={slot.title} onClose={onClose} actions={[[slot.done ? 'Pas fait' : 'Fait', onToggle], ['Planifier', onPlan], ...remove]} />;
+  return <GhostMenu title={slot.title} onClose={onClose} actions={[[slot.done ? 'Pas fait' : 'Fait', onToggle], ['Modifier', onEdit], ...remove]} />;
 }
 
 const styles = StyleSheet.create({

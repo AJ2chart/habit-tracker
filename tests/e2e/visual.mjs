@@ -521,12 +521,21 @@ async function openFolds(page) {
   }
 }
 
-/** Déplie les activités faites (« 3 activités faites ») : leurs lignes deviennent visibles (lot 44b). */
-async function unfoldDone(page) {
-  const group = page.getByRole('button', { name: /^\d+ activités faites$/ }).filter({ visible: true });
-  if (!(await group.count())) return;
-  await group.click();
-  await page.waitForTimeout(250);
+/**
+ * Signe à la place de l'icône d'une ligne (lot 51) : 'coche' (faite, grise), 'pas-fait' (« ! » cerclé, rouge clair), sinon
+ * le nom de son icône ; et ce qui est écrit à droite.
+ */
+async function rowMark(row) {
+  return row.first().evaluate((e) => {
+    const src = e.querySelector('img')?.src ?? '';
+    const title = e.children[1]?.firstElementChild;
+    return {
+      icon: /\/icones\/([a-z-]+)/.exec(src)?.[1] ?? '',
+      color: e.querySelector('feFlood')?.getAttribute('flood-color') ?? '',
+      title: title ? getComputedStyle(title).color : '',
+      right: [...e.children].slice(2).map((x) => x.textContent).join(' '),
+    };
+  });
 }
 
 /** Ouvre le check-in (plein écran) ou le journal (sous le ciel) : par sa ligne ou son étape, ou par le bouton jaune s'il est dans le ciel. */
@@ -535,7 +544,6 @@ async function openTile(page, title) {
   await page.getByRole('button', { name: 'Écrire une note' }).waitFor({ timeout: 60_000 });
   const go = page.getByRole('button', { name: new RegExp(`^(Commencer|Écrire) : ${title}$`) }).filter({ visible: true });
   const row = page.getByRole('button', { name: new RegExp(`^${title}(, |$)`) }).filter({ visible: true }).first();
-  if (!(await go.count()) && !(await row.count())) await unfoldDone(page);
   // Lot 44a : avec une routine, le check-in est l'une de ses étapes, sous la ligne « Routine du matin ».
   const steps = page.getByRole('button', { name: 'Voir les étapes', exact: true }).or(page.locator('[aria-label="Routine du matin, faite"][aria-expanded="false"]')).filter({ visible: true });
   if (title === 'Check-in' && !(await row.count()) && (await steps.count())) await steps.first().click();
@@ -596,10 +604,9 @@ async function openCheckInEdit(page) {
 
 /**
  * Appui long sur une ligne du planning (lot 7, à la place du glisser) : la ligne est soulevée et ses actions
- * (Planifier, Juste aujourd'hui, Ne plus répéter, Retirer, Annuler) apparaissent dessous.
+ * (Modifier, Juste aujourd'hui, Ne plus répéter, Retirer, Annuler) apparaissent dessous.
  */
 async function longPress(page, row) {
-  if (!(await row.count())) await unfoldDone(page);
   await row.first().scrollIntoViewIfNeeded();
   const box = await row.first().boundingBox();
   await page.mouse.move(box.x + 40, box.y + box.height / 2);
@@ -670,7 +677,7 @@ async function visualPass(browser, data) {
     // Écran Aujourd'hui : chaque partie et chaque texte qui n'apparaît que dans certains cas.
     where.current = `${data} · petit · dark · Aujourd'hui`;
     // Lot 44b : activités du jour, tâches, notes (dépliées par openFolds).
-    for (const text of ['Tâches', 'Notes', 'Routine du matin', 'non fait', 'Ajouter une tâche', 'depuis 2 j', 'Check-in', 'Journal'])
+    for (const text of ['Tâches', 'Notes', 'Routine du matin', 'Ajouter une tâche', 'depuis 2 j', 'Check-in', 'Journal'])
       if (!(await page.getByText(text, { exact: true }).count()) && !(await page.getByPlaceholder(text, { exact: true }).count())) report(where.current, 'texte absent', `« ${text} » absent d'Aujourd'hui`);
     if (!(await page.getByText(/^IL Y A UN AN · /).count())) report(where.current, 'texte absent', '« Il y a un an » absent des notes dépliées');
     for (const text of ['Habitudes', 'MATIN', 'JOURNÉE', 'SOIR', 'PLANNING DU JOUR', 'VOLT · ROUTINE', 'CHECK-IN DU MATIN', 'NOTES DU JOUR', 'Tout voir'])
@@ -786,7 +793,8 @@ async function visualPass(browser, data) {
 
     // Ancien rappel (10 min, avant le lot 3) : gardé et affiché dans l'éditeur (RDV : il a une ligne Catégorie).
     where.current = `${data} · petit · dark · éditeur ancien rappel`;
-    await page.getByRole('button', { name: /^Créneau 5 ?, 10:00/ }).click();
+    await longPress(page, page.getByRole('button', { name: /^Créneau 5 ?, 10:00/ }));
+    await page.getByRole('button', { name: /^Modifier : Créneau 5/ }).click();
     await fiche(page).waitFor({ timeout: 30_000 });
     await page.waitForTimeout(400);
     if (!(await page.getByRole('button', { name: 'Rappel : 10 min avant', exact: true }).count())) report(where.current, 'ancien rappel perdu', 'ligne « Rappel : 10 min avant » absente');
@@ -1140,7 +1148,6 @@ async function timedPass(browser, slow) {
     await yellowCount('activité en cours');
     await goRdv.click();
     await page.waitForTimeout(1000);
-    await unfoldDone(page); // une activité faite se range sous « N activités faites »
     if (!(await page.getByRole('button', { name: /^Rdv éclair, .*, fait/ }).count())) report(where.current, 'bloc non coché', '« Fait » n’a pas coché « Rdv éclair »');
   }
   await page.clock.setFixedTime(new Date(MORNING));
@@ -1342,7 +1349,6 @@ async function timedPass(browser, slow) {
       await page.reload();
       await waitReady(page);
       await page.getByRole('button', { name: 'Écrire une note' }).first().waitFor({ timeout: 60_000 });
-      await unfoldDone(page);
       if (!(await page.getByRole('button', { name: /^Journal, 21:00, fait$/ }).count())) report(where.current, 'ligne du soir', 'la ligne « Journal » n’est pas marquée faite');
       await openTile(page, 'Journal');
       // Rouvert : humeur choisie et note relue ; « Quitter » ne change pas l'humeur enregistrée.
@@ -1355,7 +1361,6 @@ async function timedPass(browser, slow) {
       await check(page, where.current);
       await page.getByRole('button', { name: 'Humeur super', exact: true }).click();
       await closeJournal(page);
-      await unfoldDone(page);
       await openTile(page, 'Journal');
       await kept('après « Quitter »');
       await closeJournal(page);
@@ -2494,7 +2499,7 @@ async function routineAt(browser, vp) {
   await shot('veille');
   await button(line(3, 'Respiration', 'Respiration')).click();
   await button('Fait : Respiration').click();
-  await wait(button(/^(Routine du matin, faite|\d+ activités faites)$/), 'routine de la veille complétée');
+  await wait(button('Routine du matin, faite'), 'routine de la veille complétée');
 
   // e) Analyse : 12 matins, respiration sautée les 4 nuits courtes qui restent, puis une base sans étape sautée, puis trop peu.
   step('Analyse');
@@ -2568,8 +2573,7 @@ async function voltPass(browser) {
   }
   if (steps >= 20) report(where.current, 'routine sans fin', 'la routine du matin propose encore une étape après 20 actions');
   // Finie, la routine n'est plus qu'une ligne : ses étapes se déplient.
-  await page.getByRole('button', { name: /^(Routine du matin, faite|\d+ activités faites)$/ }).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'routine non repliée', 'la routine finie n’est pas devenue une ligne'));
-  await unfoldDone(page);
+  await page.getByRole('button', { name: 'Routine du matin, faite' }).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'routine non repliée', 'la routine finie n’est pas devenue une ligne'));
   await btn('Routine du matin, faite').click({ timeout: 10_000 });
   await page.waitForTimeout(300);
   if (!(await page.getByRole('button', { name: 'Check-in, fait', exact: true }).count())) report(where.current, 'check-in non coché', 'l’étape du check-in n’est pas marqué fait une fois la routine faite');
@@ -3281,7 +3285,7 @@ async function semainePass(browser) {
 /**
  * Lot 44b : le ciel. Le soleil monte à chaque étape faite (et tout de suite si Android réduit les animations), un seul
  * bouton jaune ou aucun, le soir et la routine finie tiennent sans défiler sur le téléphone (393 × 713 utiles), le soleil
- * est du côté d'aujourd'hui les autres jours, les activités faites se regroupent, le check-in s'ouvre en plein écran.
+ * est du côté d'aujourd'hui les autres jours, chaque activité reste à sa place et se coche d'un appui (lot 51), le check-in s'ouvre en plein écran.
  */
 async function cielPass(browser) {
   const phone = { width: 393, height: 763 }; // 713 utiles + 50 de barre d'onglets
@@ -3391,33 +3395,81 @@ async function cielPass(browser) {
     await fits();
     const title = button('Activité du moment : Travail au bureau. Ouvrir');
     await longPress(page, title);
-    if ((await button('Planifier : Travail au bureau').count()) !== 1) report(where.current, 'menu en double', `${await button('Planifier : Travail au bureau').count()} menu(s) après l’appui long sur le titre du ciel (1 attendu)`);
+    if ((await button('Modifier : Travail au bureau').count()) !== 1) report(where.current, 'menu en double', `${await button('Modifier : Travail au bureau').count()} menu(s) après l’appui long sur le titre du ciel (1 attendu)`);
     await button('Annuler : Travail au bureau').click();
     await longPress(page, work);
-    await button('Planifier : Travail au bureau').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'menu absent', 'l’appui long sur la ligne ne montre pas ses actions'));
+    await button('Modifier : Travail au bureau').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'menu absent', 'l’appui long sur la ligne ne montre pas ses actions'));
     if (await page.getByLabel('Titre du bloc').count()) report(where.current, 'toucher au relâcher', 'relâcher l’appui long a ouvert la fiche');
     await shot('actions');
     await button('Annuler : Travail au bureau').click();
-    await work.click();
+    await title.click();
     await page.getByLabel('Titre du bloc').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'fiche fermée', 'toucher le titre n’ouvre pas l’activité'));
     await page.waitForTimeout(600); // la feuille finit de s'ouvrir
     await page.keyboard.press('Escape');
     await page.waitForTimeout(600);
 
-    // c) Faites, elles se regroupent ; dépliées, elles restent toutes là.
-    step('activités faites');
-    await button('Terminé : Travail au bureau').click();
-    const group = button('2 activités faites');
-    await group.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'regroupement', '« 2 activités faites » absent (routine et travail)'));
-    await group.click();
-    for (const n of ['Routine du matin, faite', /^Travail au bureau, .*, fait\. Ouvrir$/, 'Replier les activités faites']) if (!(await button(n).count())) report(where.current, 'regroupement', `« ${n} » absent une fois déplié`);
+    // c) Lot 51 : chaque activité reste à sa place ; un appui la coche, un second l'annule, même très rapprochés.
+    step('appui simple');
+    const names = () => page.getByRole('button', { name: /^(Respiration|Pompes du matin|Travail au bureau|Journal|Méditation du soir), \d\d:/ }).filter({ visible: true }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label').split(',')[0]).join());
+    const mark = async (row, icon, color, titleColor, right) => {
+      await row.first().waitFor({ timeout: 10_000 }).catch(() => {});
+      if ((await row.count()) !== 1) return report(where.current, 'ligne absente', `${row} : ${await row.count()} fois (une attendue)`);
+      const m = await rowMark(row);
+      if (m.icon !== icon || m.color.toUpperCase() !== color || (titleColor && m.title !== titleColor) || m.right !== right) report(where.current, 'signe de la ligne', `${icon} ${color} ${titleColor} « ${right} » attendu, lu ${JSON.stringify(m)}`);
+    };
+    const [GREY, WHITE, MISS] = await page.evaluate(() => {
+      const row = [...document.querySelectorAll('[role=button]')].find((e) => /^Journal, 21:00$/.test(e.getAttribute('aria-label') ?? '') && e.checkVisibility());
+      return [getComputedStyle(row.children[2]).color, getComputedStyle(row.children[1].firstElementChild).color, '#FF8A75'];
+    });
+    const hex = (rgb) => '#' + rgb.match(/\d+/g).slice(0, 3).map((x) => Number(x).toString(16).padStart(2, '0')).join('').toUpperCase();
+    const order = await names();
+    const before = await work.boundingBox();
+    await work.click();
+    await mark(button('Travail au bureau, 09:00 à 17:00, fait. Décocher'), 'coche', hex(GREY), GREY, '');
     await shot('faites');
-    await button('Replier les activités faites').click();
-    await group.waitFor({ timeout: 10_000 });
+    if (await page.getByLabel('Titre du bloc').count()) report(where.current, 'fiche ouverte', 'un appui simple a ouvert la fiche au lieu de cocher');
+    if ((await names()) !== order) report(where.current, 'activité déplacée', `« ${order} » attendu, lu « ${await names()} »`);
+    // Le bouton jaune vient de disparaître : la ligne ne bouge pas, un second appui tombe sur elle.
+    const after = await work.boundingBox();
+    if (Math.abs(after.y - before.y) > 1) report(where.current, 'liste qui saute', `la ligne cochée a bougé de ${Math.round(after.y - before.y)} px`);
+    await work.click();
+    await button('Travail au bureau, 09:00 à 17:00, en cours. Cocher').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'appui non annulé', 'un second appui ne décoche pas'));
+    await work.evaluate((e) => (e.click(), e.click()));
+    await page.waitForTimeout(1000);
+    if (!(await button('Travail au bureau, 09:00 à 17:00, en cours. Cocher').count())) report(where.current, 'appui non annulé', 'deux appuis très rapprochés laissent l’activité cochée');
+    // Séance et pratique : l'appui ouvre, sans rien cocher.
+    await button('Pompes du matin, 07:30 à 07:45, pas fait. Ouvrir').click();
+    await page.getByRole('dialog').first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance fermée', 'toucher une séance ne l’ouvre pas'));
+    await page.waitForTimeout(600);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(600);
+    if (!(await button('Pompes du matin, 07:30 à 07:45, pas fait. Ouvrir').count())) report(where.current, 'séance cochée', 'toucher une séance a changé son état');
 
-    // d) Temps libre, puis soir ; journal écrit avant l'heure.
-    step('temps libre');
+    // La routine finie : une ligne grise, sans « faite » ni flèche.
+    step('routine finie, repliée');
+    await mark(button('Routine du matin, faite'), 'coche', hex(GREY), GREY, '');
+    await button('Routine du matin, faite').click();
+    await button('Push ups, fait').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'étapes absentes', 'toucher la routine finie ne montre pas ses étapes'));
+    await shot('etapes');
+    await button('Routine du matin, faite').click();
+    await button('Push ups, fait').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => report(where.current, 'étapes restées', 'toucher de nouveau ne les replie pas'));
+
+    // d) Pas fait : « ! » et titre du ciel, le plus ancien d'abord ; tout fait : temps libre.
+    step('pas fait');
     await load('17:45');
+    await hero('Respiration', 'Pas fait. Journal à 21:00', null);
+    await lit(null);
+    await mark(button('Respiration, 07:00 à 07:10, pas fait. Cocher'), 'pas-fait', MISS, WHITE, '07:00');
+    for (const old of ['non fait', 'fait', 'Replier']) if (await page.getByText(old, { exact: true }).filter({ visible: true }).count()) report(where.current, 'reste de l’ancienne liste', `« ${old} » encore écrit`);
+    await fits();
+    await shot('pas-fait');
+    await button('Respiration, 07:00 à 07:10, pas fait. Cocher').click();
+    await hero('Pompes du matin', 'Pas fait. Journal à 21:00', null);
+    await longPress(page, button(/^Pompes du matin, /));
+    await button('Fait : Pompes du matin').click();
+    await hero('Travail au bureau', 'Pas fait. Journal à 21:00', null);
+    await work.click();
+    step('temps libre');
     await hero('Temps libre', 'Journal à 21:00', null);
     await lit(null);
     await fits();
@@ -3457,6 +3509,10 @@ async function cielPass(browser) {
     await button(/^Journal, 21:00$/).click();
     await button('Humeur bien').click();
     await button('Enregistrer ce soir').click();
+    await hero('Check-in', 'Pas fait.', null); // lot 51 : oublié, et plus rien de prévu
+    await button(/^Check-in, \d\d:\d\d, pas fait$/).click();
+    await button('Énergie bonne').click();
+    await button('Enregistrer').click();
     await hero('Temps libre', 'Rien d’autre de prévu', null);
     await shot('rien');
     await button('Jour précédent').click();
@@ -3469,7 +3525,7 @@ async function cielPass(browser) {
     await page.goto(`${BASE}/`);
     await button('Écrire une note').first().waitFor({ timeout: 60_000 });
     await button('Jour précédent').click();
-    await hero('Hier', '1 activité faite, humeur bien', null);
+    await hero('Hier', '2 activités faites, humeur bien', null);
     await shot('hier-humeur');
     await context.close();
   }));
@@ -3499,26 +3555,23 @@ async function cielPass(browser) {
 }
 
 /**
- * Lot 37 : check-in oublié. Le matin passé, sa ligne dit « non fait » (en rouge clair depuis le lot 45c) et ouvre la saisie
- * d'un seul toucher ; un jour passé aussi. Aucun oubli ne porte de « ! » (lot 43) ; seuls « non fait » et « Pas fait : … » sont en rouge clair (lot 45c). Pendant une saisie, « Enregistrer » est le seul bouton jaune, puis il revient.
+ * Lot 37 : check-in oublié. Le matin passé, son icône devient un « ! » cerclé rouge clair (lot 51) et sa ligne ouvre la saisie
+ * d'un seul toucher ; un jour passé aussi. Aucun texte en rouge clair, sauf « Pas fait : … » (lot 45c). Pendant une saisie, « Enregistrer » est le seul bouton jaune, puis il revient.
  */
 async function checkInOubliePass(browser) {
-  const RED = 'rgb(255, 138, 117)';
   for (const vp of ['maquette', 'petit']) {
     const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
     const where = { current: '' };
     watchConsole(page, where);
-    const fold = () => page.getByRole('button', { name: /^Check-in, \d\d:\d\d, non fait$/ }).filter({ visible: true });
+    const fold = () => page.getByRole('button', { name: /^Check-in, \d\d:\d\d, pas fait$/ }).filter({ visible: true });
     const nights = () => page.getByRole('button', { name: 'Réveils : 0', exact: true }).filter({ visible: true });
-    const line = async (text) => {
-      const t = fold().getByText(text, { exact: true });
-      if (!(await t.count())) return report(where.current, 'check-in oublié', `« ${text} » absent de la ligne du check-in`);
-      const s = await t.evaluate((e) => ({ color: getComputedStyle(e).color, cut: e.scrollWidth > e.clientWidth + 1 }));
-      if (s.color !== RED) report(where.current, 'check-in oublié', `« ${text} » pas en rouge clair : ${s.color}`);
-      if (s.cut) report(where.current, 'texte coupé', `« ${text} »`);
+    const line = async () => {
+      const m = await rowMark(fold());
+      if (m.icon !== 'pas-fait' || m.color.toUpperCase() !== '#FF8A75') report(where.current, 'check-in oublié', `« ! » cerclé rouge clair attendu à la place de l’icône, lu ${JSON.stringify(m)}`);
+      if (!/^\d\d:\d\d$/.test(m.right)) report(where.current, 'check-in oublié', `heure seule attendue à droite, lu « ${m.right} »`);
     };
-    /** Aucun « ! » ni texte rouge léger dans l'écran (lot 43), sauf « non fait » et la ligne « Pas fait : … » de la routine, qui doivent l'être (lot 45c). */
+    /** Aucun « ! » écrit ni texte rouge clair dans l'écran (lot 43), sauf la ligne « Pas fait : … » de la routine, qui doit l'être (lot 45c). */
     const calm = async () => {
       const loud = await page.locator('div, span').evaluateAll((els) =>
         els
@@ -3530,7 +3583,7 @@ async function checkInOubliePass(browser) {
       const wanted = await page.getByText(/^Pas fait\s:/).filter({ visible: true }).count();
       if (missed >= 0) loud.splice(missed, 1);
       else if (wanted) report(where.current, 'routine', '« Pas fait : … » n’est pas en rouge clair');
-      for (const x of loud) if (x !== 'non fait') report(where.current, 'oubli marqué', `« ${x} » en rouge ou pastille « ! »`);
+      for (const x of loud) report(where.current, 'oubli marqué', `« ${x} » en rouge ou pastille « ! »`);
     };
     const opened = async () => {
       await fold().click();
@@ -3546,7 +3599,7 @@ async function checkInOubliePass(browser) {
     await page.goto(`${BASE}/?seed=empty`);
     await waitReady(page);
     await fold().waitFor({ timeout: 60_000 });
-    await line('non fait');
+    await line();
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/checkin-oublie-${VIEWPORTS[vp].width}.png` });
     await opened();
@@ -3554,12 +3607,11 @@ async function checkInOubliePass(browser) {
     await page.screenshot({ path: `${OUT}/checkin-oublie-saisie-${VIEWPORTS[vp].width}.png` });
     await page.getByRole('button', { name: 'Énergie bonne', exact: true }).click();
     await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-    await unfoldDone(page);
-    await page.getByRole('button', { name: /^Check-in, \d\d:\d\d, fait$/ }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'check-in non fait', 'le check-in reste « non fait » une fois enregistré'));
+    await page.getByRole('button', { name: /^Check-in, \d\d:\d\d, fait$/ }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'check-in non fait', 'le check-in reste « pas fait » une fois enregistré'));
     where.current = `check-in oublié la veille · ${VIEWPORTS[vp].width} px`;
     await page.getByRole('button', { name: 'Jour précédent' }).click();
     await fold().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'check-in oublié', 'rien ne le dit sur un jour passé'));
-    await line('non fait');
+    await line();
     await opened();
 
     // b) Données extrêmes, sans routine (avec, le check-in est une étape : partie b2) : d'autres activités manquées le Matin ; le bouton de l'activité en cours s'efface pendant la saisie.
@@ -3567,8 +3619,8 @@ async function checkInOubliePass(browser) {
     await page.goto(`${BASE}/?seed=sans-routine`);
     await waitReady(page);
     await fold().waitFor({ timeout: 60_000 });
-    await line('non fait');
-    if ((await page.getByText('non fait', { exact: true }).filter({ visible: true }).count()) < 2) report(where.current, 'activités manquées', 'les autres activités manquées ne disent pas « non fait »');
+    await line();
+    if ((await page.locator('[role=button] img[src*="/icones/pas-fait"]').evaluateAll((els) => els.filter((e) => e.closest('[role=button]').checkVisibility()).length)) < 2) report(where.current, 'activités manquées', 'les autres activités manquées n’ont pas leur « ! »');
     const now = await yellowButtons(page);
     if (now.length !== 1) report(where.current, 'bouton jaune', `un seul attendu : ${now.join(', ') || 'aucun'}`);
     const only = async (name, when) => {
@@ -3589,7 +3641,6 @@ async function checkInOubliePass(browser) {
     await page.waitForTimeout(1000);
     // Lot 43 : nuit et énergie notées, le check-in est fait et se referme, même si le réglage contient encore « plan ».
     await only(now[0], 'check-in fini');
-    await unfoldDone(page);
     await page.getByRole('button', { name: /^Check-in, \d\d:\d\d, fait$/ }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'check-in non fait', 'nuit et énergie notées, le check-in n’est pas fait'));
     await calm(); // d'autres activités sont manquées
     await check(page, `${where.current} · oublis en rouge clair`);
@@ -3602,7 +3653,7 @@ async function checkInOubliePass(browser) {
     const routine = page.getByRole('button', { name: /^Routine du matin, 1 sur 9\. (?:Reste|Pas fait\s:) Check-in, .*\. Ouvrir Check-in$/ }).filter({ visible: true });
     if (await routine.waitFor({ timeout: 60_000 }).then(() => true, () => (report(where.current, 'routine', 'ligne « 1 sur 9 · Reste Check-in… » absente'), false))) {
       await calm();
-      if (await fold().count()) report(where.current, 'check-in en double', 'une ligne « Check-in, non fait » s’ajoute à la routine');
+      if (await fold().count()) report(where.current, 'check-in en double', 'une ligne « Check-in, pas fait » s’ajoute à la routine');
       await routine.click();
       await nights().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'saisie fermée', 'toucher la ligne n’ouvre pas la saisie du check-in'));
       await page.waitForTimeout(400);
@@ -3612,7 +3663,7 @@ async function checkInOubliePass(browser) {
       await page.screenshot({ path: `${OUT}/checkin-routine-extreme-${VIEWPORTS[vp].width}.png`, fullPage: true });
     }
 
-    // c) Le soir (vu sur le téléphone le 25 déc. 2026 à 21:23) : check-in noté, plus de « non fait », « Écrire » seul bouton jaune.
+    // c) Le soir (vu sur le téléphone le 25 déc. 2026 à 21:23) : check-in noté, plus de « ! », « Écrire » seul bouton jaune.
     where.current = `check-in noté, le soir · ${VIEWPORTS[vp].width} px`;
     await page.clock.setFixedTime(new Date('2026-11-25T21:23:00'));
     await page.goto(`${BASE}/?seed=empty`);
@@ -3626,11 +3677,10 @@ async function checkInOubliePass(browser) {
     await opened();
     await page.getByRole('button', { name: 'Énergie bonne', exact: true }).click();
     await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-    await unfoldDone(page);
-    await page.getByRole('button', { name: /^Check-in, \d\d:\d\d, fait$/ }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'check-in non fait', 'le check-in reste « non fait » une fois enregistré'));
+    await page.getByRole('button', { name: /^Check-in, \d\d:\d\d, fait$/ }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'check-in non fait', 'le check-in reste « pas fait » une fois enregistré'));
     await page.waitForTimeout(600);
     await evening('check-in noté');
-    if (await page.getByText(/non fait/).filter({ visible: true }).count()) report(where.current, 'oubli à tort', '« non fait » affiché alors que nuit et énergie sont notées');
+    if (await page.getByRole('button', { name: /, pas fait/ }).filter({ visible: true }).count()) report(where.current, 'oubli à tort', '« pas fait » affiché alors que nuit et énergie sont notées');
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/checkin-note-soir-${VIEWPORTS[vp].width}.png` });
     await context.close();
