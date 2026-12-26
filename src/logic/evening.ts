@@ -1,3 +1,4 @@
+import { addDays } from "./dates";
 import { fold } from "./search";
 import { sessionDone } from "./seances";
 import type { Cause, Data, DayKey, Mood } from "./types";
@@ -54,6 +55,21 @@ export function eveningSessions(data: Data, day: DayKey): EveningLine[] {
     });
 }
 
+/** Journal du soir rempli : une humeur ou une note. */
+export const isEveningWritten = (data: Data, day: DayKey) => data.journal[day]?.mood != null || !!data.journal[day]?.text.trim();
+
+/**
+ * Ce que le check-in du matin reprend de la veille (lot 45b1). `missing` : journal vide, à rattraper (jamais avant le
+ * premier journal écrit : l'appli vient d'être installée). `note` : celle d'un soir avec au moins un échec.
+ */
+export function lastEvening(data: Data, today: DayKey): { day: DayKey; missing: boolean; note: string | null } {
+  const day = addDays(today, -1);
+  const written = isEveningWritten(data, day);
+  const missing = !written && Object.keys(data.journal).some((k) => k < day && isEveningWritten(data, k));
+  const failed = !!data.fails[day]?.length || eveningSessions(data, day).some((s) => s.state === "echec");
+  return { day, missing, note: (failed && data.journal[day]?.text.trim()) || null };
+}
+
 /** Longueur maximale d'une cause écrite (maquette du lot 45). */
 export const CAUSE_MAX = 24;
 /** Cause telle qu'elle est gardée : en minuscules, espaces simples. */
@@ -79,10 +95,10 @@ const NAMES_MAX = 40;
 /** Espace insécable avant « ? » et « : » : le signe ne passe jamais seul à la ligne. */
 const glue = (s: string) => s.replace(/ ([?:])/g, "\u00a0$1");
 
-/** Texte gris de la note : les échecs sans cause choisie, puis demain ; sans échec, la journée selon l'humeur. */
-export function eveningPrompt(mood: Mood | null, failed: Pick<EveningLine, "kind" | "name" | "causes">[]): string {
+/** Texte gris de la note : les échecs sans cause choisie, puis demain (`late`, soir rattrapé le lendemain : aujourd'hui) ; sans échec, la journée selon l'humeur. */
+export function eveningPrompt(mood: Mood | null, failed: Pick<EveningLine, "kind" | "name" | "causes">[], late = false): string {
   if (failed.length) {
-    const next = "Que changes-tu demain ?";
+    const next = `Que changes-tu ${late ? "aujourd’hui" : "demain"} ?`;
     const open = failed.filter((f) => !f.causes.length);
     if (!open.length) return glue(next);
     const names = open.map((f) => f.name).join(", ");

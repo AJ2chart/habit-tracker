@@ -166,7 +166,7 @@ Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, coc
     Fin : cause ajoutée, choisie, réglée et retrouvée après restauration (tests).
   - [x] Lot 45a3 (26 déc. 2026, à vérifier sur le téléphone, surtout les fiches ouvertes par-dessus le journal et le toucher du widget) — Aujourd'hui sans habitudes. La colonne Habitudes disparaît, Tâches prend toute la largeur. « + » et « Gérer les habitudes » passent dans le journal du soir. Une habitude avec une heure reste une activité du jour ; la routine du matin ne change pas. La rangée d'habitudes du widget ouvre le journal du soir.
     Fin : sur le téléphone, créer, planifier et gérer une habitude reste possible sans la colonne ; toucher une habitude du widget ouvre le journal.
-  - [ ] Lot 45b1 — Le lendemain matin.
+  - [x] Lot 45b1 (26 déc. 2026, à vérifier sur le téléphone) — Le lendemain matin.
     (1) Journal de la veille vide : après le check-in, « Hier soir » (« Pas rempli. Fais-le maintenant. »), même écran pour la veille (« Habitudes d'hier », « Que changes-tu aujourd'hui ? »), avec « Passer ». Rien si la veille est remplie.
     (2) Échec la veille et note écrite : la note est affichée au check-in.
     Fin : un soir oublié se rattrape le lendemain et s'enregistre sur la veille (tests).

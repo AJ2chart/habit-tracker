@@ -162,6 +162,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   await setHabitChecked(db, today, habits[8].id, true);
   await db.runAsync("UPDATE habit_checks SET at = '07:10' WHERE habit_id = ? AND date = ?", habits[8].id, today);
   for (const h of habits.slice(9, 11)) await setHabitState(db, today, h.id, 'echec');
+  await setHabitState(db, addDays(today, -1), habits[9].id, 'echec'); // lot 45b1 : la note d'hier, très longue, est rappelée au check-in
   // Lot 45a2 : pour le premier échec, une cause de 24 lettres sans espace et une cause réglée depuis.
   await addFailCause(db, today, habits[9].id, word);
   await setFailCause(db, today, habits[9].id, 'cause-flemme', true);

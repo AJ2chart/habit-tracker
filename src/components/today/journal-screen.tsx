@@ -76,11 +76,15 @@ const INPUT_MAX = 170;
  * « Enregistrer » en bas. Seule l'humeur est obligatoire. La note s'enregistre au fil de la frappe et une habitude dès
  * qu'on la touche ; l'humeur, par « Enregistrer ». L'énergie d'un soir déjà notée est gardée telle quelle.
  * Lot 45a3 : les habitudes se créent (« + » du titre), se planifient et se gèrent (appui long) ici, plus sur Aujourd'hui.
+ * Lot 45b1 : `caught`, soir oublié, proposé après le check-in du lendemain (« Hier soir », « Passer ») ; `late` : c'est
+ * le soir de la veille, les textes parlent d'hier et d'aujourd'hui.
  * Monté à l'ouverture, pour un seul jour.
  */
 export function JournalScreen({
   day,
   sub,
+  late = false,
+  caught = false,
   entry,
   lines,
   causes,
@@ -98,6 +102,8 @@ export function JournalScreen({
 }: {
   day: string;
   sub: string;
+  late?: boolean;
+  caught?: boolean;
   entry: Entry | undefined;
   /** Habitudes du jour, puis toutes les séances du jour : celles déjà faites à l'ouverture ne sont pas montrées */
   lines: EveningLine[];
@@ -169,14 +175,15 @@ export function JournalScreen({
     <SkyScreen
       visible
       night
-      title="Journal"
+      title={caught ? 'Hier soir' : 'Journal'}
       sub={sub}
-      quitLabel="Quitter le journal"
+      quit={caught ? 'Passer' : undefined}
+      quitLabel={caught ? 'Passer le journal d’hier soir' : 'Quitter le journal'}
       onClose={onClose}
       footer={
         <Button
           label="Enregistrer"
-          accessibilityLabel="Enregistrer ce soir"
+          accessibilityLabel={late ? 'Enregistrer hier soir' : 'Enregistrer ce soir'}
           // Gris plus clair que d'habitude : le bas du ciel de nuit a la couleur d'un bouton désactivé.
           style={mood == null ? { ...styles.save, backgroundColor: c.faint } : styles.save}
           disabled={mood == null}
@@ -190,7 +197,7 @@ export function JournalScreen({
       <MoodChoice value={mood} onChange={setMood} />
       <View style={[styles.section, styles.first]}>
         <View>
-          <Text style={[styles.kicker, { color: c.textSecondary }]}>Habitudes du jour</Text>
+          <Text style={[styles.kicker, { color: c.textSecondary }]}>{late ? 'Habitudes d’hier' : 'Habitudes du jour'}</Text>
           {/* Gris et petit : le seul bouton jaune est « Enregistrer ». */}
           <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Nouvelle habitude" style={({ pressed }) => [styles.add, pressed && { opacity: 0.6 }]}>
             <LineIcon name="plus" size={18} color={c.textSecondary} />
@@ -207,7 +214,7 @@ export function JournalScreen({
       </View>
       {sessions.length ? (
         <View style={styles.section}>
-          <Text style={[styles.kicker, { color: c.textSecondary }]}>{sessions.length > 1 ? 'Séances du jour' : 'Séance du jour'}</Text>
+          <Text style={[styles.kicker, { color: c.textSecondary }]}>{`${sessions.length > 1 ? 'Séances' : 'Séance'} ${late ? 'd’hier' : 'du jour'}`}</Text>
           {rows(sessions)}
         </View>
       ) : null}
@@ -217,9 +224,9 @@ export function JournalScreen({
         onChangeText={note.change}
         onBlur={note.blur}
         multiline
-        placeholder={eveningPrompt(mood, failed)}
+        placeholder={eveningPrompt(mood, failed, late)}
         placeholderTextColor={c.textSecondary}
-        accessibilityLabel="Ce soir : note"
+        accessibilityLabel={late ? 'Hier soir : note' : 'Ce soir : note'}
         style={[styles.input, { color: c.text, backgroundColor: c.background, borderColor: c.textSecondary }]}
       />
       {sheets}

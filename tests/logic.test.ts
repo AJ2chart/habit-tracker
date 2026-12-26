@@ -4221,3 +4221,28 @@ t("lot 45a2 : séances pas faites, causes les plus utilisées d'abord sans bouge
   assert.match(prompt([f("a", [], "seance"), f("b", [], "seance"), f("c", [], "seance")]), /^3 séances : /);
 });
 console.log(`${passed} groupes au total (avec lot 45a2)`);
+
+// ——— Lot 45b1 : le lendemain matin ———
+t("lot 45b1 : soir oublié à rattraper, note d'un soir d'échec, question « aujourd'hui »", () => {
+  const [today, y, before] = ["2027-01-01", "2026-12-31", "2026-12-20"]; // la veille change d'année
+  const entry = (mood: L.Mood | null, text = "") => ({ mood, energy: null, text });
+  const d = empty();
+  assert.deepEqual(L.lastEvening(d, today), { day: y, missing: false, note: null }); // appli neuve : rien à rattraper
+  d.journal[before] = entry(3) as never;
+  assert.equal(L.lastEvening(d, today).missing, true);
+  d.journal[y] = entry(null, "  ") as never; // note effacée : toujours vide
+  assert.equal(L.lastEvening(d, today).missing, true);
+  d.fails[y] = ["h"]; // habitude notée, mais ni humeur ni note
+  assert.deepEqual(L.lastEvening(d, today), { day: y, missing: true, note: null });
+  d.journal[y] = entry(null, " Téléphone hors de la chambre ") as never;
+  assert.deepEqual(L.lastEvening(d, today), { day: y, missing: false, note: "Téléphone hors de la chambre" });
+  d.fails = {};
+  assert.equal(L.lastEvening(d, today).note, null); // pas d'échec : la note n'est pas rappelée
+  d.slots[y] = [{ ...skySlot("Push A", "18:00", "19:00"), id: "s", date: y, kind: "seance" } as Slot];
+  d.sessionFails[y] = ["s"];
+  assert.equal(L.lastEvening(d, today).note, "Téléphone hors de la chambre");
+  d.slots[y][0].done = true; // séance faite depuis : plus un échec
+  assert.equal(L.lastEvening(d, today).note, null);
+  assert.equal(L.eveningPrompt(1, [{ kind: "habitude", name: "NFP", causes: ["a"] }], true).replace(/\u00a0/g, " "), "Que changes-tu aujourd’hui ?");
+});
+console.log(`${passed} groupes au total (avec lot 45b1)`);
