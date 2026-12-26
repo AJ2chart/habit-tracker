@@ -2214,9 +2214,13 @@ async function matinPass(browser) {
     await wait(button('Continuer : Check-in'), 'routine dans le ciel, pas Pull A');
     await wait(seen('Routine du matin, 1 sur 4'), 'avancement de la routine');
     if (await seen('Respiration 🌬️').count()) report(where.current, 'activité en double', 'le bloc Respiration reste affiché à côté de la routine');
-    for (const t of ['Étirements', 'Push ups', 'Lire 20 pages']) await wait(seen(t), t);
-    if (await seen('Morning push ups').count()) report(where.current, 'activité en double', '« Morning push ups » reste dans Habitudes');
+    for (const t of ['Étirements', 'Push ups']) await wait(seen(t), t);
     await shot('reveil');
+    // Lot 45a3 : les habitudes sont dans le journal, sauf celle qui est une étape de la routine.
+    await openTile(page, 'Journal');
+    await wait(seen('Lire 20 pages'), 'Lire 20 pages, dans le journal');
+    if (await seen('Morning push ups').count()) report(where.current, 'activité en double', '« Morning push ups », étape de la routine, est aussi dans le journal');
+    await closeJournal(page);
 
     step('coche');
     const box = await button('Étirements').boundingBox();
