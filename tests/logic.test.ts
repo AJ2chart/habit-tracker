@@ -4441,7 +4441,7 @@ t("montagne : quel programme est en cours (lot 48a)", () => {
   const d = climbData(12);
   assert.equal(L.climbOf(d, "2026-11-08"), null); // pas commencé
   assert.ok(L.climbOf(d, "2026-11-22")); // dernier jour
-  assert.equal(L.climbOf(d, "2026-11-23"), null); // fini
+  assert.ok(L.climbFinished(L.climbOf(d, "2026-11-23")!)); // fini : son bilan (lot 48c)
   // Une séance déplacée après la fin prolonge le programme.
   const moved = slotOf(d, "s11");
   d.slots["2026-11-21"] = d.slots["2026-11-21"].filter((s) => s !== moved);
@@ -4464,7 +4464,7 @@ t("montagne : titre du jour, d'un jour de repos et au drapeau (lot 48a)", () => 
   assert.match(at("2026-11-10").sub, /^07:00, .+, 1 exercice$/);
   assert.deepEqual([at("2026-11-15").start, at("2026-11-15").title, at("2026-11-15").sub], [false, "Pull A", "Repos aujourd’hui. Demain 07:00"]);
   slotOf(d, "s0").done = true;
-  assert.deepEqual([at("2026-11-22").title, at("2026-11-22").sub, at("2026-11-22").slot], ["Programme fini", "1 sur 12 séances faite", null]);
+  assert.deepEqual([at("2026-11-22").title, at("2026-11-22").sub, at("2026-11-22").slot], ["1 sur 12", "Programme fini, séances tenues", null]);
   const c = L.climbOf(d, "2026-11-22")!;
   assert.equal(c.current, 12);
   assert.equal(L.climbSub(c.sessions[1]), "Mardi 10 novembre, échec");
@@ -4521,6 +4521,85 @@ t("montagne : cause et décision d'un échec, dernière fois et visé (lot 48a)"
   d.programs.forEach((p) => (p.exercises[0].load = 12.5));
   assert.equal(L.nextAim(d, next)!.aim, "4 × 8 · 12,5 kg");
   assert.deepEqual(["2026-11-25", "2026-11-26", "2026-11-24", "2026-11-21", "2026-12-12"].map((k) => L.dayWord(k, "2026-11-25")), ["aujourd’hui", "demain", "hier", "samedi", "le 12 déc."]);
+});
+
+// ——— Lot 48c : bilan d'un programme fini ———
+t("bilan : apparition, 7 jours, séance déplacée et programme suivant (lot 48c)", () => {
+  const d = climbData(12); // dernière séance le samedi 21 nov.
+  const shown = (day: string) => {
+    const c = L.climbOf(d, day);
+    return c && (L.climbFinished(c) ? "bilan" : "en cours");
+  };
+  assert.deepEqual(["2026-11-21", "2026-11-22", "2026-11-28", "2026-11-29"].map(shown), ["en cours", "bilan", "bilan", null]);
+  // Dès la dernière séance, faite ou en échec, sans attendre la date de fin.
+  const last = slotOf(d, "s11");
+  d.sessionFails = { "2026-11-21": ["s11"] };
+  assert.equal(shown("2026-11-21"), "bilan");
+  d.sessionFails = {};
+  last.done = true;
+  assert.equal(shown("2026-11-21"), "bilan");
+  assert.equal(L.heldLabel(L.climbOf(d, "2026-11-21")!), "1 sur 12");
+  assert.equal(L.climbHead(d, L.climbOf(d, "2026-11-21")!, "2026-11-21").start, false);
+  // Un échec déplacé à une date à venir remet le programme en cours, même après la fin.
+  const moved = slotOf(d, "s10");
+  d.slots["2026-11-20"] = [];
+  d.slots["2026-11-26"] = [{ ...moved, date: "2026-11-26" }];
+  assert.deepEqual(["2026-11-24", "2026-11-27"].map(shown), ["en cours", "bilan"]);
+  d.slots["2026-11-26"] = [];
+  d.slots["2026-11-20"] = [moved];
+  // Le programme suivant remplace le bilan le jour où il commence, pas avant ; le bilan reste calculable (Programmes).
+  d.imports.push({ id: "q", name: "Suite", weeks: 1, start: "2026-11-23" });
+  d.slots["2026-11-25"] = [{ ...moved, id: "q0", planId: "q", date: "2026-11-25" }];
+  assert.deepEqual(["2026-11-22", "2026-11-23", "2026-11-27"].map((day) => L.climbOf(d, day)!.plan.id), ["p", "q", "q"]);
+  assert.ok(L.climbFinished(L.planClimb(d, d.imports[0], "2027-02-01")!));
+  // Le drapeau est une place de plus pour le doigt.
+  assert.deepEqual(L.climbSpots(12, true).at(-1), L.climbPoint(12, 12));
+  assert.equal(L.climbSpots(12).length, 12);
+});
+
+t("bilan : échecs, causes et progression (lot 48c)", () => {
+  const d = climbData(12);
+  d.measureTypes = [["t", "Tractions"], ["c", "Couché"], ["f", "Fentes"], ["s", "Squat"], ["m", "Mixte"], ["u", "Une fois"], ["g", "Gainage"]].map(([id, name]) => ({ id, name, unit: "", kind: "nombre" })) as Data["measureTypes"];
+  d.programs[0].exercises = d.measureTypes.map((x) => ({ id: x.id, name: x.name, kind: x.id === "g" ? "duree" : "reps", sets: 4, target: 8, restSec: 90, measureTypeId: x.id, load: null })) as never;
+  const done = (id: string, sets: Record<string, [number, number, number?]>) => {
+    const s = slotOf(d, id);
+    s.done = true;
+    d.workouts.push({ id: `w${id}`, slotId: id, date: s.date, programId: s.programId!, planId: "p", durationSec: 1800, rpe: null });
+    d.measures[s.date] = Object.entries(sets).flatMap(([typeId, [n, value, load]]) =>
+      Array.from({ length: n }, (_, i) => ({ id: `${id}${typeId}${i}`, date: s.date, typeId, value, time: "07:10", slotId: id, load: load ?? null, seconds: null }))) as Data["measures"][string];
+  };
+  const review = () => L.planReview(d, L.climbOf(d, "2026-11-22")!);
+  assert.deepEqual([review().fails.length, review().causes, review().exercises, review().best], [12, "pas notée 12", [], null]); // rien de fait
+
+  done("s0", { t: [4, 5], c: [4, 5, 40], f: [3, 12], s: [4, 8, 60], m: [4, 8, 40], u: [3, 10], g: [3, 45] });
+  done("s6", { t: [4, 8], c: [4, 5, 50], f: [3, 10], s: [4, 8, 60], m: [4, 6, 45], g: [3, 50] });
+  // Dernière semaine en deload : une série de moins n'est pas une baisse, et une seule fois hors deload n'est pas comparé.
+  slotOf(d, "s8").deload = true;
+  done("s8", { t: [3, 8], c: [3, 5, 50], s: [3, 8, 60], u: [2, 10] });
+  const r = review();
+  const of = (name: string) => r.exercises.find((e) => e.name === name)!;
+  assert.deepEqual([of("Tractions").line, of("Tractions").trend], ["4 × 5 → 4 × 8", 1]);
+  assert.equal(of("Couché").line, "4 × 5 à 40 kg → 4 × 5 à 50 kg");
+  assert.equal(r.best!.name, "Tractions"); // +60 % de répétitions, contre +25 % de kilos et +11 % de durée
+  assert.deepEqual([r.up, r.compared, r.stable, r.down], [3, 6, ["Squat"], ["Fentes"]]);
+  assert.deepEqual([of("Mixte").trend, of("Mixte").stable, L.reviewHint(of("Mixte"))], [0, false, undefined]); // +5 kg, −2 rép. : montré sans conclure
+  assert.deepEqual(["Squat", "Fentes", "Une fois", "Tractions"].map((n) => L.reviewHint(of(n))), ["Sans progrès", "En baisse", "Fait une seule fois", undefined]);
+  assert.deepEqual([of("Une fois").line, r.exercises.at(-1)!.name], ["3 × 10", "Une fois"]);
+  // Ancien modèle « deload » en double : exclu aussi.
+  slotOf(d, "s8").deload = false;
+  slotOf(d, "s8").programId = "ad";
+  assert.equal(review().exercises.find((e) => e.name === "Tractions")!.line, "4 × 5 → 4 × 8");
+
+  // Causes comptées de la plus fréquente à la moins fréquente ; un échec peut en avoir deux.
+  d.causes = ["fatigue", "flemme", "travail", "météo", "genou"].map((name, position) => ({ id: name, name, position, settledOn: null }));
+  const cause = (id: string, ...ids: string[]) => ((d.failCauses[slotOf(d, id).date] ??= {})[id] = ids);
+  cause("s1", "flemme");
+  cause("s2", "fatigue", "flemme");
+  assert.equal(review().causes, "flemme 2, fatigue 1, pas notée 7");
+  cause("s3", "flemme", "fatigue", "travail", "météo", "genou");
+  assert.equal(review().causes, "flemme 3, fatigue 2, travail 1, 2 autres, pas notée 6");
+  assert.deepEqual([review().fails[0], review().fails[8]].map((s) => L.failCause(d, s)), ["flemme", "pas notée"]);
+  assert.deepEqual([L.someNames(["A"]), L.someNames(["A", "B"]), L.someNames(["A", "B", "C"]), L.someNames(["A", "B", "C", "D"])], ["A", "A, B", "A, B et 1 autre", "A, B et 2 autres"]);
 });
 
 console.log(`${passed} groupes au total (avec lot 45b1)`);

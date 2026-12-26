@@ -2,15 +2,16 @@ import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, Vibration, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import type { Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LineIcon } from '@/components/line-icon';
 import { Relief, RELIEF_COLUMNS } from '@/components/relief';
 import { Fade, useEased } from '@/components/today/sky';
-import { Button } from '@/components/ui';
+import { BackButton, Button } from '@/components/ui';
 import { Display, Gradients, MaxContentWidth, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { CLIMB_H, CLIMB_W, climbDots, climbLabels, nearestSpot, RELIEF_DAYS, type Climb, type ClimbState, type Point, type SessionRelief } from '@/logic';
+import { CLIMB_H, CLIMB_W, climbDots, climbFinished, climbLabels, climbPoint, nearestSpot, RELIEF_DAYS, type Climb, type ClimbState, type Point, type SessionRelief } from '@/logic';
 
 const SUN = 26;
 const HALO = 88;
@@ -27,6 +28,13 @@ const FOLLOW_MS = 160;
 const CLIMB_MS = 900;
 const TINT_MS = 350;
 const NOTCH_MS = 10;
+/** Programme fini : le grand soleil se lève derrière le sommet, dans un ciel de plein jour (lot 48c). */
+const BIG_SUN = 72;
+const BIG_HALO = 240;
+const BIG_RISE = 80;
+const BIG_MS = 1400;
+const DAY_MS = 1200;
+const LIGHT = '#F4F2EC';
 
 /** Soleil jaune (faite, ou séance en cours), rouge clair (échec) ou contour (à venir). Posé dans le décor, muet. */
 function Sun({ x, y, look, follow }: { x: number; y: number; look: ClimbState; follow: boolean }) {
@@ -39,7 +47,7 @@ function Sun({ x, y, look, follow }: { x: number; y: number; look: ClimbState; f
     <Animated.View style={[styles.sun, move]}>
       <Fade value={look === 'faite' ? 1 : look === 'avenir' ? 0.35 : 0} duration={TINT_MS}>{halo()}</Fade>
       <Fade value={look === 'echec' ? 1 : 0} duration={TINT_MS}>{halo(c.miss)}</Fade>
-      <View style={[styles.disc, { backgroundColor: ROCK, borderColor: '#F4F2EC', borderWidth: 2 }]} />
+      <View style={[styles.disc, { backgroundColor: ROCK, borderColor: LIGHT, borderWidth: 2 }]} />
       <Fade value={look === 'faite' ? 1 : 0} duration={TINT_MS}>
         <View style={[styles.disc, { backgroundColor: c.accent }]} />
       </Fade>
@@ -65,17 +73,38 @@ function Dot({ x, y, state, on, faded }: { x: number; y: number; state: ClimbSta
   );
 }
 
-/** Montagne du programme : son image, ses points et les noms des semaines. */
-export function ClimbScene({ climb, width, same }: { climb: Climb; width: number; same: string | null }) {
+/** Soleil du bilan : caché sous la crête, il monte quand `up` passe à vrai. Toujours monté, pour que la levée se voie. */
+function BigSun({ up, x, y }: { up: boolean; x: number; y: number }) {
+  const c = useTheme();
+  const rise = useEased(up ? 0 : BIG_RISE, BIG_MS);
+  const move = useAnimatedStyle(() => ({ transform: [{ translateY: rise.get() }] }));
+  return (
+    <Fade value={up ? 1 : 0} duration={500}>
+      <Animated.View style={[styles.sun, { left: x, top: y }, move]}>
+        <Image source={require('@/assets/images/ciel/halo.png')} style={styles.bigHalo} />
+        <View style={[styles.bigDisc, { backgroundColor: c.accent }]} />
+      </Animated.View>
+    </Fade>
+  );
+}
+
+/** Montagne du programme : son image, son drapeau, ses points et les noms des semaines. `risen` : le bilan est affiché. */
+export function ClimbScene({ climb, width, same, risen }: { climb: Climb; width: number; same: string | null; risen: boolean }) {
   const c = useTheme();
   const kx = width / CLIMB_W;
+  const n = climb.sessions.length;
+  const top = climbPoint(n, n);
+  const now = !climbFinished(climb);
   return (
     <>
-      <View {...{ dataSet: { decor: 'ciel' } }}>
+      <View {...{ dataSet: { decor: 'ciel' } }} style={[StyleSheet.absoluteFill, styles.clip]}>
+        <BigSun up={risen} x={top.x * kx} y={top.y - 4} />
         <Image source={require('@/assets/images/ciel/montagne.png')} resizeMode="stretch" style={{ width, height: CLIMB_H }} />
+        <Animated.View style={[styles.mast, { left: top.x * kx - 1, top: top.y - 38, backgroundColor: risen ? ROCK : LIGHT, transitionProperty: 'backgroundColor', transitionDuration: 900 }]} />
+        <Image source={require('@/assets/images/ciel/fanion.png')} style={[styles.flag, { left: top.x * kx, top: top.y - 40 }]} />
       </View>
       {climbLabels(climb).map((l) => (
-        <Text key={l.week} style={[styles.week, { left: l.x * kx - 4, top: l.y + 14, color: l.now ? c.text : '#B0ADA6' }]}>
+        <Text key={l.week} style={[styles.week, { left: l.x * kx - 4, top: l.y + 14, color: l.now && now ? c.text : '#B0ADA6' }]}>
           {`S${l.week}`}
         </Text>
       ))}
@@ -116,6 +145,9 @@ export function ClimbSky({
   spots,
   home,
   current,
+  finished,
+  back,
+  name = 'Séances',
   state,
   count,
   label,
@@ -136,6 +168,11 @@ export function ClimbSky({
   /** Place du soleil quand rien n'est choisi, et son rang */
   home: Point;
   current: number;
+  /** Programme fini (lot 48c) : ciel de jour ; à sa place, le petit soleil laisse le grand derrière le sommet */
+  finished: boolean;
+  /** Écran ouvert par-dessus les onglets : bouton retour, et le nom de ce qu'il montre */
+  back?: Href;
+  name?: string;
   /** État de la séance choisie */
   state: ClimbState;
   /** En haut à droite : « séance 15 sur 24 » */
@@ -195,12 +232,15 @@ export function ClimbSky({
 
   return (
     <View style={{ height: CLIMB_H + top, backgroundColor: c.background, backgroundImage: Gradients.skyClimb }}>
+      <Fade value={finished ? 1 : 0} duration={DAY_MS} image={Gradients.skyClimbDay} />
       <View style={[styles.scene, { width }]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {scene}
       </View>
       <View {...{ dataSet: { decor: 'ciel' } }} style={[styles.scene, { width }]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {index != null ? <View style={[styles.ring, { left: home.x * kx - RING / 2, top: home.y - RING / 2, borderColor: c.accent }]} /> : null}
-        <Sun x={at.x * kx} y={at.y} look={index == null ? 'faite' : state} follow={follow} />
+        {index != null && !finished ? <View style={[styles.ring, { left: home.x * kx - RING / 2, top: home.y - RING / 2, borderColor: c.accent }]} /> : null}
+        <Fade value={finished && index == null ? 0 : 1} duration={300}>
+          <Sun x={at.x * kx} y={at.y} look={index == null ? 'faite' : state} follow={follow} />
+        </Fade>
       </View>
       <GestureDetector gesture={Gesture.Exclusive(pan, tap)}>
         <View
@@ -214,11 +254,14 @@ export function ClimbSky({
         />
       </GestureDetector>
       <View style={[styles.content, { paddingTop: top }]} pointerEvents="box-none">
-        <View style={styles.bar} pointerEvents="none">
-          <Text style={styles.barText}>Séances</Text>
-          <Text style={[styles.barText, styles.num]}>{count}</Text>
+        <View style={styles.bar} pointerEvents={back ? 'box-none' : 'none'}>
+          {back ? <BackButton fallback={back} /> : null}
+          <Text style={[styles.barText, styles.name, finished && styles.day]} numberOfLines={1}>
+            {name}
+          </Text>
+          <Text style={[styles.barText, styles.num, finished && styles.day]}>{count}</Text>
         </View>
-        <Text style={styles.sub} numberOfLines={2}>
+        <Text style={[styles.sub, finished && styles.day]} numberOfLines={2}>
           {sub}
         </Text>
         <View style={styles.titleRow} pointerEvents="box-none">
@@ -255,6 +298,10 @@ const styles = StyleSheet.create({
   sun: { position: 'absolute', left: 0, top: 0, width: 0, height: 0 },
   disc: { position: 'absolute', left: -SUN / 2, top: -SUN / 2, width: SUN, height: SUN, borderRadius: SUN / 2 },
   halo: { position: 'absolute', left: -HALO / 2, top: -HALO / 2, width: HALO, height: HALO },
+  bigDisc: { position: 'absolute', left: -BIG_SUN / 2, top: -BIG_SUN / 2, width: BIG_SUN, height: BIG_SUN, borderRadius: BIG_SUN / 2 },
+  bigHalo: { position: 'absolute', left: -BIG_HALO / 2, top: -BIG_HALO / 2, width: BIG_HALO, height: BIG_HALO },
+  mast: { position: 'absolute', width: 2, height: 39, borderRadius: 1 },
+  flag: { position: 'absolute', width: 26, height: 22 },
   dot: { position: 'absolute', width: DOT, height: DOT, borderRadius: DOT / 2 },
   ring: { position: 'absolute', width: RING, height: RING, borderRadius: RING / 2, borderWidth: 2, backgroundColor: ROCK },
   since: { left: 14, top: 281, color: '#B0ADA6' },
@@ -263,7 +310,9 @@ const styles = StyleSheet.create({
   week: { position: 'absolute', fontFamily: Display.regular, fontSize: 13, lineHeight: 17 },
   zone: { position: 'absolute', left: 0, right: 0, height: ZONE_BOTTOM - ZONE_TOP },
   content: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 24 },
-  bar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 44, marginTop: 14 },
+  bar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, minHeight: 44, marginTop: 14 },
+  name: { flex: 1, minWidth: 0 },
+  day: { color: LIGHT },
   barText: { fontSize: 16, color: '#D5D1C7' },
   num: { fontVariant: ['tabular-nums'] },
   sub: { fontSize: 15, lineHeight: 20, color: '#D5D1C7', marginTop: 4 },

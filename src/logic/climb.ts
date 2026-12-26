@@ -40,27 +40,49 @@ export function sessionType(data: Data, s: Slot): string {
   return exerciseKey(baseName(model && !isFreeSession(model) ? model.name : s.title));
 }
 
-/** Le programme en cours et ses séances ; null si aucun n'est en cours, ou s'il n'a plus de séance. */
+/** Séances d'un programme, dans l'ordre : ni retirées, ni celles de la routine du matin. */
+const planSlots = (data: Data, plan: Plan): Slot[] =>
+  Object.values(data.slots)
+    .flat()
+    .filter((s) => s.planId === plan.id && s.kind === "seance" && !s.skipped && !s.routineStep)
+    .sort((a, b) => (a.date + (a.start || "99")).localeCompare(b.date + (b.start || "99")));
+
+/** La montagne d'un programme, en cours ou non ; null s'il n'a plus de séance. */
+export function planClimb(data: Data, plan: Plan, today: DayKey, slots = planSlots(data, plan)): Climb | null {
+  if (!slots.length) return null;
+  const sessions = slots.map((slot): ClimbSession => {
+    const failed = slot.date < today || (slot.date === today && !!data.sessionFails[today]?.includes(slot.id));
+    return { slot, state: sessionDone(data, slot) ? "faite" : failed ? "echec" : "avenir", week: Math.max(1, planWeekOf(plan, slot.date)), type: sessionType(data, slot) };
+  });
+  const next = sessions.findIndex((s) => s.state === "avenir");
+  // Une séance déplacée après la dernière semaine prolonge le programme.
+  return { plan, sessions, current: next < 0 ? sessions.length : next, week: planWeekOf(plan, today), weeks: Math.max(plan.weeks, planWeekOf(plan, slots[slots.length - 1].date)) };
+}
+
+/** Plus aucune séance à venir : le soleil est au drapeau (lot 48c). */
+export const climbFinished = (c: Climb): boolean => c.current >= c.sessions.length;
+
+/** Séances tenues d'un programme : « 21 sur 24 ». */
+export const heldLabel = (c: Climb): string => `${c.sessions.filter((s) => s.state === "faite").length} sur ${c.sessions.length}`;
+
+/** Un programme fini garde l'onglet Séances jusqu'au suivant, 7 jours au plus après sa dernière séance (lot 48c). */
+export const REVIEW_DAYS = 7;
+
+/** Le programme en cours, sinon le dernier fini depuis 7 jours au plus ; null sans l'un ni l'autre. */
 export function climbOf(data: Data, today: DayKey): Climb | null {
-  const bySlot = (plan: Plan) =>
-    Object.values(data.slots)
-      .flat()
-      .filter((s) => s.planId === plan.id && s.kind === "seance" && !s.skipped && !s.routineStep)
-      .sort((a, b) => (a.date + (a.start || "99")).localeCompare(b.date + (b.start || "99")));
   const plans = data.imports.filter((p) => !p.removed && p.start <= today).sort((a, b) => a.start.localeCompare(b.start));
+  let finished: Climb | null = null;
   for (const plan of plans) {
-    const slots = bySlot(plan);
-    // Une séance déplacée après la dernière semaine prolonge le programme.
-    const end = [addDays(plan.start, plan.weeks * 7 - 1), slots.at(-1)?.date ?? ""].sort()[1];
-    if (!slots.length || end < today) continue;
-    const sessions = slots.map((slot): ClimbSession => {
-      const failed = slot.date < today || (slot.date === today && !!data.sessionFails[today]?.includes(slot.id));
-      return { slot, state: sessionDone(data, slot) ? "faite" : failed ? "echec" : "avenir", week: Math.max(1, planWeekOf(plan, slot.date)), type: sessionType(data, slot) };
-    });
-    const next = sessions.findIndex((s) => s.state === "avenir");
-    return { plan, sessions, current: next < 0 ? sessions.length : next, week: planWeekOf(plan, today), weeks: Math.max(plan.weeks, planWeekOf(plan, end)) };
+    const slots = planSlots(data, plan);
+    if (!slots.length) continue;
+    // Un programme commencé après remplace le bilan du précédent, même si son propre bilan est déjà passé.
+    finished = null;
+    if (addDays(slots[slots.length - 1].date, REVIEW_DAYS) < today) continue;
+    const climb = planClimb(data, plan, today, slots)!;
+    if (!climbFinished(climb)) return climb;
+    finished = climb;
   }
-  return null;
+  return finished;
 }
 
 // ——— Le sentier : même tracé que l'image `assets/images/ciel/montagne.png` (espace de 400 × 380) ———
@@ -99,8 +121,8 @@ function trailAt(t: number): Point {
 /** Place de la séance `i` parmi `n` ; après la dernière, le drapeau. */
 export const climbPoint = (i: number, n: number): Point => trailAt(i >= n ? 1 : n === 1 ? 0.5 : 0.03 + (0.92 * i) / (n - 1));
 
-/** Places où le doigt peut porter le soleil : les séances (le drapeau n'en est pas une). */
-export const climbSpots = (n: number): Point[] => Array.from({ length: n }, (_, i) => climbPoint(i, n));
+/** Places où le doigt peut porter le soleil : les séances, et le drapeau (`summit`) une fois le programme fini. */
+export const climbSpots = (n: number, summit = false): Point[] => Array.from({ length: summit ? n + 1 : n }, (_, i) => climbPoint(i, n));
 
 /** La place la plus proche du doigt, en largeur seulement. */
 export function nearestSpot(x: number, spots: Point[]): number {
@@ -180,7 +202,7 @@ export function plannedLine(data: Data, s: Slot): string {
 export interface ClimbHead {
   title: string;
   sub: string;
-  /** Séance du titre ; null au drapeau, ou pour « Séance libre » */
+  /** Séance du titre ; null pour un programme fini, ou pour « Séance libre » */
   slot: Slot | null;
   /** La séance est à faire aujourd'hui : bouton jaune */
   start: boolean;
@@ -189,21 +211,23 @@ export interface ClimbHead {
 /** Titre de l'onglet, soleil à sa place : la séance du jour, ou la prochaine un jour de repos. */
 export function climbHead(data: Data, climb: Climb, today: DayKey): ClimbHead {
   const next = climb.sessions[climb.current]?.slot;
-  if (next?.date === today) return { title: next.title, sub: plannedLine(data, next), slot: next, start: true };
+  if (!next) return { title: heldLabel(climb), sub: "Programme fini, séances tenues", slot: null, start: false };
+  if (next.date === today) return { title: next.title, sub: plannedLine(data, next), slot: next, start: true };
   const done = climb.sessions.filter((s) => s.slot.date === today).at(-1);
   if (done) {
     const word = done.state === "faite" ? "Faite" : "Échec";
-    return { title: done.slot.title, sub: next ? `${word}. Prochaine\u00a0: ${next.title}, ${when(next, today)}` : `${word}. C’était la dernière séance`, slot: done.slot, start: false };
+    return { title: done.slot.title, sub: `${word}. Prochaine\u00a0: ${next.title}, ${when(next, today)}`, slot: done.slot, start: false };
   }
-  if (next) return { title: next.title, sub: `Repos aujourd’hui. ${capital(when(next, today))}`, slot: next, start: false };
-  const held = climb.sessions.filter((s) => s.state === "faite").length;
-  return { title: "Programme fini", sub: `${held} sur ${plural(climb.sessions.length, "séance")} ${held > 1 ? "faites" : "faite"}`, slot: null, start: false };
+  return { title: next.title, sub: `Repos aujourd’hui. ${capital(when(next, today))}`, slot: next, start: false };
 }
+
+/** « Samedi 5 décembre » */
+export const longDay = (day: DayKey): string => capital(fromKey(day).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }));
 
 const STATE_WORD = { faite: "faite", echec: "échec", avenir: "à venir" } as const;
 /** « Samedi 5 décembre, échec » : sous-titre de la séance choisie sur le sentier. */
 export const climbSub = (s: ClimbSession): string =>
-  `${capital(fromKey(s.slot.date).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}, ${STATE_WORD[s.state]}`;
+  `${longDay(s.slot.date)}, ${STATE_WORD[s.state]}`;
 
 /** Pour un échec : ses causes et la note du soir (« Que changes-tu demain ? »), notées dans le journal ; null = pas noté. */
 export function failNotes(data: Data, s: Slot): { causes: string | null; decision: string | null } {
