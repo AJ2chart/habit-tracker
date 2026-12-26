@@ -56,6 +56,7 @@ export function failForTests(kind: string) {
  * ouvrir l'appli avec `?seed=extreme` (textes très longs, beaucoup d'éléments)
  * ou `?seed=empty` (base vide), ou `?seed=annees` (3 ans de données ordinaires, pour mesurer la fluidité).
  * `?seed=humeur` : jours difficiles choisis, pour les points communs de l'écran Humeur (lot 31).
+ * `?seed=etoiles` : 32 soirs dont deux oubliés et une note sans humeur, pour le ciel du Journal (lot 50).
  * `?seed=sport` : un exercice par sorte de progression, pour l'écran Sport (lot 32).
  * `?seed=habitudes` : habitudes en hausse, stable, en baisse et toute récente, pour l'écran Habitudes (lot 34).
  * `?seed=sans-routine` : les données extrêmes, sans routine du matin (le check-in est alors une activité du Matin).
@@ -75,6 +76,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   await db.execAsync(DEFAULT_CAUSES);
   if (kind === 'annees') return seedYears(db);
   if (kind === 'humeur') return seedHumeur(db);
+  if (kind === 'etoiles') return seedEtoiles(db);
   if (kind === 'sport') return seedSport(db);
   if (kind === 'habitudes') return seedHabitudes(db);
   if (kind === 'sommeil') return seedSommeil(db);
@@ -369,6 +371,28 @@ async function seedHumeur(db: SQLiteDatabase) {
 }
 
 /** Nombre pseudo-aléatoire répétable (mêmes données à chaque mesure). */
+/**
+ * `?seed=etoiles` (lot 50) : soirs de 32 jours, les humeurs de la maquette. Pas écrits : il y a 5 et 11 jours ; une note
+ * sans humeur il y a 3 jours, une humeur sans note il y a 4 jours ; habitudes notées hier (2 sur 3) et avant-hier (0 sur 3).
+ */
+async function seedEtoiles(db: SQLiteDatabase) {
+  const today = toKey(new Date());
+  const day = (i: number) => addDays(today, -i);
+  const moods: Mood[] = [3, 0, 2, 4, 3, 1, 2, 3];
+  for (let i = 1; i <= 32; i++) {
+    if (i === 5 || i === 11) continue;
+    const text = i === 1 ? 'Lire 20 pages : échec, téléphone. Demain, téléphone hors de la chambre. #téléphone' : i === 4 ? '' : i === 6 ? 'Une longue journée à raconter en détail. '.repeat(12) : 'Rien fait après le travail, mal organisé.';
+    await saveJournal(db, day(i), { mood: i === 3 ? null : moods[(i - 1) % moods.length], energy: null, text });
+  }
+  for (const name of ['Méditation', 'Lire 20 pages', 'NFP']) await addHabit(db, name, 7);
+  const { habits } = await loadData(db);
+  const id = (name: string) => habits.find((h) => h.name === name)!.id;
+  await setHabitState(db, day(1), id('Méditation'), 'fait');
+  await setHabitState(db, day(1), id('NFP'), 'fait');
+  await setHabitState(db, day(1), id('Lire 20 pages'), 'echec');
+  await setHabitState(db, day(2), id('NFP'), 'echec');
+}
+
 /**
  * `?seed=sport` (lot 32) : 3 séances finies de 7 exercices (reps en hausse à charge égale, charge en hausse et reps
  * en baisse, stable, séries inégales, durée, distance, baisse), puis une séance d'aujourd'hui à moitié faite.

@@ -833,8 +833,8 @@ async function visualPass(browser, data) {
     // Recherche : la description d'un bloc sans heure est étiquetée « Journée », pas par une heure vide.
     where.current = `${data} · petit · dark · recherche bloc sans heure`;
     await page.goto(`${BASE}/journal`);
-    await page.waitForTimeout(800);
-    await page.getByLabel("Rechercher dans le journal, l'emploi du temps et les revues").fill('serrurier');
+    await openJournalSearch(page);
+    await page.getByLabel(JOURNAL_SEARCH).fill('serrurier');
     await page.waitForTimeout(800);
     if (!(await page.getByText(/^Journée · .+ · description$/).count())) report(where.current, 'texte absent', '« Journée · … · description » absent des résultats de recherche');
     await check(page, where.current);
@@ -3429,6 +3429,12 @@ async function checkInOubliePass(browser) {
 // ——— Lot 5 : Semaine, Analyse, Journal (détail du jour, filtres, curseur, recherche) ———
 const DETAIL_BTN = /\. Ouvrir le détail du jour$/;
 const JOURNAL_SEARCH = "Rechercher dans le journal, l'emploi du temps et les revues";
+/** Loupe du ciel du Journal (lot 50) : elle ouvre la recherche et les pastilles. */
+const loupe = (page) => page.getByRole('button', { name: 'Rechercher dans le Journal', exact: true });
+async function openJournalSearch(page) {
+  await loupe(page).click({ timeout: 60_000 });
+  await page.getByLabel(JOURNAL_SEARCH).waitFor({ timeout: 30_000 });
+}
 
 /** Ouvre une fenêtre de détail du jour, vérifie son contenu, puis la ferme. */
 async function checkDaySheet(page, where, what, texts = []) {
@@ -3824,8 +3830,10 @@ async function lot5Pass(browser) {
   await expectText(page, where, /^Aucune nuit notée sur la période/, 'de l’écran Sommeil vide');
   await check(page, `${where.current} · Sommeil`);
   await page.goto(`${BASE}/journal`);
-  await page.getByLabel(JOURNAL_SEARCH).waitFor({ timeout: 60_000 });
+  await loupe(page).waitFor({ timeout: 60_000 });
   await expectText(page, where, /^Remplis le check-in du matin/, 'du Journal vide');
+  await expectText(page, where, '0 sur 30', 'du ciel du Journal vide');
+  await check(page, `${where.current} · Journal`);
 
   // b) Données extrêmes. Semaine : case → détail (aujourd'hui, jour à venir, semaine suivante et précédentes).
   where.current = 'lot 5 · Semaine';
@@ -3981,7 +3989,18 @@ async function lot5Pass(browser) {
   // d) Journal : pastilles, afficher plus, ligne dépliée, étiquette, recherche (tirets, accents, majuscules).
   where.current = 'lot 5 · Journal';
   await page.goto(`${BASE}/journal`);
-  await page.getByText('Touche un jour pour voir son détail.', { exact: true }).waitFor({ timeout: 60_000 });
+  await loupe(page).waitFor({ timeout: 60_000 });
+  await expectText(page, where, '30 sur 30', 'du ciel du Journal');
+  // Un groupe par mois : titre « Décembre 2026 » et résumé « 8 jours · 3 difficiles · 2 avec sport ».
+  await expectText(page, where, /^[A-ZÉ][a-zéû]+ \d{4}$/, 'du Journal (titre du mois)');
+  await expectText(page, where, /^\d+ jours? · \d+ difficiles? · \d+ avec sport$/, 'du Journal (résumé du mois)');
+  await check(page, `${where.current} · ciel`);
+  const rows = () => page.getByRole('button', { name: /\. (Déplier|Replier)$/ }).count();
+  const n0 = await rows();
+  await page.getByRole('button', { name: /^Afficher plus \(\d+\)$/ }).click();
+  await page.waitForTimeout(600);
+  if ((await rows()) <= n0) report(where.current, 'afficher plus', '« Afficher plus » n’ajoute pas de jours');
+  await openJournalSearch(page);
   // Lot 37 : l'exemple de recherche tient en entier dans le champ à 360 px (le détecteur ne voit pas les indications de champ).
   const hint = await page.getByLabel(JOURNAL_SEARCH).evaluate((e) => {
     const st = getComputedStyle(e);
@@ -3990,14 +4009,6 @@ async function lot5Pass(browser) {
     return { text: Math.ceil(ctx.measureText(e.placeholder).width), box: Math.floor(e.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight)) };
   });
   if (!hint.text || hint.text > hint.box) report(where.current, 'exemple coupé', `exemple de recherche : ${hint.text} px dans ${hint.box} px`);
-  // Une carte par mois : titre « Décembre 2026 » et résumé « 8 jours · 3 difficiles · 2 avec sport ».
-  await expectText(page, where, /^[A-ZÉ][a-zéû]+ \d{4}$/, 'du Journal (titre du mois)');
-  await expectText(page, where, /^\d+ jours? · \d+ difficiles? · \d+ avec sport$/, 'du Journal (résumé du mois)');
-  const rows = () => page.getByRole('button', { name: /\. (Déplier|Replier)$/ }).count();
-  const n0 = await rows();
-  await page.getByRole('button', { name: /^Afficher plus \(\d+\)$/ }).click();
-  await page.waitForTimeout(600);
-  if ((await rows()) <= n0) report(where.current, 'afficher plus', '« Afficher plus » n’ajoute pas de jours');
   for (const pill of ['Jours difficiles', 'Avec sport', 'Filtrer : #travail', 'Tous']) {
     await page.getByRole('button', { name: pill, exact: true }).click();
     await page.waitForTimeout(600);
@@ -4016,7 +4027,7 @@ async function lot5Pass(browser) {
     ['#mal-de-tete', /^1 jour trouvé pour « #mal-de-tete »$/],
     ['#MAL-DE-TÊTE', /^1 jour trouvé pour « #MAL-DE-TÊTE »$/],
     ['RÉUNIONS', /^\d+ jours trouvés pour « RÉUNIONS »$/],
-    ['importée', /^À venir$/],
+    ['importée', /^à venir$/],
     ['zzqxw', /^Aucun résultat\./],
   ];
   for (const [q, expected] of searches) {
@@ -4027,6 +4038,107 @@ async function lot5Pass(browser) {
   }
   await page.screenshot({ path: `${OUT}/lot5-journal-recherche.png` });
   await context.close();
+}
+
+/**
+ * Lot 50 : onglet Journal. Un point par soir sur 30 jours, à la couleur de l'humeur, cercle vide si pas écrit ; une
+ * entrée par jour, soirs oubliés compris ; recherche et filtres derrière la loupe, refermés sans rien laisser.
+ */
+async function etoilesPass(browser) {
+  for (const vp of ['telephone', 'petit']) {
+    const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+    const page = await context.newPage();
+    const where = { current: '' };
+    const step = (t) => (where.current = `Journal · ${VIEWPORTS[vp].width} px · ${t}`);
+    const shot = (name) => page.screenshot({ path: `${OUT}/etoiles-${name}-${VIEWPORTS[vp].width}.png` });
+    const button = (name) => page.getByRole('button', { name }).filter({ visible: true });
+    const need = async (loc, what) => {
+      if (!(await loc.first().waitFor({ timeout: 10_000 }).then(() => true, () => false))) report(where.current, 'absent', what);
+    };
+    const sky = page.getByRole('img', { name: /^Un point par soir/ });
+    watchConsole(page, where);
+    await page.clock.setFixedTime(new Date(EVENING));
+    step('ciel');
+    await page.goto(`${BASE}/?seed=etoiles`);
+    await waitReady(page);
+    await page.goto(`${BASE}/journal`);
+    await loupe(page).waitFor({ timeout: 60_000 });
+    await need(page.getByText('28 sur 30', { exact: true }), '« 28 sur 30 » (deux soirs oubliés, ce soir pas encore compté)');
+    // Les points, dans l'ordre : dix par rangée, du plus ancien au plus récent.
+    const dots = await sky.evaluate((el) =>
+      [...el.querySelectorAll('*')].filter((e) => !e.children.length).map((e) => {
+        const [s, r] = [getComputedStyle(e), e.getBoundingClientRect()];
+        return { color: s.backgroundColor, empty: parseFloat(s.borderTopWidth) > 0, x: Math.round(r.x), y: Math.round(r.y), size: r.width };
+      }),
+    );
+    const lines = new Set(dots.map((d) => d.y)).size;
+    if (dots.length !== 30 || lines !== 3) report(where.current, 'points', `${dots.length} points sur ${lines} rangées (attendu : 30 sur 3)`);
+    const ago = (i) => dots[30 - i];
+    if (dots.map((d, i) => (d.empty ? 30 - i : null)).filter(Boolean).join() !== '11,5') report(where.current, 'cercles vides', 'attendus il y a 11 et 5 jours');
+    for (const [i, color] of [[1, 'rgb(143, 203, 90)'], [2, 'rgb(229, 72, 77)'], [3, 'rgb(213, 209, 199)'], [4, 'rgb(61, 190, 110)']])
+      if (ago(i)?.color !== color) report(where.current, 'couleur du soir', `il y a ${i} j : ${ago(i)?.color} au lieu de ${color}`);
+    // Les points restent au-dessus des collines (96 px en bas d'un ciel de 300).
+    if (Math.max(...dots.map((d) => d.y + d.size)) > 300 - 96 + 12) report(where.current, 'points sur les collines', `bas des points : ${Math.max(...dots.map((d) => d.y + d.size))} px`);
+    if (await page.getByLabel(JOURNAL_SEARCH).count()) report(where.current, 'recherche visible', 'le champ de recherche doit attendre la loupe');
+    await need(button(/^Mardi 24 novembre, humeur bien, habitudes 2 sur 3, Lire 20 pages : échec/), 'entrée d’hier : humeur, habitudes, note');
+    await need(button(/^Lundi 23 novembre, humeur difficile, habitudes 0 sur 3, /), 'entrée d’un soir d’échec');
+    await need(button(/^Vendredi 20 novembre, Pas écrit\. Déplier$/), 'soir oublié « Pas écrit »');
+    await need(page.getByText('Pas écrit.', { exact: true }), '« Pas écrit. »');
+    if (await button(/^Mercredi 25 novembre/).count()) report(where.current, 'jour en trop', 'aujourd’hui, rien de noté : pas d’entrée');
+    await check(page, where.current);
+    await shot('ciel');
+
+    step('entrée dépliée');
+    await button(/^Jeudi 19 novembre, .* Déplier$/).click();
+    await need(page.getByText('CHECK-IN DU MATIN', { exact: true }), 'détail du jour');
+    await check(page, where.current);
+    await shot('detail');
+    await button(/^Jeudi 19 novembre, .* Replier$/).click();
+
+    step('recherche');
+    const box = await loupe(page).boundingBox();
+    if (!box || box.width < 44 || box.height < 44) report(where.current, 'zone de toucher', `loupe : ${box?.width}×${box?.height}`);
+    await openJournalSearch(page);
+    const field = page.getByLabel(JOURNAL_SEARCH);
+    if (!(await field.evaluate((e) => e === document.activeElement))) report(where.current, 'champ inactif', 'la loupe n’ouvre pas le clavier');
+    await field.fill('TÉLÉPHONE');
+    await need(page.getByText('1 jour trouvé pour « TÉLÉPHONE »', { exact: true }), 'résultat de la recherche');
+    await check(page, where.current);
+    await shot('recherche');
+    await field.fill('');
+    await button('Jours difficiles').click();
+    await need(page.getByText(/^\d+ jours trouvés$/), 'filtre « Jours difficiles »');
+    if (await page.getByText('Pas écrit.', { exact: true }).filter({ visible: true }).count()) report(where.current, 'jour vide filtré', 'un soir pas écrit passe le filtre « Jours difficiles »');
+
+    step('recherche fermée');
+    await button('Fermer la recherche').click();
+    await need(sky, 'ciel revenu');
+    await need(page.getByText('Pas écrit.', { exact: true }), 'liste complète revenue');
+    await openJournalSearch(page);
+    if ((await field.inputValue()) || (await page.getByText(/trouvés?/).count())) report(where.current, 'recherche gardée', 'l’ancienne recherche est encore là');
+    await button('Fermer la recherche').click();
+
+    // Étiquette touchée dans un jour déplié : recherche ouverte dessus, sans sortir le clavier.
+    step('étiquette');
+    await button(/^Mardi 24 novembre, .* Déplier$/).click();
+    await page.getByText('#téléphone', { exact: true }).last().click();
+    await need(page.getByText('1 jour trouvé pour « #téléphone »', { exact: true }), 'recherche de l’étiquette');
+    if (await field.evaluate((e) => e === document.activeElement)) report(where.current, 'clavier sorti', 'une étiquette ne doit pas ouvrir le clavier');
+
+    // Ce soir : check-in fait mais journal pas écrit, puis journal écrit.
+    step('ce soir');
+    await page.goto(`${BASE}/`);
+    await button('Écrire une note').first().click();
+    await page.getByLabel('Nouvelle note', { exact: true }).fill('Une note du jour');
+    await button('Ajouter la note').click();
+    await button('Une note du jour').first().waitFor({ timeout: 30_000 });
+    await page.goto(`${BASE}/journal`);
+    await loupe(page).waitFor({ timeout: 60_000 });
+    await need(page.getByText('Pas encore écrit.', { exact: true }), '« Pas encore écrit. » aujourd’hui');
+    await need(page.getByText('28 sur 30', { exact: true }), 'ce soir pas compté comme oublié');
+    await check(page, where.current);
+    await context.close();
+  }
 }
 
 /**
@@ -4047,7 +4159,7 @@ async function partagePass(browser) {
   const journalSearch = page.getByLabel(JOURNAL_SEARCH);
   // Journal ouvert une première fois, puis retour sur Aujourd'hui : il reste en mémoire, caché.
   await tab('/journal').click();
-  await journalSearch.waitFor({ timeout: 60_000 });
+  await loupe(page).waitFor({ timeout: 60_000 });
   await tab('/').click();
   await page.getByRole('button', { name: 'Écrire une note' }).first().waitFor({ timeout: 60_000 });
   await page.waitForTimeout(800);
@@ -4059,7 +4171,7 @@ async function partagePass(browser) {
   for (const [href, ready] of [
     ['/semaine', page.getByText('Ce que la semaine montre', { exact: true })],
     ['/analyse', page.getByText('Ce qui pèse sur tes journées', { exact: true })],
-    ['/journal', journalSearch],
+    ['/journal', loupe(page)],
     ['/', page.getByRole('button', { name: 'Écrire une note' }).first()],
   ]) {
     await tab(href).click();
@@ -4079,7 +4191,7 @@ async function partagePass(browser) {
   if ((await notesRow.getAttribute('aria-expanded')) !== 'true') await notesRow.click();
   await page.getByRole('button', { name: /^Note de \d\d:\d\d : Partage Éclair #mal-de-tête\. Modifier$/ }).waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'note absente', 'la note ajoutée n’apparaît pas dans les notes dépliées d’Aujourd’hui'));
   await tab('/journal').click();
-  await journalSearch.waitFor({ timeout: 60_000 });
+  await openJournalSearch(page);
   // L'onglet caché se réveille un court instant après être réapparu : un texte tapé avant est perdu (trop rapide pour
   // un humain). On retape jusqu'à ce que le champ garde la recherche, plutôt qu'une pause fixe.
   for (let i = 0; i < 20; i++) {
@@ -4106,7 +4218,7 @@ async function listePass(browser) {
   await page.goto(`${BASE}/?seed=extreme`);
   await waitReady(page);
   await page.goto(`${BASE}/journal`);
-  await page.getByText('Touche un jour pour voir son détail.', { exact: true }).waitFor({ timeout: 60_000 });
+  await loupe(page).waitFor({ timeout: 60_000 });
   const more = page.getByRole('button', { name: /^Afficher plus \(\d+\)$/ });
   for (let i = 0; i < 20 && (await more.count()); i++) {
     await more.click();
@@ -4116,10 +4228,10 @@ async function listePass(browser) {
   const months = () => page.getByText(/^[A-ZÉ][a-zéû]+ \d{4}$/).count();
   const drawn = await months();
   if (drawn >= 12) report(where.current, 'liste non allégée', `${drawn} cartes de mois dessinées d’un coup (attendu : seulement celles près de l’écran)`);
-  // Défile jusqu'en bas (défilement de la liste, ancêtre du champ de recherche) : le mois le plus ancien apparaît.
+  // Défile jusqu'en bas (défilement de la liste, ancêtre de la loupe) : le mois le plus ancien apparaît.
   const oldest = 'Novembre 2025';
   for (let i = 0; i < 40 && !(await page.getByText(oldest, { exact: true }).count()); i++) {
-    await page.getByLabel(JOURNAL_SEARCH).evaluate((el) => {
+    await loupe(page).evaluate((el) => {
       for (let p = el.parentElement; p; p = p.parentElement)
         if (p.scrollHeight > p.clientHeight + 1 && getComputedStyle(p).overflowY !== 'visible') return void (p.scrollTop += 2000);
     });
@@ -6456,6 +6568,7 @@ try {
   if (run('lot5') || run('sport')) await sportPass(browser);
   if (run('lot5') || run('suivi')) await suiviPass(browser);
   if (run('lot5') || run('sommeil')) await sommeilPass(browser);
+  if (run('lot5') || run('etoiles')) await etoilesPass(browser);
   if (run('partage')) await partagePass(browser);
   if (run('liste')) await listePass(browser);
   if (run('widget')) await widgetPass(browser);
