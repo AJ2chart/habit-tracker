@@ -1921,6 +1921,51 @@ t("lot 30 : tuiles de l'accueil Analyse (accords, avant, dernier jour difficile,
   assert.deepEqual(["30", "90", "all", undefined, "7", ["90"]].map(L.parsePeriod), ["30", "90", "all", "30", "30", "30"]);
 });
 
+t("lot 49b : fait, échec, pas noté et pas suivi, en semaine, mois, année et calendrier", () => {
+  const today = "2026-11-25"; // mercredi ; lundi 23
+  const d = empty();
+  d.habits.push({ id: "lire", name: "Lire", perWeek: 5, createdOn: "2026-11-10" }, { id: "vieille", name: "Vieille", perWeek: 7, createdOn: "2024-01-15" }, { id: "archivée", name: "Archivée", perWeek: 7, createdOn: "2026-01-01", archived: true });
+  for (const k of ["2026-11-10", "2026-11-11", "2026-11-23"]) d.checks[k] = ["lire"];
+  d.fails["2026-11-24"] = ["lire"];
+  const tracks = L.habitTracks(d, today);
+  assert.deepEqual(tracks.map((x) => x.habit.id), ["lire", "vieille"]); // sans routine, sans archivée
+  const [lire, vieille] = tracks;
+
+  // Semaine : aujourd'hui vide, jours à venir jamais « pas notés ».
+  assert.deepEqual(L.weekMarks(lire, today).map((x) => x.mark), ["fait", "echec", "vide", "hors", "hors", "hors", "hors"]);
+  assert.deepEqual(L.countMarks(L.weekMarks(lire, today)), { held: 1, failed: 1, total: 3 });
+
+  // Mois : 30 points, ceux d'avant la création ne comptent pas.
+  const month = L.monthMarks(d, lire, today);
+  assert.deepEqual([month.length, month[0].day, month[0].mark, month.at(-1)!.day], [30, "2026-10-27", "hors", today]);
+  assert.deepEqual(L.countMarks(month), { held: 3, failed: 1, total: 16 });
+
+  // Année : 12 mois ; la part se compte sur les jours suivis, pas sur le mois entier.
+  const bars = L.yearBars(lire, today);
+  assert.deepEqual([bars.length, bars[0].month, bars[11].month], [12, "2025-12-01", "2026-11-01"]);
+  assert.deepEqual(bars[10], { month: "2026-10-01", held: 0, failed: 0, total: 0, heldPct: 0, failedPct: 0 });
+  assert.deepEqual(bars[11], { month: "2026-11-01", held: 3, failed: 1, total: 16, heldPct: 19, failedPct: 6 });
+  assert.equal(L.yearBars(vieille, "2028-03-31")[11 - 1].total, 29); // février bissextile, depuis un 31
+
+  // Calendrier : le 1er novembre 2026 est un dimanche ; on remonte jusqu'au mois de création, jamais dans l'avenir.
+  const nov = L.monthCalendar(lire, "2026-11-01", today);
+  assert.deepEqual([nov.blanks, nov.days.length, nov.previous, nov.next], [6, 30, false, false]);
+  assert.deepEqual([8, 9, 22, 23, 24, 25].map((i) => nov.days[i].mark), ["hors", "fait", "fait", "echec", "vide", "hors"]);
+  const old = L.monthCalendar(vieille, "2024-01-01", today);
+  assert.deepEqual([old.blanks, old.previous, old.next], [0, false, true]);
+  assert.equal(L.monthCalendar(vieille, "2026-11-01", today).previous, true);
+
+  // Vue de départ : la semaine sans période, sinon la plus proche.
+  assert.deepEqual([undefined, "30", "90", "all", "n’importe"].map(L.habitViewFor), ["semaine", "mois", "annee", "annee", "semaine"]);
+
+  // Routine : en tête ; une étape sautée est un échec les jours passés, pas encore aujourd'hui.
+  const step = { ...L.habitStep("lire"), label: "Lire" } as never;
+  for (const k of ["2026-11-23", "2026-11-24", today]) d.routineDays[k] = [step];
+  const routine = L.habitTracks(d, today)[0];
+  assert.equal(routine.habit.id, L.ROUTINE_ID);
+  assert.deepEqual(L.weekMarks(routine, today).map((x) => x.mark), ["fait", "echec", "vide", "hors", "hors", "hors", "hors"]);
+});
+
 t("lot 34 : habitudes dans le temps (semaines, tendance, semaine en cours, humeur, tuile)", () => {
   const today = "2026-11-25"; // mercredi ; lundi 23
   const d = empty();

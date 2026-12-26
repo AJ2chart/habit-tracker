@@ -1,19 +1,32 @@
 import { useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { View } from 'react-native';
 
-import { HabitListCard } from '@/components/analysis/habit-cards';
+import { UnderlineChoice } from '@/components/analysis/choice';
+import { HabitTrackList } from '@/components/analysis/habit-track';
 import { Screen } from '@/components/ui';
 import { useAppData } from '@/hooks/use-app-data';
-import { allHabitStats, parsePeriod, PERIOD_TITLES, routineStats } from '@/logic';
+import { habitTracks, habitViewFor, type HabitView } from '@/logic';
 
-/** Analyse › Habitudes (lot 34) : une ligne par habitude suivie, sur la période reçue de l'accueil (`periode`). */
+const VIEWS: [HabitView, string][] = [
+  ['semaine', 'Semaine'],
+  ['mois', 'Mois'],
+  ['annee', 'Année'],
+];
+
+/** Suivi des habitudes (lot 49b), ouvert depuis Semaine et depuis l'Analyse (`periode` choisit la vue de départ). */
 export default function AnalyseHabitudesScreen() {
   const { data, today } = useAppData();
-  const period = parsePeriod(useLocalSearchParams<{ periode?: string }>().periode);
-  /** Lot 44a : la routine du matin se suit comme une habitude, en tête de liste. */
-  const routine = data ? routineStats(data, period, today) : null;
+  const { periode } = useLocalSearchParams<{ periode?: string }>();
+  const [view, setView] = useState(habitViewFor(periode));
   return (
-    <Screen title="Habitudes" subtitle={data ? PERIOD_TITLES[period] : 'Chargement…'} back="/analyse">
-      {data ? <HabitListCard stats={[...(routine ? [routine.stats] : []), ...allHabitStats(data, period, today)]} period={period} /> : null}
+    <Screen title="Habitudes" subtitle={data ? undefined : 'Chargement…'} back="/analyse">
+      {data ? (
+        <View>
+          <UnderlineChoice name="Vue" options={VIEWS} value={view} onChange={setView} />
+          <HabitTrackList data={data} tracks={habitTracks(data, today)} view={view} today={today} />
+        </View>
+      ) : null}
     </Screen>
   );
 }

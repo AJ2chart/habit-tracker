@@ -1,10 +1,11 @@
 import { range } from "./dates";
 import { FACTOR_MIN_DAYS, periodStart, SHORT_NIGHT_MIN, type Period } from "./days";
+import type { HabitState } from "./evening";
 import { heldStats, type HabitStats } from "./habit-stats";
 import { isRoutine, isStepDone, morningChecklist, ROUTINE_NAME, type MorningItem, type RoutineStep } from "./routine";
 import { sleepMinutes } from "./sleep";
 import { compare, type Comparison } from "./sleep-stats";
-import type { Data, DayKey } from "./types";
+import type { Data, DayKey, Habit } from "./types";
 
 // ——— Routine du matin gardée jour par jour (lot 44a) : jours passés et Analyse. À part de routine.ts, lu par les rappels. ———
 
@@ -41,10 +42,18 @@ export const isRoutineHeld = (data: Data, k: DayKey) => {
   return !!steps?.length && steps.every((s) => isStepDone(data, k, s));
 };
 
-/** Suivi de la routine sur la période ; null tant qu'aucun jour n'a eu de routine. */
-export function routineStats(data: Data, period: Period, today: DayKey): RoutineStats | null {
+/** La routine suivie comme une habitude visée chaque jour ; aujourd'hui n'est pas un échec tant qu'il n'est pas fini. Null tant qu'aucun jour n'a eu de routine. */
+export function routineTrack(data: Data, today: DayKey): { habit: Habit; start: DayKey; stateOf: (k: DayKey) => HabitState } | null {
   const [start] = Object.keys(data.routineDays).sort();
   if (!start || start > today) return null;
+  return { habit: { id: ROUTINE_ID, name: ROUTINE_NAME, perWeek: 7 }, start, stateOf: (k) => (isRoutineHeld(data, k) ? "fait" : k < today && data.routineDays[k] ? "echec" : null) };
+}
+
+/** Suivi de la routine sur la période ; null tant qu'aucun jour n'a eu de routine. */
+export function routineStats(data: Data, period: Period, today: DayKey): RoutineStats | null {
+  const track = routineTrack(data, today);
+  if (!track) return null;
+  const { start } = track;
   const from = [periodStart(data, period, today), start].sort()[1];
   // Aujourd'hui n'est pas fini : ce qui reste à faire n'est pas « sauté ». Un jour sans routine gardée est inconnu.
   const known = range(from, today).filter((k) => k < today && data.routineDays[k]);
@@ -57,7 +66,7 @@ export function routineStats(data: Data, period: Period, today: DayKey): Routine
   const [top] = [...steps.values()].filter((s) => s.skipped && s.days >= FACTOR_MIN_DAYS).sort((a, b) => b.skipped / b.days - a.skipped / a.days || b.skipped - a.skipped);
   const nights = known.flatMap((k) => (data.sleep[k] ? [{ k, minutes: sleepMinutes(data.sleep[k].bed, data.sleep[k].wake) }] : []));
   return {
-    stats: heldStats(data, { id: ROUTINE_ID, name: ROUTINE_NAME, perWeek: 7 }, start, (k) => (isRoutineHeld(data, k) ? "fait" : k < today && data.routineDays[k] ? "echec" : null), period, today),
+    stats: heldStats(data, track.habit, start, track.stateOf, period, today),
     known: known.length,
     mostSkipped: top ?? null,
     byNight: compare(

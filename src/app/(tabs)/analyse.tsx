@@ -1,12 +1,12 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { View } from 'react-native';
 
+import { UnderlineChoice } from '@/components/analysis/choice';
 import { ComponentLines } from '@/components/analysis/component-lines';
 import { MoodSky } from '@/components/analysis/mood-sky';
 import { Muted, Screen } from '@/components/ui';
 import { useAppData } from '@/hooks/use-app-data';
-import { useTheme } from '@/hooks/use-theme';
 import { analysisLines, heaviest, moodDays, moodFactors, moodRelief, periodStart, plural, PERIOD_TITLES, RELIABLE_DAYS, type Period } from '@/logic';
 
 const PERIODS: [Period, string][] = [
@@ -17,7 +17,6 @@ const PERIODS: [Period, string][] = [
 
 /** Onglet Analyse (lot 49) : le relief de l'humeur et ce qui pèse le plus, la période, puis une ligne par composante. */
 export default function AnalyseScreen() {
-  const c = useTheme();
   const { data, today } = useAppData();
   const [period, setPeriod] = useState<Period>('30');
   /** Gardé tel quel quand une ligne s'ouvre : le relief n'est pas redessiné. */
@@ -42,26 +41,10 @@ export default function AnalyseScreen() {
         />
       }>
       <View>
-        <View style={styles.periods}>
-          {PERIODS.map(([p, label]) => (
-            <Pressable key={p} onPress={() => setPeriod(p)} accessibilityRole="button" accessibilityState={{ selected: period === p }} accessibilityLabel={`Période : ${label}`} style={({ pressed }) => [styles.period, pressed && { opacity: 0.6 }]}>
-              <View>
-                <Text style={[styles.periodText, { color: period === p ? c.text : c.textSecondary }]}>{label}</Text>
-                <View style={[styles.underline, period === p && { backgroundColor: c.accent }]} />
-              </View>
-            </Pressable>
-          ))}
-        </View>
+        <UnderlineChoice name="Période" options={PERIODS} value={period} onChange={setPeriod} />
         {sky.noted < RELIABLE_DAYS ? <Muted>Les tendances se fiabilisent après 3–4 semaines.</Muted> : null}
         <ComponentLines lines={sky.lines} period={period} />
       </View>
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  periods: { flexDirection: 'row', gap: 28 },
-  period: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'flex-start' },
-  periodText: { fontSize: 15, lineHeight: 20 },
-  underline: { height: 2, marginTop: 3 },
-});

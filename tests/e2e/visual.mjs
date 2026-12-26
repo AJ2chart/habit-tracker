@@ -2498,13 +2498,21 @@ async function routineAt(browser, vp) {
   step('Analyse');
   await page.goto(`${BASE}/analyse-habitudes`);
   await button(/Routine du matin/).first().click({ timeout: 30_000 });
-  for (const t of ['Routine', 'Étape la plus souvent sautée', '4 fois sur 12', 'Après une nuit courte', 'tenue 7 fois sur 7', 'tenue 1 fois sur 5', 'Un lien, pas forcément une cause.']) await wait(seen(t), `« ${t} »`);
+  await page.waitForURL(/\/analyse-habitude\?/, { timeout: 15_000 });
+  for (const t of ['Routine du matin', 'Par semaine, objectif 7', 'Étape la plus souvent sautée', '4 fois sur 12', 'Après une nuit courte', 'tenue 7 fois sur 7', 'tenue 1 fois sur 5', 'Un lien, pas forcément une cause.']) await wait(seen(t), `« ${t} »`);
   await shot('analyse');
   step('Analyse · toujours tenue');
   await load('06:52', '/analyse-habitude?habitude=routine-du-matin', 'routine-tenue');
   await wait(seen('Aucune étape sautée sur la période.'), '« Aucune étape sautée sur la période. »');
   await wait(page.getByText(/^Pas encore de quoi comparer\s: il manque 2 matins après une nuit de moins de 6 h\.$/).filter({ visible: true }), 'ce qui manque pour comparer les nuits');
   await shot('analyse-tenue');
+  // Lot 49b : un mois tenu à 70 % ou plus a sa barre jaune dans la vue Année.
+  await page.goto(`${BASE}/analyse-habitudes?periode=all`);
+  const november = page.locator('[aria-label^="Novembre 2026 : "]').filter({ visible: true }).first();
+  await november.waitFor({ timeout: 30_000 });
+  const monthColor = await november.evaluate((e) => getComputedStyle(e.firstElementChild.lastElementChild).backgroundColor);
+  if (monthColor !== 'rgb(255, 210, 63)') report(where.current, 'année', `« ${await november.getAttribute('aria-label')} » : barre ${monthColor}, jaune attendu`);
+  await check(page, `${where.current} · année`);
   step('Analyse · premier jour');
   await load('06:52', '/analyse-habitude?habitude=routine-du-matin', 'extreme');
   await wait(page.getByText(/^Pas encore assez de matins\s: il en faut 4\.$/).filter({ visible: true }), '« Pas encore assez de matins »');
@@ -3189,6 +3197,15 @@ async function semainePass(browser) {
       await button(name).click();
       await page.waitForURL(new RegExp(`${path}`), { timeout: 15_000 }).catch(() => report(where.current, 'lien', `« ${name} » n’ouvre pas ${path}`));
       await page.getByText(back, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 15_000 });
+      if (back === 'Habitudes') {
+        // Lot 49b : ouvert sur la semaine ; jeudi, l'échec de Méditation est un rond rouge clair avec son ✕.
+        const cross = page.locator('[aria-label="Jeudi 26 novembre : échec"], [aria-label="jeudi 26 novembre : échec"]').filter({ visible: true });
+        await cross.first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'échec', 'l’échec de jeudi n’est pas montré dans la vue Semaine'));
+        if ((await cross.count()) !== 2) report(where.current, 'échec', `${await cross.count()} échecs jeudi (2 attendus)`);
+        else if (!(await cross.first().locator('img').count())) report(where.current, 'échec', 'pas de ✕ dans le rond de l’échec');
+        await check(page, `${where.current} · Habitudes`);
+        await shot('habitudes');
+      }
       await button('Retour').click();
       await page.waitForURL(/\/semaine/, { timeout: 15_000 }).catch(() => report(where.current, 'retour', `le retour depuis ${path} ne ramène pas à Semaine`));
     }
@@ -3616,6 +3633,10 @@ async function openAnalysis(page, where, name, subtitle) {
   return `${name} : ${value} · ${text.replace(/\s*\n\s*/g, ' · ')}`;
 }
 
+/** Lot 49b : ce que l'écran Habitudes montre selon la période reçue de l'accueil (vue Mois, ou vue Année). */
+const HABIT_MONTH = 'pas noté';
+const HABIT_YEAR = 'En jaune, les mois tenus au moins 70 % des jours. En rouge, les échecs. Le reste n’est pas noté.';
+
 /** Lot 31 : points communs des jours difficiles (30 j), rien en commun (90 j), extrait de la note du soir sur deux lignes au plus. */
 async function humeurPass(browser) {
   const context = await browser.newContext({ viewport: VIEWPORTS.maquette, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
@@ -3764,7 +3785,7 @@ async function suiviPass(browser) {
     for (const [text, n] of texts) if ((await visible(text).count()) !== n) report(where.current, 'texte', `« ${text} » attendu ${n} fois, trouvé ${await visible(text).count()} fois`);
   };
   const expectCauses = async (want) => {
-    const got = await page.locator('[aria-label^="Cause "]').filter({ visible: true }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label').slice(6)));
+    const got = await page.locator('[aria-label^="Cause "]:not([aria-expanded])').filter({ visible: true }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label').slice(6)));
     if (got.join(' | ') !== want.join(' | ')) report(where.current, 'causes', `« ${want.join(' | ')} » attendu, trouvé « ${got.join(' | ')} »`);
   };
   const back = async (texte) => {
@@ -3772,40 +3793,90 @@ async function suiviPass(browser) {
     await page.getByText(texte, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
   };
-  const rows = [
-    ['Méditation', '15 jours, en hausse'],
-    ['Lecture', '15 jours, stable'], // semaine en cours vide : surtout pas « en baisse »
-    ['Étirements', '10 jours, en baisse'],
-    ['Boire de l’eau', '1 jour'],
-  ];
+  // Lot 49b : les trois vues. « Boire » a 5 jours : les jours d'avant ne sont ni comptés ni montrés « pas notés ».
+  const views = {
+    Semaine: [['Méditation', '1 sur 5'], ['Lecture', '0 sur 7'], ['Étirements', '0 sur 3'], ['Boire de l’eau', '1 sur 7']],
+    Mois: [['Méditation', '15 sur 30, 3 échecs'], ['Lecture', '15 sur 30'], ['Étirements', '10 sur 30'], ['Boire de l’eau', '1 sur 5']],
+    Année: [['Méditation', '43 sur 94, 8 échecs'], ['Lecture', '16 sur 31'], ['Étirements', '11 sur 31'], ['Boire de l’eau', '1 sur 5']],
+  };
+  /** Couleurs (fond, bord) des ronds d'un état, dans une ligne ou dans le calendrier. */
+  const dots = (scope, mark) => scope.locator(`[aria-label$=" : ${mark}"]`).filter({ visible: true }).evaluateAll((els) => els.map((e) => `${getComputedStyle(e).backgroundColor} ${getComputedStyle(e).borderTopColor}`));
+  /** Fait, échec et pas noté : trois aspects différents, un seul aspect par état. */
+  const expectDistinct = async (scope, counts) => {
+    const looks = [];
+    for (const [mark, n] of Object.entries(counts)) {
+      const got = await dots(scope, mark);
+      if (got.length !== n) report(where.current, 'ronds', `${n} « ${mark} » attendus, trouvé ${got.length}`);
+      if (new Set(got).size > 1) report(where.current, 'ronds', `« ${mark} » a plusieurs aspects : ${[...new Set(got)].join(' / ')}`);
+      if (n) looks.push(got[0]);
+    }
+    if (new Set(looks).size !== looks.length) report(where.current, 'ronds', `états confondus : ${JSON.stringify(looks)}`);
+  };
+  const showView = async (view) => {
+    await page.getByRole('button', { name: `Vue : ${view}` }).filter({ visible: true }).click();
+    await page.waitForTimeout(300);
+    for (const [name, facts] of views[view]) {
+      const got = (await rowOf(name).count()) === 1 ? await rowOf(name).getAttribute('aria-label') : 'absente';
+      if (!got.endsWith(` : ${facts}. Voir le détail`)) report(where.current, 'ligne', `${view}, « ${name} » : « ${facts} » attendu, trouvé « ${got} »`);
+    }
+    if (await rowOf('Ancienne').count()) report(where.current, 'habitude en trop', 'une habitude archivée est listée');
+  };
+  const openHabit = async (name) => {
+    await rowOf(name).click();
+    await page.getByText(/^Par semaine, objectif \d$/).filter({ visible: true }).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'sans effet', 'toucher la ligne n’ouvre pas le détail'));
+    await page.waitForTimeout(400);
+  };
+  const button = (name) => page.getByRole('button', { name }).filter({ visible: true });
   for (const [size, vp] of [['390', VIEWPORTS.maquette], ['360', VIEWPORTS.petit]]) {
     await page.setViewportSize(vp);
-    where.current = `lot 34 · ${size} px`;
-    const label = await openAnalysis(page, where, 'Habitudes', '30 derniers jours');
+    where.current = `lot 49b · ${size} px`;
+    const label = await openAnalysis(page, where, 'Habitudes', HABIT_MONTH);
     // Lot 49 : l'habitude aux échecs les plus nombreux, ses jours et ses causes, sans « Réglée ? » (dans le détail).
     if (!/^Habitudes : 3 échecs · Méditation · 15 faits · 3 échecs · 12 pas notés · téléphone · 2 · 4 avant · fatigue · 2 · 1 avant · .*4 habitudes suivies, Méditation en hausse\./.test(label)) report(where.current, 'ligne', `ligne Habitudes inattendue : « ${label} »`);
     if (/Réglée/.test(label)) report(where.current, 'question en trop', '« Réglée ? » demandé sur l’accueil');
-    for (const [name, facts] of rows) {
-      const got = (await rowOf(name).count()) === 1 ? await rowOf(name).getAttribute('aria-label') : 'absente';
-      if (!got.endsWith(` : ${facts}. Voir le détail`)) report(where.current, 'ligne', `« ${name} » : « ${facts} » attendu, trouvé « ${got} »`);
+    if ((await button('Vue : Mois').getAttribute('aria-selected')) === 'false') report(where.current, 'vue', '« 30 jours » n’ouvre pas la vue Mois');
+    for (const view of Object.keys(views)) {
+      await showView(view);
+      if (view === 'Semaine') await expectDistinct(rowOf('Boire'), { fait: 1, échec: 0, 'pas noté': 2, 'pas suivi': 4 });
+      if (view === 'Mois') {
+        await expectDistinct(rowOf('Méditation'), { fait: 15, échec: 3, 'pas noté': 12, 'pas suivi': 0 });
+        await expectDistinct(rowOf('Boire'), { fait: 1, échec: 0, 'pas noté': 4, 'pas suivi': 25 });
+      }
+      if (view === 'Année') {
+        // Novembre de Méditation : jours tenus et échecs, deux couleurs ; rien avant sa création (24 août).
+        const nov = rowOf('Méditation').locator('[aria-label^="Novembre 2026 : "]');
+        const colors = await nov.evaluate((e) => [...e.firstElementChild.children].map((x) => getComputedStyle(x).backgroundColor));
+        if (colors.length !== 2 || colors[0] === colors[1]) report(where.current, 'année', `novembre : ${colors.join(' / ')}`);
+        const off = await rowOf('Méditation').locator('[aria-label$=" : pas suivi"]').count();
+        if (off !== 8) report(where.current, 'année', `${off} mois « pas suivi » (8 attendus)`);
+      }
+      await check(page, `${where.current} · ${view}`);
+      await page.screenshot({ path: `${OUT}/habitudes-${view === 'Année' ? 'annee' : view.toLowerCase()}-${size}.png`, fullPage: true });
     }
-    await expectAll([['Une barre par semaine, en jaune quand l’objectif est atteint.', 1]]);
-    if (await rowOf('Ancienne').count()) report(where.current, 'habitude en trop', 'une habitude archivée est listée');
-    await check(page, `${where.current} · liste`);
-    await page.screenshot({ path: `${OUT}/habitudes-suivi-${size}.png`, fullPage: true });
 
-    // Détail : même période, trois cartes, barres face à l'objectif.
-    await rowOf('Méditation').click();
-    await visible('Par semaine').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'sans effet', 'toucher la ligne n’ouvre pas le détail'));
-    await page.waitForTimeout(400);
-    await expectAll([['30 derniers jours', 1], ['15 faits', 1], ['3 échecs', 1], ['12 pas notés', 1], ['En hausse', 1], ['en cours', 1], ['Faite (11 jours)', 1], ['Échec (3 jours)', 1], ['4,0/5', 1], ['3,0/5', 1], ['Un lien, pas forcément une cause.', 1]]);
-    // Lot 45b2 : causes face aux 30 jours d'avant, réglée en gris dessous, « Réglée ? » pour celle qui a disparu.
+    // Détail : 30 jours, calendrier, 12 semaines face à l'objectif, causes, humeur.
+    await openHabit('Méditation');
+    await expectAll([['15 jours', 1], ['3 échecs', 1], ['Novembre 2026', 1], ['Par semaine, objectif 5', 1], ['en cours', 1], ['Faite (11 jours)', 1], ['Échec (3 jours)', 1], ['4,0/5', 1], ['3,0/5', 1], ['Un lien, pas forcément une cause.', 1]]);
+    await expectText(page, where, 'sur 30, 3 échecs, 12 pas notés', 'du détail');
+    await expectText(page, where, /^En hausse/, 'du détail');
+    // Calendrier : novembre, puis les mois d'avant jusqu'à la création, sans aller plus loin.
+    await expectDistinct(page, { fait: 14, échec: 3, 'pas noté': 8, 'pas suivi': 5 });
+    if (await button('Mois suivant').isEnabled()) report(where.current, 'calendrier', 'on peut aller dans un mois à venir');
+    for (const m of ['Octobre 2026', 'Septembre 2026', 'Août 2026']) {
+      await button('Mois précédent').click();
+      await visible(m).waitFor({ timeout: 5000 }).catch(() => report(where.current, 'calendrier', `« ${m} » attendu`));
+    }
+    if (await button('Mois précédent').isEnabled()) report(where.current, 'calendrier', 'on peut remonter avant la création');
+    if ((await dots(page, 'pas suivi')).length !== 23) report(where.current, 'calendrier', 'août : 23 jours « pas suivi » attendus avant la création');
+    await check(page, `${where.current} · août`);
+    for (let i = 0; i < 3; i++) await button('Mois suivant').click();
+    // Lot 45b2 : causes face aux 30 jours d'avant, réglée en gris dessous, dépliées parce qu'une question attend.
     await expectCauses(['téléphone : 2 échecs, 4 avant', 'fatigue : 2 échecs, 1 avant', 'mal organisé : 0 échec, 2 avant', 'flemme, réglée : 0 échec, 1 avant']);
-    await expectAll([['Plus notée depuis 32 jours.', 1], ['Réglée\u00a0?', 1]]);
+    await expectAll([['Plus notée depuis 32 jours.', 1], ['Réglée\u00a0?', 1], ['téléphone, 2 fois', 1]]);
     const bars = await page.locator('[aria-label^="Semaine du "]').filter({ visible: true }).evaluateAll((els) =>
       els.map((e) => ({ label: e.getAttribute('aria-label'), n: Number(e.innerText), top: e.lastElementChild.getBoundingClientRect().top, color: getComputedStyle(e.lastElementChild).backgroundColor })));
     const line = await page.getByTestId('objectif').filter({ visible: true }).evaluate((e) => e.getBoundingClientRect().bottom);
-    if (bars.map((b) => b.n).join() !== '2,2,5,6,1') report(where.current, 'barres', `barres : ${JSON.stringify(bars)}`);
+    if (bars.map((b) => b.n).join() !== '3,3,3,3,3,3,3,2,2,5,6,1') report(where.current, 'barres', `barres : ${JSON.stringify(bars)}`);
     if (!/en cours : 1 jour sur 5$/.test(bars.at(-1)?.label ?? '')) report(where.current, 'semaine en cours', `dernière barre : « ${bars.at(-1)?.label} »`);
     // La barre atteint la ligne pointillée, et devient jaune, exactement quand l'objectif (5) est atteint.
     for (const b of bars) {
@@ -3816,37 +3887,27 @@ async function suiviPass(browser) {
     await page.screenshot({ path: `${OUT}/habitude-detail-${size}.png`, fullPage: true });
     await back('Étirements');
     // Habitude toute récente : comptée depuis sa création, ni tendance ni humeur.
-    await rowOf('Boire').click();
-    await visible('Par semaine').waitFor({ timeout: 15_000 });
-    await page.waitForTimeout(400);
-    await expectAll([['1 fait', 1], ['0 échec', 1], ['4 pas notés', 1], ['Aucune cause notée. Elle se choisit dans le journal du soir, sous un échec.', 1], ['La tendance apparaît après 3 semaines complètes.', 1], ['Pas encore assez de soirs notés pour comparer\u00a0: il en faut 4 avec l’habitude faite et 2 avec un échec noté.', 1]]);
+    await openHabit('Boire');
+    await expectAll([['1 jour', 1], ['Causes des échecs', 1], ['Aucune cause notée. Elle se choisit dans le journal du soir, sous un échec.', 1], ['La tendance apparaît après 3 semaines complètes.', 1], ['Pas encore assez de soirs notés pour comparer\u00a0: il en faut 4 avec l’habitude faite et 2 avec un échec noté.', 1]]);
+    await expectText(page, where, 'sur 5, 0 échec, 4 pas notés', 'du détail récent');
     await check(page, `${where.current} · récente`);
     await page.screenshot({ path: `${OUT}/habitude-recente-${size}.png`, fullPage: true });
     await back('Étirements');
     await back(ANALYSIS);
   }
-  // 90 jours : 12 barres au plus, à la même période que l'accueil.
-  where.current = 'lot 34 · 90 j';
+  // « Réglée ? » : la cause passe en gris, sans question, et la liste reste ouverte ; un toucher la replie.
+  where.current = 'lot 49b · 90 jours, cause réglée';
   await page.getByRole('button', { name: 'Période : 90 jours' }).click();
   await page.waitForTimeout(400);
-  await openAnalysis(page, where, 'Habitudes', '90 derniers jours');
-  await check(page, where.current);
-  await rowOf('Méditation').click();
-  await visible('Par semaine').waitFor({ timeout: 15_000 });
-  await page.waitForTimeout(400);
-  const count = await page.locator('[aria-label^="Semaine du "]').filter({ visible: true }).count();
-  if (count !== 12) report(where.current, 'barres', `${count} barres (12 attendues)`);
-  // Échecs suivis depuis moins de deux périodes : aucun nombre « avant », mais la date où il viendra.
-  await expectAll([['Comparaison avec la période d’avant à partir du 24 mars', 1]]);
-  await expectCauses(['téléphone : 7 échecs', 'fatigue : 3 échecs', 'mal organisé : 2 échecs', 'flemme, réglée : 1 échec']);
-  // « Réglée ? » : rien avant le toucher ; ensuite la cause passe en gris, sans question.
-  await page.getByRole('button', { name: 'mal organisé : réglée ?' }).filter({ visible: true }).click();
-  await page.locator('[aria-label="Cause mal organisé, réglée : 2 échecs"]').filter({ visible: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'sans effet', '« Réglée ? » ne règle pas la cause'));
+  await openAnalysis(page, where, 'Habitudes', HABIT_YEAR);
+  await openHabit('Méditation');
+  await button('mal organisé : réglée ?').click();
+  await page.locator('[aria-label="Cause mal organisé, réglée : 0 échec, 2 avant"]').filter({ visible: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'sans effet', '« Réglée ? » ne règle pas la cause'));
   await expectAll([['Réglée\u00a0?', 0]]);
-  await check(page, `${where.current} · cause réglée`);
-  await expectAll([['90 derniers jours', 1]]);
-  await check(page, `${where.current} · détail`);
-  await page.screenshot({ path: `${OUT}/habitude-detail-90j.png`, fullPage: true });
+  await check(page, where.current);
+  await button(/^Cause principale : téléphone, 2 fois\. Replier$/).click();
+  await page.waitForTimeout(300);
+  await expectCauses([]);
   where.current = 'lot 34 · habitude inconnue';
   await page.goto(`${BASE}/analyse-habitude?habitude=inconnue`);
   await visible('Cette habitude n’est plus suivie.').waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'texte absent', 'habitude inconnue : phrase absente'));
@@ -3857,8 +3918,9 @@ async function suiviPass(browser) {
   await waitReady(page);
   await page.goto(`${BASE}/analyse-habitudes`);
   await rowOf('Habitude numéro 10').click({ timeout: 60_000 });
-  await visible('Causes des échecs').waitFor({ timeout: 15_000 });
+  await button(/^Cause principale : anticonstitutionnellemen, 1 fois\. Voir toutes les causes$/).click({ timeout: 15_000 });
   await page.waitForTimeout(400);
+  await expectText(page, where, /^Comparaison avec la période d’avant à partir du /, 'des causes');
   await expectCauses(['anticonstitutionnellemen : 1 échec', 'flemme, réglée : 1 échec']);
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/habitude-causes-extreme.png`, fullPage: true });
@@ -3981,7 +4043,7 @@ async function lot5Pass(browser) {
   await expectText(page, where, 'Pas encore de quoi comparer\u00a0: il manque 4 nuits avec séance la veille et 2 nuits sans séance la veille.', 'de l’écran Sport vide');
   await check(page, `${where.current} · Sport`);
   await page.goto(`${BASE}/analyse`);
-  const noHabit = await openAnalysis(page, where, 'Habitudes', '30 derniers jours');
+  const noHabit = await openAnalysis(page, where, 'Habitudes', 'Habitudes');
   if (!noHabit.startsWith('Habitudes : aucune suivie · Ajoute une habitude')) report(where.current, 'ligne', `ligne Habitudes vide : « ${noHabit} »`);
   await expectText(page, where, /^Aucune habitude suivie pour l’instant/, 'de l’écran Habitudes vide');
   await check(page, `${where.current} · Habitudes`);
@@ -4131,12 +4193,12 @@ async function lot5Pass(browser) {
   await page.screenshot({ path: `${OUT}/analyse-humeur.png`, fullPage: true });
   // Lot 34 : liste et détail avec des noms extrêmes (mot très long, nom très long).
   await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
-  await openAnalysis(page, where, 'Habitudes', '30 derniers jours');
+  await openAnalysis(page, where, 'Habitudes', HABIT_MONTH);
   where.current = 'lot 34 · noms extrêmes';
   await check(page, where.current);
   for (const name of [/^Anticonstitutionnellement.* : .+\. Voir le détail$/, /^Méditation du matin avec.* : .+\. Voir le détail$/]) {
     await page.getByRole('button', { name }).filter({ visible: true }).click();
-    await page.getByText('Par semaine', { exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 });
+    await page.getByText(/^Par semaine, objectif \d$/).filter({ visible: true }).waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
     await check(page, `${where.current} · détail`);
     await page.getByRole('button', { name: 'Retour' }).filter({ visible: true }).click();
