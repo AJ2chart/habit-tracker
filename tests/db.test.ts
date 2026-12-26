@@ -68,9 +68,10 @@ import {
   deleteNotepadNote,
   saveRoutineDay,
   openRoutineSession,
+  attachDoneBlocks,
   setRoutineStepDone,
 } from "../src/db/actions";
-import { ROUTINE_ID, isRoutineHeld, routineStats, isFreeSession, undoTypeId, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { doneBeforeRoutine, morningChecklist, parseRoutine, ROUTINE_ID, isRoutineHeld, routineStats, isFreeSession, undoTypeId, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -2718,6 +2719,40 @@ async function main() {
     // Jour abîmé dans la base : ignoré, sans planter.
     db.raw.exec("UPDATE routine_days SET steps = '{abîmé'");
     assert.deepEqual((await load()).routineDays, {});
+  });
+
+  await t("lot 44d : bloc fait avant de régler la routine rattaché à son étape ; séance de la routine et habitude du même nom liées", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const day = "2026-12-26";
+    const load = () => loadData(db as never);
+    await addHabit(db as never, "Morning push ups", 7);
+    const program = await saveProgram(db as never, { name: "Morning push ups", exercises: [{ name: "Pompes", kind: "reps", sets: 1, target: 10, restSec: 60 }] });
+    const rule = await addRule(db as never, { title: "Respiration 🌬️", start: "06:05", end: "06:10", habitId: null, type: "daily", days: [], from: "2026-12-20" });
+    await ensureOccurrences(db as never, await load(), day);
+    await setSlotDone(db as never, (await load()).slots[day].find((s) => s.ruleId === rule)!, true);
+    await stopRule(db as never, rule, day);
+    const routine = parseRoutine({ morning_steps: JSON.stringify({ routine: [{ kind: "checkin" }, { kind: "practice", practice: "meditation:breath-carre" }, { kind: "session", programId: program }] }) });
+    const steps = async () => morningChecklist(await load(), day, { routine });
+    const done = async () => (await steps()).map((i) => i.done);
+    assert.deepEqual(await done(), [false, false, false]);
+    await attachDoneBlocks(db as never, day, doneBeforeRoutine(await load(), day, await steps()));
+    assert.deepEqual(await done(), [false, true, false]);
+    assert.deepEqual(doneBeforeRoutine(await load(), day, await steps()), []);
+    // Décochée à la main : le bloc rattaché ne la recoche pas.
+    await setRoutineStepDone(db as never, day, (await steps())[1], false);
+    assert.deepEqual([await done(), doneBeforeRoutine(await load(), day, await steps()).length], [[false, false, false], 0]);
+
+    // Séance finie depuis son écran : l'habitude est cochée ; « Pas fait » décoche les deux.
+    const s = (await steps())[2];
+    const id = await openRoutineSession(db as never, day, { key: s.key, label: s.label, programId: program, habitId: s.habitId });
+    const slot = async () => (await load()).slots[day].find((x) => x.id === id)!;
+    await setSlotDone(db as never, await slot(), true);
+    assert.deepEqual([(await load()).checks[day], (await done())[2]], [[s.habitId], true]);
+    await setRoutineStepDone(db as never, day, s, false);
+    assert.deepEqual([(await load()).checks[day] ?? [], (await slot()).done, (await done())[2]], [[], false, false]);
+    await setRoutineStepDone(db as never, day, s, true);
+    assert.deepEqual([(await load()).checks[day], (await slot()).done], [[s.habitId], true]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

@@ -2,7 +2,7 @@ import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'exp
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { NoteSymbol } from '@/components/notepad/note-icon';
+import { LineIcon } from '@/components/line-icon';
 import { SessionSheet } from '@/components/session/session-sheet';
 import { EveningCard } from '@/components/today/journal-card';
 import { GhostMenu } from '@/components/today/activity-parts';
@@ -25,6 +25,7 @@ import {
   deleteNote,
   deleteSleep,
   ensureOccurrences,
+  attachDoneBlocks,
   openRoutineSession,
   saveJournal,
   saveMorning,
@@ -41,6 +42,7 @@ import { ExactAlarmSheet, WakeScreenSheet } from '@/components/today/alarm-sheet
 import { loadSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
+import { useMinute } from '@/hooks/use-minute';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -67,6 +69,7 @@ import {
   planBalance,
   practicePreset,
   presetScreen,
+  doneBeforeRoutine,
   routineSnapshot,
   stepOpens,
   sameDayLastYear,
@@ -90,6 +93,7 @@ const SOFT = '#D5D1C7';
 export default function TodayScreen() {
   const c = useTheme();
   const { width } = useWindowDimensions();
+  const now = useMinute();
   const { db, data, today, reload } = useAppData();
   const [picked, setPicked] = useState<string | null>(null);
   /** Éditeur de bloc ouvert (nouveau bloc ou bloc existant), partagé avec l'onglet Séances */
@@ -220,7 +224,10 @@ export default function TodayScreen() {
   // Lot 44a : la routine d'aujourd'hui est gardée avec le jour (Analyse, jours passés), et suit les réglages ce jour-là.
   useEffect(() => {
     if (!data || !settingsRead) return;
-    const steps = routineSnapshot(morningChecklist(data, today, parseMorningSettings(settings)));
+    const items = morningChecklist(data, today, parseMorningSettings(settings));
+    const before = doneBeforeRoutine(data, today, items);
+    if (before.length) return void attachDoneBlocks(db, today, before).then(reload);
+    const steps = routineSnapshot(items);
     if (JSON.stringify(steps) !== JSON.stringify(data.routineDays[today] ?? [])) void saveRoutineDay(db, today, steps).then(reload);
   }, [data, settings, settingsRead, today, db, reload]);
 
@@ -242,7 +249,6 @@ export default function TodayScreen() {
     await reload();
   };
 
-  const now = nowHM();
   const slots = sortSlots(data.slots[day] ?? []);
   const todo = todoItems(data, day);
   /** Blocs sans heure : liste des tâches (refaite au lot 16b) */
@@ -360,7 +366,7 @@ export default function TodayScreen() {
       if (p) router.navigate({ pathname: presetScreen(p.preset), params: { tile: p.tile, p: p.preset.id, etape: item.key } });
       return;
     }
-    if (item.kind === 'session') return void openRoutineSession(db, day, { key: item.key, label: item.label, programId: item.programId! }).then(async (id) => {
+    if (item.kind === 'session') return void openRoutineSession(db, day, { key: item.key, label: item.label, programId: item.programId!, habitId: item.habitId }).then(async (id) => {
       await reload();
       openSession(id);
     });
@@ -416,7 +422,7 @@ export default function TodayScreen() {
   const bar = (
     <View style={styles.header}>
       <Pressable onPress={() => setPicked(addDays(day, -1))} accessibilityRole="button" accessibilityLabel="Jour précédent" style={({ pressed }) => [styles.chevronHit, pressed && { opacity: 0.6 }]}>
-        <Text style={[styles.chevron, { color: SOFT }]}>‹</Text>
+        <LineIcon name="gauche" color={SOFT} />
       </Pressable>
       <View style={styles.dateBox}>
         <Text style={[styles.date, { color: c.text }]} numberOfLines={1}>
@@ -426,14 +432,14 @@ export default function TodayScreen() {
         {off ? <Text style={[styles.off, { color: SOFT }]}>{off}</Text> : null}
       </View>
       <Pressable onPress={() => setPicked(addDays(day, 1))} accessibilityRole="button" accessibilityLabel="Jour suivant" style={({ pressed }) => [styles.chevronHit, pressed && { opacity: 0.6 }]}>
-        <Text style={[styles.chevron, { color: SOFT }]}>›</Text>
+        <LineIcon name="droite" color={SOFT} />
       </Pressable>
       <View style={styles.flex} />
       <Pressable onPress={() => setEditor({ mode: 'new', day })} accessibilityRole="button" accessibilityLabel="Ajouter un bloc" style={({ pressed }) => [styles.barHit, pressed && { opacity: 0.6 }]}>
-        <Text style={[styles.plus, { color: SOFT }]}>+</Text>
+        <LineIcon name="plus" size={23} color={SOFT} />
       </Pressable>
       <Pressable onPress={() => router.navigate('/reglages')} accessibilityRole="button" accessibilityLabel="Réglages" style={({ pressed }) => [styles.barHit, pressed && { opacity: 0.6 }]}>
-        <NoteSymbol name="settings" size={21} color={SOFT} />
+        <LineIcon name="reglages" size={22} color={SOFT} />
       </Pressable>
     </View>
   );
@@ -690,12 +696,10 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', marginHorizontal: -16, paddingTop: 6 },
   chevronHit: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
-  chevron: { fontSize: 24, lineHeight: 28 },
   dateBox: { flexShrink: 1 },
   off: { fontSize: 12, lineHeight: 15 },
   date: { fontSize: 16, lineHeight: 21, fontWeight: '500' },
   barHit: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  plus: { fontSize: 25, lineHeight: 28, fontWeight: '300' },
   go: { minHeight: 52, borderRadius: Radius.big },
   two: { flexDirection: 'row', alignItems: 'flex-start', gap: 20, paddingTop: Spacing.two },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 },

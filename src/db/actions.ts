@@ -1325,23 +1325,37 @@ export async function saveRoutineDay(db: SQLiteDatabase, date: DayKey, steps: Ro
 }
 
 /** À appeler dans une transaction : bloc Séance de l'étape ce jour-là, repris s'il existe (séance quittée en route), sinon créé. */
-async function routineSlot(db: SQLiteDatabase, date: DayKey, step: { key: string; label: string; programId: string }): Promise<string> {
+async function routineSlot(db: SQLiteDatabase, date: DayKey, step: { key: string; label: string; programId: string; habitId?: string }): Promise<string> {
   const found = await db.getFirstAsync<{ id: string }>('SELECT id FROM slots WHERE date = ? AND routine_step = ? AND skipped = 0', date, step.key);
-  if (found) return found.id;
+  if (found) {
+    if (step.habitId) await db.runAsync("UPDATE slots SET habit_id = ?, updated_at = datetime('now') WHERE id = ?", step.habitId, found.id);
+    return found.id;
+  }
   const id = newId();
   await db.runAsync(
-    "INSERT INTO slots (id, date, start_time, end_time, title, kind, untimed, program_id, routine_step) VALUES (?, ?, '', '', ?, 'seance', 1, ?, ?)",
+    "INSERT INTO slots (id, date, start_time, end_time, title, kind, untimed, program_id, routine_step, habit_id) VALUES (?, ?, '', '', ?, 'seance', 1, ?, ?, ?)",
     id,
     date,
     step.label,
     step.programId,
     step.key,
+    step.habitId ?? null,
   );
   return id;
 }
 
+/** Blocs faits avant de régler la routine (`doneBeforeRoutine`) : rattachés à leur étape, qui compte comme faite. */
+export async function attachDoneBlocks(db: SQLiteDatabase, date: DayKey, list: { slotId: string; step: Pick<MorningItem, 'key' | 'kind'> }[]) {
+  await inTransaction(db, async () => {
+    for (const { slotId, step } of list) {
+      await db.runAsync("UPDATE slots SET routine_step = ?, updated_at = datetime('now') WHERE id = ?", step.key, slotId);
+      if (step.kind === 'practice') await db.runAsync('INSERT OR IGNORE INTO routine_checks (date, step_id) VALUES (?, ?)', date, step.key);
+    }
+  });
+}
+
 /** Ouvre la séance d'une étape : renvoie son bloc, hors des listes du jour (`routineStep`). */
-export async function openRoutineSession(db: SQLiteDatabase, date: DayKey, step: { key: string; label: string; programId: string }): Promise<string> {
+export async function openRoutineSession(db: SQLiteDatabase, date: DayKey, step: { key: string; label: string; programId: string; habitId?: string }): Promise<string> {
   let id = '';
   await inTransaction(db, async () => {
     id = await routineSlot(db, date, step);
@@ -1359,7 +1373,8 @@ export async function setRoutineStepDone(db: SQLiteDatabase, date: DayKey, step:
   if (step.kind !== 'session') return;
   await inTransaction(db, async () => {
     // Un jour passé ne connaît plus que l'étape : son modèle est dans l'identifiant.
-    if (on) await routineSlot(db, date, { key: step.key, label: step.label, programId: step.programId ?? step.key.slice('session-'.length) });
+    if (on) await routineSlot(db, date, { key: step.key, label: step.label, programId: step.programId ?? step.key.slice('session-'.length), habitId: step.habitId });
     await db.runAsync("UPDATE slots SET done = ?, updated_at = datetime('now') WHERE date = ? AND routine_step = ?", on ? 1 : 0, date, step.key);
   });
+  if (step.habitId) await setHabitChecked(db, date, step.habitId, on);
 }

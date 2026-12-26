@@ -25,6 +25,7 @@ import {
   setHabitChecked,
   setPlanValidated,
   setRoutineStepDone,
+  stopRule,
   setSlotDone,
   startWorkout,
   finishWorkout,
@@ -71,6 +72,7 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'sport') return seedSport(db);
   if (kind === 'habitudes') return seedHabitudes(db);
   if (kind === 'sommeil') return seedSommeil(db);
+  if (kind === 'matin') return seedMatin(db);
   if (kind === 'routine' || kind === 'routine-tenue') return seedRoutine(db, kind === 'routine-tenue');
   if (kind !== 'extreme' && kind !== 'sans-routine') return;
 
@@ -479,6 +481,29 @@ async function seedRoutine(db: SQLiteDatabase, tenue: boolean) {
   await addRule(db, { title: 'Travail au bureau', start: '09:00', end: '17:00', habitId: null, type: 'weekdays', days: [], from, work: true, kind: 'tache' });
   data = await loadData(db);
   await ensureOccurrences(db, data, today);
+}
+
+/**
+ * `?seed=matin` (lot 44d) : la matinée de la maquette, routine réglée juste après avoir fait la respiration en bloc
+ * répété (arrêté depuis), et l'habitude « Morning push ups » du même nom que la séance de la routine.
+ */
+async function seedMatin(db: SQLiteDatabase) {
+  const today = toKey(new Date());
+  const from = addDays(today, -5);
+  for (const name of ['Lire 20 pages', 'Morning push ups', 'NFP']) await addHabit(db, name, 7);
+  const exercises = [{ name: 'Pompes', kind: 'reps' as const, sets: 2, target: 10, restSec: 60 }];
+  const push = await saveProgram(db, { name: 'Morning push ups', exercises });
+  const pull = await saveProgram(db, { name: 'Pull A', exercises });
+  const breath = await addRule(db, { title: 'Respiration 🌬️', start: '06:05', end: '06:10', habitId: null, type: 'daily', days: [], from, kind: 'tache' });
+  await addRule(db, { title: 'Pull A', start: '07:00', end: '08:00', habitId: null, type: 'daily', days: [], from, kind: 'seance', programId: pull });
+  await addRule(db, { title: 'Travail', start: '08:30', end: '17:00', habitId: null, type: 'daily', days: [], from, work: true, kind: 'tache' });
+  await addRule(db, { title: 'TSSR', start: '18:30', end: '20:00', habitId: null, type: 'daily', days: [], from, kind: 'tache' });
+  await ensureOccurrences(db, await loadData(db), today);
+  const slot = (await loadData(db)).slots[today].find((s) => s.ruleId === breath);
+  if (slot) await setSlotDone(db, slot, true);
+  await stopRule(db, breath, today);
+  const steps = [CHECKIN_STEP, practiceStep(defaultTiles(), 'meditation:breath-carre'), practiceStep(defaultTiles(), 'stretching:stretching-8'), sessionStep(push)];
+  await saveSettings(db, { morning_steps: serializeRoutine(steps.filter((s): s is RoutineStep => !!s)) });
 }
 
 function seeded(start: number) {

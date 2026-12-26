@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { GhostMenu, Glyph, SlotMenu, type RemoveMode } from '@/components/today/activity-parts';
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -20,6 +21,7 @@ function Line({
   title,
   sub,
   value,
+  fold,
   dim,
   label,
   expanded,
@@ -29,10 +31,12 @@ function Line({
 }: {
   icon?: ActivityIcon;
   /** Signe à la place de l'icône (coche, flèche) */
-  mark?: string;
+  mark?: LineIconName;
   title: string;
   sub?: string;
   value?: string;
+  /** Flèche à droite : la ligne se déplie */
+  fold?: LineIconName;
   dim?: boolean;
   label: string;
   expanded?: boolean;
@@ -52,7 +56,7 @@ function Line({
       aria-expanded={expanded}
       accessibilityState={expanded == null ? undefined : { expanded }}
       style={({ pressed }) => [styles.line, !!sub && styles.tall, pressed && styles.pressed]}>
-      <View style={styles.icon}>{mark ? <Text style={[styles.mark, { color: c.textSecondary }]}>{mark}</Text> : <Glyph icon={icon!} color={c.textSecondary} />}</View>
+      <View style={styles.icon}>{mark ? <LineIcon name={mark} color={c.textSecondary} /> : <Glyph icon={icon!} color={c.textSecondary} />}</View>
       <View style={styles.main}>
         <Text style={[styles.title, { color: dim ? c.textSecondary : c.text }]} numberOfLines={2}>
           {title}
@@ -64,6 +68,7 @@ function Line({
         ) : null}
       </View>
       {value ? <Text style={[styles.value, NUM, { color: c.textSecondary }]}>{value}</Text> : null}
+      {fold ? <LineIcon name={fold} color={c.textSecondary} /> : null}
     </Pressable>
   );
 }
@@ -150,7 +155,7 @@ export function DayActivities({
               accessibilityLabel={`${i.label}${i.done ? ', fait' : on ? ', en cours' : ''}`}
               accessibilityHint={i.kind === 'checkin' ? undefined : 'Appui long : fait ou pas fait'}
               style={({ pressed }) => [styles.step, pressed && styles.pressed]}>
-              <View style={styles.stepIcon}>{i.done ? <Text style={[styles.mark, { color: c.textSecondary }]}>✓</Text> : <Glyph icon={routineIcon(i)} color={on ? c.accent : c.textSecondary} />}</View>
+              <View style={styles.stepIcon}>{i.done ? <LineIcon name="coche" size={24} color={c.accent} /> : <Glyph icon={routineIcon(i)} size={24} color={on ? c.accent : c.textSecondary} />}</View>
               <Text style={[styles.stepLabel, { color: on ? c.text : c.textSecondary }]} numberOfLines={3}>
                 {i.label}
               </Text>
@@ -199,16 +204,16 @@ export function DayActivities({
             accessibilityState={{ expanded: stepsOpen }}
             accessibilityLabel={stepsOpen ? 'Replier les étapes' : 'Voir les étapes'}
             style={({ pressed }) => [styles.chevron, pressed && styles.pressed]}>
-            <Text style={[styles.mark, { color: c.textSecondary }]}>{stepsOpen ? '⌃' : '⌄'}</Text>
+            <LineIcon name={stepsOpen ? 'haut' : 'bas'} color={c.textSecondary} />
           </Pressable>
         </View>
       ) : null}
       {next && !routineCurrent && (stepsOpen || menuStep) ? steps : null}
       {grouped ? (
-        <Line mark={doneOpen ? '⌃' : '✓'} title={doneOpen ? 'Replier' : `${doneCount} activités faites`} value={doneOpen ? undefined : '⌄'} dim label={doneOpen ? 'Replier les activités faites' : `${doneCount} activités faites`} expanded={doneOpen} onPress={() => setDoneOpen(!doneOpen)} />
+        <Line mark={doneOpen ? 'haut' : 'coche'} title={doneOpen ? 'Replier' : `${doneCount} activités faites`} fold={doneOpen ? undefined : 'bas'} dim label={doneOpen ? 'Replier les activités faites' : `${doneCount} activités faites`} expanded={doneOpen} onPress={() => setDoneOpen(!doneOpen)} />
       ) : null}
       {showDone && held ? (
-        <Line mark="✓" title={`${ROUTINE_NAME}, faite`} value={stepsOpen ? '⌃' : '⌄'} dim label={`${ROUTINE_NAME}, faite`} expanded={stepsOpen} onPress={() => setStepsOpen(!stepsOpen)} />
+        <Line mark="coche" title={`${ROUTINE_NAME}, faite`} fold={stepsOpen ? 'haut' : 'bas'} dim label={`${ROUTINE_NAME}, faite`} expanded={stepsOpen} onPress={() => setStepsOpen(!stepsOpen)} />
       ) : null}
       {showDone && held && stepsOpen ? steps : null}
       {showDone ? done.map(row) : null}
@@ -228,7 +233,6 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 44 },
   tall: { minHeight: 58 },
   icon: { width: 24, alignItems: 'center' },
-  mark: { fontSize: 16, lineHeight: 20 },
   main: { flex: 1, minWidth: 0 },
   title: { fontSize: 16, lineHeight: 21 },
   sub: { fontSize: 14, lineHeight: 18 },

@@ -341,7 +341,7 @@ async function habitPlusChecks(page, where) {
       .filter((x) => { const r = box(x); return r.left < p.right - 0.5 && r.right > p.left + 0.5 && r.top < p.bottom - 0.5 && r.bottom > p.top + 0.5; })
       .map((x) => x.getAttribute('aria-label') ?? x.textContent);
     const head = title?.parentElement;
-    return { p, text: glyph.textContent, color: getComputedStyle(glyph).color, size: getComputedStyle(glyph).fontSize, g: box(glyph), t: title && box(title), head: head && box(head), inHead: !!head?.contains(e), notes: notes && box(notes), titleColor: title && getComputedStyle(title).color, dead, covered };
+    return { p, src: glyph.querySelector('img')?.src ?? '', color: getComputedStyle(glyph.querySelector('feFlood')).floodColor, g: box(glyph), t: title && box(title), head: head && box(head), inHead: !!head?.contains(e), notes: notes && box(notes), titleColor: title && getComputedStyle(title).color, dead, covered };
   });
   if (!m.t || !m.inHead) {
     report(where, 'place du « + »', '« + » des habitudes pas dans l’en-tête « Habitudes »');
@@ -350,7 +350,7 @@ async function habitPlusChecks(page, where) {
   if (m.p.w < 44 || m.p.h < 44) report(where, 'zone de toucher', `« + » des habitudes trop petit : ${Math.round(m.p.w)}×${Math.round(m.p.h)} (44 px attendus)`);
   if (m.dead) report(where, 'zone de toucher', `« + » des habitudes recouvert sur ${m.dead} coin(s)`);
   for (const l of m.covered) report(where, 'zone de toucher', `« + » des habitudes recouvre « ${l} »`);
-  if (m.text !== '+' || m.size !== '18px') report(where, 'bouton « + » des habitudes', `« ${m.text} » en ${m.size} (« + » en 18px attendu)`);
+  if (!/icones\/plus/.test(m.src) || m.g.w !== 18 || m.g.h !== 18) report(where, 'bouton « + » des habitudes', `image « ${m.src} » en ${m.g.w}×${m.g.h} (« + » en 18×18 attendu)`);
   if (m.color !== m.titleColor) report(where, 'couleur du « + »', `« + » des habitudes ${m.color}, pas du gris du titre (${m.titleColor})`);
   if (m.head.h > 28.5) report(where, 'en-tête agrandi', `en-tête « Habitudes » de ${Math.round(m.head.h)} px (28 attendus)`);
   // Le signe est au bord droit de la colonne ; sa zone de 44 px dépasse de 12 px dans la marge.
@@ -419,16 +419,6 @@ async function openFolds(page) {
     if (!(await closed.count())) return;
     await closed.first().click();
     await page.waitForTimeout(250);
-  }
-}
-
-/** Ouvre une section de « Ma journée » (« Nuit », « Ce matin »…) si elle est fermée. */
-async function openFold(page, title) {
-  const row = page.getByRole('button', { name: new RegExp(`^${title} : `) }).first();
-  await row.waitFor({ timeout: 60_000 });
-  if ((await row.getAttribute('aria-expanded')) !== 'true') {
-    await row.click();
-    await page.waitForTimeout(400);
   }
 }
 
@@ -2164,6 +2154,76 @@ async function sessionPass(browser) {
   await page.getByText('Étape introuvable.').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Étape introuvable. » absent'));
   await check(page, where.current);
   await context.close();
+}
+
+/**
+ * Lot 44d : la matinée de la maquette, avec une respiration faite avant de régler la routine (vu sur le téléphone : la
+ * routine cédait la place à Pull A), coches jaunes, icônes dessinées, habitude du même nom, heure qui avance seule.
+ */
+async function matinPass(browser) {
+  await Promise.all(['maquette', 'petit'].map(async (vp) => {
+    const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+    const page = await context.newPage();
+    const where = { current: '' };
+    const step = (name) => (where.current = `matin · ${name} · ${vp}`);
+    watchConsole(page, where);
+    const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true });
+    const seen = (text) => page.getByText(text, { exact: true }).filter({ visible: true });
+    const wait = (loc, what) => loc.first().waitFor({ timeout: 20_000 }).then(() => true, () => (report(where.current, 'élément absent', what), false));
+    const shot = async (name) => {
+      await check(page, where.current);
+      const broken = await page.evaluate(() => [...document.images].filter((i) => i.src.includes('icones') && !i.naturalWidth).map((i) => i.src));
+      if (broken.length) report(where.current, 'icône non dessinée', broken.join(' '));
+      if (!(await page.evaluate(() => [...document.images].some((i) => i.src.includes('icones'))))) report(where.current, 'icône absente', 'aucune icône au trait');
+      await page.screenshot({ path: `${OUT}/matin-${name}-${vp}.png` });
+    };
+    step('réveil');
+    await page.clock.setFixedTime(new Date('2026-11-25T06:19:00+01:00'));
+    await page.goto(`${BASE}/?seed=matin`);
+    await waitReady(page);
+    await page.goto(`${BASE}/`);
+    // La respiration faite en bloc est une étape faite ; plus de ligne à part, la routine garde la place.
+    await wait(button('Respiration, fait'), 'respiration déjà faite comptée dans la routine');
+    await wait(button('Continuer : Check-in'), 'routine dans le ciel, pas Pull A');
+    await wait(seen('Routine du matin, 1 sur 4'), 'avancement de la routine');
+    if (await seen('Respiration 🌬️').count()) report(where.current, 'activité en double', 'le bloc Respiration reste affiché à côté de la routine');
+    for (const t of ['Étirements', 'Push ups', 'Lire 20 pages']) await wait(seen(t), t);
+    if (await seen('Morning push ups').count()) report(where.current, 'activité en double', '« Morning push ups » reste dans Habitudes');
+    await shot('reveil');
+
+    step('coche');
+    const box = await button('Étirements').boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(700);
+    await page.mouse.up();
+    await button(/^Fait : /).click();
+    await wait(button('Étirements, fait'), 'étape cochée à la main');
+    await shot('coche');
+
+    // Toute la routine faite sauf le check-in, puis l'heure passe : l'écran suit sans qu'on y touche.
+    step('heure');
+    await button('Continuer : Check-in').click();
+    await button('Énergie bonne').click();
+    await button('Enregistrer').click();
+    await wait(button('Continuer : Push ups'), 'dernière étape');
+    await settledYellow(page, ['Continuer : Push ups']); // la fenêtre du check-in a fini de se fermer
+    await shot('derniere');
+    const last = await button('Push ups, en cours').boundingBox();
+    await page.mouse.move(last.x + last.width / 2, last.y + last.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(700);
+    await page.mouse.up();
+    await button(/^Fait : /).click();
+    await wait(seen('Routine faite, à 07:00'), 'Pull A après la routine');
+    await shot('faite');
+    await page.clock.setFixedTime(new Date('2026-11-25T06:59:57+01:00'));
+    await page.goto(`${BASE}/`);
+    await wait(seen('Routine faite, à 07:00'), 'Pull A avant son heure');
+    await page.clock.setFixedTime(new Date('2026-11-25T07:00:01+01:00'));
+    await wait(seen('Jusqu’à 08:00'), 'heure qui avance sans toucher l’écran');
+    await context.close();
+  }));
 }
 
 /**
@@ -5214,7 +5274,7 @@ async function iconesPass(browser) {
   const YELLOW = 'rgb(255, 210, 63)'; // `accent` du thème
   const screens = [
     ['Réglages', '/reglages', ['wb_twilight', 'bedtime', 'palette', 'repeat', 'download', 'lock'], true],
-    ['Aujourd’hui', '/', ['settings', 'edit'], false],
+    ['Aujourd’hui', '/', [], false], // images au trait (lot 44d), vérifiées par ONLY=matin
     ['Journal', '/journal', ['search'], false],
     ['Bloc-notes', '/bloc-notes', ['search'], false],
   ];
@@ -5965,6 +6025,7 @@ try {
   if (run('aujourdhui') || run('habitudes')) await habitudesPass(browser);
   if (run('aujourdhui') || run('clavier')) await clavierPass(browser);
   if (run('volt')) await voltPass(browser);
+  if (run('matin')) await matinPass(browser);
   if (run('routine')) await routinePass(browser);
   if (run('session')) await sessionPass(browser);
   if (run('seances')) await seancesPass(browser);

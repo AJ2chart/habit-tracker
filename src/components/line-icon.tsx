@@ -1,0 +1,34 @@
+import { Image } from 'react-native';
+
+/**
+ * Icônes au trait de la maquette du lot 44 (collection Tabler Icons 3.31, licence MIT), en images blanches teintées à
+ * l'affichage : elles partent avec la mise à jour à distance, sans brique native.
+ */
+const IMAGES = {
+  reveil: require('@/assets/images/icones/reveil.png'),
+  respiration: require('@/assets/images/icones/respiration.png'),
+  lune: require('@/assets/images/icones/lune.png'),
+  haltere: require('@/assets/images/icones/haltere.png'),
+  meditation: require('@/assets/images/icones/meditation.png'),
+  etirements: require('@/assets/images/icones/etirements.png'),
+  chrono: require('@/assets/images/icones/chrono.png'),
+  mallette: require('@/assets/images/icones/mallette.png'),
+  ordinateur: require('@/assets/images/icones/ordinateur.png'),
+  livre: require('@/assets/images/icones/livre.png'),
+  tache: require('@/assets/images/icones/tache.png'),
+  calendrier: require('@/assets/images/icones/calendrier.png'),
+  coche: require('@/assets/images/icones/coche.png'),
+  gauche: require('@/assets/images/icones/gauche.png'),
+  droite: require('@/assets/images/icones/droite.png'),
+  haut: require('@/assets/images/icones/haut.png'),
+  bas: require('@/assets/images/icones/bas.png'),
+  plus: require('@/assets/images/icones/plus.png'),
+  reglages: require('@/assets/images/icones/reglages.png'),
+  crayon: require('@/assets/images/icones/crayon.png'),
+} as const;
+
+export type LineIconName = keyof typeof IMAGES;
+
+export function LineIcon({ name, size = 21, color }: { name: LineIconName; size?: number; color: string }) {
+  return <Image source={IMAGES[name]} tintColor={color} style={{ width: size, height: size }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />;
+}

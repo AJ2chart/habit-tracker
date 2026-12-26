@@ -2,7 +2,7 @@
 import { sortSlots } from "./recurring";
 import { parsePractice } from "./tiles";
 import { activeRules } from "./settings-home";
-import { isRoutineSlot, type MorningItem } from "./routine";
+import { isRoutineSlot, matchStep, type MorningItem } from "./routine";
 import type { Data, DayKey, Slot } from "./types";
 import { EVENING_TIME } from "./blocks";
 
@@ -12,6 +12,7 @@ export const MOMENT_LABELS: Record<MomentKey, string> = { matin: "Matin", journe
 /** Icône d'une activité, déduite de son type et de sa catégorie (dessin dans `components/today/activity-parts.tsx`). */
 export type ActivityIcon =
   | "checkin"
+  | "respiration"
   | "journal"
   | "seance"
   | "meditation"
@@ -126,10 +127,14 @@ export function nameIcon(name: string): ActivityIcon | null {
   return match(PRACTICES, name) ?? match(CATEGORY_ICONS, name);
 }
 
+/** Icône affichée sur Aujourd'hui : comme `slotIcon` (partagée avec les widgets), le souffle en plus pour une respiration. */
+const todayIcon = (data: Data, s: Slot): ActivityIcon => (/\brespirations?\b/.test(norm(s.title)) ? "respiration" : slotIcon(data, s));
+
 /** Icône d'une étape de la routine du matin : sa pratique (nom, séquence), sinon méditation pour un minuteur simple. */
 export function routineIcon(item: MorningItem): ActivityIcon {
   if (item.kind === "checkin") return "checkin";
   if (item.kind === "session") return "seance";
+  if (/\brespirations?\b/.test(norm(item.label))) return "respiration";
   const tile = parsePractice(item.practice)?.tile;
   if (tile) return tile;
   const practice = match(PRACTICES, item.label, item.preset ?? "");
@@ -177,8 +182,8 @@ export function dayMoments(data: Data, input: MomentsInput): Moment[] {
   if (day <= today && !input.checkInInRoutine)
     byMoment.matin.push({ kind: "checkin", key: "checkin", time: wake, end: "", title: "Check-in", done: input.checkInDone, icon: "checkin", late: nowMoment !== "matin" });
   for (const s of sortSlots(data.slots[day] ?? []))
-    if (!s.untimed && !s.skipped)
-      byMoment[momentOf(s.start, bounds)].push({ kind: "slot", key: s.id, time: s.start, end: s.end, title: s.title, done: s.done, icon: slotIcon(data, s), slot: s });
+    if (!s.untimed && !s.skipped && !isRoutineSlot(s)) // fait avant de devenir une étape (lot 44d) : déjà dans la routine
+      byMoment[momentOf(s.start, bounds)].push({ kind: "slot", key: s.id, time: s.start, end: s.end, title: s.title, done: s.done, icon: todayIcon(data, s), slot: s });
   if (day <= today) {
     const soir = byMoment.soir;
     const at = soir.findIndex((a) => a.time > EVENING_TIME);
@@ -262,8 +267,8 @@ export function isRoutineCurrent(data: Data, input: { day: DayKey; today: DayKey
       !s.untimed &&
       !s.skipped &&
       !isRoutineSlot(s) &&
-      // Un bloc lié à une habitude de la routine se coche avec elle : ce n'est pas une autre activité.
-      !(s.habitId && items.some((i) => i.habitId === s.habitId)) &&
+      // Un bloc qui fait la même chose qu'une étape n'est pas une autre activité (même déjà fait).
+      !matchStep(data, items, s) &&
       (s.done || data.workouts.some((w) => w.slotId === s.id) || (s.start <= now && momentOf(s.start, bounds) !== "matin")),
   );
 }

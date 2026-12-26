@@ -6,6 +6,7 @@ import { Display, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { noteTitle, taskAgeLabel, type DayNote, type Habit, type NotepadNote, type Slot } from '@/logic';
 
+import { LineIcon } from '@/components/line-icon';
 import { NoteSymbol } from '@/components/notepad/note-icon';
 
 import type { RemoveMode } from './activity-parts';
@@ -60,7 +61,7 @@ export function HabitsSection({
             accessibilityRole="button"
             accessibilityLabel="Nouvelle habitude"
             style={({ pressed }) => [styles.habitAdd, pressed && { opacity: 0.6 }]}>
-            <Text style={[styles.habitAddGlyph, { color: c.textSecondary }]}>+</Text>
+            <LineIcon name="plus" size={18} color={c.textSecondary} />
           </Pressable>
         }
       />
@@ -101,8 +102,8 @@ export function HabitsSection({
 function Box({ on }: { on: boolean }) {
   const c = useTheme();
   return (
-    <View style={[styles.box, on ? { backgroundColor: c.textSecondary, borderColor: c.textSecondary } : { borderColor: c.textSecondary }]}>
-      {on ? <Text style={[styles.hmark, { color: c.background }]}>✓</Text> : null}
+    <View style={[styles.box, on ? { backgroundColor: c.accent, borderColor: c.accent } : { borderColor: c.textSecondary }]}>
+      {on ? <LineIcon name="coche" size={14} color={c.onAccent} /> : null}
     </View>
   );
 }
@@ -277,15 +278,15 @@ export function NotesFold({
           accessibilityLabel={label}
           style={({ pressed }) => [styles.notesHit, pressed && { opacity: 0.6 }]}>
           <View style={styles.notesIcon}>
-            <NoteSymbol name="edit" size={18} color={c.textSecondary} />
+            <LineIcon name="crayon" color={c.textSecondary} />
           </View>
           <Text style={[styles.notesTitle, { color: c.text }]}>Notes</Text>
-          <Text style={[styles.chev, { color: c.textSecondary }]}>{open ? '⌃' : '⌄'}</Text>
+          <LineIcon name={open ? 'haut' : 'bas'} size={18} color={c.textSecondary} />
           <View style={styles.flex} />
           {count ? <Text style={[styles.count, NUM, { color: c.textSecondary }]}>{count}</Text> : null}
         </Pressable>
         <Pressable onPress={onNew} accessibilityRole="button" accessibilityLabel="Écrire une note" style={({ pressed }) => [styles.round, pressed && { opacity: 0.6 }]}>
-          <Text style={[styles.habitAddGlyph, { color: c.textSecondary }]}>+</Text>
+          <LineIcon name="plus" size={18} color={c.textSecondary} />
         </Pressable>
       </View>
       {open ? (
@@ -350,8 +351,6 @@ const styles = StyleSheet.create({
   habit: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   // Zone de toucher de 44 px posée sur l'en-tête sans l'agrandir : elle finit où commencent les habitudes.
   habitAdd: { position: 'absolute', top: -16, right: -12, width: 44, height: 44, paddingTop: 10, alignItems: 'center', justifyContent: 'center' },
-  habitAddGlyph: { fontSize: 18, lineHeight: 22, fontWeight: '300' },
-  hmark: { fontSize: 10, fontWeight: '700', lineHeight: 12 },
   habitName: { fontSize: 15, lineHeight: 20, flex: 1, minWidth: 0 },
   task: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   boxHit: { width: 20, alignItems: 'center' },
@@ -372,7 +371,6 @@ const styles = StyleSheet.create({
   notesIcon: { width: 24, alignItems: 'center' },
   notesTitle: { fontSize: 16, lineHeight: 21, marginLeft: 4 },
   count: { fontSize: 15 },
-  chev: { fontSize: 14 },
   round: { width: 44, height: 44, marginRight: -12, alignItems: 'center', justifyContent: 'center' },
   notesBody: { gap: 4, paddingBottom: 4 },
   note: { flexDirection: 'row', gap: 12, minHeight: 40, alignItems: 'flex-start', paddingVertical: 6 },

@@ -3871,12 +3871,12 @@ t("lot 44a : étapes faites selon leur genre, avancement, ce qui reste ; le chec
   assert.deepEqual(items().map((i) => [i.label, i.hint, i.done]), [
     ["Check-in", "Nuit et énergie · 30 s", false],
     ["Respiration", "Carré 4-4-4-4", false],
-    ["Stretching", "8 postures × 45 s", false],
+    ["Étirements", "8 postures × 45 s", false],
     ["Push ups", "0 exercice", false],
     ["Eau", "Habitude du matin", false],
   ]);
   assert.deepEqual(items().map((i) => L.stepOpens(i)), [true, true, true, true, false]);
-  assert.deepEqual(items().map((i) => L.routineIcon(i)), ["checkin", "meditation", "stretching", "seance", "tache"]);
+  assert.deepEqual(items().map((i) => L.routineIcon(i)), ["checkin", "respiration", "stretching", "seance", "tache"]);
   d.sleep[day] = { date: day, bed: "23:00", wake: "06:30", quality: null, awakenings: 0 };
   d.morning[day] = { date: day, mood: null, energy: 2, note: "", answers: {}, priorityKept: null };
   d.routineChecks[day] = ["practice-meditation:breath-carre"];
@@ -3885,7 +3885,7 @@ t("lot 44a : étapes faites selon leur genre, avancement, ce qui reste ; le chec
   // Séance quittée en route : commencée, pas faite.
   d.workouts = [{ id: "w", slotId: "s", date: day, programId: "pu", planId: null, durationSec: null, rpe: null }];
   assert.equal(L.routineProgress(items()), "2 sur 5");
-  assert.equal(L.routineLeft(items()), "Reste Stretching, Push ups, Eau");
+  assert.equal(L.routineLeft(items()), "Reste Étirements, Push ups, Eau");
   d.slots[day] = [{ ...push, done: true }];
   d.checks[day] = ["h"];
   d.routineChecks[day].push("practice-stretching:stretching-8");
@@ -3962,7 +3962,7 @@ t("lot 44a : blocs répétés en double (habitude, tuile, modèle, nom avec acce
     rule("autre", { title: "Travail" }),
   ];
   const items = L.morningChecklist(d, today, { routine: L.parseRoutine(settings44([...FOUR, { kind: "habit", habitId: "h" }])) });
-  assert.deepEqual(L.routineDuplicates(d, today, items).map((x) => [x.rule.id, x.step]), [["respire", "Respiration"], ["seance", "Push ups"], ["nom", "Stretching"], ["habitude", "Eau"]]);
+  assert.deepEqual(L.routineDuplicates(d, today, items).map((x) => [x.rule.id, x.step]), [["respire", "Respiration"], ["seance", "Push ups"], ["nom", "Étirements"], ["habitude", "Eau"]]);
   assert.deepEqual(L.routineDuplicates(d, today, items, L.parseKeptRules({ [L.ROUTINE_KEPT_KEY]: '["respire","nom"]' })).map((x) => x.rule.id), ["seance", "habitude"]);
   assert.deepEqual(L.parseKeptRules({ [L.ROUTINE_KEPT_KEY]: "abîmé" }), []);
 });
@@ -4062,3 +4062,53 @@ t("lot 44b : le soleil monte d'un cran par étape quelle que soit l'heure, reste
   assert.deepEqual([bare(false), bare(true)], [338, 238]);
 });
 console.log(`${passed} groupes au total (avec lot 44b)`);
+
+// ——— Lot 44d : corrections d'après le téléphone ———
+t("lot 44d : nom court d'une étape (« du matin » et émojis retirés, jamais vide)", () => {
+  assert.deepEqual(
+    ["Morning push ups", "Respiration 🌬️", "Étirements du matin", "Méditation DU MATIN courte", "Morning", "🌬️", "Matinée-ménage", "Pull A"].map(L.stepName),
+    ["Push ups", "Respiration", "Étirements", "Méditation courte", "Morning", "🌬️", "Matinée-ménage", "Pull A"],
+  );
+});
+t("lot 44d : bloc déjà fait avant de régler la routine = étape faite ; il ne prend pas la place de la routine", () => {
+  const d = routineData();
+  const day = "2026-12-26";
+  d.rules = [
+    { id: "r", title: "Respiration 🌬️", start: "06:05", end: "06:10", habitId: null, type: "daily", days: [], from: "2026-11-01", until: "2026-12-25" },
+    { id: "garde", title: "Étirements", start: "06:10", end: "06:20", habitId: null, type: "daily", days: [], from: "2026-11-01" },
+  ];
+  const slot = (id: string, title: string, start: string, extra: Partial<L.Slot> = {}): L.Slot => ({ id, date: day, start, end: start, title, habitId: null, ruleId: null, done: false, ...extra });
+  const done = slot("s", "Respiration 🌬️", "06:05", { ruleId: "r", done: true });
+  d.slots[day] = [done, slot("g", "Étirements", "06:10", { ruleId: "garde", done: true }), slot("pull", "Pull A", "07:00")];
+  const items = L.morningChecklist(d, day, { routine: L.parseRoutine(settings44(FOUR)) });
+  assert.equal(L.matchStep(d, items, done)?.label, "Respiration");
+  // La répétition gardée reste un bloc à part ; le même nom le soir n'est pas la routine.
+  assert.deepEqual(L.doneBeforeRoutine(d, day, items).map((x) => [x.slotId, x.step.label]), [["s", "Respiration"]]);
+  assert.equal(L.matchStep(d, items, { ...done, start: "21:00" }), undefined);
+  const current = () => L.isRoutineCurrent(d, { day, today: day, now: "06:19", items, journalDone: false });
+  assert.equal(current(), true);
+  // Une autre activité faite la prend toujours.
+  d.slots[day][2].done = true;
+  assert.equal(current(), false);
+  // Rattaché : plus de ligne à part.
+  d.slots[day][0].routineStep = "practice-meditation:breath-carre";
+  assert.deepEqual(L.doneBeforeRoutine(d, day, items), []);
+  const lines = L.dayItems(L.dayMoments(d, { day, today: day, now: "06:19", wake: "06:00", checkInDone: true, journalDone: false, checkInInRoutine: true }));
+  assert.deepEqual(lines.map((a) => a.title), ["Étirements", "Pull A", "Journal"]);
+});
+
+t("lot 44d : habitude du même nom que la séance de la routine : une seule chose à cocher", () => {
+  const d = routineData();
+  const day = "2026-12-26";
+  d.programs[0].name = "Morning push ups";
+  d.habits.push({ id: "pompes", name: "morning Push-ups", perWeek: 7 }, { id: "p", name: "Morning push ups", perWeek: 7 });
+  const step = () => L.morningChecklist(d, day, { routine: L.parseRoutine(settings44(FOUR)) })[3];
+  assert.deepEqual([step().label, step().habitId, step().done], ["Push ups", "p", false]);
+  d.checks[day] = ["p"];
+  assert.equal(step().done, true);
+  // Déjà une étape à elle seule : pas reliée en plus. Archivée : pas du tout.
+  assert.equal(L.morningChecklist(d, day, { routine: L.parseRoutine(settings44([...FOUR, { kind: "habit", habitId: "p" }])) })[3].habitId, undefined);
+  d.habits[3].archived = true;
+  assert.equal(step().habitId, undefined);
+});
+console.log(`${passed} groupes au total (avec lot 44d)`);
