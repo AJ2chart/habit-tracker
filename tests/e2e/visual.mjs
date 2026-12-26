@@ -1028,20 +1028,24 @@ async function timedPass(browser, slow) {
     }
   }
 
-  // d) Revue de la semaine tapée puis changement d'onglet aussitôt : elle doit être gardée.
-  where.current = `interactions ${tag} · revue de la semaine`;
+  // d) Bilan de la semaine tapé puis feuille fermée aussitôt : il doit être gardé.
+  where.current = `interactions ${tag} · bilan de la semaine`;
   // Navigation par les onglets (comme sur le téléphone), pas par rechargement de la page.
   await page.getByRole('link', { name: 'Semaine' }).first().click();
-  await page.waitForTimeout(800);
   const good = page.getByLabel("Qu'est-ce qui a bien marché ?");
-  if (await good.count()) {
-    await good.first().fill('Revue tapée vite');
-    await page.getByRole('link', { name: /Aujourd.hui/ }).first().click();
-    await page.waitForTimeout(800);
-    await page.getByRole('link', { name: 'Semaine' }).first().click();
-    await page.waitForTimeout(800);
-    if ((await good.first().inputValue()) !== 'Revue tapée vite') report(where.current, 'revue perdue', 'le texte tapé juste avant de changer d’onglet a disparu');
-  } else report(where.current, 'champ introuvable', 'champ « Qu’est-ce qui a bien marché ? » absent de Semaine');
+  const openReview = async () => {
+    await page.getByRole('button', { name: 'Bilan à écrire', exact: true }).filter({ visible: true }).click({ timeout: 30_000 });
+    await good.first().waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(500); // fin de la montée de la feuille
+  };
+  await openReview();
+  await good.first().fill('Revue tapée vite');
+  await page.mouse.click(20, 20);
+  await good.first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => report(where.current, 'feuille non fermée', 'toucher le voile ne ferme pas le bilan'));
+  await openReview();
+  if ((await good.first().inputValue()) !== 'Revue tapée vite') report(where.current, 'bilan perdu', 'le texte tapé juste avant de fermer le bilan a disparu');
+  await page.mouse.click(20, 20);
+  await good.first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {});
 
   // e) Nouveau bloc, bouton jaune de l'activité en cours, appui long, répétition (base vide, routine du matin désactivée).
   where.current = `interactions ${tag} · nouveau bloc et activité en cours`;
@@ -2915,7 +2919,8 @@ async function clavierPass(browser) {
   const kb = { width: full.width, height: Math.round(full.height * 0.55) };
   const visibleIn = async (loc) => {
     const box = await loc.boundingBox();
-    return box && box.y >= 0 && box.y + box.height <= kb.height;
+    // 2 px de tolérance : le navigateur s'arrête au ras du champ (bilan, lot 47) ; sur Android, l'appli laisse 16 px.
+    return box && box.y >= 0 && box.y + box.height <= kb.height + 2;
   };
   const cases = [
     ['Ajouter une tâche', '2026-11-25T09:42:00', null, async (page) => page.getByPlaceholder('Ajouter une tâche', { exact: true })],
@@ -2938,6 +2943,12 @@ async function clavierPass(browser) {
       await page.getByRole('button', { name: /^Semaines du programme / }).filter({ visible: true }).first().click();
       await btn(page, '+ Ajouter une séance').click();
       return page.getByLabel('Heure de la séance', { exact: true });
+    }],
+    // Lot 47 : dernier champ du bilan, dans sa feuille (onglet Semaine).
+    ['bilan de la semaine', '2026-11-25T20:10:00', null, async (page) => {
+      await page.goto(`${BASE}/semaine`);
+      await page.getByRole('button', { name: 'Bilan à écrire', exact: true }).filter({ visible: true }).click({ timeout: 60_000 });
+      return page.getByLabel('Une chose à changer la semaine prochaine', { exact: true });
     }],
     // Lot 24 : fiche ouverte par le « + » des habitudes, par-dessus le journal ; le champ et « Ajouter » restent au-dessus du clavier.
     ['Nouvelle habitude', '2026-11-25T20:10:00', 'Journal', async (page) => {
@@ -2963,7 +2974,7 @@ async function clavierPass(browser) {
     await loc.click();
     await loc.focus();
     await page.waitForTimeout(800);
-    if (!(await visibleIn(loc))) report(where.current, 'champ sous le clavier', `« ${name} » est caché par le clavier simulé (${kb.height} px visibles)`);
+    if (!(await visibleIn(loc))) report(where.current, 'champ sous le clavier', `« ${name} » est caché par le clavier simulé (${kb.height} px visibles, bas du champ à ${(await loc.boundingBox().then((b) => b && b.y + b.height))?.toFixed(1)} px)`);
     if (name === 'Nouvelle habitude' && !(await visibleIn(page.getByRole('button', { name: 'Ajouter', exact: true }).filter({ visible: true }).first())))
       report(where.current, 'bouton sous le clavier', `« Ajouter » est caché par le clavier simulé (${kb.height} px visibles)`);
     // Lot 45a1 : « Enregistrer » reste sous la note, au-dessus du clavier, sans la recouvrir.
@@ -3069,6 +3080,122 @@ async function aujourdhuiPass(browser) {
       await page.screenshot({ path: `${OUT}/aujourdhui-${VIEWPORTS[vp].width}-${name.replace(/[ ,]+/g, '-')}.png`, fullPage: true });
       await context.close();
     }
+}
+
+/**
+ * Lot 47 : onglet Semaine, sur la semaine de la maquette (vendredi). Hauteur et couleur des soleils, lignes alignées sous
+ * eux, jour en deux lignes, liens, bilan ouvert depuis Aujourd'hui le dimanche ; tout tient sans défiler en 393 × 713 utiles.
+ */
+async function semainePass(browser) {
+  const phone = { width: 393, height: 763 }; // 713 utiles + 50 de barre d'onglets
+  await Promise.all([phone, VIEWPORTS.petit].map(async (viewport) => {
+    const context = await browser.newContext({ viewport, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+    const page = await context.newPage();
+    const where = { current: `semaine · ${viewport.width} px` };
+    watchConsole(page, where);
+    const step = (s) => (where.current = `semaine · ${viewport.width} px · ${s}`);
+    const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true });
+    const shot = (name) => page.screenshot({ path: `${OUT}/semaine-${viewport.width}-${name}.png` });
+    const same = (what, got, want) => JSON.stringify(got) !== JSON.stringify(want) && report(where.current, what, `${JSON.stringify(want)} attendu, lu ${JSON.stringify(got)}`);
+    const clean = (s) => s.replace(/\u00a0/g, ' ');
+    const title = async (want) => {
+      const h = page.getByRole('heading', { name: want, exact: true }).filter({ visible: true });
+      await h.waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'titre', `« ${want} » attendu dans le ciel`));
+    };
+    const fact = async (name, want) => {
+      await button(new RegExp(`^${name} : `)).click();
+      const read = await button(/Ouvrir le détail du jour$/).innerText();
+      same('jour en deux lignes', clean(read).split('\n').filter(Boolean), want);
+    };
+
+    step('vendredi');
+    await page.clock.setFixedTime(new Date('2026-11-27T17:00:00+01:00'));
+    await page.goto(`${BASE}/?seed=semaine`);
+    await waitReady(page);
+    await page.goto(`${BASE}/semaine`);
+    await title('63\u00a0%'); // 5 faites sur 8, vendredi pas compté
+    await page.waitForTimeout(500);
+    await check(page, where.current);
+    await shot('vendredi');
+    // Soleils : [libellé, centre x, bas, couleur du fond]. Le disque est le dernier élément de la case.
+    const suns = await button(/^\S+ \d+ novembre : /).evaluateAll((els) => els.map((e) => {
+      const box = e.firstElementChild;
+      const disc = box.lastElementChild;
+      const r = disc.getBoundingClientRect();
+      return { label: e.getAttribute('aria-label').replace(/\u00a0/g, ' '), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), size: Math.round(r.width), bg: getComputedStyle(disc).backgroundColor, ring: box.childElementCount > 1 };
+    }));
+    same('soleils', suns.map((s) => s.label.replace(/ novembre/, '')), ['Lundi 23 : planning tenu à 67 %', 'Mardi 24 : planning tenu à 100 %', 'Mercredi 25 : rien de prévu', 'Jeudi 26 : planning tenu à 0 %', 'Vendredi 27 : planning tenu à 50 % pour l’instant', 'Samedi 28 : à venir', 'Dimanche 29 : à venir']);
+    const [YELLOW, RED, NONE] = ['rgb(255, 210, 63)', 'rgb(255, 138, 117)', 'rgba(0, 0, 0, 0)'];
+    same('couleur des soleils', suns.map((s) => s.bg), [YELLOW, YELLOW, NONE, RED, YELLOW, NONE, NONE]);
+    same('taille des soleils', suns.map((s) => s.size), [28, 28, 14, 28, 28, 28, 28]);
+    if (!(suns[1].y < suns[0].y && suns[0].y < suns[4].y && suns[4].y < suns[3].y)) report(where.current, 'hauteur des soleils', suns.map((s) => s.y).join(', '));
+    // Lignes : une case par jour, alignée sous son soleil (à 1 px près). Une case vide n'a pas de hauteur : tri sur la largeur.
+    const rows = await page.locator('[aria-label*=" novembre : "]:not([role=button])').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width).map((e) => {
+      const r = e.getBoundingClientRect();
+      return { text: e.getAttribute('aria-label').split(' : ')[1], shown: e.innerText.trim(), x: r.left + r.width / 2 };
+    }));
+    if (rows.length !== 28) report(where.current, 'lignes', `${rows.length} cases au lieu de 28`);
+    rows.forEach((r, i) => Math.abs(r.x - suns[i % 7].x) > 1 && report(where.current, 'alignement', `case ${i} à ${Math.round(r.x)} px, soleil à ${suns[i % 7].x}`));
+    same('séances', rows.slice(0, 7).map((r) => r.text), ['séance faite', 'séance aucune', 'séance aucune', 'séance échec', 'séance prévue', 'séance prévue', 'séance aucune']);
+    same('nuits', rows.slice(7, 14).map((r) => r.shown), ['6:50', '7:10', '7:20', '5:10', '6:40', '', '']);
+    same('habitudes', rows.slice(14, 21).map((r) => r.shown), ['3/3', '2/3', '3/3', '1/3', '–', '', '']);
+    same('humeurs', rows.slice(21).map((r) => r.text), ['humeur bien', 'humeur bien', 'humeur super', 'humeur difficile', 'soir pas écrit', 'à venir', 'à venir']);
+    const slack = await button('Objectifs').evaluate((e) => Math.round((document.querySelector('[role=tablist], nav')?.getBoundingClientRect().top ?? innerHeight) - e.getBoundingClientRect().bottom));
+    if (viewport === phone && slack < 0) report(where.current, 'écran qui défile', `« Objectifs » dépasse de ${-slack} px : tout doit tenir sans défiler`);
+
+    step('jours');
+    await fact('Lundi 23 novembre', ['Lundi, 67 %', '1 activité pas faite.']);
+    await fact('Mardi 24 novembre', ['Mardi, 100 %', 'Bonne nuit (7 h 10) et une soirée bien.']);
+    await fact('Mercredi 25 novembre', ['Mercredi', 'Rien de prévu.']);
+    await fact('Jeudi 26 novembre', ['Jeudi, 0 %', 'Push B : échec. 2 habitudes en échec.']);
+    await check(page, where.current);
+    await shot('jeudi');
+    await fact('Vendredi 27 novembre', ['Vendredi, 50 %', '1 sur 2 pour l’instant.']);
+    await fact('Samedi 28 novembre', ['Samedi', '1 activité prévue.']);
+
+    step('bilan');
+    await button('Bilan à écrire').click();
+    const change = page.getByLabel('Une chose à changer la semaine prochaine', { exact: true });
+    await change.waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(600);
+    await expectText(page, where, 'Téléphone hors de la chambre', 'du bilan (engagement de la semaine dernière)');
+    await check(page, where.current);
+    await shot('bilan');
+    await change.fill('Couché avant 23 h');
+    await page.mouse.click(20, 20);
+    await button('Bilan écrit').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'bilan', '« Bilan écrit » attendu après la réponse'));
+
+    step('liens');
+    for (const [name, path, back] of [['Habitudes. Ouvrir le suivi', '/analyse-habitudes', 'Habitudes'], ['Objectifs', '/objectifs', 'Objectifs']]) {
+      await button(name).click();
+      await page.waitForURL(new RegExp(`${path}`), { timeout: 15_000 }).catch(() => report(where.current, 'lien', `« ${name} » n’ouvre pas ${path}`));
+      await page.getByText(back, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 15_000 });
+      await button('Retour').click();
+      await page.waitForURL(/\/semaine/, { timeout: 15_000 }).catch(() => report(where.current, 'retour', `le retour depuis ${path} ne ramène pas à Semaine`));
+    }
+
+    step('semaine dernière');
+    await button('Semaine précédente').click();
+    await title('50\u00a0%');
+    await expectText(page, where, 'Planning tenu, semaine dernière', 'du ciel');
+    await check(page, where.current);
+    await button(/Revenir à cette semaine$/).click();
+    await title('63\u00a0%');
+
+    // Dimanche : « Faire », sur Aujourd'hui, ouvre directement le bilan (celui de cette semaine est vidé d'abord).
+    step('dimanche');
+    await button('Bilan écrit').click();
+    await change.waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(500);
+    await change.fill('');
+    await page.mouse.click(20, 20);
+    await button('Bilan à écrire').waitFor({ timeout: 15_000 });
+    await page.clock.setFixedTime(new Date('2026-11-29T18:00:00+01:00'));
+    await gotoToday(page);
+    await button('Faire la revue de la semaine').click();
+    await change.waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'bilan', '« Faire » n’ouvre pas le bilan'));
+    await context.close();
+  }));
 }
 
 /**
@@ -3798,8 +3925,9 @@ async function lot5Pass(browser) {
   await page.goto(`${BASE}/?seed=empty`);
   await waitReady(page);
   await page.goto(`${BASE}/semaine`);
-  await page.getByText('Ce que la semaine montre', { exact: true }).waitFor({ timeout: 60_000 });
-  for (const t of [/^Rien de marquant pour l’instant/, /^Aucun objectif pour cette semaine/]) await expectText(page, where, t, 'de la Semaine vide');
+  await page.getByText('Planning tenu', { exact: true }).waitFor({ timeout: 60_000 });
+  for (const t of ['Pas encore', 'Rien de prévu.', 'Bilan à écrire', 'Objectifs']) await expectText(page, where, t, 'de la Semaine vide');
+  await check(page, `${where.current} · Semaine`);
   await page.goto(`${BASE}/analyse`);
   await page.getByText('Ce qui pèse sur tes journées', { exact: true }).waitFor({ timeout: 60_000 });
   for (const t of ['Les tendances se fiabilisent après 3–4 semaines', /^Pas encore assez de jours notés/, 'aucune sur la période', 'aucun sur la période'])
@@ -3827,47 +3955,53 @@ async function lot5Pass(browser) {
   await page.getByLabel(JOURNAL_SEARCH).waitFor({ timeout: 60_000 });
   await expectText(page, where, /^Remplis le check-in du matin/, 'du Journal vide');
 
-  // b) Données extrêmes. Semaine : case → détail (aujourd'hui, jour à venir, semaine suivante et précédentes).
+  // b) Données extrêmes. Semaine : soleil → deux lignes → détail (aujourd'hui, jour à venir, semaines suivante et précédentes).
   where.current = 'lot 5 · Semaine';
   await page.goto(`${BASE}/?seed=extreme`);
   await waitReady(page);
   await gotoToday(page);
   await page.goto(`${BASE}/semaine`);
-  await page.getByText('Ce que la semaine montre', { exact: true }).waitFor({ timeout: 60_000 });
-  await page.getByRole('button', { name: /^Humeur, Mercredi 25 novembre : / }).click();
+  await page.getByText('Planning tenu', { exact: true }).waitFor({ timeout: 60_000 });
+  const openDay = async (name) => {
+    await page.getByRole('button', { name: new RegExp(`^${name} : `) }).filter({ visible: true }).click();
+    await page.getByRole('button', { name: new RegExp(`^${name}\\. .*Ouvrir le détail du jour$`) }).filter({ visible: true }).click();
+  };
+  await openDay('Mercredi 25 novembre');
   await checkDaySheet(page, where, 'aujourd’hui', ['Pas d’entrée du soir.', 'Prévue, pas faite']);
-  await page.getByRole('button', { name: /^Sommeil, Dimanche 29 novembre : non rempli/ }).click();
-  await page.waitForTimeout(500);
+  await openDay('Dimanche 29 novembre');
   await checkDaySheet(page, where, 'jour à venir', ['Pas de check-in ce jour-là.', 'Aucune']);
   await page.getByRole('button', { name: 'Semaine suivante' }).click();
-  await page.waitForTimeout(600);
-  await expectText(page, where, 'Semaine à venir.', 'de la semaine suivante');
-  await page.getByRole('button', { name: /^Humeur, Lundi 30 novembre : / }).click();
-  await page.waitForTimeout(500);
+  await page.getByText('Planning tenu, semaine prochaine', { exact: true }).waitFor({ timeout: 15_000 });
+  for (const t of ['À venir', 'Bilan à venir']) await expectText(page, where, t, 'de la semaine suivante');
+  await check(page, `${where.current} suivante`);
+  await openDay('Lundi 30 novembre');
   await checkDaySheet(page, where, 'séance prévue à venir', ['Prévue']);
-  await page.getByRole('button', { name: 'Revenir à cette semaine' }).click();
+  await page.getByRole('button', { name: /Revenir à cette semaine$/ }).click();
+  await page.getByText('Planning tenu', { exact: true }).waitFor({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Semaine précédente' }).click();
-  await page.waitForTimeout(600);
+  await page.getByText('Planning tenu, semaine dernière', { exact: true }).waitFor({ timeout: 15_000 });
   where.current = 'lot 5 · Semaine précédente';
-  // Lot 37 : l'énergie du soir (plus demandée) ne reste que dans le détail d'un jour.
-  for (const old of ['Énergie soir', /^Énergie de \d\/5 le matin/])
-    if (await page.getByText(old).filter({ visible: true }).count()) report(where.current, 'reste de l’énergie du soir', `« ${old} » encore affiché dans la Semaine (retiré au lot 37)`);
-  if (!(await page.getByText(/^\d+'$/).count())) report(where.current, 'texte absent', 'aucune durée de séance dans la ligne Sport');
+  // Lot 37 : l'énergie du soir (plus demandée) ne reste que dans le détail d'un jour. Lot 47 : l'énergie du matin aussi.
+  if (await page.getByText(/Énergie/).filter({ visible: true }).count()) report(where.current, 'reste de l’énergie', 'l’énergie est encore affichée dans la Semaine');
   await check(page, where.current);
-  await page.getByRole('button', { name: /^Humeur, Lundi 16 novembre : / }).click();
+  await openDay('Lundi 16 novembre');
   await page.getByText('CHECK-IN DU MATIN', { exact: true }).last().waitFor({ timeout: 15_000 }).catch(() => {});
   if ((await page.getByText('Énergie', { exact: true }).filter({ visible: true }).count()) < 2) report(where.current, 'énergie du soir perdue', 'l’énergie du soir déjà notée n’est plus dans le détail du jour');
   await checkDaySheet(page, where, 'jour avec énergie du soir');
   await page.getByRole('button', { name: 'Semaine précédente' }).click();
-  await page.waitForTimeout(600);
+  await page.getByText('Planning tenu, il y a 2 semaines', { exact: true }).waitFor({ timeout: 15_000 });
   where.current = 'lot 5 · Semaine d’il y a 2 semaines';
-  await expectText(page, where, /^Nuit de .+, puis une soirée difficile\.$/, 'des constats de la semaine');
-  await expectText(page, where, /^Bonne nuit \(.+\) et une soirée (super|bien)\.$/, 'des constats de la semaine');
-  await check(page, where.current);
-  await page.getByRole('button', { name: /^.+ : (Nuit de|Bonne nuit) .* Ouvrir le détail du jour$/ }).first().click();
-  await checkDaySheet(page, where, 'constat');
+  // Les constats de l'ancienne carte sont dans la ligne du jour : chaque jour est touché.
+  const facts = [];
+  for (const sun of await page.getByRole('button', { name: /^\S+ \d+ novembre : / }).filter({ visible: true }).all()) {
+    await sun.click();
+    facts.push(await page.getByRole('button', { name: /Ouvrir le détail du jour$/ }).filter({ visible: true }).getAttribute('aria-label'));
+    await check(page, `${where.current} · ${facts.at(-1).split('.')[0]}`);
+  }
+  if (facts.length !== 7) report(where.current, 'soleils', `${facts.length} jours à toucher au lieu de 7`);
+  for (const f of [/Nuit de .+, puis une soirée difficile\./, /Bonne nuit \(.+\) et une soirée (super|bien)\./]) if (!facts.some((x) => f.test(x))) report(where.current, 'texte absent', `« ${f} » absent des jours : ${facts.join(' | ')}`);
   // Une étiquette touchée dans le détail ouvre le Journal sur sa recherche.
-  await page.getByRole('button', { name: /^Humeur, Lundi 9 novembre : / }).click();
+  await openDay('Lundi 9 novembre');
   await page.getByText('ÉTIQUETTES', { exact: true }).waitFor({ timeout: 15_000 });
   await page.getByText('#travail', { exact: true }).last().click();
   await page.waitForTimeout(1200);
@@ -4057,7 +4191,7 @@ async function partagePass(browser) {
   const before = await loads();
   if (!before) report(where.current, 'mesure absente', 'aucun repère « aube:loadData » : le test des relectures ne vérifierait rien');
   for (const [href, ready] of [
-    ['/semaine', page.getByText('Ce que la semaine montre', { exact: true })],
+    ['/semaine', page.getByText('Planning tenu', { exact: true })],
     ['/analyse', page.getByText('Ce qui pèse sur tes journées', { exact: true })],
     ['/journal', journalSearch],
     ['/', page.getByRole('button', { name: 'Écrire une note' }).first()],
@@ -6649,6 +6783,7 @@ try {
   if (run('lot5') || run('sport')) await sportPass(browser);
   if (run('lot5') || run('suivi')) await suiviPass(browser);
   if (run('lot5') || run('sommeil')) await sommeilPass(browser);
+  if (run('lot5') || run('semaine')) await semainePass(browser);
   if (run('partage')) await partagePass(browser);
   if (run('liste')) await listePass(browser);
   if (run('widget')) await widgetPass(browser);

@@ -486,7 +486,7 @@ export default function TodayScreen() {
         {showReview ? (
           <View style={[styles.alert, { borderColor: c.line, borderLeftColor: c.accent }]}>
             <Text style={[styles.alertText, { color: c.text }]}>Dimanche : revue de la semaine</Text>
-            <TextButton label="Faire" onPress={() => router.navigate('/semaine')} accessibilityLabel="Faire la revue de la semaine" />
+            <TextButton label="Faire" onPress={() => router.navigate({ pathname: '/semaine', params: { bilan: '1', t: String(Date.now()) } })} accessibilityLabel="Faire la revue de la semaine" />
           </View>
         ) : null}
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Card, Muted } from '@/components/ui';
+import { Muted } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { WeeklyReview } from '@/logic';
@@ -14,8 +14,8 @@ const QUESTIONS: [keyof Fields, string][] = [
   ['change', 'Une chose à changer la semaine prochaine'],
 ];
 
-/** Revue en trois questions, enregistrée 0,6 s après la dernière frappe et en quittant un champ. */
-export function ReviewCard({
+/** Bilan de la semaine en trois questions (feuille ouverte depuis Semaine, lot 47), enregistrée 0,6 s après la dernière frappe et en quittant un champ. */
+export function WeekReview({
   weekStart,
   review,
   previous,
@@ -49,10 +49,8 @@ export function ReviewCard({
   });
   useEffect(() => () => pending.current(), []);
 
-  const filled = QUESTIONS.filter(([k]) => f[k].trim()).length;
-
   return (
-    <Card title="Revue de la semaine" right={<Muted>{`${filled}/3`}</Muted>}>
+    <View style={styles.wrap}>
       {future ? (
         <Muted>Disponible quand la semaine aura commencé.</Muted>
       ) : (
@@ -81,11 +79,12 @@ export function ReviewCard({
           <Text style={{ color: c.text, fontWeight: '600' }}>{previous.change}</Text>
         </Text>
       ) : null}
-    </Card>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  wrap: { gap: Spacing.three },
   input: { minHeight: 56, borderWidth: 1, borderRadius: Radius.control, padding: 10, fontSize: 15, textAlignVertical: 'top' },
   prev: { fontSize: 13, lineHeight: 18, marginTop: Spacing.one },
 });

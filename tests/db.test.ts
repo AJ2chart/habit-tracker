@@ -76,7 +76,7 @@ import {
   attachDoneBlocks,
   setRoutineStepDone,
 } from "../src/db/actions";
-import { doneBeforeRoutine, morningChecklist, parseRoutine, ROUTINE_ID, isRoutineHeld, routineStats, isFreeSession, undoTypeId, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, ROUTINE_ID, isRoutineHeld, routineStats, isFreeSession, undoTypeId, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -1445,6 +1445,9 @@ async function main() {
     assert.equal(await carryOverTasks(db as never, "2026-12-06"), 0);
     assert.equal(await carryOverTasks(db as never, "2026-12-07"), 2);
     assert.equal((await loadData(db as never)).slots["2026-12-07"].find((s) => s.id === a)!.carried, 3);
+    // Lot 47 : après un vrai report, les jours manqués se retrouvent (tâche prévue le 4, encore à faire le 7).
+    const week = weekPlan(await loadData(db as never), "2026-11-30", "2026-12-07").days;
+    assert.deepEqual(week.slice(3).map((x) => `${x.done}/${x.total}`), ["0/0", "0/1", "1/6", "0/3"]);
     // Base sans date de départ (version web neuve) : posée, rien n'est reporté.
     const fresh = fakeDb();
     await migrate(fresh as never);
