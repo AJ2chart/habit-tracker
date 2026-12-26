@@ -1,6 +1,7 @@
 import { addDays, range, weekday } from './dates';
+import { habitState } from './evening';
 import { addPeriods, challengeEnd, PERIOD_UNIT, periodEndFor, periodStartFor } from './goals';
-import { countChecked, isChecked } from './habits';
+import { countChecked } from './habits';
 import { isBadDay } from './insights';
 import { tagsOf } from './search';
 import { sleepMinutes } from './sleep';
@@ -29,6 +30,7 @@ export interface ChallengeReview {
   bestRun: number;
   trend: 'ancrage' | 'essoufflement' | 'stable';
   daysDone: number;
+  /** Échecs notés, jamais les jours pas notés */
   daysMissed: number;
   worstWeekday: { weekday: number; missed: number; total: number } | null;
   /** Comparaison jours manqués / jours faits ; null si trop peu de données du journal */
@@ -83,9 +85,10 @@ export function challengeReview(data: Data, goal: Goal, today: DayKey): Challeng
   const r2 = total - half ? periods.slice(half).filter((p) => p.success).length / (total - half) : 0;
   const trend: ChallengeReview['trend'] = total < 2 ? 'stable' : r2 - r1 >= 0.15 ? 'ancrage' : r1 - r2 >= 0.15 ? 'essoufflement' : 'stable';
 
-  const days = range(goal.periodStart, lastDay);
-  const done = days.filter((k) => isChecked(data, k, habitId));
-  const missed = days.filter((k) => !isChecked(data, k, habitId));
+  // Lot 45b2 : seuls les jours notés se comparent ; un jour sans coche ni échec n'est pas un jour manqué.
+  const days = range(goal.periodStart, lastDay).filter((k) => habitState(data, k, habitId));
+  const done = days.filter((k) => habitState(data, k, habitId) === 'fait');
+  const missed = days.filter((k) => habitState(data, k, habitId) === 'echec');
 
   const wd = [0, 1, 2, 3, 4, 5, 6].map((w) => ({
     weekday: w,

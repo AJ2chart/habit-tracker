@@ -1,6 +1,6 @@
 import { addDays, mondayOf, range } from "./dates";
 import { FACTOR_MIN_DAYS, moodDays, periodStart, type AnalysisTile, type Period } from "./days";
-import { isChecked } from "./habits";
+import { habitState, type HabitState } from "./evening";
 import type { Data, DayKey, Habit } from "./types";
 
 // ——— Analyse : habitudes dans le temps (lot 34) ———
@@ -9,7 +9,7 @@ import type { Data, DayKey, Habit } from "./types";
 export const HABIT_WEEKS = 12;
 /** Sous ce nombre de semaines complètes, pas de tendance. */
 const TREND_MIN_WEEKS = 3;
-/** Humeur du soir : jours sans l'habitude nécessaires pour comparer (comme « Ce qui pèse sur tes journées »). */
+/** Humeur du soir : échecs notés nécessaires pour comparer (comme « Ce qui pèse sur tes journées »). */
 export const MOOD_MIN_WITHOUT = 2;
 
 export interface HabitWeek {
@@ -27,11 +27,13 @@ export interface HabitStats {
   /** Jours tenus sur `total` jours de la période (depuis le début de l'habitude s'il est plus récent) */
   held: number;
   total: number;
+  /** Échecs notés ; le reste (`total` - `held` - `failed`) n'est pas noté */
+  failed: number;
   /** De la plus ancienne à la semaine en cours, 12 au plus */
   weeks: HabitWeek[];
   /** Écart en jours par semaine : 2 dernières semaines complètes contre celles d'avant ; null sous 3 semaines complètes */
   delta: number | null;
-  /** Humeur du soir moyenne (sur 5) des jours avec et sans ; null s'il n'y a pas assez de soirs notés */
+  /** Humeur du soir moyenne (sur 5) des jours faits et des échecs notés (jamais les jours pas notés) ; null s'il n'y a pas assez de soirs notés */
   mood: { withAvg: number; withDays: number; withoutAvg: number; withoutDays: number } | null;
 }
 
@@ -41,38 +43,39 @@ export type HabitTrend = "en hausse" | "en baisse" | "stable";
 export const habitTrend = (s: Pick<HabitStats, "delta">): HabitTrend | null =>
   s.delta == null ? null : s.delta >= 1 ? "en hausse" : s.delta <= -1 ? "en baisse" : "stable";
 
-/** Début d'une habitude : sa création, ou son premier jour coché s'il est plus ancien (jour passé coché après coup). */
+/** Début d'une habitude : sa création, ou son premier jour noté s'il est plus ancien (jour passé noté après coup). */
 export function habitStart(data: Data, habit: Habit, today: DayKey): DayKey {
   let first = habit.createdOn ?? today;
-  for (const [k, ids] of Object.entries(data.checks)) if (k < first && ids.includes(habit.id)) first = k;
+  for (const [k, ids] of [...Object.entries(data.checks), ...Object.entries(data.fails)]) if (k < first && ids.includes(habit.id)) first = k;
   return first < today ? first : today;
 }
 
 export const habitStats = (data: Data, habit: Habit, period: Period, today: DayKey): HabitStats =>
-  heldStats(data, habit, habitStart(data, habit, today), (k) => isChecked(data, k, habit.id), period, today);
+  heldStats(data, habit, habitStart(data, habit, today), (k) => habitState(data, k, habit.id), period, today);
 
-/** Calcul commun à une habitude et à la routine du matin (lot 44a) : `isHeld` dit si un jour est tenu, à partir de `start`. */
-export function heldStats(data: Data, habit: Habit, start: DayKey, isHeld: (k: DayKey) => boolean, period: Period, today: DayKey): HabitStats {
-  const countHeld = (a: DayKey, b: DayKey) => range(a, b).filter(isHeld).length;
+/** Calcul commun à une habitude et à la routine du matin (lot 44a) : `stateOf` dit si un jour est tenu, manqué ou inconnu, à partir de `start`. */
+export function heldStats(data: Data, habit: Habit, start: DayKey, stateOf: (k: DayKey) => HabitState, period: Period, today: DayKey): HabitStats {
+  const count = (a: DayKey, b: DayKey, state: HabitState) => range(a, b).filter((k) => stateOf(k) === state).length;
   // « Tout » part du début de l'habitude, même si rien d'autre n'était encore noté dans l'appli.
   const periodFrom = period === "all" ? start : periodStart(data, period, today);
   const from = periodFrom > start ? periodFrom : start;
   const thisWeek = mondayOf(today);
   const weeks: HabitWeek[] = [];
   for (let week = mondayOf(from); week <= thisWeek; week = addDays(week, 7)) {
-    const count = countHeld(week, addDays(week, 6));
-    weeks.push({ week, count, reached: count >= habit.perWeek, current: week === thisWeek });
+    const held = count(week, addDays(week, 6), "fait");
+    weeks.push({ week, count: held, reached: held >= habit.perWeek, current: week === thisWeek });
   }
   // Semaine complète : finie, et entièrement dans la période (une semaine entamée ferait croire à une baisse).
   const full = weeks.filter((w) => !w.current && w.week >= from).map((w) => w.count);
   const avg = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
   const moods = moodDays(data, from, today);
-  const evenings = (on: boolean) => moods.filter((k) => isHeld(k) === on).map((k) => data.journal[k].mood! + 1);
-  const withMood = evenings(true);
-  const withoutMood = evenings(false);
+  const evenings = (state: HabitState) => moods.filter((k) => stateOf(k) === state).map((k) => data.journal[k].mood! + 1);
+  const withMood = evenings("fait");
+  const withoutMood = evenings("echec");
   return {
     habit,
-    held: countHeld(from, today),
+    held: count(from, today, "fait"),
+    failed: count(from, today, "echec"),
     total: range(from, today).length,
     weeks: weeks.slice(-HABIT_WEEKS),
     delta: full.length < TREND_MIN_WEEKS ? null : avg(full.slice(-2)) - avg(full.slice(0, -2)),

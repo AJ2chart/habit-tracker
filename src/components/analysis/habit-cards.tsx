@@ -2,10 +2,11 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DashedLine, fr1, ValueLine } from '@/components/analysis/compare';
-import { Card, Muted } from '@/components/ui';
+import { LineIcon } from '@/components/line-icon';
+import { Button, Card, Muted } from '@/components/ui';
 import { MoodTextColors, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { FACTOR_MIN_DAYS, formatDayShort, habitTrend, missingLine, MOOD_MIN_WITHOUT, plural, ROUTINE_ID, type HabitStats, type HabitTrend, type HabitWeek, type Period, type RoutineStats } from '@/logic';
+import { FACTOR_MIN_DAYS, formatDayShort, habitTrend, missingLine, MOOD_MIN_WITHOUT, plural, ROUTINE_ID, type CauseLine, type HabitCauses, type HabitStats, type HabitTrend, type HabitWeek, type Period, type RoutineStats } from '@/logic';
 
 /** Hauteur d'un jour dans les barres : 7 jours = toute la hauteur. */
 const DAY_H = 16;
@@ -41,7 +42,7 @@ export function HabitListCard({ stats, period }: { stats: HabitStats[]; period: 
   if (!stats.length)
     return (
       <Card>
-        <Muted>Aucune habitude suivie pour l’instant : ajoute-en une avec le « + » des habitudes, dans Aujourd’hui.</Muted>
+        <Muted>Aucune habitude suivie pour l’instant : ajoute-en une avec le « + » du journal du soir.</Muted>
       </Card>
     );
   return (
@@ -82,17 +83,47 @@ export function HabitListCard({ stats, period }: { stats: HabitStats[]; period: 
   );
 }
 
-/** Jours tenus sur la période, et la tendance en clair. */
+/** Faits, échecs, pas notés (lot 45b2) : une barre partagée et les trois nombres. */
+function HabitDays({ stats }: { stats: HabitStats }) {
+  const c = useTheme();
+  const { held, failed } = stats;
+  const unknown = stats.total - held - failed;
+  const parts = [
+    { key: 'faits', n: held, text: plural(held, 'fait'), bar: c.accent, color: c.text },
+    { key: 'echecs', n: failed, text: plural(failed, 'échec'), bar: c.miss, color: failed ? c.miss : c.textSecondary },
+    { key: 'pas-notes', n: unknown, text: plural(unknown, 'pas noté', 'pas notés'), bar: c.faint, color: c.textSecondary },
+  ];
+  return (
+    <View style={styles.days}>
+      <View style={styles.mix} testID="jours-notes">
+        {parts.map((p) => (p.n ? <View key={p.key} style={[styles.mixPart, { flex: p.n, backgroundColor: p.bar }]} /> : null))}
+      </View>
+      <View style={styles.legend}>
+        {parts.map((p) => (
+          <Text key={p.key} style={[styles.legendText, { color: p.color }]}>
+            {p.text}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Jours de la période (une habitude) ou matins tenus (la routine), et la tendance en clair. */
 export function HabitHeldCard({ stats }: { stats: HabitStats }) {
   const c = useTheme();
   const trendColor = useTrendColor();
   const trend = habitTrend(stats);
   return (
     <Card title={stats.habit.name}>
-      <View style={styles.held}>
-        <Text style={[styles.big, { color: c.text }]}>{String(stats.held)}</Text>
-        <Text style={[styles.heldText, { color: c.text }]}>{`${stats.held > 1 ? 'jours tenus' : 'jour tenu'} sur ${stats.total}`}</Text>
-      </View>
+      {stats.habit.id === ROUTINE_ID ? (
+        <View style={styles.held}>
+          <Text style={[styles.big, { color: c.text }]}>{String(stats.held)}</Text>
+          <Text style={[styles.heldText, { color: c.text }]}>{`${stats.held > 1 ? 'jours tenus' : 'jour tenu'} sur ${stats.total}`}</Text>
+        </View>
+      ) : (
+        <HabitDays stats={stats} />
+      )}
       {trend ? (
         <>
           <Text style={[styles.trend, { color: trendColor(trend) }]}>{trend.charAt(0).toUpperCase() + trend.slice(1)}</Text>
@@ -101,6 +132,46 @@ export function HabitHeldCard({ stats }: { stats: HabitStats }) {
       ) : (
         <Muted>La tendance apparaît après 3 semaines complètes.</Muted>
       )}
+    </Card>
+  );
+}
+
+/** Une cause : son nombre d'échecs, celui de la période d'avant, une barre ; « Réglée ? » si elle a disparu. */
+function CauseItem({ cause, max, onSettle }: { cause: CauseLine; max: number; onSettle: (id: string) => void }) {
+  const c = useTheme();
+  const before = cause.previous == null ? '' : `${cause.previous} avant`;
+  return (
+    <View style={styles.cause}>
+      <View
+        accessible
+        accessibilityLabel={`Cause ${cause.name}${cause.settled ? ', réglée' : ''} : ${plural(cause.count, 'échec')}${before && `, ${before}`}`}
+        style={{ gap: 4 }}>
+        <View style={styles.causeLine}>
+          <Text style={[styles.causeName, { color: cause.settled ? c.textSecondary : c.text }]}>{cause.name}</Text>
+          <Text style={[styles.causeCount, { color: cause.settled ? c.textSecondary : c.text }]}>{String(cause.count)}</Text>
+          {before ? <Text style={[styles.facts, { color: c.textSecondary }]}>{before}</Text> : null}
+          {cause.settled ? <LineIcon name="coche" size={16} color={c.textSecondary} /> : null}
+        </View>
+        {cause.count && !cause.settled ? <View style={[styles.causeBar, { width: `${(cause.count / max) * 100}%`, backgroundColor: c.miss }]} /> : null}
+      </View>
+      {cause.askAfter ? (
+        <View style={styles.ask}>
+          <Text style={[styles.askText, { color: c.textSecondary }]}>{`Plus notée depuis ${plural(cause.askAfter, 'jour')}.`}</Text>
+          <Button label={'Réglée\u00a0?'} accessibilityLabel={`${cause.name} : réglée ?`} variant="ghost" onPress={() => onSettle(cause.id)} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** Causes des échecs sur la période (lot 45b2) ; les réglées restent en gris, dessous, pour voir une rechute. */
+export function HabitCausesCard({ causes, onSettle }: { causes: HabitCauses; onSettle: (id: string) => void }) {
+  const { lines, comparedOn } = causes;
+  const max = Math.max(1, ...lines.filter((x) => !x.settled).map((x) => x.count));
+  return (
+    <Card title="Causes des échecs">
+      {lines.length ? lines.map((x) => <CauseItem key={x.id} cause={x} max={max} onSettle={onSettle} />) : <Muted>Aucune cause notée. Elle se choisit dans le journal du soir, sous un échec.</Muted>}
+      {lines.length && comparedOn ? <Muted>{`Comparaison avec la période d’avant à partir du ${formatDayShort(comparedOn)}`}</Muted> : null}
     </Card>
   );
 }
@@ -139,19 +210,20 @@ export function HabitWeeksCard({ stats }: { stats: HabitStats }) {
   );
 }
 
-/** Humeur du soir moyenne les jours avec et les jours sans l'habitude. */
+/** Humeur du soir moyenne les jours faits et les jours d'échec noté ; un jour pas noté ne compte d'aucun côté. */
 export function HabitMoodCard({ stats }: { stats: HabitStats }) {
   const m = stats.mood;
+  const routine = stats.habit.id === ROUTINE_ID;
   return (
     <Card title="Humeur du soir">
       {m ? (
         <>
-          <ValueLine label={`Jours avec (${plural(m.withDays, 'jour')})`} value={`${fr1(m.withAvg)}/5`} />
-          <ValueLine label={`Jours sans (${plural(m.withoutDays, 'jour')})`} value={`${fr1(m.withoutAvg)}/5`} />
+          <ValueLine label={`${routine ? 'Jours avec' : 'Faite'} (${plural(m.withDays, 'jour')})`} value={`${fr1(m.withAvg)}/5`} />
+          <ValueLine label={`${routine ? 'Jours sans' : 'Échec'} (${plural(m.withoutDays, 'jour')})`} value={`${fr1(m.withoutAvg)}/5`} />
           <Muted>Un lien, pas forcément une cause.</Muted>
         </>
       ) : (
-        <Muted>{`Pas encore assez de soirs notés pour comparer\u00a0: il en faut ${FACTOR_MIN_DAYS} avec ${stats.habit.id === ROUTINE_ID ? 'la routine' : 'l’habitude'} et ${MOOD_MIN_WITHOUT} sans.`}</Muted>
+        <Muted>{`Pas encore assez de soirs notés pour comparer\u00a0: il en faut ${FACTOR_MIN_DAYS} avec ${routine ? 'la routine' : 'l’habitude faite'} et ${MOOD_MIN_WITHOUT} ${routine ? 'sans' : 'avec un échec noté'}.`}</Muted>
       )}
     </Card>
   );
@@ -200,6 +272,18 @@ const styles = StyleSheet.create({
   held: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.two },
   big: { fontSize: 32, fontWeight: '600', fontVariant: ['tabular-nums'] },
   heldText: { fontSize: 15, fontWeight: '500' },
+  days: { gap: 8 },
+  mix: { flexDirection: 'row', gap: 3, height: 12 },
+  mixPart: { minWidth: 4, borderRadius: 4 },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: Spacing.two },
+  legendText: { fontSize: 14, fontVariant: ['tabular-nums'] },
+  cause: { gap: 4 },
+  causeLine: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  causeName: { flex: 1, minWidth: 0, fontSize: 15 },
+  causeCount: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  causeBar: { height: 8, borderRadius: 4 },
+  ask: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  askText: { flex: 1, minWidth: 0, fontSize: 13 },
   trend: { fontSize: 15, fontWeight: '600' },
   bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, height: 7 * DAY_H + 18 },
   col: { flex: 1, minWidth: 0, alignItems: 'center' },

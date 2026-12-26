@@ -266,7 +266,7 @@ t("bilan de challenge", () => {
     const wd = L.weekday(k);
     const week = Math.floor(L.range("2026-10-26", k).length / 7.0001);
     const skip = wd === 1 || (week >= 2 && wd >= 4); // lundis manqués, essoufflement en fin
-    if (!skip) d.checks[k] = ["m"];
+    (skip ? d.fails : d.checks)[k] = ["m"];
     d.journal[k] = { date: k, mood: skip ? 1 : 3, energy: skip ? 0 : 3, text: skip ? "#réunions" : "" };
   }
   const r = L.challengeReview(d, g, "2026-11-23")!;
@@ -485,7 +485,7 @@ t("bilan de challenge", () => {
     const wd = L.weekday(k);
     const week = Math.floor(L.range("2026-10-26", k).length / 7.0001);
     const skip = wd === 1 || (week >= 2 && wd >= 4); // lundis manqués, essoufflement en fin
-    if (!skip) d.checks[k] = ["m"];
+    (skip ? d.fails : d.checks)[k] = ["m"];
     d.journal[k] = { date: k, mood: skip ? 1 : 3, energy: skip ? 0 : 3, text: skip ? "#réunions" : "" };
   }
   const r = L.challengeReview(d, g, "2026-11-23")!;
@@ -1703,7 +1703,7 @@ t("lot 5 : ce qui pèse sur l'humeur (facteurs ≥ 4 jours, top 6, écart signé
     if (good) {
       d.slots[k] = [seance(`s${i}`, k, true)];
       d.checks[k] = ["h"];
-    }
+    } else d.fails[k] = ["h"];
   }
   // #rare : 3 jours seulement → ignoré.
   for (const i of [0, 1, 2]) d.journal[L.addDays("2026-12-01", i)].text += " #rare";
@@ -1973,11 +1973,19 @@ t("lot 34 : habitudes dans le temps (semaines, tendance, semaine en cours, humeu
   const mood = habit("humeur", [0, 0, 4, 0], { createdOn: "2026-11-09" }); // cochée du 16 au 19
   const evenings = (days: [string, number][]) => days.forEach(([k, m]) => (d.journal[k] = { date: k, mood: m as never, energy: null as never, text: "" }));
   evenings([["2026-11-01", 0], ["2026-11-16", 3], ["2026-11-17", 3], ["2026-11-18", 4], ["2026-11-20", 2]]);
-  assert.equal(L.habitStats(d, mood, "30", today).mood, null); // 3 avec, 1 sans
+  d.fails["2026-11-20"] = ["humeur"];
+  d.fails["2026-11-21"] = ["humeur"];
+  assert.equal(L.habitStats(d, mood, "30", today).mood, null); // 3 avec, 1 échec
   evenings([["2026-11-19", 4]]);
-  assert.equal(L.habitStats(d, mood, "30", today).mood, null); // 4 avec, 1 sans (le 1er nov. est avant l'habitude)
+  assert.equal(L.habitStats(d, mood, "30", today).mood, null); // 4 avec, 1 échec (le 1er nov. est avant l'habitude)
   evenings([["2026-11-21", 1]]);
   assert.deepEqual(L.habitStats(d, mood, "30", today).mood, { withAvg: 4.5, withDays: 4, withoutAvg: 2.5, withoutDays: 2 });
+  evenings([["2026-11-22", 4], ["2026-11-23", 4]]); // soirs notés, habitude pas notée : d'aucun côté
+  const m = L.habitStats(d, mood, "30", today);
+  assert.deepEqual(m.mood, { withAvg: 4.5, withDays: 4, withoutAvg: 2.5, withoutDays: 2 });
+  assert.deepEqual([m.held, m.failed, m.total], [4, 2, 17]);
+  d.fails["2026-11-07"] = ["humeur"]; // un échec noté après coup avance aussi le début
+  assert.equal(L.habitStart(d, mood, today), "2026-11-07");
 
   // Tuile : l'habitude qui bouge le plus, archivées exclues.
   const tile = (list: [string, number | null][]) => {
@@ -1992,6 +2000,95 @@ t("lot 34 : habitudes dans le temps (semaines, tendance, semaine en cours, humeu
   const active = L.allHabitStats(d, "30", today).length;
   habit("archivée", [7, 7, 7, 0], { archived: true });
   assert.equal(L.allHabitStats(d, "30", today).length, active);
+});
+
+t("lot 45b2 : une nuit ou une habitude pas notée n'entre d'aucun côté d'une comparaison", () => {
+  const today = "2026-12-20";
+  const d = empty();
+  d.habits = [{ id: "h", name: "Marche", perWeek: 7 }];
+  const day = (i: number) => L.addDays("2026-12-01", i);
+  // 4 jours faits après une nuit courte (humeur 1) ; 6 soirs notés (humeur 4) sans nuit ni habitude notées.
+  for (let i = 0; i < 10; i++) {
+    d.journal[day(i)] = evening(day(i), i < 4 ? 1 : 4, null);
+    if (i >= 4) continue;
+    d.checks[day(i)] = ["h"];
+    d.sleep[day(i)] = night(day(i), "01:00", "06:00");
+  }
+  const factors = () => Object.fromEntries(L.moodFactors(d, day(0), today).map((f) => [f.key, f.delta]));
+  assert.deepEqual(factors(), {});
+  // Deux jours vraiment notés de l'autre côté : la comparaison ne se fait que sur eux (3, pas 4).
+  for (const i of [4, 5]) {
+    d.journal[day(i)] = evening(day(i), 3, null);
+    d.fails[day(i)] = ["h"];
+    d.sleep[day(i)] = night(day(i), "23:00", "07:00");
+  }
+  assert.deepEqual(factors(), { "habit:h": -2, "short-night": -2 });
+
+  // Routine : un matin sans routine gardée est inconnu, pas « sans ».
+  const steps = [{ id: "habit-h", kind: "habit" as const, label: "Marche", habitId: "h" }, { id: "habit-x", kind: "habit" as const, label: "Eau", habitId: "h" }];
+  for (let i = 0; i < 5; i++) d.routineDays[day(i)] = steps; // 4 tenus, 1 manqué, puis 5 inconnus
+  assert.equal(L.routineStats(d, "30", today)!.stats.mood, null);
+
+  // Bilan de challenge : un jour sans coche ni échec n'est pas « manqué ».
+  const g = { id: "c", level: "hebdo" as const, parentId: null, title: "Marcher", kind: "habit" as const, habitId: "h", target: 5, periodStart: "2026-11-30", endDate: "2026-12-13" };
+  const r = L.challengeReview(d, g, today)!;
+  assert.deepEqual([r.daysDone, r.daysMissed, r.missedVsDone!.badShare], [4, 2, [0, 100]]);
+  assert.deepEqual([r.succeeded, r.total], [0, 2]); // la réussite reste comptée sur les jours faits
+  d.fails = {};
+  assert.deepEqual([L.challengeReview(d, g, today)!.missedVsDone, L.challengeReview(d, g, today)!.worstWeekday], [null, null]);
+});
+
+t("lot 45b2 : causes d'une habitude (période d'avant, réglées, « Réglée ? »)", () => {
+  const today = "2026-12-30"; // 30 jours : du 1er au 30 déc. ; avant : du 1er au 30 nov.
+  const d = empty();
+  const h: L.Habit = { id: "h", name: "Lire", perWeek: 7, createdOn: "2026-10-01" };
+  d.habits = [h];
+  d.causes = ["téléphone", "fatigue", "flemme", "jamais"].map((name, position) => ({ id: name, name, position, settledOn: name === "flemme" ? "2026-12-01" : null }));
+  const fail = (k: string, ...causes: string[]) => {
+    d.fails[k] = ["h"];
+    if (causes.length) d.failCauses[k] = { h: causes };
+  };
+  const lines = (p: L.Period = "30") => L.habitCauses(d, h, p, today).lines.map((x) => [x.name, x.count, x.previous, x.settled, x.askAfter]);
+  assert.deepEqual(L.habitCauses(d, h, "30", today).lines, []);
+
+  fail("2026-11-02", "téléphone", "fatigue");
+  fail("2026-11-30", "fatigue", "flemme"); // il y a 30 jours pile
+  fail("2026-12-01", "téléphone"); // premier jour de la période
+  // Échecs suivis depuis le 2 nov. : un jour manque à la période d'avant, on ne compare pas encore.
+  assert.deepEqual(lines(), [["téléphone", 1, null, false, null], ["flemme", 0, null, true, null]]);
+  assert.equal(L.habitCauses(d, h, "30", today).comparedOn, "2026-12-31");
+  fail("2026-11-01", "téléphone");
+  assert.deepEqual(lines(), [["téléphone", 1, 2, false, null], ["fatigue", 0, 2, false, null], ["flemme", 0, 1, true, null]]);
+  assert.equal(L.habitCauses(d, h, "30", today).comparedOn, null);
+  // Habitude plus récente que la période d'avant : pas de comparaison non plus. « Tout » : rien avant.
+  assert.equal(L.habitCauses({ ...d, checks: {}, fails: { "2026-10-01": ["autre"], "2026-12-01": ["h"] } }, { ...h, createdOn: "2026-11-15" }, "30", today).lines[0].previous, null);
+  assert.deepEqual([lines("all").map((x) => x[1]), L.habitCauses(d, h, "all", today).comparedOn], [[3, 2, 1], null]);
+
+  // « Réglée ? » pour fatigue (30 jours) : il faut des soirs remplis et l'habitude faite entre-temps.
+  const ask = () => L.habitCauses(d, h, "30", today).lines.find((x) => x.name === "fatigue")!.askAfter;
+  d.checks["2026-12-10"] = ["h"];
+  for (let i = 0; i < 24; i++) d.journal[L.addDays(today, -i)] = evening(L.addDays(today, -i), 3, null);
+  assert.equal(ask(), null); // 24 soirs
+  d.journal["2026-12-01"] = evening("2026-12-01", null, null, "une note suffit");
+  assert.equal(ask(), 30);
+  delete d.checks["2026-12-10"];
+  assert.equal(ask(), null); // jamais faite depuis
+  d.checks["2026-12-10"] = ["h"];
+  fail("2026-12-15"); // échec sans cause : on ne sait pas
+  assert.equal(ask(), null);
+  delete d.fails["2026-12-15"];
+  // Réglée, elle le serait partout : revue ailleurs (séance), ou autre habitude jamais refaite, pas de question.
+  d.failCauses["2026-12-20"] = { seance: ["fatigue"] };
+  assert.equal(ask(), null);
+  delete d.failCauses["2026-12-20"];
+  d.habits.push({ id: "autre", name: "Courir", perWeek: 3 });
+  d.fails["2026-11-05"] = ["autre"];
+  d.failCauses["2026-11-05"] = { autre: ["fatigue"] };
+  assert.equal(ask(), null);
+  d.checks["2026-12-12"] = ["autre"];
+  assert.equal(ask(), 30);
+  d.causes[1].settledOn = today;
+  assert.equal(ask(), null);
 });
 
 t("lot 35 : sommeil (moyenne, nuits courtes, réveils, barres par nuit ou par semaine, tuile)", () => {

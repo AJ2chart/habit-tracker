@@ -417,7 +417,8 @@ async function seedSport(db: SQLiteDatabase) {
 /**
  * `?seed=habitudes` (lot 34) : jours cochés à partir du lundi, semaine par semaine (la semaine en cours en dernier,
  * à peine commencée). Méditation en hausse (14 semaines, humeur meilleure ces jours-là), lecture stable malgré une
- * semaine en cours vide, étirements en baisse, une habitude de 5 jours sans tendance, une archivée.
+ * semaine en cours vide, étirements en baisse, une habitude de 5 jours sans tendance, une archivée. Lot 45b2 : échecs de
+ * Méditation (3 sur les 30 derniers jours, 4 sur les 30 d'avant) et leurs causes, une réglée, une disparue à régler.
  */
 async function seedHabitudes(db: SQLiteDatabase) {
   const today = toKey(new Date());
@@ -443,6 +444,18 @@ async function seedHabitudes(db: SQLiteDatabase) {
   }
   // Les 2 dernières semaines complètes : humeur 4/5 les jours de méditation (5 puis 6 jours), 3/5 les autres.
   for (let i = 0; i < 14; i++) await saveJournal(db, addDays(monday, i - 14), { mood: i < 5 || (i >= 7 && i < 13) ? 3 : 2, energy: 2, text: '' });
+  // Lot 45b2 : [jours avant lundi, causes]. Les autres soirs du mois ont une note sans humeur : remplis, sans moyenne en plus.
+  const meditation = ids.get('Méditation')!;
+  const fails: [number, string[]][] = [
+    [58, ['cause-telephone']], [51, ['cause-telephone', 'cause-organisation']], [44, ['cause-telephone', 'cause-flemme']], [37, ['cause-telephone']],
+    [30, ['cause-telephone', 'cause-organisation', 'cause-fatigue']], [9, ['cause-telephone']], [8, ['cause-telephone', 'cause-fatigue']], [1, ['cause-fatigue']],
+  ];
+  for (const [i, causes] of fails) {
+    await setHabitState(db, addDays(monday, -i), meditation, 'echec');
+    for (const id of causes) await setFailCause(db, addDays(monday, -i), meditation, id, true);
+  }
+  await settleCause(db, 'cause-flemme', addDays(today, -20));
+  for (let k = addDays(today, -29); k < addDays(monday, -14); k = addDays(k, 1)) await saveJournal(db, k, { mood: null, energy: null, text: 'Rien à signaler' });
 }
 
 /**

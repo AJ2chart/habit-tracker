@@ -3,6 +3,7 @@
 // facteurs qui pèsent sur l'humeur du soir, jours difficiles, 30 jours, sport, filtres du Journal.
 // Humeur et énergie sont notées de 0 à 4 (affichées de 1 à 5).
 import { addDays, fromKey, mondayOf, range, weekday } from "./dates";
+import { habitState } from "./evening";
 import { fold, search, tagsOf } from "./search";
 import { isDayNoted } from "./reminders";
 import { sleepMinutes } from "./sleep";
@@ -155,24 +156,32 @@ export interface MoodFactor {
 
 /**
  * Écart moyen de l'humeur du soir les jours avec chaque facteur (séance faite, nuit < 6 h, chaque étiquette,
- * chaque habitude cochée) par rapport aux autres jours. Seulement les facteurs présents 4 jours ou plus ;
- * les 6 plus marquants (en valeur absolue).
+ * chaque habitude faite) par rapport aux autres jours. Seulement les facteurs présents 4 jours ou plus ;
+ * les 6 plus marquants (en valeur absolue). Lot 45b2 : une nuit ou une habitude pas notée ce jour-là n'entre dans
+ * aucun des deux côtés (`has` : null).
  */
 export function moodFactors(data: Data, from: DayKey, to: DayKey, top = 6): MoodFactor[] {
   const base = moodDays(data, from, to);
   const summaries = new Map(base.map((k) => [k, daySummary(data, k)]));
-  const candidates: { key: string; label: string; has: (k: DayKey) => boolean }[] = [
+  const candidates: { key: string; label: string; has: (k: DayKey) => boolean | null }[] = [
     { key: "sport", label: "Séance faite", has: (k) => summaries.get(k)!.sport },
-    { key: "short-night", label: "Nuit de moins de 6 h", has: (k) => (summaries.get(k)!.sleepMin ?? Infinity) < SHORT_NIGHT_MIN },
+    { key: "short-night", label: "Nuit de moins de 6 h", has: (k) => {
+      const min = summaries.get(k)!.sleepMin;
+      return min == null ? null : min < SHORT_NIGHT_MIN;
+    } },
   ];
-  for (const h of data.habits.filter((x) => !x.archived)) candidates.push({ key: `habit:${h.id}`, label: h.name, has: (k) => (data.checks[k] ?? []).includes(h.id) });
+  for (const h of data.habits.filter((x) => !x.archived))
+    candidates.push({ key: `habit:${h.id}`, label: h.name, has: (k) => {
+      const state = habitState(data, k, h.id);
+      return state && state === "fait";
+    } });
   const tags = new Set(base.flatMap((k) => summaries.get(k)!.tags));
   for (const t of tags) candidates.push({ key: `tag:${t}`, label: `#${t}`, has: (k) => summaries.get(k)!.tags.includes(t) });
   const avg = (list: DayKey[]) => list.reduce((a, k) => a + data.journal[k].mood!, 0) / list.length;
   const out: MoodFactor[] = [];
   for (const c of candidates) {
-    const withF = base.filter(c.has);
-    const without = base.filter((k) => !c.has(k));
+    const withF = base.filter((k) => c.has(k) === true);
+    const without = base.filter((k) => c.has(k) === false);
     if (withF.length < FACTOR_MIN_DAYS || without.length < 2) continue;
     const delta = Math.round((avg(withF) - avg(without)) * 10) / 10;
     if (delta === 0) continue;
