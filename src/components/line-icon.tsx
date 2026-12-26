@@ -32,6 +32,7 @@ const IMAGES = {
   objectif: require('@/assets/images/icones/objectif.png'),
   points: require('@/assets/images/icones/points.png'),
   historique: require('@/assets/images/icones/historique.png'),
+  refaire: require('@/assets/images/icones/refaire.png'),
   progres: require('@/assets/images/icones/progres.png'),
   drapeau: require('@/assets/images/icones/drapeau.png'),
 } as const;

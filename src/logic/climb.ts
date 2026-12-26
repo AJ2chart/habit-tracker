@@ -2,7 +2,7 @@
 import { addDays, fromKey, plural } from "./dates";
 import { exerciseKey } from "./exercises";
 import { planWeekOf } from "./program-sheet";
-import { doneSummary, estimateMinutes, isDeloadSession, lastSets, modelId, sessionDone, sessionProgram } from "./seances";
+import { doneSummary, estimateMinutes, isDeloadSession, isFreeSession, lastSets, modelId, sessionDone, sessionProgram } from "./seances";
 import { formatDuration } from "./sleep";
 import type { Data, DayKey, Plan, Slot } from "./types";
 import { exerciseSummary, formatLoad } from "./workout";
@@ -33,9 +33,11 @@ export interface Climb {
 /** « Pull A · S3 » (variante d'un tableau importé) et « Pull A – Déload » sont des « Pull A ». */
 const baseName = (name: string) => name.replace(/\s*[·–—-]\s*(S\d+|d[ée]load)\s*$/i, "").trim();
 
-function sessionType(data: Data, s: Slot): string {
+export function sessionType(data: Data, s: Slot): string {
   const id = modelId(data, s.programId);
-  return exerciseKey(baseName(data.programs.find((p) => p.id === id)?.name ?? s.title));
+  const model = data.programs.find((p) => p.id === id);
+  // Une séance libre n'a pas de modèle : « Pull B » refaite garde son titre (lot 48b).
+  return exerciseKey(baseName(model && !isFreeSession(model) ? model.name : s.title));
 }
 
 /** Le programme en cours et ses séances ; null si aucun n'est en cours, ou s'il n'a plus de séance. */
@@ -63,7 +65,7 @@ export function climbOf(data: Data, today: DayKey): Climb | null {
 
 // ——— Le sentier : même tracé que l'image `assets/images/ciel/montagne.png` (espace de 400 × 380) ———
 
-type Point = { x: number; y: number };
+export type Point = { x: number; y: number };
 export const CLIMB_W = 400;
 export const CLIMB_H = 380;
 /** Courbes de la maquette (docs/maquettes/lot-45-tous-les-onglets.html, `#rg`), descendues de 30. */
@@ -97,10 +99,15 @@ function trailAt(t: number): Point {
 /** Place de la séance `i` parmi `n` ; après la dernière, le drapeau. */
 export const climbPoint = (i: number, n: number): Point => trailAt(i >= n ? 1 : n === 1 ? 0.5 : 0.03 + (0.92 * i) / (n - 1));
 
-/** La séance la plus proche du doigt, en largeur seulement. */
-export function climbNearest(x: number, n: number): number {
+/** Places où le doigt peut porter le soleil : les séances (le drapeau n'en est pas une). */
+export const climbSpots = (n: number): Point[] => Array.from({ length: n }, (_, i) => climbPoint(i, n));
+
+/** La place la plus proche du doigt, en largeur seulement. */
+export function nearestSpot(x: number, spots: Point[]): number {
   let best = 0;
-  for (let i = 1; i < n; i++) if (Math.abs(climbPoint(i, n).x - x) < Math.abs(climbPoint(best, n).x - x)) best = i;
+  spots.forEach((p, i) => {
+    if (Math.abs(p.x - x) < Math.abs(spots[best].x - x)) best = i;
+  });
   return best;
 }
 
@@ -157,7 +164,7 @@ export function dayWord(day: DayKey, today: DayKey): string {
 const when = (s: Slot, today: DayKey) => [dayWord(s.date, today), s.untimed ? "" : s.start].filter(Boolean).join(" ");
 
 /** Programme tel qu'il se fait : « 07:00, 35 min, 5 exercices ». */
-function plannedLine(data: Data, s: Slot): string {
+export function plannedLine(data: Data, s: Slot): string {
   const program = sessionProgram(data, s);
   const min = estimateMinutes(data, s);
   return [
@@ -173,7 +180,7 @@ function plannedLine(data: Data, s: Slot): string {
 export interface ClimbHead {
   title: string;
   sub: string;
-  /** Séance du titre ; null au drapeau */
+  /** Séance du titre ; null au drapeau, ou pour « Séance libre » */
   slot: Slot | null;
   /** La séance est à faire aujourd'hui : bouton jaune */
   start: boolean;

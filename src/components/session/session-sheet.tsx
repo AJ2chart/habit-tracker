@@ -79,6 +79,7 @@ export function SessionSheet({
   onEditExercises,
   onEditBlock,
   onPlan,
+  onDoNow,
 }: {
   slot: Slot | null;
   data: Data;
@@ -88,6 +89,8 @@ export function SessionSheet({
   onEditBlock: () => void;
   /** Séance sans heure (importée sans heure) : lui donner une heure, le même bloc descend dans la frise */
   onPlan?: () => void;
+  /** Séance d'un jour passé pas faite : la passer à aujourd'hui et la commencer */
+  onDoNow?: () => void;
 }) {
   const c = useTheme();
   const program = slot ? sessionProgram(data, slot) : undefined;
@@ -137,6 +140,7 @@ export function SessionSheet({
 
       {/* L'action principale reste visible sans faire défiler, même avec une longue liste d'exercices. */}
       {program.exercises.length ? <Button label={label} onPress={onStart} style={{ minHeight: 52 }} /> : null}
+      {onDoNow && program.exercises.length ? <Button label="Faire maintenant" accessibilityLabel={`Faire maintenant ${slot.title}`} variant="ghost" onPress={onDoNow} /> : null}
 
       {program.exercises.length ? <ExerciseList program={program} done={done} /> : <Muted>Ce modèle n’a pas encore d’exercice.</Muted>}
       <Row>
