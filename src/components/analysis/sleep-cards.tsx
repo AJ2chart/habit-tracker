@@ -65,7 +65,7 @@ export function SportEffectsCard({ effects }: { effects: SportEffects }) {
   const labels: [string, string] = ['Séance la veille', 'Pas de séance la veille'];
   const sides: [string, string] = ['avec séance la veille', 'sans séance la veille'];
   return (
-    <Card title="Sport, nuit et énergie">
+    <Card title="Séances, nuits et énergie">
       <CompareBlock title="NUIT SUIVANTE" data={effects.night} labels={labels} unit="nuit" sides={sides} format={(n) => formatDuration(Math.round(n))} />
       <CompareBlock title="ÉNERGIE DU LENDEMAIN MATIN" data={effects.energy} labels={labels} unit="matin" sides={sides} format={(n) => `${fr1(n)}/5`} />
       <CompareBlock

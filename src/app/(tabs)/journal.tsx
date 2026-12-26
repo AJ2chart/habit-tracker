@@ -48,7 +48,7 @@ function hitLabel(h: DayResult['hits'][number]): string | null {
   if (h.kind === 'slot') return `${h.label} · créneau`;
   if (h.kind === 'note') return `${h.label} · description`;
   if (h.kind === 'habit') return 'Habitude cochée';
-  if (h.kind === 'review') return `Revue de la semaine · ${h.label}`;
+  if (h.kind === 'review') return `Bilan de la semaine · ${h.label}`;
   return null;
 }
 
@@ -223,7 +223,7 @@ export default function JournalScreen() {
           // Ouverte par la loupe : clavier prêt ; ouverte par une étiquette : les résultats d'abord.
           autoFocus={!query}
           autoCorrect={false}
-          accessibilityLabel="Rechercher dans le journal, l'emploi du temps et les revues"
+          accessibilityLabel="Rechercher dans le journal, l'emploi du temps et les bilans"
           style={[styles.searchInput, { color: c.text }]}
         />
         {query ? (

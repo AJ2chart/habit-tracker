@@ -5,7 +5,7 @@ import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { GhostMenu, Glyph, SlotMenu, type RemoveMode } from '@/components/today/activity-parts';
 import { Display, Gradients } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { currentLabel, isMissed, isSessionRunning, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, type Activity, type ActivityIcon, type Data, type MorningItem, type Slot } from '@/logic';
+import { currentLabel, isMissed, isMorningOver, isSessionRunning, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, type Activity, type ActivityIcon, type Data, type MorningItem, type Slot } from '@/logic';
 
 const NUM = { fontFamily: Display.regular, fontVariant: ['tabular-nums' as const] };
 
@@ -20,10 +20,10 @@ function Line({
   mark,
   title,
   sub,
+  miss,
   value,
   fold,
   dim,
-  missed,
   lit,
   label,
   expanded,
@@ -36,12 +36,12 @@ function Line({
   mark?: LineIconName;
   title: string;
   sub?: string;
+  /** Oubli : la petite ligne « Pas fait : … », ou « non fait » à droite, passe en rouge clair (lot 45c) */
+  miss?: boolean;
   value?: string;
   /** Flèche à droite : la ligne se déplie */
   fold?: LineIconName;
   dim?: boolean;
-  /** Oubli : « non fait », « Pas fait : … » en rouge clair (lot 45c) */
-  missed?: boolean;
   /** Activité du moment (lot 44f) : tout en jaune, sur une lumière rasante d'un bord à l'autre de l'écran */
   lit?: boolean;
   label: string;
@@ -69,12 +69,12 @@ function Line({
           {title}
         </Text>
         {sub ? (
-          <Text style={[styles.sub, { color: missed ? c.miss : c.textSecondary }]} numberOfLines={2}>
+          <Text style={[styles.sub, { color: miss ? c.miss : c.textSecondary }]} numberOfLines={2}>
             {sub}
           </Text>
         ) : null}
       </View>
-      {value ? <Text style={[styles.value, NUM, { color: missed && !sub ? c.miss : soft }]}>{value}</Text> : null}
+      {value ? <Text style={[styles.value, NUM, { color: miss && !sub ? c.miss : soft }]}>{value}</Text> : null}
       {fold ? <LineIcon name={fold} color={c.textSecondary} /> : null}
     </Pressable>
   );
@@ -185,7 +185,7 @@ export function DayActivities({
           title={a.title}
           value={state || a.time}
           dim={a.done}
-          missed={state === 'non fait'}
+          miss={state === 'non fait'}
           lit={lit}
           label={activityLabel(a, state && `, ${state}`)}
           hint={a.kind === 'slot' ? 'Appui long : fait, planifier, retirer' : undefined}
@@ -197,13 +197,15 @@ export function DayActivities({
     );
   };
 
+  const over = isMorningOver(data, day, today, now);
+
   return (
     <View>
       {routineCurrent ? steps : null}
       {next && !routineCurrent ? (
         <View style={styles.routineLine}>
           <View style={styles.flex}>
-            <Line icon="checkin" missed title={ROUTINE_NAME} sub={routineLeft(routine)} value={routineProgress(routine)} label={`${ROUTINE_NAME}, ${routineProgress(routine)}. ${routineLeft(routine)}. Ouvrir ${next.label}`} onPress={() => tapStep(next)} />
+            <Line icon="checkin" title={ROUTINE_NAME} sub={routineLeft(routine, over)} miss={over} value={routineProgress(routine)} label={`${ROUTINE_NAME}, ${routineProgress(routine)}. ${routineLeft(routine, over)}. Ouvrir ${next.label}`} onPress={() => tapStep(next)} />
           </View>
           <Pressable
             onPress={() => setStepsOpen(!stepsOpen)}

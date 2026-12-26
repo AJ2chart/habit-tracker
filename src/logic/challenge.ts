@@ -145,42 +145,41 @@ export function challengeReview(data: Data, goal: Goal, today: DayKey): Challeng
   const prevReview = previous ? challengeReview(data, previous, today) : null;
 
   const unit = PERIOD_UNIT[level];
-  // Textes directs (lot 45c) : les faits, puis ce que tu fais maintenant.
   const suggestions: Suggestion[] = [];
   if (total && rate < 50) {
     const easier = Math.max(1, Math.min(goal.target - 1, Math.ceil(goal.target * 0.7)));
     suggestions.push({
-      text: `Échec : ${succeeded} ${succeeded > 1 ? unit[1] : unit[0]} ${wonWord(level, succeeded)} sur ${total}. Repars sur ${easier} fois par ${unit[0]} et ${easier > 1 ? 'tiens-les' : 'tiens-la'}.`,
+      text: `Échec : moins ${level === 'mensuel' ? "d'un mois sur deux réussi" : `d'une ${unit[0]} sur deux réussie`}. Repars sur ${easier} fois par ${unit[0]} et tiens-toi à ce rythme.`,
       action: { type: 'restart', target: easier, periods: total },
       actionLabel: `Relancer à ${easier} fois`,
     });
   }
   if (total && rate >= 90) {
     suggestions.push({
-      text: `Challenge réussi à ${rate} %. Garde l’habitude, sans limite de durée.`,
+      text: `Habitude tenue à ${rate} %. Continue, sans date de fin.`,
       action: { type: 'unlimited', target: goal.target },
       actionLabel: 'Continuer sans limite',
     });
   }
   if (worstWeekday)
     suggestions.push({
-      text: `Le ${WD_FULL[worstWeekday.weekday]} : ${worstWeekday.missed} échecs sur ${worstWeekday.total}. Bloque un créneau ce jour-là.`,
+      text: `Tu manques le ${WD_FULL[worstWeekday.weekday]} : ${worstWeekday.missed} fois sur ${worstWeekday.total}. Bloque un créneau ce jour-là.`,
       action: { type: 'slot', weekday: worstWeekday.weekday },
       actionLabel: `Créneau chaque ${WD_FULL[worstWeekday.weekday]}`,
     });
   if (missedVsDone?.energy && missedVsDone.energy[1] - missedVsDone.energy[0] >= 1)
-    suggestions.push({ text: 'Les jours d’échec, ton énergie est plus basse. Fais l’habitude plus tôt dans la journée.' });
+    suggestions.push({ text: "Les jours manqués, ton énergie est plus basse. Fais-la plus tôt dans la journée." });
   if (missedVsDone?.sleep && missedVsDone.sleep[1] - missedVsDone.sleep[0] >= 30)
-    suggestions.push({ text: 'Les jours d’échec suivent des nuits plus courtes. Couche-toi plus tôt.' });
+    suggestions.push({ text: "Tes nuits sont plus courtes avant les jours manqués. Fixe une heure de coucher et tiens-la." });
   if (direction === 'habit-first')
-    suggestions.push({ text: 'Le lendemain d’un échec est plus souvent difficile que la veille. Fais au moins une version courte, chaque jour.' });
+    suggestions.push({ text: "Tes journées sont plus souvent difficiles après un jour manqué. Fais au moins la version courte." });
   if (direction === 'day-first')
-    suggestions.push({ text: 'Tu lâches l’habitude après une journée difficile. Fixe une version courte et tiens-la.' });
-  if (missedTags[0]) suggestions.push({ text: `#${missedTags[0].tag} revient les jours d’échec. Décide à l’avance ce que tu fais ces jours-là.` });
+    suggestions.push({ text: "Tu lâches l'habitude après une journée difficile. Fixe une version courte et tiens-la." });
+  if (missedTags[0]) suggestions.push({ text: `#${missedTags[0].tag} revient les jours manqués. Décide maintenant ce que tu fais ces jours-là.` });
   if (trend === 'essoufflement' && total >= 4) {
     const shorter = Math.max(2, Math.round(total / 2));
     suggestions.push({
-      text: 'Tu as lâché avant la fin. Repars sur un challenge plus court et tiens-le jusqu’au bout.',
+      text: "Tu as lâché en fin de challenge. Repars sur un challenge plus court et va au bout.",
       action: { type: 'restart', target: goal.target, periods: shorter },
       actionLabel: `Relancer sur ${shorter} ${unit[1]}`,
     });

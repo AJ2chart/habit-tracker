@@ -108,7 +108,7 @@ export interface SportEffects {
   sessions: Comparison<{ done: number; planned: number }>;
 }
 
-/** « Sport, nuit et énergie » de l'écran Sport. La veille doit être dans la période ; les séances d'aujourd'hui peuvent encore se faire. */
+/** « Séances, nuits et énergie » de l'écran Sport. La veille doit être dans la période ; les séances d'aujourd'hui peuvent encore se faire. */
 export function sportEffects(data: Data, from: DayKey, today: DayKey): SportEffects {
   const days = range(from, today).map((k) => ({ ...daySummary(data, k), next: addDays(k, 1) }));
   const split = (valueOf: (next: DayKey) => number | null) => {

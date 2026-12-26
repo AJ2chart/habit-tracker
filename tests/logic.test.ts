@@ -3951,7 +3951,8 @@ t("lot 44a : étapes faites selon leur genre, avancement, ce qui reste ; le chec
   // Séance quittée en route : commencée, pas faite.
   d.workouts = [{ id: "w", slotId: "s", date: day, programId: "pu", planId: null, durationSec: null, rpe: null }];
   assert.equal(L.routineProgress(items()), "2 sur 5");
-  assert.equal(L.routineLeft(items()), "Pas fait\u00a0: Étirements, Push ups, Eau");
+  assert.equal(L.routineLeft(items()), "Reste Étirements, Push ups, Eau");
+  assert.equal(L.routineLeft(items(), true), "Pas fait\u00a0: Étirements, Push ups, Eau");
   d.slots[day] = [{ ...push, done: true }];
   d.checks[day] = ["h"];
   d.routineChecks[day].push("practice-stretching:stretching-8");
@@ -4088,7 +4089,7 @@ t("lot 44b : l'action du moment, du réveil au coucher (routine, activité, temp
   assert.deepEqual(heroAt(d, "17:45", { routine: steps44b(4) }), ["free", "TSSR à 18:30", "Temps libre"]);
   assert.deepEqual(heroAt(d, "19:00", { routine: steps44b(4) }), ["activity", "Jusqu’à 20:00", "TSSR"]);
   assert.deepEqual(heroAt(d, "20:10", { routine: steps44b(4) }), ["free", "Journal à 21:00", "Temps libre"]);
-  assert.deepEqual(heroAt(d, "21:10", { routine: steps44b(4) }), ["activity", "Comment s’est passée ta journée ?", "Journal"]);
+  assert.deepEqual(heroAt(d, "21:10", { routine: steps44b(4) }), ["activity", "Fais le point sur ta journée.", "Journal"]);
   assert.deepEqual(heroAt(d, "21:10", { routine: steps44b(4), journalDone: true }), ["free", "Ta journée est écrite", "Bonne nuit"]);
   assert.deepEqual(heroAt(empty(), "18:00", { checkInDone: true, journalDone: true }), ["free", "Rien d’autre de prévu", "Temps libre"]);
   // Sans routine : le check-in est l'activité du matin ; oublié, il ne prend pas la place l'après-midi.
@@ -4186,8 +4187,8 @@ t("lot 44e : séance pas faite gardée dans le ciel jusqu'à l'activité suivant
   const at = (now: string) => heroAt(d, now, { routine });
   d.slots[skyDay][0].kind = "seance";
   assert.deepEqual(at("07:10"), ["activity", "Jusqu’à 07:35", "Pull A"]);
-  assert.deepEqual(at("07:35"), ["activity", "Prévue à 07:00", "Pull A"]);
-  assert.deepEqual(at("08:20"), ["activity", "Prévue à 07:00", "Pull A"]); // même à moins d'un quart d'heure de la suivante
+  assert.deepEqual(at("07:35"), ["activity", "Pas faite, prévue à 07:00", "Pull A"]);
+  assert.deepEqual(at("08:20"), ["activity", "Pas faite, prévue à 07:00", "Pull A"]); // même à moins d'un quart d'heure de la suivante
   assert.deepEqual(at("08:30"), ["activity", "Jusqu’à 17:00", "Travail"]);
   assert.deepEqual(at("17:45"), ["free", "TSSR à 18:30", "Temps libre"]); // elle ne revient pas ensuite
   d.workouts = [{ id: "w", slotId: "Pull A", date: skyDay, programId: "p", planId: null, durationSec: null, rpe: null }];
@@ -4197,7 +4198,7 @@ t("lot 44e : séance pas faite gardée dans le ciel jusqu'à l'activité suivant
   assert.deepEqual(at("07:40"), ["free", "Travail à 08:30", "Temps libre"]);
   // Séance du soir : le journal prend la suite. Une simple tâche ne reste pas.
   d.slots[skyDay][2].kind = "seance";
-  assert.deepEqual(at("20:30"), ["activity", "Prévue à 18:30", "TSSR"]);
+  assert.deepEqual(at("20:30"), ["activity", "Pas faite, prévue à 18:30", "TSSR"]);
   assert.deepEqual(at("21:00")[2], "Journal");
   d.slots[skyDay][2].kind = "tache";
   assert.deepEqual(at("20:30")[0], "free");
@@ -4508,22 +4509,6 @@ t("montagne : cause et décision d'un échec, dernière fois et visé (lot 48a)"
 
 console.log(`${passed} groupes au total (avec lot 45b1)`);
 
-t("lot 45c : ton direct (bilans, rappel du matin)", () => {
-  const d = empty();
-  d.habits = [{ id: "m", name: "Méditation", perWeek: 5 }];
-  // Mois : accord au masculin ; un seul mois sur trois réussi, cible 2 → repartir sur 1 (« tiens-la »).
-  const g = { id: "c", level: "mensuel" as const, parentId: null, title: "Méditer", kind: "habit" as const, habitId: "m", target: 2, periodStart: "2026-08-01", endDate: "2026-10-31" };
-  for (const k of ["2026-08-03", "2026-08-04"]) d.checks[k] = ["m"];
-  const texts = L.challengeReview(d, g, "2026-11-23")!.suggestions.map((s) => s.text);
-  assert.equal(texts[0], "Échec : 1 mois réussi sur 3. Repars sur 1 fois par mois et tiens-la.");
-  assert.deepEqual([L.wonWord("mensuel", 2), L.wonWord("hebdo", 1), L.wonWord("annuel", 2)], ["réussis", "réussie", "réussies"]);
-  // Rappel répété : la routine n'est toujours pas finie.
-  const m = { ...L.DEFAULT_MORNING, enabled: true };
-  assert.equal(L.morningMessage(d, "2026-11-23", m).title, "Routine du matin. Commence.");
-  assert.equal(L.morningMessage(d, "2026-11-23", m, true).title, "Routine du matin pas finie. Fais-la maintenant.");
-});
-console.log(`${passed} groupes au total (avec lot 45c)`);
-
 t("lot 47 : hauteur des soleils", () => {
   assert.equal(L.sunHeight(0), 0);
   assert.equal(L.sunHeight(100), 1);
@@ -4682,3 +4667,28 @@ t("lot 50 : ciel des 30 soirs, jours vides de la liste, habitudes tenues", () =>
   assert.equal(L.habitsKept(d, today), "1 sur 2");
 });
 console.log(`${passed} groupes au total (avec lot 50)`);
+t("lot 45c : le matin est passé dès que la Journée commence, ou le lendemain", () => {
+  const d = empty();
+  d.rules = [];
+  d.slots["2026-11-25"] = [{ id: "w", date: "2026-11-25", start: "09:00", end: "17:00", title: "Travail", habitId: null, ruleId: null, done: false, kind: "travail" }];
+  const over = (day: string, now: string) => L.isMorningOver(d, day, "2026-11-25", now);
+  assert.deepEqual([over("2026-11-25", "07:00"), over("2026-11-25", "09:30"), over("2026-11-24", "07:00"), over("2026-11-26", "12:00")], [false, true, true, false]);
+});
+
+t("lot 45c : le bilan d'un challenge dit l'échec et quoi faire, sans excuse ni cause", () => {
+  const d = empty();
+  d.habits = [{ id: "m", name: "Méditation", perWeek: 5 }];
+  const goal = (level: "hebdo" | "mensuel", from: string, to: string) => ({ id: "c", level, parentId: null, title: "Méditer", kind: "habit" as const, habitId: "m", target: 5, periodStart: from, endDate: to });
+  const first = (g: ReturnType<typeof goal>) => L.challengeReview(d, g, "2026-11-23")!.suggestions[0].text;
+  assert.equal(first(goal("hebdo", "2026-10-26", "2026-11-22")), "Échec : moins d'une semaine sur deux réussie. Repars sur 4 fois par semaine et tiens-toi à ce rythme.");
+  assert.equal(first(goal("mensuel", "2026-09-01", "2026-10-31")), "Échec : moins d'un mois sur deux réussi. Repars sur 4 fois par mois et tiens-toi à ce rythme.");
+  for (const k of L.range("2026-10-26", "2026-11-22")) d.checks[k] = ["m"];
+  assert.equal(first(goal("hebdo", "2026-10-26", "2026-11-22")), "Habitude tenue à 100 %. Continue, sans date de fin.");
+});
+t("lot 45c : rappel du matin répété, accord des mois", () => {
+  const m = { ...L.DEFAULT_MORNING, enabled: true };
+  assert.equal(L.morningMessage(empty(), "2026-11-23", m).title, "Routine du matin. Commence maintenant.");
+  assert.equal(L.morningMessage(empty(), "2026-11-23", m, true).title, "Routine du matin pas finie. Fais-la maintenant.");
+  assert.deepEqual([L.wonWord("mensuel", 2), L.wonWord("hebdo", 1), L.wonWord("annuel", 2)], ["réussis", "réussie", "réussies"]);
+});
+console.log(`${passed} groupes au total (avec lot 45c)`);

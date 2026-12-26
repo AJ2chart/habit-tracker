@@ -30,7 +30,7 @@ function Line({ label, missed, done }: { label: string; missed: string; done: st
   );
 }
 
-/** Bilan d'un challenge terminé : chiffres, les jours d'échec, ce que tu changes, ton bilan. */
+/** Bilan d'un challenge terminé : chiffres, ce qui change les jours manqués, axes d'amélioration, ressenti. */
 export function ChallengeSheet({
   review,
   reflection,
@@ -64,7 +64,7 @@ export function ChallengeSheet({
     onClose();
   };
   const trendText =
-    r.trend === 'ancrage' ? 'Plus de réussites à la fin qu’au début. Continue.' : r.trend === 'essoufflement' ? 'Tu as lâché en fin de challenge : moins de réussites qu’au début.' : 'À peu près autant de réussites au début qu’à la fin.';
+    r.trend === 'ancrage' ? 'Tu as fini plus fort que tu n’as commencé.' : r.trend === 'essoufflement' ? 'Tu as lâché vers la fin.' : 'Même rythme du début à la fin.';
   const m = r.missedVsDone;
 
   return (
@@ -78,7 +78,7 @@ export function ChallengeSheet({
         </Muted>
       </View>
 
-      <View style={styles.periods} accessibilityLabel={`Périodes : ${r.periods.map((p) => (p.success ? 'réussie' : 'échec')).join(', ')}`}>
+      <View style={styles.periods} accessibilityLabel={`Périodes : ${r.periods.map((p) => (p.success ? 'réussie' : 'manquée')).join(', ')}`}>
         {r.periods.map((p, i) => (
           <View key={p.start} style={styles.periodCol}>
             <View style={[styles.periodBar, { backgroundColor: p.success ? '#2C7A68' : c.warn, height: 12 + Math.min(1, p.count / Math.max(1, r.goal.target)) * 36 }]} />
@@ -86,15 +86,15 @@ export function ChallengeSheet({
           </View>
         ))}
       </View>
-      {r.total > 1 ? <Muted>{trendText}</Muted> : null}
+      <Muted>{trendText}</Muted>
 
       {m || r.missedTags.length || r.worstWeekday ? (
-        <Section title="Les jours d’échec">
+        <Section title="Les jours manqués">
           {m ? (
             <View style={{ gap: 2 }}>
               <View style={styles.line}>
                 <Text style={[styles.lineLabel, { color: c.textSecondary }]} />
-                <Text style={[styles.lineHead, { color: c.warn }]}>échecs</Text>
+                <Text style={[styles.lineHead, { color: c.warn }]}>manqués</Text>
                 <Text style={[styles.lineHead, { color: c.textSecondary }]}>faits</Text>
               </View>
               {m.mood ? <Line label="Humeur" missed={MoodLabels[Math.round(m.mood[0])]} done={MoodLabels[Math.round(m.mood[1])]} /> : null}
@@ -130,7 +130,7 @@ export function ChallengeSheet({
         </Section>
       ) : null}
 
-      <Section title="Ton bilan">
+      <Section title="Ton ressenti">
         <TextInput
           value={helped}
           onChangeText={setHelped}
@@ -143,7 +143,7 @@ export function ChallengeSheet({
           value={hindered}
           onChangeText={setHindered}
           multiline
-          placeholder="Où as-tu lâché, et pourquoi ?"
+          placeholder="Qu’aurais-tu pu faire mieux ?"
           placeholderTextColor={c.textSecondary}
           style={[styles.input, { color: c.text, backgroundColor: c.background, borderColor: c.line }]}
         />

@@ -15,7 +15,7 @@ mkdirSync(OUT, { recursive: true });
 const TABS = [
   { name: 'Aujourd’hui', href: '/', ready: (p) => p.getByText('PLANNING DU JOUR').first() },
   { name: 'Semaine', href: '/semaine', ready: (p) => p.getByText('Ce que la semaine montre', { exact: true }).first() },
-  { name: 'Analyse', href: '/analyse', ready: (p) => p.getByText('Ce qui pèse le plus sur tes journées', { exact: true }).first() },
+  { name: 'Analyse', href: '/analyse', ready: (p) => p.getByText('Le plus gros écart d’humeur', { exact: true }).first() },
   { name: 'Journal', href: '/journal', ready: (p) => p.getByRole('button', { name: 'Rechercher dans le Journal' }).first() },
 ];
 
@@ -93,7 +93,7 @@ for (let round = 0; round < ROUNDS; round++) {
   await page.locator('a[href="/journal"]').click();
   await TABS[3].ready(page).waitFor({ timeout: 300_000 });
   await TABS[3].ready(page).click();
-  const search = page.getByLabel("Rechercher dans le journal, l'emploi du temps et les revues");
+  const search = page.getByLabel("Rechercher dans le journal, l'emploi du temps et les bilans");
   await search.waitFor({ timeout: 300_000 });
   add('Journal · recherche « parc »', await measure(page, () => search.fill('parc'), search));
   await search.fill('');

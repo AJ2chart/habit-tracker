@@ -46,8 +46,6 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export function DayDetail({ data, day, questions, onTag }: { data: Data; day: DayKey; questions: Record<string, string>; onTag?: (tag: string) => void }) {
   const c = useTheme();
   const s = daySummary(data, day);
-  /** Jour à venir : rien n'est encore « non fait » */
-  const future = day > toKey(new Date());
   const night = data.sleep[day];
   const m = data.morning[day];
   const j = data.journal[day];
@@ -55,6 +53,7 @@ export function DayDetail({ data, day, questions, onTag }: { data: Data; day: Da
   const answers = Object.entries(m?.answers ?? {}).filter(([, t]) => t.trim());
   const notes = data.notes[day] ?? [];
   const checked = data.habits.filter((h) => (data.checks[day] ?? []).includes(h.id));
+  const future = day > toKey(new Date());
   const morningEmpty = !night && m?.energy == null && m?.mood == null && !prio && !answers.length;
 
   return (
@@ -104,7 +103,7 @@ export function DayDetail({ data, day, questions, onTag }: { data: Data; day: Da
             {j.text ? <TaggedText text={j.text} onTag={onTag} /> : null}
           </>
         ) : (
-          <Muted>{future ? 'Pas d’entrée du soir.' : 'Journal du soir non rempli.'}</Muted>
+          <Muted>{future ? 'Pas d’entrée du soir.' : 'Journal non rempli.'}</Muted>
         )}
       </Section>
 
@@ -120,7 +119,7 @@ export function DayDetail({ data, day, questions, onTag }: { data: Data; day: Da
       ) : null}
 
       <Section title="SÉANCE ET HABITUDES">
-        <Line label="Séance">{s.sport ? (s.sportMin ? `Faite · ${compactDuration(s.sportMin)}` : 'Faite') : s.sessionsPlanned ? (day > toKey(new Date()) ? 'Prévue' : 'Prévue, pas faite') : 'Aucune'}</Line>
+        <Line label="Séance">{s.sport ? (s.sportMin ? `Faite · ${compactDuration(s.sportMin)}` : 'Faite') : s.sessionsPlanned ? (future ? 'Prévue' : 'Prévue, pas faite') : 'Aucune'}</Line>
         {s.habitsTotal ? <Line label="Habitudes">{`${s.habitsDone}/${s.habitsTotal}${checked.length ? ` · ${checked.map((h) => h.name).join(', ')}` : ''}`}</Line> : null}
       </Section>
 

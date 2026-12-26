@@ -9,8 +9,8 @@ import { useOnChange } from '@/hooks/use-on-change';
 
 type Fields = { good: string; hard: string; change: string };
 const QUESTIONS: [keyof Fields, string][] = [
-  ['good', 'Qu’as-tu bien fait ?'],
-  ['hard', 'Où as-tu échoué, et pourquoi ?'],
+  ['good', "Qu'as-tu bien fait ?"],
+  ['hard', "Où as-tu échoué ?"],
   ['change', 'Que changes-tu la semaine prochaine ?'],
 ];
 

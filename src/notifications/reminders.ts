@@ -142,7 +142,7 @@ export function syncReminders(data: Data, settings: ReminderSettings, morning: M
           identifier: `${PREFIX}${day}-${at.getHours()}${String(at.getMinutes()).padStart(2, '0')}`,
           content: {
             title: 'Journée non remplie. Fais-le maintenant.',
-            body: 'Habitudes, humeur, note.',
+            body: 'Humeur, habitudes, note.',
             data: { day },
             sticky: true, // Android : impossible à balayer ; disparaît quand la journée est remplie.
             autoDismiss: false,

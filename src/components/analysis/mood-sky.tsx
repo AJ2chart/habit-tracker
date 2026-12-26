@@ -63,8 +63,8 @@ export function MoodSky({ title, line, noted, points, period, onOpen }: { title:
           <Text style={styles.barText}>Analyse</Text>
           <Text style={styles.barText}>{noted}</Text>
         </View>
-        <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Ce qui pèse le plus sur tes journées : ${title}. ${line}. Voir tous les écarts`} style={({ pressed }) => pressed && styles.pressed}>
-          <SkyTitle sub="Ce qui pèse le plus sur tes journées" title={title} />
+        <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Le plus gros écart d’humeur : ${title}. ${line}. Voir tous les écarts`} style={({ pressed }) => pressed && styles.pressed}>
+          <SkyTitle sub="Le plus gros écart d’humeur" title={title} />
           <View style={styles.line}>
             <Text style={styles.lineText}>{line}</Text>
             <LineIcon name="droite" size={16} color="#D5D1C7" />

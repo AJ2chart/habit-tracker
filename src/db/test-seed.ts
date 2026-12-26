@@ -61,11 +61,11 @@ export function failForTests(kind: string) {
  * `?seed=etoiles` : 32 soirs dont deux oubliés et une note sans humeur, pour le ciel du Journal (lot 50).
  * `?seed=sport` : un exercice par sorte de progression, pour l'écran Sport (lot 32).
  * `?seed=habitudes` : habitudes en hausse, stable, en baisse et toute récente, pour l'écran Habitudes (lot 34).
- * `?seed=bilans` : quatre challenges finis qui font apparaître toutes les phrases des bilans (lot 45c).
  * `?seed=sans-routine` : les données extrêmes, sans routine du matin (le check-in est alors une activité du Matin).
  * `?seed=routine` : routine du matin en quatre étapes, blocs en double, 12 matins passés (lot 44a) ; `?seed=routine-tenue` : tous tenus.
- * `?seed=sommeil` : nuits courtes et normales, réveils et séances choisis, pour l'écran Sommeil et « Sport, nuit et énergie » (lot 35).
+ * `?seed=sommeil` : nuits courtes et normales, réveils et séances choisis, pour l'écran Sommeil et « Séances, nuits et énergie » (lot 35).
  * `?seed=semaine` : la semaine de la maquette, à ouvrir un vendredi (lot 47).
+ * `?seed=challenge` : trois challenges terminés (lâché, tenu, fini plus fort), pour lire tous les textes du bilan (lot 45c).
  * `?seed=programme` : programme de 4 semaines en 3e semaine, échecs avec et sans cause (lot 48a) ; `?seed=programme-long` : 12 semaines.
  * Sans paramètre, rien ne se passe.
  * N'est jamais appelé dans l'appli installée sur le téléphone.
@@ -85,8 +85,8 @@ export async function seedForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'sport') return seedSport(db);
   if (kind === 'habitudes') return seedHabitudes(db);
   if (kind === 'sommeil') return seedSommeil(db);
-  if (kind === 'bilans') return seedBilans(db);
   if (kind === 'semaine') return seedSemaine(db);
+  if (kind === 'challenge') return seedChallenge(db);
   if (kind === 'matin') return seedMatin(db);
   if (kind === 'programme' || kind === 'programme-long') return seedProgramme(db, kind === 'programme-long' ? 12 : 4);
   if (kind === 'routine' || kind === 'routine-tenue') return seedRoutine(db, kind === 'routine-tenue');
@@ -553,6 +553,38 @@ async function seedSemaine(db: SQLiteDatabase) {
   await saveReview(db, day(-7), { good: '', hard: '', change: 'Téléphone hors de la chambre' });
 }
 
+/** `?seed=challenge` (lot 45c) : trois challenges terminés, qui font dire au bilan chacune de ses phrases. */
+async function seedChallenge(db: SQLiteDatabase) {
+  const monday = mondayOf(toKey(new Date()));
+  const day = (week: number, i: number) => addDays(monday, week * 7 + i);
+  for (const name of ['Méditation', 'Lecture', 'Marche']) await addHabit(db, name, 5);
+  const [meditation, lecture, marche] = (await loadData(db)).habits;
+  const challenge = (title: string, habitId: string, from: number, weeks: number) =>
+    addGoal(db, { level: 'hebdo', parentId: null, title, kind: 'habit', habitId, target: 5, periodStart: day(from, 0), endDate: day(from + weeks - 1, 6) });
+  await challenge('Méditer 5 fois', meditation.id, -4, 4);
+  await challenge('Lire 5 fois', lecture.id, -9, 4);
+  await challenge('Marcher 5 fois', marche.id, -12, 2);
+  // Lâché : échecs le mardi, puis toujours plus de jours ; veille difficile, nuit courte, énergie basse, #fatigue.
+  for (const [w, last] of [1, 3, 4, 4].entries())
+    for (let i = 0; i < 7; i++) {
+      const fail = i >= 1 && i <= last;
+      await setHabitState(db, day(w - 4, i), meditation.id, fail ? 'echec' : 'fait');
+      await saveJournal(db, day(w - 4, i), { mood: i < last ? 0 : 3, energy: fail ? 0 : 3, text: fail ? 'Trop tard #fatigue' : '' });
+      await saveSleep(db, { date: day(w - 4, i), bed: fail ? '01:00' : '23:00', wake: '06:30', quality: null, awakenings: null });
+    }
+  // Tenu : un échec chaque mardi, suivi d'un mercredi difficile.
+  for (let w = -9; w < -5; w++)
+    for (let i = 0; i < 7; i++) {
+      await setHabitState(db, day(w, i), lecture.id, i === 1 ? 'echec' : 'fait');
+      await saveJournal(db, day(w, i), { mood: i === 2 ? 0 : 3, energy: 2, text: '' });
+    }
+  // Fini plus fort : première semaine ratée, deuxième tenue.
+  for (let i = 0; i < 7; i++) {
+    await setHabitState(db, day(-12, i), marche.id, i < 3 ? 'fait' : 'echec');
+    await setHabitState(db, day(-11, i), marche.id, 'fait');
+  }
+}
+
 /**
  * `?seed=routine` (lot 44a) : check-in, respiration, séance Push ups et verre d'eau ; 12 matins passés : les 5 nuits
  * courtes, la respiration est sautée (hier compris). Push ups et Respiration existent aussi en blocs répétés du matin
@@ -774,29 +806,4 @@ async function seedYears(db: SQLiteDatabase) {
   await addSlot(db, { date: today, start: '18:00', end: '18:45', habitId: null, kind: 'seance', title: 'Séance force', programId: program, categoryId: 'cat-sport' }, data);
   await addRule(db, { title: 'Lecture', start: '21:30', end: '22:00', habitId: habits[0].id, type: 'daily', days: [], from: addDays(today, -days) });
   await saveSettings(db, { reminder_enabled: '1', morning_enabled: '1', morning_time: '07:30' });
-}
-
-/**
- * Lot 45c : quatre challenges de 4 semaines, finis dimanche dernier. « Lâché » : raté le lundi puis de plus en plus, nuits
- * courtes et énergie basse ces jours-là ; « Après » : échec le lendemain d'un jour difficile ; « Avant » : échec la veille ;
- * « Ancré » : raté au début, puis tenu.
- */
-async function seedBilans(db: SQLiteDatabase) {
-  const today = toKey(new Date());
-  const start = addDays(mondayOf(today), -28);
-  const names = ['Lâché', 'Après', 'Avant', 'Ancré'];
-  for (const n of names) await addHabit(db, n, 5);
-  const { habits } = await loadData(db);
-  const id = (n: string) => habits.find((h) => h.name === n)!.id;
-  for (let i = 0; i < 28; i++) {
-    const k = addDays(start, i);
-    const week = Math.floor(i / 7);
-    const wd = i % 7;
-    const dropped = wd === 0 || (week >= 1 && wd >= 3);
-    await saveJournal(db, k, { mood: i % 4 === 0 ? 0 : 3, energy: dropped ? 0 : 3, text: dropped ? '#réunions' : '' });
-    await saveSleep(db, { date: k, bed: dropped ? '01:30' : '22:30', wake: '06:30', quality: 2, awakenings: 0 });
-    const failed: Record<string, boolean> = { Lâché: dropped, Après: i % 4 === 1, Avant: i % 4 === 3, Ancré: week < 2 && wd < 4 };
-    for (const n of names) await setHabitState(db, k, id(n), failed[n] ? 'echec' : 'fait');
-  }
-  for (const n of names) await addGoal(db, { level: 'hebdo', parentId: null, title: n, kind: 'habit', habitId: id(n), target: 5, periodStart: start, endDate: addDays(start, 27) });
 }
