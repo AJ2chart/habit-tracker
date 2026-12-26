@@ -8,8 +8,9 @@ import { createFreeSession } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { writeBlock } from '@/hooks/use-block-editor';
 import { useExerciseComposer } from '@/hooks/use-exercise-composer';
+import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
-import { checkProgramDraft, FREE_SESSION, plural, type DayKey } from '@/logic';
+import { checkProgramDraft, FREE_SESSION, plural, programToDraft, sessionHistory, sessionProgram, type DayKey } from '@/logic';
 
 /** Bloc préparé dans la fiche d'une Séance (jour, heure, rappel…), passé en paramètre ; null s'il est illisible ou absent. */
 function readBlock(raw: string | undefined): BlockDraft | null {
@@ -22,8 +23,8 @@ function readBlock(raw: string | undefined): BlockDraft | null {
 }
 
 /** Séance libre lancée depuis l'onglet Séances : un bloc d'aujourd'hui, sans heure. */
-const todayBlock = (date: DayKey, categoryId: string | null): BlockDraft => ({
-  title: FREE_SESSION,
+const todayBlock = (date: DayKey, categoryId: string | null, title: string): BlockDraft => ({
+  title,
   date,
   untimed: true,
   start: '',
@@ -45,14 +46,21 @@ const todayBlock = (date: DayKey, categoryId: string | null): BlockDraft => ({
  * Séance libre (lot P3b) : composée avec les tuiles, sans modèle, puis « Commencer · N exercices » (ou
  * « Enregistrer · N exercices » pour un autre jour). Rien n'est écrit avant ce bouton : quitter l'écran ne laisse
  * aucun bloc vide. Ouverte depuis l'onglet Séances, ou depuis la fiche d'une Séance (`bloc`, et `slot` s'il existe déjà).
+ * `refaire` (lot 48b) : la séance faite dont elle reprend les exercices et le titre.
  */
 export default function FreeSessionScreen() {
-  const { bloc, slot: slotId } = useLocalSearchParams<{ bloc?: string; slot?: string }>();
+  const { bloc, slot: slotId, refaire } = useLocalSearchParams<{ bloc?: string; slot?: string; refaire?: string }>();
   const { db, data, today, reload } = useAppData();
   const c = useTheme();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const composer = useExerciseComposer(data, error, setError);
+
+  const redo = data && refaire ? sessionHistory(data).find((s) => s.id === refaire) : undefined;
+  useOnChange(redo?.id, () => {
+    const program = data && redo ? sessionProgram(data, redo) : undefined;
+    if (program) composer.load(programToDraft(program).exercises);
+  });
 
   const block = readBlock(bloc);
   const now = !block || block.date === today;
@@ -72,7 +80,7 @@ export default function FreeSessionScreen() {
       const slot = slotId ? (Object.values(data.slots).flat().find((s) => s.id === slotId) ?? null) : null;
       if (slotId && !slot) throw new Error('Bloc introuvable.'); // jamais une deuxième séance à la place
       const programId = await createFreeSession(db, r.value.exercises);
-      const id = await writeBlock(db, data, today, { ...(block ?? todayBlock(today, sport?.id ?? null)), programId }, 'one', slot);
+      const id = await writeBlock(db, data, today, { ...(block ?? todayBlock(today, sport?.id ?? null, redo?.title ?? FREE_SESSION)), programId }, 'one', slot);
       await reload();
       if (now && id) router.replace({ pathname: '/seance', params: { slot: id } });
       else if (router.canGoBack()) router.back();
@@ -86,7 +94,7 @@ export default function FreeSessionScreen() {
   return (
     <>
       <Screen
-        title={FREE_SESSION}
+        title={redo?.title ?? FREE_SESSION}
         back="/seances"
         scrollEnabled={!composer.dragging}
         tail={composer.picker}

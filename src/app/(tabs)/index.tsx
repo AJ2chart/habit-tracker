@@ -41,6 +41,7 @@ import {
   settleCause,
   updateHabit,
   updateNote,
+  updateSlotBlock,
 } from '@/db/actions';
 import { addQuickNote } from '@/db/quick-note';
 import { ExactAlarmSheet, WakeScreenSheet } from '@/components/today/alarm-sheet';
@@ -92,6 +93,7 @@ import {
   type MorningItem,
   type Slot,
   notepadOfDay,
+  sessionDone,
 } from '@/logic';
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -693,6 +695,18 @@ export default function TodayScreen() {
           setSessionId(null);
           setTimeout(() => planSlot(s), 350);
         }}
+        onDoNow={
+          sessionSlot && sessionSlot.date < today && !sessionDone(data, sessionSlot)
+            ? () => {
+                const { id } = sessionSlot;
+                setSessionId(null);
+                void updateSlotBlock(db, id, { date: today }).then(async () => {
+                  await reload();
+                  openSession(id);
+                });
+              }
+            : undefined
+        }
       />
     </View>
   );
