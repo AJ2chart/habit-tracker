@@ -343,13 +343,7 @@ t("notes rapides", () => {
   assert.equal(r[0].hits[0].label, "14:30");
 });
 
-t("champ d'heure : pas de 15 min", () => {
-  assert.equal(L.stepTime("23:20", 1), "23:30");
-  assert.equal(L.stepTime("23:20", -1), "23:15");
-  assert.equal(L.stepTime("23:30", 1), "23:45");
-  assert.equal(L.stepTime("23:45", 1), "00:00"); // passe minuit
-  assert.equal(L.stepTime("00:00", -1), "23:45");
-  assert.equal(L.stepTime("07:07", 1), "07:15");
+t("champ d'heure : décalage et saisie", () => {
   assert.equal(L.shiftTime("23:30", 60), "00:30");
   assert.deepEqual(L.splitTime("09:58"), [10, 0]);
   assert.deepEqual(L.splitTime(""), [0, 0]); // valeur manquante
@@ -562,13 +556,7 @@ t("notes rapides", () => {
   assert.equal(r[0].hits[0].label, "14:30");
 });
 
-t("champ d'heure : pas de 15 min", () => {
-  assert.equal(L.stepTime("23:20", 1), "23:30");
-  assert.equal(L.stepTime("23:20", -1), "23:15");
-  assert.equal(L.stepTime("23:30", 1), "23:45");
-  assert.equal(L.stepTime("23:45", 1), "00:00"); // passe minuit
-  assert.equal(L.stepTime("00:00", -1), "23:45");
-  assert.equal(L.stepTime("07:07", 1), "07:15");
+t("champ d'heure : décalage et saisie", () => {
   assert.equal(L.shiftTime("23:30", 60), "00:30");
   assert.deepEqual(L.splitTime("09:58"), [10, 0]);
   assert.deepEqual(L.splitTime(""), [0, 0]); // valeur manquante
@@ -5082,7 +5070,12 @@ t("lot 52 : « Faire maintenant » pour une séance ratée d'un jour passé seul
   assert.deepEqual([{ done: true }, { date: today }, { date: "2026-11-26" }, { programId: null }, { kind: "tache" }].map((p) => L.canCatchUp(empty(), s(p), today)), [false, false, false, false, false]);
   assert.equal(L.canCatchUp({ ...empty(), workouts: [{ slotId: "s", durationSec: 1800 } as never] }, s(), today), false);
 });
-console.log(`${passed} groupes au total (avec lot 52)`);
+t("lot 55a : jours au choix écrits en clair dans la fiche", () => {
+  assert.deepEqual(
+    [["once", [1]], ["weekdays", []], ["custom", [3, 1]], ["custom", [0]], ["custom", [1, 2, 3, 4, 5, 6]], ["custom", [0, 1, 3, 4, 5]], ["custom", [0, 1, 2, 3, 4, 5, 6]], ["custom", []]].map(([r, d]) => L.repeatRowLabel(r as never, d as number[])),
+    ["Jamais", "Jours de semaine", "Lun, Mer", "Dim", "Sauf Dim", "Sauf Mar, Sam", "Chaque jour", "Jours au choix"],
+  );
+});
 t("lot 54a : tâche faite du texte sélectionné", () => {
   const text = "Jambes lourdes, il faut appeler le garage à 14 h.\n\n  Écrire à\n  Léa demain";
   const pick = (part: string) => L.selectedTask(text, text.indexOf(part), text.indexOf(part) + part.length);
@@ -5137,4 +5130,4 @@ t("lot 54a : quand le ciel propose « Prépare ta journée »", () => {
   assert.equal(hero("07:30", [], { checkIn: false }), "Nuit et énergie · 30 s / Check-in"); // sans routine : après le check-in
   assert.equal(hero("07:30", [], { checkIn: true }), "Check-in fait / Prépare ta journée");
 });
-console.log(`${passed} groupes au total (avec lot 54a)`);
+console.log(`${passed} groupes au total (avec lots 54a et 55a)`);

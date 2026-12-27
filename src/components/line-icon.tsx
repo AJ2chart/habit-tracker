@@ -43,6 +43,8 @@ const IMAGES = {
   exporter: require('@/assets/images/icones/exporter.png'),
   importer: require('@/assets/images/icones/importer.png'),
   poubelle: require('@/assets/images/icones/poubelle.png'),
+  dossier: require('@/assets/images/icones/dossier.png'),
+  'presse-papiers': require('@/assets/images/icones/presse-papiers.png'),
 } as const;
 
 export type LineIconName = keyof typeof IMAGES;

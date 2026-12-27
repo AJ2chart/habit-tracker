@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { shiftTime, TimeRange } from '@/components/time-field';
-import { Button, Chip, Muted, Row, Sheet } from '@/components/ui';
+import { ActionPanel, type Panel } from '@/components/action-panel';
+import { LineIcon, type LineIconName } from '@/components/line-icon';
+import { shiftTime, TimeWheels } from '@/components/time-field';
+import { SkyBand } from '@/components/today/sky';
+import { Muted, Row, Sheet, Unfold } from '@/components/ui';
 import { Display, Radius, Spacing } from '@/constants/theme';
 import { useAutoGrow } from '@/hooks/use-auto-grow';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -27,6 +30,7 @@ import {
   REMINDER_CHOICES,
   reminderRowLabel,
   repeatChoiceOf,
+  repeatRowLabel,
   REPEAT_CHOICES,
   slotNote,
   toKey,
@@ -37,10 +41,19 @@ import {
   type BlockKind,
   type Data,
   type RepeatChoice,
+  type SkyState,
   type Slot,
   type TileId,
   type TileSettings,
 } from '@/logic';
+
+/** Semaine du jour choisi, du lundi au dimanche */
+const weekOf = (date: string) => Array.from({ length: 7 }, (_, i) => addDays(date, i - ((fromKey(date).getDay() + 6) % 7)));
+/** « Novembre » */
+const monthLabel = (date: string) => {
+  const m = fromKey(date).toLocaleDateString('fr-FR', { month: 'long' });
+  return m[0].toUpperCase() + m.slice(1);
+};
 
 const DAY_CHIPS: [number, string, string][] = [
   [1, 'L', 'lundi'],
@@ -52,42 +65,8 @@ const DAY_CHIPS: [number, string, string][] = [
   [0, 'D', 'dimanche'],
 ];
 
-/** Aplat des groupes et des tuiles : un peu plus clair que la feuille, sans bordure (maquette du lot 15). */
-const PANEL = 'rgba(255,255,255,0.055)';
-/** Filet entre deux lignes d'un groupe. */
-const RULE = 'rgba(255,255,255,0.07)';
-
-/**
- * Icône au trait fin de chaque type (coche, calendrier, haltère), dessinée avec des vues : pas de bibliothèque
- * d'icônes à code natif (elle demanderait une nouvelle version Android).
- */
-function KindIcon({ kind, color }: { kind: BlockKind; color: string }) {
-  if (kind === 'tache')
-    return (
-      <View style={styles.icon}>
-        <View style={[styles.check2, { borderColor: color }]} />
-      </View>
-    );
-  if (kind === 'rdv')
-    return (
-      <View style={styles.icon}>
-        <View style={[styles.cal, { borderColor: color }]}>
-          <View style={[styles.calBar, { backgroundColor: color }]} />
-        </View>
-        <View style={[styles.calRing, { left: 6, backgroundColor: color }]} />
-        <View style={[styles.calRing, { right: 6, backgroundColor: color }]} />
-      </View>
-    );
-  return (
-    <View style={[styles.icon, styles.dumbbell]}>
-      <View style={[styles.plate, { backgroundColor: color }]} />
-      <View style={[styles.plateBig, { backgroundColor: color }]} />
-      <View style={[styles.bar, { backgroundColor: color }]} />
-      <View style={[styles.plateBig, { backgroundColor: color }]} />
-      <View style={[styles.plate, { backgroundColor: color }]} />
-    </View>
-  );
-}
+/** Icône de chaque type ; ni la coche ni le rond vide, qui veulent dire « fait » et « pas fait » dans le planning. */
+const KIND_ICONS: Record<BlockKind, LineIconName> = { tache: 'presse-papiers', rdv: 'calendrier', seance: 'haltere' };
 
 /** Ce que l'éditeur renvoie. */
 export type BlockDraft = {
@@ -123,19 +102,19 @@ export type EditorTarget =
   | { mode: 'edit'; slot: Slot; timed?: boolean };
 
 /** Page de la fiche : la fiche elle-même, ou le choix d'un de ses réglages. */
-type Page = 'main' | 'quand' | 'repeat' | 'reminder' | 'category' | 'model' | 'plus' | 'habit' | 'practice' | 'practiceTile';
+type Page = 'main' | 'model' | 'link' | 'practiceTile';
+/** Réglage ouvert sous sa ligne, un seul à la fois : les choix courts restent dans la fiche (lot 55a). */
+type Fold = 'quand' | 'repeat' | 'reminder' | 'category' | 'kind';
 
 const PAGE_TITLES: Record<Exclude<Page, 'main'>, string> = {
-  quand: 'Quand',
-  repeat: 'Répétition',
-  reminder: 'Rappel',
-  category: 'Catégorie',
   model: 'Modèle',
-  plus: 'Plus',
-  habit: 'Habitude liée',
-  practice: 'Pratique',
+  link: 'Habitude ou pratique',
   practiceTile: 'Pratique',
 };
+
+/** Description : une ligne tant qu'elle est vide, quatre au plus (au-delà, elle défile). */
+const NOTE_MIN = 44;
+const NOTE_MAX = 108;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** Prochaine heure pleine (aujourd'hui) ou 09:00. */
@@ -203,58 +182,55 @@ function Toggle({ label, value, onChange }: { label: string; value: boolean; onC
   return (
     <Pressable onPress={() => onChange(!value)} accessibilityRole="switch" accessibilityState={{ checked: value }} aria-checked={value} accessibilityLabel={label} style={styles.toggleRow}>
       <Text style={[styles.toggleLabel, { color: c.text }]}>{label}</Text>
-      <View style={[styles.track, { backgroundColor: value ? c.accent : c.backgroundSelected, borderColor: value ? c.accent : c.faint }]}>
-        <View style={[styles.knob, { backgroundColor: value ? c.onAccent : c.textSecondary, alignSelf: value ? 'flex-end' : 'flex-start' }]} />
+      <View style={[styles.track, { backgroundColor: value ? c.text : c.backgroundSelected, borderColor: value ? c.text : c.faint }]}>
+        <View style={[styles.knob, { backgroundColor: value ? c.background : c.textSecondary, alignSelf: value ? 'flex-end' : 'flex-start' }]} />
       </View>
     </Pressable>
   );
 }
 
-/** Lignes groupées dans un cadre arrondi, séparées d'un filet. */
-function Group({ children }: { children: ReactNode }) {
-  const rows = (Array.isArray(children) ? children : [children]).filter(Boolean);
-  return (
-    <View style={[styles.box, { backgroundColor: PANEL }]}>
-      {rows.map((row, i) => (
-        <View key={i} style={i > 0 && { borderTopColor: RULE, borderTopWidth: StyleSheet.hairlineWidth }}>
-          {row}
-        </View>
-      ))}
-    </View>
-  );
-}
-
-/** Ligne d'un réglage : nom à gauche, valeur à droite et ›, ouvre son choix. Lue « Nom : valeur ». */
-function SettingRow({ label, value, sub, dot, onPress }: { label: string; value?: string; sub?: string; dot?: string; onPress: () => void }) {
+/**
+ * Ligne d'un réglage, comme une ligne du planning (lot 55a) : icône, nom, valeur à droite ; ouvre son choix.
+ * `open` : ses choix s'ouvrent dessous (vrai s'ils le sont : ligne en blanc, chevron pour replier à la place de la valeur, déjà dite dessous) ; sinon elle mène à une page.
+ * Réglée : toute en blanc ; vide (`empty`) : toute en gris. Lue « Nom : valeur », ou `a11y`.
+ */
+function SettingRow({ icon, label, value, sub, dot, empty, a11y, open, onPress }: { icon?: LineIconName; label: string; value?: string; sub?: string; dot?: string; empty?: boolean; a11y?: string; open?: boolean; onPress: () => void }) {
   const c = useTheme();
+  const color = empty && !open ? c.textSecondary : c.text;
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={value != null ? `${label} : ${value}` : sub ? `${label} : ${sub}` : label}
+      accessibilityState={open == null ? undefined : { expanded: open }}
+      aria-expanded={open}
+      accessibilityLabel={a11y ?? (value != null ? `${label} : ${value}` : label)}
       style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}>
+      {icon ? <LineIcon name={icon} size={22} color={color} /> : null}
       <View style={styles.rowLeft}>
-        <Text style={[styles.rowLabel, { color: c.text }]}>{label}</Text>
+        <View style={styles.rowTop}>
+          <Text style={[styles.rowLabel, styles.rowLeft, { color }]}>{label}</Text>
+          {open ? (
+            <LineIcon name="haut" size={20} color={c.textSecondary} />
+          ) : value != null ? (
+            <View style={styles.rowValue}>
+              {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
+              <Text style={[styles.rowValueText, { color }]} numberOfLines={1}>
+                {value}
+              </Text>
+            </View>
+          ) : null}
+        </View>
         {sub ? (
           <Text style={[styles.rowSub, { color: c.textSecondary }]} numberOfLines={1}>
             {sub}
           </Text>
         ) : null}
       </View>
-      {value != null ? (
-        <View style={styles.rowValue}>
-          {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
-          <Text style={[styles.rowValueText, { color: c.text }]} numberOfLines={1}>
-            {value}
-          </Text>
-        </View>
-      ) : null}
-      <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
     </Pressable>
   );
 }
 
-/** Choix dans une page de réglage : coché s'il est en cours. Lu « Réglage : choix ». */
+/** Choix dans une page de réglage : coché s'il est en cours. Tous en blanc : le gris veut dire « vide » (lot 55a). Lu « Réglage : choix ». */
 function Option({ label, a11y, selected, sub, dot, onPress }: { label: string; a11y: string; selected: boolean; sub?: string; dot?: string; onPress: () => void }) {
   const c = useTheme();
   return (
@@ -264,28 +240,92 @@ function Option({ label, a11y, selected, sub, dot, onPress }: { label: string; a
       accessibilityState={{ selected }}
       aria-selected={selected}
       accessibilityLabel={a11y}
-      style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}>
+      style={({ pressed }) => [styles.row, styles.option, pressed && { opacity: 0.6 }]}>
       {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
       <View style={styles.rowLeft}>
-        <Text style={[styles.rowLabel, { color: selected ? c.accent : c.text, fontWeight: selected ? '600' : '400' }]}>{label}</Text>
+        <Text style={[styles.rowLabel, { color: c.text }]}>{label}</Text>
         {sub ? <Text style={[styles.rowSub, { color: c.textSecondary }]}>{sub}</Text> : null}
       </View>
-      {selected ? <Text style={[styles.check, { color: c.accent }]}>✓</Text> : null}
+      {selected ? <LineIcon name="coche" size={20} color={c.text} /> : null}
     </Pressable>
   );
 }
 
+/** Au-delà, le titre passe en plus petit. */
+const TITLE_LONG = 24;
+/** Titre en grand, sur deux ou trois lignes s'il est long ; pas de retour à la ligne à la main. */
+function TitleField({ value, onChange, placeholder, autoFocus, onFocus }: { value: string; onChange: (v: string) => void; placeholder: string; autoFocus: boolean; onFocus: () => void }) {
+  const c = useTheme();
+  const long = value.length > TITLE_LONG;
+  const ref = useAutoGrow(value, 46, 96);
+  return (
+    <TextInput
+      ref={ref}
+      value={value}
+      onChangeText={(t) => onChange(t.replace(/\s*\n\s*/g, ' '))}
+      placeholder={placeholder}
+      placeholderTextColor={c.textSecondary}
+      accessibilityLabel="Titre du bloc"
+      autoFocus={autoFocus}
+      onFocus={onFocus}
+      maxLength={80}
+      multiline
+      submitBehavior="blurAndSubmit"
+      returnKeyType="done"
+      style={[styles.title, long && styles.titleLong, styles.titleInput, { color: c.text, borderBottomColor: c.faint }]}
+    />
+  );
+}
+
+/** Jour sans contour, sur une bande grise s'il est choisi : date du bloc (avec son numéro) ou jours de la répétition. */
+function DayChoice({ letter, number, a11y, selected, onPress }: { letter: string; number?: number; a11y: string; selected: boolean; onPress: () => void }) {
+  const c = useTheme();
+  const color = selected ? c.text : c.textSecondary;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      aria-selected={selected}
+      accessibilityLabel={a11y}
+      style={({ pressed }) => [styles.day, number != null && styles.dayTall, selected && { backgroundColor: c.backgroundSelected }, pressed && { opacity: 0.6 }]}>
+      <Text style={[number != null ? styles.dayLetter : styles.dayText, { color }]}>{letter}</Text>
+      {number != null ? <Text style={[styles.dayNumber, { color }]}>{number}</Text> : null}
+    </Pressable>
+  );
+}
+
+/** Description, sans cadre : grandit avec son texte. */
+function NoteField({ value, onChange, placeholder, onFocus }: { value: string; onChange: (v: string) => void; placeholder: string; onFocus: () => void }) {
+  const c = useTheme();
+  const ref = useAutoGrow(value, NOTE_MIN, NOTE_MAX);
+  return (
+    <TextInput
+      ref={ref}
+      value={value}
+      onChangeText={onChange}
+      onFocus={onFocus}
+      multiline
+      placeholder={placeholder}
+      placeholderTextColor={c.textSecondary}
+      accessibilityLabel="Description"
+      style={[styles.note, { color: c.text }]}
+    />
+  );
+}
+
 /**
- * Fiche d'un bloc (lot 15), nouvelle ou « Modifier le bloc » : le type d'abord (Tâche, RDV, Séance), puis le
- * titre — ou, pour une séance, la carte du modèle d'où viennent titre, durée et catégorie Sport. Ensuite une
- * ligne par réglage (Quand, Répétition, Rappel, Catégorie) qui ouvre son choix dans la même feuille,
- * « + Description » replié, « Plus » (habitude liée, lié au travail). Dupliquer et Supprimer en bas.
+ * Fiche d'un bloc (lot 15, style du lot 55a), nouvelle ou « Modifier » : le ciel du moment, le titre en grand et la
+ * description, modifiables sur place, puis une ligne par réglage, qui ouvre ses choix juste dessous (une page pour les longues listes : modèle, habitude). À la création,
+ * les trois types restent en haut ; ensuite, le type est une ligne. Une séance prend titre, durée et catégorie de son
+ * modèle. Un seul jaune : « Enregistrer », dès qu'il y a quelque chose à enregistrer.
  * Pour une occurrence d'un bloc répété, enregistrer et supprimer demandent « cette occurrence » ou « toutes ».
  */
 export function BlockEditor({
   target,
   data,
   tiles,
+  sky,
   onClose,
   onSave,
   onFree,
@@ -296,6 +336,8 @@ export function BlockEditor({
   data: Data;
   /** Tuiles « Lancer » de l'onglet Séances (préréglages), pour la ligne « Pratique » */
   tiles: Record<TileId, TileSettings>;
+  /** Ciel d'Aujourd'hui à cet instant, pour le bandeau du haut */
+  sky: SkyState | null;
   onClose: () => void;
   onSave: (d: BlockDraft, scope: EditScope) => void;
   /** « Séance libre » (lot P3b) : le bloc tel que saisi, à écrire une fois la séance composée */
@@ -309,13 +351,13 @@ export function BlockEditor({
   const [start, setStart] = useState(d);
   const [reminderSet, setReminderSet] = useState(false);
   const [page, setPage] = useState<Page>('main');
+  const [fold, setFold] = useState<Fold | null>(null);
   /** Choix du modèle : versions deload du programme affichées plutôt que les normales */
   const [deloadView, setDeloadView] = useState(false);
-  const [descOpen, setDescOpen] = useState(false);
   /** Tuile dont on choisit le préréglage (page « Pratique », 2ᵉ niveau) */
   const [practiceTile, setPracticeTile] = useState<TileId>('meditation');
-  const [ask, setAsk] = useState<'save' | 'delete' | null>(null);
-  const noteRef = useAutoGrow(d.note, 72, 200);
+  /** Question posée dans le panneau du bas : occurrence ou répétition, suppression */
+  const [ask, setAsk] = useState<Panel | null>(null);
 
   const key = target ? (target.mode === 'new' ? `new|${target.day}|${JSON.stringify(target.prefill ?? {})}` : `edit|${target.slot.id}|${target.timed ? 1 : 0}`) : null;
   useOnChange(key, () => {
@@ -325,16 +367,13 @@ export function BlockEditor({
     setStart(first);
     setReminderSet(target.mode === 'edit');
     setPage('main');
-    setDescOpen(false);
+    setFold(null);
     setDeloadView(false);
     setAsk(null);
   });
 
   if (!target) return null;
-  const set = (p: Partial<BlockDraft>) => {
-    setD((x) => ({ ...x, ...p }));
-    setAsk(null);
-  };
+  const set = (p: Partial<BlockDraft>) => setD((x) => ({ ...x, ...p }));
   const editing = target.mode === 'edit' ? target.slot : null;
   const rule = editing?.ruleId ? data.rules.find((r) => r.id === editing.ruleId && !r.until) : undefined;
   const isNew = !editing;
@@ -352,10 +391,12 @@ export function BlockEditor({
   const habit = data.habits.find((h) => h.id === d.habitId);
   // Ancien délai de rappel (10 min, 1 h) : gardé et affiché tant qu'on n'en choisit pas un autre.
   const reminders = REMINDER_CHOICES.includes(d.reminderMin) ? REMINDER_CHOICES : [...REMINDER_CHOICES, d.reminderMin];
-  const repeatLabel = REPEAT_CHOICES.find((r) => r.value === d.repeat)?.label ?? '';
   // Lot 18 : une tâche avec pratique coche l'habitude de la tuile ; la sienne est masquée (jamais deux habitudes cochées).
   const practice = d.kind === 'tache' ? d.practice : null;
-  const plusSummary = [practice ? practiceLabel(tiles, practice) : habit ? habit.name : 'Aucune habitude', repeated ? (d.work ? 'lié au travail' : 'pas lié au travail') : ''].filter(Boolean).join(' · ');
+  const linkLabel = practice ? practiceLabel(tiles, practice) : habit ? habit.name : 'Aucune';
+  // « Enregistrer » : gris tant que rien n'a changé. Une tâche sans heure ouverte pour lui en donner une a déjà changé.
+  const saved = target.mode === 'edit' && target.timed && target.slot.untimed ? { ...start, untimed: true } : start;
+  const canSave = ok && (isNew || draftChanged(saved, d));
 
   const pickKind = (k: BlockKind) => {
     if (k === d.kind) return;
@@ -399,131 +440,67 @@ export function BlockEditor({
     work: repeated && d.work,
   });
   const save = () => {
-    if (!ok) return;
+    if (!canSave) return;
     // Occurrence d'un bloc répété, à la même date : demander « cette occurrence » ou « toutes ».
-    if (rule && !moved && ask !== 'save') return setAsk('save');
-    onSave(finalDraft(), 'one');
+    if (!rule || moved) return onSave(finalDraft(), 'one');
+    setAsk({
+      title: 'Bloc répété : modifier…',
+      note: '« Toutes » s’applique à partir de ce jour ; les jours passés restent tels quels.',
+      actions: [
+        { icon: 'calendrier', label: 'Cette occurrence', spoken: 'Cette occurrence', onPress: () => onSave(finalDraft(), 'one') },
+        { icon: 'refaire', label: 'Toutes les suivantes', spoken: 'Toutes les suivantes', onPress: () => onSave(finalDraft(), 'all') },
+      ],
+    });
   };
-  const saveScope = (scope: EditScope) => {
-    setAsk(null);
-    onSave(finalDraft(), scope);
+  const askDelete = () => {
+    const del = (label: string, scope: EditScope) => ({ icon: 'poubelle' as const, label, spoken: label, danger: true, onPress: () => onDelete(scope) });
+    setAsk(
+      editing?.ruleId
+        ? {
+            title: 'Supprimer…',
+            note: rule ? '« Toutes » arrête la répétition à partir de ce jour ; l’historique reste.' : undefined,
+            actions: [del('Cette occurrence', 'one'), ...(rule ? [del('Toutes les suivantes', 'all')] : [])],
+          }
+        : { title: 'Supprimer ce bloc ?', actions: [del('Oui, supprimer', 'one')] },
+    );
   };
 
-  const back = () => setPage(page === 'practiceTile' ? 'practice' : page === 'habit' || page === 'practice' ? 'plus' : 'main');
-  const pickPractice = (v: string | null, tile?: TileId) => {
-    // Sans titre, le bloc prend le nom de la tuile (« Méditation »).
-    set({ practice: v, ...(tile && !d.title.trim() ? { title: TILE_NAMES[tile] } : {}) });
-    setPage('plus');
+  /** Écrire dans la fiche replie la ligne ouverte : la place va au clavier. */
+  const closeFold = () => setFold(null);
+  const toggleFold = (f: Fold) => {
+    Keyboard.dismiss(); // sinon le clavier recouvre ce qui s'ouvre
+    setFold(fold === f ? null : f);
   };
-  const title = page === 'main' ? (isNew ? 'Nouveau bloc' : 'Modifier le bloc') : PAGE_TITLES[page];
+  /** Longue liste : sa page s'ouvre, et la ligne ouverte se referme pour retrouver la fiche entière au retour. */
+  const openPage = (p: Page) => {
+    setFold(null);
+    setPage(p);
+  };
+  /** Choix fait : la ligne se referme. */
+  const pick = (p: Partial<BlockDraft>) => {
+    set(p);
+    setFold(null);
+  };
+  const back = () => setPage(page === 'practiceTile' ? 'link' : 'main');
+  const pickPractice = (v: string, tile: TileId) => {
+    // Sans titre, le bloc prend le nom de la tuile (« Méditation »).
+    set({ practice: v, ...(!d.title.trim() ? { title: TILE_NAMES[tile] } : {}) });
+    setPage('main');
+  };
+  /** Une habitude ou une pratique, jamais les deux (lot 18). */
+  const pickHabit = (habitId: string | null) => {
+    set({ habitId, practice: null });
+    setPage('main');
+  };
+  const title = page === 'main' ? (isNew ? 'Nouveau' : 'Modifier') : PAGE_TITLES[page];
   const cancel = (
-    <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Annuler et fermer la fiche">
-      <Text style={[styles.cancel, { color: c.textSecondary }]}>Annuler</Text>
+    <Pressable onPress={onClose} hitSlop={14} accessibilityRole="button" accessibilityLabel="Annuler et fermer la fiche">
+      <Text style={styles.cancel}>Annuler</Text>
     </Pressable>
   );
 
   let body: ReactNode;
-  if (page === 'quand') {
-    body = (
-      <>
-        <View style={styles.dateRow}>
-          <Pressable onPress={() => set({ date: addDays(d.date, -1) })} hitSlop={8} accessibilityRole="button" accessibilityLabel="Jour précédent" style={styles.dateBtn}>
-            <Text style={[styles.dateChevron, { color: c.textSecondary }]}>‹</Text>
-          </Pressable>
-          <Text style={[styles.date, { color: c.text }]} accessibilityLabel={`Date : ${whenDay(d.date)}`}>
-            {whenDay(d.date)}
-          </Text>
-          <Pressable onPress={() => set({ date: addDays(d.date, 1) })} hitSlop={8} accessibilityRole="button" accessibilityLabel="Jour suivant" style={styles.dateBtn}>
-            <Text style={[styles.dateChevron, { color: c.textSecondary }]}>›</Text>
-          </Pressable>
-        </View>
-        {moved && rule ? <Muted>Cette occurrence quitte la répétition et passe à ce jour.</Muted> : null}
-        <Toggle label="Sans heure" value={d.untimed} onChange={(untimed) => set({ untimed })} />
-        {!d.untimed ? (
-          <TimeRange
-            startLabel="Début"
-            endLabel="Fin"
-            start={d.start}
-            end={d.end}
-            onStart={(v) => {
-              // La fin suit le début en gardant la même durée.
-              const len = Math.max(15, toMin(d.end) - toMin(d.start));
-              set({ start: v, end: shiftTime(v, len) });
-            }}
-            onEnd={(end) => set({ end })}
-          />
-        ) : null}
-        {!timesOk ? <Text style={{ color: c.warn, fontSize: 13 }}>La fin doit être après le début.</Text> : null}
-        <Button label="OK" disabled={!timesOk} onPress={back} />
-      </>
-    );
-  } else if (page === 'repeat') {
-    body = (
-      <>
-        <Group>
-          {REPEAT_CHOICES.map((r) => (
-            <Option
-              key={r.value}
-              label={r.label}
-              a11y={`Répétition : ${r.label}`}
-              selected={d.repeat === r.value}
-              onPress={() => {
-                set({ repeat: r.value });
-                if (r.value !== 'custom') back();
-              }}
-            />
-          ))}
-        </Group>
-        {d.repeat === 'custom' ? (
-          <>
-            <Row>
-              {DAY_CHIPS.map(([wd, l, full]) => (
-                <Chip
-                  key={wd}
-                  label={l}
-                  accessibilityLabel={full}
-                  selected={d.days.includes(wd)}
-                  style={styles.flex}
-                  onPress={() => set({ days: d.days.includes(wd) ? d.days.filter((x) => x !== wd) : [...d.days, wd] })}
-                />
-              ))}
-            </Row>
-            <Button label="OK" disabled={!d.days.length} onPress={back} />
-          </>
-        ) : null}
-      </>
-    );
-  } else if (page === 'reminder') {
-    body = (
-      <>
-        <Group>
-          {reminders.map((m) => (
-            <Option
-              key={String(m)}
-              label={reminderRowLabel(m)}
-              a11y={`Rappel : ${reminderRowLabel(m)}`}
-              selected={d.reminderMin === m}
-              onPress={() => {
-                set({ reminderMin: m });
-                setReminderSet(true);
-                back();
-              }}
-            />
-          ))}
-        </Group>
-        <Muted>Notification sur le téléphone (et la montre) avant le début du bloc.</Muted>
-      </>
-    );
-  } else if (page === 'category') {
-    body = (
-      <Group>
-        <Option label="Aucune" a11y="Catégorie : Aucune" selected={d.categoryId === null} onPress={() => (set({ categoryId: null }), back())} />
-        {categories.map((cat) => (
-          <Option key={cat.id} label={cat.name} a11y={`Catégorie : ${cat.name}`} dot={cat.color} selected={d.categoryId === cat.id} onPress={() => (set({ categoryId: cat.id }), back())} />
-        ))}
-      </Group>
-    );
-  } else if (page === 'model') {
+  if (page === 'model') {
     // Lot 15b : modèles du programme en cours d'abord (versions normales ou deload), puis les autres.
     const ch = modelChoices(data, d.date, d.programId);
     const both = ch.normal.length > 0 && ch.deload.length > 0;
@@ -533,9 +510,9 @@ export function BlockEditor({
     );
     body = (
       <>
-        <Group>
+        <View>
           <Option label={FREE_SESSION} a11y="Séance libre" sub="Sans modèle : touche les exercices à faire" selected={isFreeSession(program)} onPress={pickFree} />
-        </Group>
+        </View>
         {ch.plan ? (
           <View style={styles.modelGroup}>
             <View style={styles.sectionHead}>
@@ -562,55 +539,48 @@ export function BlockEditor({
                 </View>
               ) : null}
             </View>
-            <Group>{planModels.map(option)}</Group>
+            <View>{planModels.map(option)}</View>
           </View>
         ) : null}
         {ch.others.length ? (
           <View style={styles.modelGroup}>
             <Text style={[styles.kicker, { color: c.textSecondary }]}>{ch.plan ? 'AUTRES MODÈLES' : 'MODÈLES'}</Text>
-            <Group>{ch.others.map(option)}</Group>
+            <View>{ch.others.map(option)}</View>
           </View>
         ) : null}
         {planModels.length || ch.others.length ? null : <Muted>Aucun modèle de séance pour l’instant : crée-le dans Séances › Modèles, puis choisis-le ici.</Muted>}
       </>
     );
-  } else if (page === 'plus') {
-    body = (
-      <Group>
-        {d.kind === 'tache' ? <SettingRow label="Pratique" value={practiceLabel(tiles, practice)} onPress={() => setPage('practice')} /> : null}
-        {!practice ? <SettingRow label="Habitude liée" value={habit ? habit.name : 'Aucune'} onPress={() => setPage('habit')} /> : null}
-        {repeated ? (
-          <Pressable onPress={() => set({ work: !d.work })} accessibilityRole="checkbox" accessibilityState={{ checked: d.work }} aria-checked={d.work} accessibilityLabel="Lié au travail" style={styles.row}>
-            <View style={styles.rowLeft}>
-              <Text style={[styles.rowLabel, { color: c.text }]}>Lié au travail</Text>
-              <Text style={[styles.rowSub, { color: c.textSecondary }]}>En pause les jours off et en vacances.</Text>
-            </View>
-            <View style={[styles.box24, { borderColor: d.work ? c.accent : c.faint, backgroundColor: d.work ? c.accent : 'transparent' }]}>
-              {d.work ? <Text style={[styles.checkMark, { color: c.onAccent }]}>✓</Text> : null}
-            </View>
-          </Pressable>
-        ) : null}
-      </Group>
-    );
-  } else if (page === 'practice') {
-    // Lot 18 : même liste que l'appui long des tuiles Séances — une tuile, puis l'un de ses préréglages.
+  } else if (page === 'link') {
+    // Lot 18 : pour une tâche, mêmes pratiques que l'appui long des tuiles Séances — une tuile, puis l'un de ses préréglages.
     body = (
       <>
-        <Muted>Le bloc lance la pratique depuis Aujourd’hui ; à la fin, il est coché avec l’habitude de la tuile.</Muted>
-        <Group>
-          <Option label="Aucune" a11y="Pratique : Aucune" selected={!practice} onPress={() => pickPractice(null)} />
-          {TILE_IDS.map((t) => (
-            <SettingRow
-              key={t}
-              label={TILE_NAMES[t]}
-              value={practice?.startsWith(`${t}:`) ? '✓' : undefined}
-              onPress={() => {
-                setPracticeTile(t);
-                setPage('practiceTile');
-              }}
-            />
+        <Option label="Aucune" a11y="Habitude ou pratique : Aucune" selected={!practice && !habit} onPress={() => pickHabit(null)} />
+        {d.kind === 'tache' ? (
+          <View>
+            <Text style={[styles.section, { color: c.text }]}>Pratique</Text>
+            <Muted>Se lance depuis Aujourd’hui ; à la fin, le bloc est coché avec l’habitude de la tuile.</Muted>
+            {TILE_IDS.map((t) => (
+              <SettingRow
+                key={t}
+                label={TILE_NAMES[t]}
+                value={practice?.startsWith(`${t}:`) ? practiceLabel(tiles, practice).split(' · ').slice(1).join(' · ') : undefined}
+                a11y={`Pratique : ${TILE_NAMES[t]}`}
+                onPress={() => {
+                  setPracticeTile(t);
+                  setPage('practiceTile');
+                }}
+              />
+            ))}
+          </View>
+        ) : null}
+        <View>
+          <Text style={[styles.section, { color: c.text }]}>Habitude</Text>
+          <Muted>{habits.length ? 'Cocher le bloc coche l’habitude.' : 'Aucune habitude. Crée-la avec le « + » du journal du soir.'}</Muted>
+          {habits.map((h) => (
+            <Option key={h.id} label={h.name} a11y={`Habitude : ${h.name}`} selected={!practice && d.habitId === h.id} onPress={() => pickHabit(h.id)} />
           ))}
-        </Group>
+        </View>
       </>
     );
   } else if (page === 'practiceTile') {
@@ -618,7 +588,7 @@ export function BlockEditor({
     body = (
       <>
         <Muted>{TILE_NAMES[practiceTile]}</Muted>
-        <Group>
+        <View>
           {t.presets.map((p) => {
             const v = practiceKey(practiceTile, p.id);
             return (
@@ -632,228 +602,269 @@ export function BlockEditor({
               />
             );
           })}
-        </Group>
-      </>
-    );
-  } else if (page === 'habit') {
-    body = (
-      <>
-        <Muted>Cocher le bloc coche l’habitude.</Muted>
-        {habits.length ? (
-          <Group>
-            <Option label="Aucune" a11y="Habitude : Aucune" selected={d.habitId === null} onPress={() => (set({ habitId: null }), back())} />
-            {habits.map((h) => (
-              <Option key={h.id} label={h.name} a11y={`Habitude : ${h.name}`} selected={d.habitId === h.id} onPress={() => (set({ habitId: h.id }), back())} />
-            ))}
-          </Group>
-        ) : (
-          <Muted>Aucune habitude. Crée-la avec le « + » du journal du soir.</Muted>
-        )}
+        </View>
       </>
     );
   } else {
+    /** Séance avec modèle : son titre vient du modèle, il ne se modifie pas ici. */
+    const fromModel = seance && !!d.programId;
+    /** Bloc nommé comme son modèle : le nom est déjà en titre, la ligne « Modèle » ne le répète pas. */
+    const sameName = !!program && program.name === d.title;
     body = (
-      // Espaces plus serrés que ceux de la feuille : la fiche tient sur un écran sans défiler.
-      <View style={styles.main}>
-        {/* Type */}
-        <View style={styles.tiles}>
-          {BLOCK_KINDS.map((k) => {
-            const on = d.kind === k;
-            return (
-              <Pressable
-                key={k}
-                onPress={() => pickKind(k)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on }}
-                aria-selected={on}
-                accessibilityLabel={`Type : ${KIND_LABELS[k]}`}
-                style={({ pressed }) => [styles.tile, { borderColor: on ? c.accent : 'transparent', backgroundColor: on ? c.goalSoft : PANEL }, pressed && { opacity: 0.7 }]}>
-                <KindIcon kind={k} color={on ? c.accent : c.text} />
-                <Text style={[styles.tileLabel, { color: on ? c.accent : c.text }]}>{KIND_LABELS[k]}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+      <View>
+        {fromModel ? (
+          <Text style={[styles.title, d.title.length > TITLE_LONG && styles.titleLong, styles.titleRead, { color: c.text }]} numberOfLines={2}>
+            {d.title}
+          </Text>
+        ) : (
+          <TitleField
+            value={d.title}
+            onChange={(title) => set({ title })}
+            placeholder={seance ? 'Titre de la séance' : 'Ajouter un titre'}
+            autoFocus={isNew && !d.title && !seance}
+            onFocus={closeFold}
+          />
+        )}
+        {/* Une séance n'a de description que si elle en avait déjà une. */}
+        {!seance || start.note || d.note ? (
+          <NoteField value={d.note} onChange={(note) => set({ note })} placeholder={d.kind === 'rdv' ? 'Ajouter un lieu ou une description' : 'Ajouter une description'} onFocus={closeFold} />
+        ) : null}
 
-        {/* Séance : carte du modèle ; sinon (ou séance sans modèle) le titre */}
+        {/* Type : trois choix en haut à la création, une ligne ensuite */}
+        {isNew ? (
+          <View style={styles.tiles}>
+            {BLOCK_KINDS.map((k) => {
+              const on = d.kind === k;
+              const color = on ? c.text : c.textSecondary;
+              return (
+                <Pressable
+                  key={k}
+                  onPress={() => pickKind(k)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  aria-selected={on}
+                  accessibilityLabel={`Type : ${KIND_LABELS[k]}`}
+                  style={({ pressed }) => [styles.tile, pressed && { opacity: 0.6 }]}>
+                  <LineIcon name={KIND_ICONS[k]} size={22} color={color} />
+                  <Text style={[styles.tileLabel, { color }, on && styles.tileOn]}>{KIND_LABELS[k]}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+
         {seance ? (
-          <Pressable
+          <SettingRow
+            icon="haltere"
+            label="Modèle"
+            value={sameName ? undefined : program ? program.name : 'Aucun'}
+            sub={program ? [modelSummary(data, program.id), category?.name].filter(Boolean).join(' · ') : undefined}
+            empty={!program}
+            a11y={`Modèle : ${program ? program.name : 'aucun'}`}
             onPress={() => {
               setDeloadView(!!program && isDeload(program.name));
-              setPage('model');
+              openPage('model');
             }}
-            accessibilityRole="button"
-            accessibilityLabel={`Modèle : ${program ? program.name : 'aucun'}`}
-            style={({ pressed }) => [styles.modelCard, { borderColor: RULE, backgroundColor: PANEL }, pressed && { opacity: 0.7 }]}>
-            <View style={styles.rowLeft}>
-              <Text style={[styles.kicker, { color: c.textSecondary }]}>MODÈLE</Text>
-              <Text style={[styles.modelName, { color: program ? c.text : c.textSecondary }]} numberOfLines={1}>
-                {program ? program.name : 'Choisir un modèle'}
-              </Text>
-              {program ? (
-                <Text style={[styles.rowSub, { color: c.textSecondary }]} numberOfLines={1}>
-                  {[modelSummary(data, program.id), category?.name].filter(Boolean).join(' · ')}
-                </Text>
-              ) : null}
-            </View>
-            <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
-          </Pressable>
-        ) : null}
-        {!seance || !d.programId ? (
-          <View>
-            <Text style={[styles.kicker, { color: c.textSecondary }]}>TITRE</Text>
-            <TextInput
-              value={d.title}
-              onChangeText={(t) => set({ title: t })}
-              placeholder={seance ? 'Titre de la séance' : 'Ajouter un titre'}
-              placeholderTextColor={c.textSecondary}
-              accessibilityLabel="Titre du bloc"
-              autoFocus={isNew && !d.title && !seance}
-              maxLength={80}
-              returnKeyType="done"
-              style={[styles.title, { color: c.text, borderBottomColor: d.title ? c.accent : c.line }]}
-            />
-          </View>
-        ) : null}
-
-        <Group>
-          <SettingRow label="Quand" value={whenLabel(d)} onPress={() => setPage('quand')} />
-          <SettingRow label="Répétition" value={repeatLabel} onPress={() => setPage('repeat')} />
-          {!d.untimed ? <SettingRow label="Rappel" value={reminderRowLabel(d.reminderMin)} onPress={() => setPage('reminder')} /> : null}
-          {!seance ? <SettingRow label="Catégorie" value={category ? category.name : 'Aucune'} dot={category?.color} onPress={() => setPage('category')} /> : null}
-        </Group>
-        {!timesOk ? <Text style={{ color: c.warn, fontSize: 13 }}>La fin doit être après le début.</Text> : null}
-        {seance ? <Muted>Titre, durée et catégorie viennent du modèle. Les séries se notent pendant la séance.</Muted> : null}
-
-        {/* Description, repliée tant qu'elle est vide */}
-        {d.note || descOpen ? (
-          <TextInput
-            ref={noteRef}
-            value={d.note}
-            onChangeText={(note) => set({ note })}
-            multiline
-            autoFocus={descOpen && !d.note}
-            placeholder={d.kind === 'rdv' ? 'Lieu, ce qu’il faut apporter…' : 'Détails, ce qu’il faut retenir…'}
-            placeholderTextColor={c.textSecondary}
-            accessibilityLabel="Description"
-            style={[styles.note, { color: c.text, backgroundColor: c.background, borderColor: c.line }]}
           />
-        ) : !seance ? (
-          <Pressable onPress={() => setDescOpen(true)} hitSlop={8} accessibilityRole="button" style={styles.addDesc}>
-            <Text style={{ color: c.textSecondary, fontSize: 14 }}>{d.kind === 'rdv' ? '+ Lieu ou description' : '+ Description'}</Text>
+        ) : null}
+        <SettingRow icon="calendrier" label={whenDay(d.date)} value={d.untimed ? 'Sans heure' : `${d.start} → ${d.end}`} a11y={`Quand : ${whenLabel(d)}`} open={fold === 'quand'} onPress={() => toggleFold('quand')} />
+        {fold === 'quand' ? (
+          <Unfold style={styles.fold}>
+            <View style={styles.dateRow}>
+              <Text style={[styles.rowLabel, styles.flex, { color: c.textSecondary }]}>{monthLabel(d.date)}</Text>
+              {([[-7, 'gauche', 'Semaine précédente'], [7, 'droite', 'Semaine suivante']] as const).map(([n, icon, label]) => (
+                <Pressable key={label} onPress={() => set({ date: addDays(d.date, n) })} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.dateBtn, pressed && { opacity: 0.6 }]}>
+                  <LineIcon name={icon} size={20} color={c.text} />
+                </Pressable>
+              ))}
+            </View>
+            <Row style={styles.days}>
+              {weekOf(d.date).map((key, i) => (
+                <DayChoice key={key} letter={DAY_CHIPS[i][1]} number={fromKey(key).getDate()} a11y={`Jour : ${whenDay(key)}`} selected={key === d.date} onPress={() => set({ date: key })} />
+              ))}
+            </Row>
+            <Toggle label="Sans heure" value={d.untimed} onChange={(untimed) => set({ untimed })} />
+            {!d.untimed ? (
+              <TimeWheels
+                labels={['Début', 'Fin']}
+                length={toMin(d.end) - toMin(d.start)}
+                start={d.start}
+                end={d.end}
+                onStart={(v) => {
+                  // La fin suit le début en gardant la même durée.
+                  const len = Math.max(15, toMin(d.end) - toMin(d.start));
+                  set({ start: v, end: shiftTime(v, len) });
+                }}
+                onEnd={(end) => set({ end })}
+              />
+            ) : null}
+          </Unfold>
+        ) : null}
+        {moved && rule ? <Muted style={styles.under}>Cette occurrence quitte la répétition et passe à ce jour.</Muted> : null}
+        {!timesOk ? <Text style={[styles.error, { color: c.miss }]}>La fin doit être après le début.</Text> : null}
+        <SettingRow icon="refaire" label="Répétition" value={repeatRowLabel(d.repeat, d.days)} empty={!repeated} open={fold === 'repeat'} onPress={() => toggleFold('repeat')} />
+        {fold === 'repeat' ? (
+          <Unfold style={styles.fold}>
+            {REPEAT_CHOICES.map((r) => (
+              <Option key={r.value} label={r.label} a11y={`Répétition : ${r.label}`} selected={d.repeat === r.value} onPress={() => (r.value === 'custom' ? set({ repeat: r.value }) : pick({ repeat: r.value }))} />
+            ))}
+            {d.repeat === 'custom' ? (
+              <Row style={styles.days}>
+                {DAY_CHIPS.map(([wd, l, full]) => {
+                  const on = d.days.includes(wd);
+                  return <DayChoice key={wd} letter={l} a11y={full} selected={on} onPress={() => set({ days: on ? d.days.filter((x) => x !== wd) : [...d.days, wd] })} />;
+                })}
+              </Row>
+            ) : null}
+          </Unfold>
+        ) : null}
+        {d.repeat === 'custom' && !d.days.length ? <Text style={[styles.error, { color: c.miss }]}>Choisis au moins un jour.</Text> : null}
+        {!d.untimed ? <SettingRow icon="chrono" label="Rappel" value={reminderRowLabel(d.reminderMin)} empty={d.reminderMin === null} open={fold === 'reminder'} onPress={() => toggleFold('reminder')} /> : null}
+        {!d.untimed && fold === 'reminder' ? (
+          <Unfold style={styles.fold}>
+            {reminders.map((m) => (
+              <Option
+                key={String(m)}
+                label={reminderRowLabel(m)}
+                a11y={`Rappel : ${reminderRowLabel(m)}`}
+                selected={d.reminderMin === m}
+                onPress={() => {
+                  setReminderSet(true);
+                  pick({ reminderMin: m });
+                }}
+              />
+            ))}
+          </Unfold>
+        ) : null}
+        {!seance ? <SettingRow icon="dossier" label="Catégorie" value={category ? category.name : 'Aucune'} dot={category?.color} empty={!category} open={fold === 'category'} onPress={() => toggleFold('category')} /> : null}
+        {!seance && fold === 'category' ? (
+          <Unfold style={styles.fold}>
+            <Option label="Aucune" a11y="Catégorie : Aucune" selected={d.categoryId === null} onPress={() => pick({ categoryId: null })} />
+            {categories.map((cat) => (
+              <Option key={cat.id} label={cat.name} a11y={`Catégorie : ${cat.name}`} dot={cat.color} selected={d.categoryId === cat.id} onPress={() => pick({ categoryId: cat.id })} />
+            ))}
+          </Unfold>
+        ) : null}
+        <SettingRow icon="habitudes" label="Habitude ou pratique" value={linkLabel} empty={linkLabel === 'Aucune'} onPress={() => openPage('link')} />
+        {repeated ? (
+          <Pressable
+            onPress={() => set({ work: !d.work })}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: d.work }}
+            aria-checked={d.work}
+            accessibilityLabel="Lié au travail"
+            style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}>
+            <LineIcon name="mallette" size={22} color={d.work ? c.text : c.textSecondary} />
+            <View style={styles.rowLeft}>
+              <Text style={[styles.rowLabel, { color: d.work ? c.text : c.textSecondary }]}>Lié au travail</Text>
+              <Text style={[styles.rowSub, { color: c.textSecondary }]}>En pause les jours off et en vacances.</Text>
+            </View>
+            <Text style={[styles.rowValueText, { color: d.work ? c.text : c.textSecondary }]}>{d.work ? 'Oui' : 'Non'}</Text>
           </Pressable>
         ) : null}
-
-        <Group>
-          <SettingRow label="Plus" sub={plusSummary} onPress={() => setPage('plus')} />
-        </Group>
-
-        {/* Actions */}
-        {ask === 'save' ? (
-          <View style={[styles.ask, { borderColor: c.accent }]}>
-            <Text style={[styles.askTitle, { color: c.text }]}>Bloc répété : modifier…</Text>
-            <Row style={{ flexWrap: 'wrap' }}>
-              <Button label="Cette occurrence" variant="small" onPress={() => saveScope('one')} />
-              <Button label="Toutes les suivantes" variant="small" onPress={() => saveScope('all')} />
-            </Row>
-            <Muted>« Toutes » s’applique à partir de ce jour ; les jours passés restent tels quels.</Muted>
-          </View>
-        ) : (
-          <Pressable
-            onPress={save}
-            disabled={!ok}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !ok }}
-            // Désactivé : fond gris et texte clair, pas de transparence (sur Android, « texte à contraste élevé » détoure un texte sombre sur fond sombre).
-            style={({ pressed }) => [styles.submit, { backgroundColor: ok ? c.accent : c.backgroundSelected }, pressed && { opacity: 0.7 }]}>
-            <Text style={[styles.submitText, { color: ok ? c.onAccent : c.textSecondary }]}>{isNew ? 'Enregistrer' : 'Enregistrer les modifications'}</Text>
-          </Pressable>
-        )}
+        {!isNew ? <SettingRow icon="liste" label="Type" value={KIND_LABELS[d.kind]} open={fold === 'kind'} onPress={() => toggleFold('kind')} /> : null}
+        {!isNew && fold === 'kind' ? (
+          <Unfold style={styles.fold}>
+            {BLOCK_KINDS.map((k) => (
+              <Option
+                key={k}
+                label={KIND_LABELS[k]}
+                a11y={`Type : ${KIND_LABELS[k]}`}
+                selected={d.kind === k}
+                onPress={() => {
+                  pickKind(k);
+                  setFold(null);
+                }}
+              />
+            ))}
+          </Unfold>
+        ) : null}
 
         {editing ? (
-          ask === 'delete' ? (
-            <View style={[styles.ask, { borderColor: c.warn }]}>
-              <Text style={[styles.askTitle, { color: c.text }]}>{editing.ruleId ? 'Supprimer…' : 'Supprimer ce bloc ?'}</Text>
-              <Row style={{ flexWrap: 'wrap' }}>
-                {editing.ruleId ? (
-                  <>
-                    <Button label="Cette occurrence" variant="small" onPress={() => onDelete('one')} />
-                    {rule ? <Button label="Toutes les suivantes" variant="small" onPress={() => onDelete('all')} /> : null}
-                  </>
-                ) : (
-                  <Button label="Oui, supprimer" variant="small" onPress={() => onDelete('one')} />
-                )}
-                <Button label="Annuler" variant="small" onPress={() => setAsk(null)} />
-              </Row>
-              {editing.ruleId && rule ? <Muted>« Toutes » arrête la répétition à partir de ce jour ; l’historique reste.</Muted> : null}
-            </View>
-          ) : (
-            <Row style={{ justifyContent: 'space-between' }}>
-              <Button label="Dupliquer" variant="small" onPress={onDuplicate} />
-              <Button label="Supprimer" variant="small" onPress={() => setAsk('delete')} />
-            </Row>
-          )
+          <Row style={styles.foot}>
+            {([['Dupliquer', c.textSecondary, onDuplicate], ['Supprimer', c.miss, askDelete]] as const).map(([label, color, onPress]) => (
+              <Pressable key={label} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.footBtn, pressed && { opacity: 0.6 }]}>
+                <Text style={[styles.footText, { color }]}>{label}</Text>
+              </Pressable>
+            ))}
+          </Row>
         ) : null}
       </View>
     );
   }
 
+  /** Toujours à l'écran, quelle que soit la ligne ouverte */
+  const submit = (
+    <Pressable
+      onPress={save}
+      disabled={!canSave}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !canSave }}
+      accessibilityLabel={isNew ? 'Enregistrer' : 'Enregistrer les modifications'}
+      // Désactivé : fond gris et texte clair, pas de transparence (sur Android, « texte à contraste élevé » détoure un texte sombre sur fond sombre).
+      style={({ pressed }) => [styles.submit, { backgroundColor: canSave ? c.accent : c.backgroundSelected }, pressed && { opacity: 0.7 }]}>
+      <Text style={[styles.submitText, { color: canSave ? c.onAccent : c.textSecondary }]}>Enregistrer</Text>
+    </Pressable>
+  );
   return (
-    <Sheet visible onClose={onClose} dirty={draftChanged(start, d)} title={title} light full onBack={page === 'main' ? undefined : back} right={page === 'main' ? cancel : undefined}>
-      {body}
-    </Sheet>
+    <>
+      <Sheet visible onClose={onClose} dirty={draftChanged(start, d)} title={title} light black band={page === 'main' && sky ? <SkyBand state={sky} /> : undefined} onBack={page === 'main' ? undefined : back} onFold={fold ? closeFold : undefined} footer={page === 'main' ? submit : undefined} right={page === 'main' ? cancel : undefined}>
+        {body}
+      </Sheet>
+      <ActionPanel panel={ask} onClose={() => setAsk(null)} />
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  main: { gap: Spacing.three },
+  cancel: { fontSize: 14, color: '#D5D1C7' },
+  tiles: { flexDirection: 'row', marginBottom: Spacing.two },
+  tile: { flex: 1, minHeight: 58, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  tileLabel: { fontSize: 13 },
+  tileOn: { fontWeight: '600' },
+  title: { fontFamily: Display.regular, fontSize: 27, lineHeight: 34, paddingVertical: 4 },
+  titleLong: { fontSize: 21, lineHeight: 28 },
+  titleInput: { minHeight: 46, maxHeight: 96, borderBottomWidth: 1, paddingHorizontal: 0, paddingTop: 4, paddingBottom: 8, textAlignVertical: 'top' },
+  titleRead: { paddingBottom: Spacing.two },
+  note: { minHeight: NOTE_MIN, maxHeight: NOTE_MAX, fontSize: 15, lineHeight: 21, paddingHorizontal: 0, paddingVertical: 11, textAlignVertical: 'top' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48, paddingVertical: 5 },
+  option: { minHeight: 44 },
+  /** Choix d'une ligne ouverte, alignés sous son nom (icône 22, espace 14) */
+  fold: { paddingLeft: 36, paddingBottom: Spacing.two },
+  /** Jours sans contour ; ceux choisis sur la même bande grise que les roues de l'heure */
+  days: { gap: 4, marginLeft: -10 },
+  day: { flex: 1, height: 44, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
+  dayTall: { height: 52 },
+  dayLetter: { fontSize: 12, lineHeight: 16 },
+  dayNumber: { fontFamily: Display.medium, fontVariant: ['tabular-nums'], fontSize: 16, lineHeight: 21 },
+  dayText: { fontSize: 15, fontWeight: '500' },
+  under: { paddingLeft: 36, paddingBottom: Spacing.two },
+  error: { fontSize: 13, paddingLeft: 36, paddingBottom: Spacing.two },
+  rowTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  rowLabel: { fontSize: 16, lineHeight: 21 },
+  rowValue: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, maxWidth: '62%' },
+  rowValueText: { fontFamily: Display.regular, fontSize: 15, flexShrink: 1, textAlign: 'right' },
+  section: { fontSize: 16, fontWeight: '500', paddingBottom: 2 },
+  submit: { minHeight: 52, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
+  foot: { justifyContent: 'space-between', marginTop: Spacing.one },
+  footBtn: { minHeight: 48, justifyContent: 'center' },
+  footText: { fontSize: 15 },
   kicker: { fontSize: 11, letterSpacing: 0.7 },
-  cancel: { fontSize: 15 },
-  tiles: { flexDirection: 'row', gap: Spacing.two },
-  tile: { flex: 1, minHeight: 58, borderWidth: 1.5, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 8 },
-  icon: { width: 22, height: 20, alignItems: 'center', justifyContent: 'center' },
-  check2: { width: 7, height: 13, borderRightWidth: 1.6, borderBottomWidth: 1.6, transform: [{ rotate: '45deg' }], marginTop: -3 },
-  cal: { width: 17, height: 15, borderWidth: 1.5, borderRadius: 3, marginTop: 3 },
-  calBar: { height: 1.5, marginTop: 3 },
-  calRing: { position: 'absolute', top: 0, width: 1.6, height: 5, borderRadius: 1 },
-  dumbbell: { flexDirection: 'row', gap: 1 },
-  plate: { width: 1.6, height: 6, borderRadius: 1 },
-  plateBig: { width: 2.4, height: 10, borderRadius: 1 },
-  bar: { width: 8, height: 1.6 },
-  tileLabel: { fontSize: 12 },
-  title: { fontWeight: '400', fontSize: 21, minHeight: 46, borderBottomWidth: 1.5, paddingVertical: 6 },
-  box: { borderRadius: 14, paddingHorizontal: 14, overflow: 'hidden' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 6 },
   rowLeft: { flex: 1, minWidth: 0, gap: 1 },
-  rowLabel: { fontSize: 15 },
   rowSub: { fontSize: 12, lineHeight: 16 },
-  rowValue: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, maxWidth: '68%' },
-  rowValueText: { fontSize: 14, flexShrink: 1, textAlign: 'right', opacity: 0.8 },
   dot: { width: 9, height: 9, borderRadius: 5 },
-  chevron: { fontSize: 20, lineHeight: 22 },
-  check: { fontSize: 16, fontWeight: '700' },
-  modelCard: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12 },
   modelGroup: { gap: Spacing.two },
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 },
   segment: { flexDirection: 'row', borderWidth: 1, borderRadius: 10, padding: 2 },
   segmentBtn: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
   segmentText: { fontSize: 13 },
-  modelName: { fontFamily: Display.regular, fontSize: 19 },
-  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
-  dateBtn: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
-  dateChevron: { fontSize: 24, lineHeight: 28 },
-  date: { flex: 1, textAlign: 'center', fontFamily: Display.medium, fontSize: 17 },
-  toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, gap: Spacing.two },
-  toggleLabel: { fontSize: 15 },
+  /** Le signe, et non sa zone de toucher, s'aligne sur la marge */
+  dateRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48, marginRight: -12 },
+  dateBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, gap: Spacing.two },
+  toggleLabel: { fontSize: 16 },
   track: { width: 48, height: 28, borderRadius: 14, borderWidth: 1, padding: 3, justifyContent: 'center' },
   knob: { width: 20, height: 20, borderRadius: 10 },
-  note: { minHeight: 72, maxHeight: 200, borderWidth: 1, borderRadius: Radius.control, padding: 12, fontSize: 15, lineHeight: 21, textAlignVertical: 'top' },
-  addDesc: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 },
-  box24: { width: 24, height: 24, borderRadius: 7, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  checkMark: { fontSize: 14, fontWeight: '700' },
-  ask: { borderWidth: 1, borderRadius: Radius.control, padding: 12, gap: Spacing.two },
-  askTitle: { fontSize: 15, fontWeight: '600' },
-  submit: { minHeight: 52, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
   submitText: { fontSize: 16, fontFamily: Display.medium },
 });

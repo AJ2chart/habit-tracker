@@ -21,7 +21,7 @@ export type PanelAction = {
   ask?: { note?: string; actions: PanelAction[] };
   onPress?: () => void;
 };
-export type Panel = { title: string; actions: PanelAction[] };
+export type Panel = { title: string; note?: string; actions: PanelAction[] };
 
 /** Temps laissé à une fenêtre pour se fermer avant que la suivante s'ouvre. */
 const CLOSE_MS = 350;
@@ -47,9 +47,9 @@ export function ActionPanel({ panel, onClose }: { panel: Panel | null; onClose: 
   return (
     <Sheet visible={!!panel} onClose={onClose} title={shown?.title ?? ''} light onBack={ask ? () => setAsk(null) : undefined}>
       <View>
-        {ask?.note ? <Muted>{ask.note}</Muted> : null}
+        {(ask ?? shown)?.note ? <Muted>{(ask ?? shown)!.note}</Muted> : null}
         {(ask ?? shown)?.actions.map((a) => (
-          <ActionRow key={a.label} action={a} title={shown?.title ?? ''} apart={!!a.danger && !ask} onPress={() => press(a)} />
+          <ActionRow key={a.label} action={a} title={shown?.title ?? ''} apart={!!a.danger && !ask && !!shown?.actions.some((x) => !x.danger)} onPress={() => press(a)} />
         ))}
       </View>
     </Sheet>

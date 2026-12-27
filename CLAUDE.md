@@ -7,6 +7,7 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
 <!-- DÉBUT bloc commun « Façon de travailler » — identique dans Gleamvault, Carnet d'aube et Trad Journal : le modifier partout à la fois -->
 ## Façon de travailler (demandée par l'utilisateur, valable sur tous ses projets)
 - Répondre en français, simplement : l'utilisateur n'est pas développeur. Interface, commentaires et messages de commit en français.
+- **Être cash tout le temps**, sans qu'il ait à le demander (27 déc. 2026) : dire franchement ce qui ne va pas et ce qu'on ferait à la place, y compris sur son propre travail.
 - **Au début d'un chantier : temps estimé et liste des commandes prévues expliquées en mots simples, en une fois.** Ensuite, n'expliquer que les commandes imprévues ou qui modifient/publient quelque chose.
 - **Un chantier = un objectif, une session d'une heure au plus** ; proposer de couper en lots si c'est plus long.
 - **Ne jamais publier sans l'accord explicite de l'utilisateur** : pas de `git push` sur la branche principale, de PR fusionnée ni de nouvelle version sans son « oui ».
@@ -34,6 +35,13 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
 - **À la fin d'un lot** : cocher le lot dans `docs/plan.md` avec sa date, et ajouter une ligne dans `docs/decisions.md` pour chaque choix tranché par l'utilisateur.
 - **Avant de coder** : lire CLAUDE.md, `docs/decisions.md` et `docs/plan.md`, puis annoncer le temps estimé et les commandes prévues, en une fois.
 - **Un point flou** : poser la question avant de coder, au lieu de supposer.
+
+## Design : la version aboutie du premier coup (demandé par l'utilisateur le 27 déc. 2026)
+- **Avis cash, d'emblée** : si le plan ou la maquette demande quelque chose que tu ne ferais pas, le dire avant de coder, avec ta proposition. Ne pas attendre que l'utilisateur pose la question.
+- **Direction artistique d'Aube en tête** : le modèle est l'écran Aujourd'hui (noir, lignes sans boîtes, un seul jaune, gris = vide, icônes au trait). Relire chaque écran face à lui avant de l'envoyer.
+- **Le fonctionnement compte autant que le style** : nombre de touchers, bouton retour, clavier, bouton qui valide toujours visible.
+- **Un défaut vu se corrige avant l'envoi** ; il ne se présente pas comme « acceptable » et ne fait pas l'objet d'un aller-retour de plus.
+- **Ordre** : captures de la vraie appli, validation de l'utilisateur, puis publication si les contrôles sont sans alerte.
 
 ## Règles Expo, clavier et Contrôle béton détaillées
 @AGENTS.md

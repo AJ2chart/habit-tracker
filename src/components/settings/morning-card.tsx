@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AppState, Linking, Text, View } from 'react-native';
 
-import { TimeField } from '@/components/time-field';
+import { TimeRow } from '@/components/time-field';
 import { Button, Card, Chip, Muted, Row } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -74,10 +74,7 @@ export function MorningCard({ settings, hasSteps, onChange }: { settings: Mornin
 
       {settings.enabled ? (
         <>
-          <Row>
-            <TimeField label="Heure du rappel" value={settings.time} onChange={(time) => onChange({ ...settings, time })} />
-            <View style={{ flex: 1 }} />
-          </Row>
+          <TimeRow label="Heure du rappel" value={settings.time} onChange={(time) => onChange({ ...settings, time })} />
           {hasSteps ? null : <Text style={{ color: c.warn, fontSize: 13 }}>Aucune étape dans la routine : le rappel ne s’affichera pas.</Text>}
           <Muted>Notification</Muted>
           <Row>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 
-import { TimeField } from '@/components/time-field';
+import { TimeRow } from '@/components/time-field';
 import { Button, Card, Chip, Muted, Row } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -48,14 +48,10 @@ export function ReminderCard({ settings, onChange }: { settings: ReminderSetting
 
       {settings.enabled && !denied ? (
         <>
-          <Row>
-            <TimeField label="Heure du rappel" value={settings.time} onChange={(time) => onChange({ ...settings, time })} />
-            {settings.repeat ? (
-              <TimeField label="Dernière relance" value={settings.until} onChange={(until) => onChange({ ...settings, until })} />
-            ) : (
-              <View style={{ flex: 1 }} />
-            )}
-          </Row>
+          <View>
+            <TimeRow label="Heure du rappel" value={settings.time} onChange={(time) => onChange({ ...settings, time })} />
+            {settings.repeat ? <TimeRow label="Dernière relance" value={settings.until} onChange={(until) => onChange({ ...settings, until })} /> : null}
+          </View>
           <Muted>Relancer si toujours pas remplie</Muted>
           <Row>
             {REPEATS.map(([v, l]) => (

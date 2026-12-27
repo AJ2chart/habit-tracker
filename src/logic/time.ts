@@ -42,15 +42,6 @@ export function shiftTime(value: string, minutes: number): string {
   return `${pad2(Math.floor(t / 60))}:${pad2(t % 60)}`;
 }
 
-/** Pas suivant : on se cale d'abord sur un multiple du pas (23:20 + → 23:30), puis on avance du pas. */
-export function stepTime(value: string, dir: 1 | -1, step = 15): string {
-  const [h, m] = splitTime(value);
-  const t = h * 60 + m;
-  const snapped = dir > 0 ? Math.floor(t / step) * step + step : Math.ceil(t / step) * step - step;
-  return shiftTime('00:00', snapped);
-}
-
-
 /** Roue d'heure : index de la valeur la plus proche (« 12 » tombe sur « 10 » parmi 00, 05, 10…). */
 export function nearestIndex(values: string[], v: string): number {
   const n = Number(v);

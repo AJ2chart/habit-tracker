@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { TimeRange } from '@/components/time-field';
+import { TimeWheels } from '@/components/time-field';
 import { Button, Chip, Row, TextButton } from '@/components/ui';
 import { EnergyLabels, Spacing } from '@/constants/theme';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -123,12 +123,8 @@ export function MorningEntryCard({
     // Lot 44b : saisie en plein écran sur le ciel ; « Enregistrer » en bas de l'écran.
     <View style={styles.form}>
       <Text style={[styles.label, { color: c.textSecondary }]}>Nuit</Text>
-      <TimeRange startLabel="Coucher" endLabel="Lever" start={bed} end={wake} onStart={setBed} onEnd={setWake} />
-      {plausible ? (
-        <Text style={[styles.label, { color: c.textSecondary }]}>{`Durée : ${formatDuration(duration)}`}</Text>
-      ) : (
-        <Text style={{ color: c.warn, fontSize: 13 }}>Durée inhabituelle : vérifie les heures.</Text>
-      )}
+      <TimeWheels labels={['Coucher', 'Lever']} night start={bed} end={wake} length={plausible ? duration : 0} onStart={setBed} onEnd={setWake} />
+      {plausible ? null : <Text style={{ color: c.warn, fontSize: 13 }}>Durée inhabituelle : vérifie les heures.</Text>}
       <Text style={[styles.label, { color: c.textSecondary }]}>Réveils dans la nuit</Text>
       <Row>
         {[0, 1, 2, 3].map((n) => (
