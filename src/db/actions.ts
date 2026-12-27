@@ -1133,7 +1133,7 @@ export async function createFreeSession(db: SQLiteDatabase, list: ExerciseInput[
   return id;
 }
 
-/** « Garder comme modèle » : la séance libre devient un modèle de ce nom (listé, son historique avec lui). */
+/** « La garder pour la refaire » : la séance libre devient un modèle de ce nom (listé, son historique avec lui). */
 export async function keepFreeSession(db: SQLiteDatabase, programId: string, rawName: string) {
   const name = rawName.trim();
   if (!name) throw new Error('Nom du modèle attendu.');
@@ -1268,7 +1268,7 @@ export async function setWorkoutRpe(db: SQLiteDatabase, slotId: string, rpe: num
   await db.runAsync('UPDATE workouts SET rpe = ? WHERE slot_id = ?', rpe, slotId);
 }
 
-/** Note « pour la prochaine fois » (fin de séance) : '' l'efface ; jamais plus de 500 caractères. */
+/** Note de séance (écran de fin) : '' l'efface ; jamais plus de 500 caractères. */
 export const WORKOUT_NOTE_MAX = 500;
 export async function setWorkoutNote(db: SQLiteDatabase, slotId: string, note: string) {
   await db.runAsync('UPDATE workouts SET note = ? WHERE slot_id = ?', note.trim().slice(0, WORKOUT_NOTE_MAX), slotId);

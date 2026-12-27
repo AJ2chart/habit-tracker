@@ -148,8 +148,8 @@ export function EditSessionSheet({
         ))}
       </View>
       <Field
-        label="Pour la prochaine fois"
-        accessibilityLabel="Note pour la prochaine fois"
+        label="Note de séance"
+        accessibilityLabel="Note de séance"
         value={draft.note}
         onChangeText={(t) => setDraft({ ...draft, note: t })}
         multiline

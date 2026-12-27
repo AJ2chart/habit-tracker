@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Image, StyleSheet, Text, useWindowDimensions, View, type ImageSourcePropType } from 'react-native';
 import Animated, { interpolate, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +16,7 @@ const CUT = 26;
 /** Cadres des images, repris de `scripts/images-seance.mjs`. */
 const DECOR = { left: -460, top: 180, width: 853, height: 192 };
 const POSE = { left: 30, top: 180, width: 160, height: 128 };
+const POSE_WIN = { ...POSE, width: 190 };
 const POSE_RIGHT = { ...POSE, left: 206 };
 const HALO = 300;
 const GLOW = 340;
@@ -27,9 +29,11 @@ const LOW_SHIFT = 30;
 const SMALL_SCREEN = 700;
 const SKY_TEXT = '#D5D1C7';
 
+/** « win » : bras levés, à la fin d'une séance complète ; aucun exercice n'y mène. */
+type SkyPose = Pose | 'win';
 /** Poses au portique, à droite ; les autres se font à gauche. */
-const AT_RACK: Pose[] = ['pull', 'ring', 'squat'];
-const IMAGES: Record<Pose, ImageSourcePropType> = {
+const AT_RACK: SkyPose[] = ['pull', 'ring', 'squat'];
+const IMAGES: Record<SkyPose, ImageSourcePropType> = {
   couche: require('@/assets/images/ciel/pose-couche.png'),
   press: require('@/assets/images/ciel/pose-press.png'),
   halt: require('@/assets/images/ciel/pose-halt.png'),
@@ -42,6 +46,7 @@ const IMAGES: Record<Pose, ImageSourcePropType> = {
   gainage: require('@/assets/images/ciel/pose-gainage.png'),
   course: require('@/assets/images/ciel/pose-course.png'),
   sit: require('@/assets/images/ciel/pose-sit.png'),
+  win: require('@/assets/images/ciel/pose-win.png'),
 };
 
 /** Hauteur du ciel sans clavier, barre d'état comprise, pour un écran haut de `room`. */
@@ -61,6 +66,7 @@ export function LiveSky({
   pose,
   share,
   rise,
+  sun,
   sub,
   title,
   clock,
@@ -72,9 +78,11 @@ export function LiveSky({
   /** Hauteur sans clavier */
   full: number;
   name: string;
-  pose: Pose;
+  pose: SkyPose;
   share: number;
   rise: number | null;
+  /** Séance finie (lot 58d) : hauteur du soleil dans le décor ; plus bas si un long titre prend sa place */
+  sun?: number;
   sub: string;
   title: string;
   /** Le titre est le chrono du repos : en plus grand, lu en entier */
@@ -98,14 +106,16 @@ export function LiveSky({
   });
   const place = (b: typeof POSE) => ({ position: 'absolute' as const, left: b.left * k, top: b.top * k, width: b.width * k, height: b.height * k });
   const round = (x: number, y: number, size: number) => ({ position: 'absolute' as const, left: (x - size / 2) * k, top: (y - size / 2) * k, width: size * k, height: size * k });
-  const sunY = 322 - 60 * share - 50 * (rise ?? 0);
+  const [textEnd, setTextEnd] = useState(0);
+  const sceneTop = full - (BASE_H - CUT) * k;
+  const sunY = sun == null ? 322 - 60 * share - 50 * (rise ?? 0) : Math.max(sun, (textEnd + 6 - sceneTop) / k + SUN / 2);
   const size = title.length > 44 ? 21 : title.length > 24 ? 26 : Math.min(36, width * 0.092);
   const small = Math.min(size, 23);
   return (
-    <Animated.View style={[styles.sky, { backgroundColor: c.background, backgroundImage: Gradients.skySession[Math.min(2, Math.floor(share * 3))] }, box]}>
+    <Animated.View style={[styles.sky, { backgroundColor: c.background, backgroundImage: Gradients.skySession[pose === 'win' ? 3 : Math.min(2, Math.floor(share * 3))] }, box]}>
       <View {...{ dataSet: { decor: 'ciel' } }} style={[StyleSheet.absoluteFill, styles.clip]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <Animated.View style={[styles.scene, { width: BASE_W * k, height: BASE_H * k, bottom: -CUT * k }, scene]}>
-          {rise == null ? (
+          {rise == null && sun == null ? (
             <Image source={require('@/assets/images/ciel/halo.png')} style={round(rack ? 286 : 112, GROUND - 74, GLOW)} />
           ) : (
             <>
@@ -114,11 +124,11 @@ export function LiveSky({
             </>
           )}
           <Image source={require('@/assets/images/ciel/seance-decor.png')} fadeDuration={0} style={place(DECOR)} />
-          <Image source={IMAGES[pose]} fadeDuration={0} style={place(rack ? POSE_RIGHT : POSE)} {...{ dataSet: { pose } }} />
+          <Image source={IMAGES[pose]} fadeDuration={0} style={place(rack ? POSE_RIGHT : pose === 'win' ? POSE_WIN : POSE)} {...{ dataSet: { pose } }} />
         </Animated.View>
         <View style={[styles.foot, { backgroundColor: c.background }]} />
       </View>
-      <View style={[styles.content, { paddingTop: top + 6 }]}>
+      <View onLayout={(e) => typing || setTextEnd(e.nativeEvent.layout.height)} style={[styles.content, { paddingTop: top + 6 }]}>
         <View style={styles.bar}>
           <BarButton icon="retour" label="Retour" onPress={onBack} />
           <Text style={styles.name} numberOfLines={1}>

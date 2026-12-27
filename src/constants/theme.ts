@@ -52,11 +52,12 @@ export const Gradients = {
   /** Écran Habitudes (lot 56a) : la semaine, et le plein jour au bout du chemin ; puis la fin de nuit, à 0 jour */
   skyHabits: 'linear-gradient(180deg, #211A10 0%, #5E3F14 50%, #E39A2B 76%)',
   skyPath: 'linear-gradient(180deg, #0B0B0C 0%, #1A140E 50%, #603A14 76%)',
-  /** Séance en cours (lot 58a) : le ciel s'éclaire à chaque tiers de la séance */
+  /** Séance en cours (lot 58a) : le ciel s'éclaire à chaque tiers de la séance ; en dernier, le jour levé d'une séance complète */
   skySession: [
     'linear-gradient(180deg, #0E0D0D 0%, #2A1D0E 45%, #8A5418 84%)',
     'linear-gradient(180deg, #121110 0%, #33240F 42%, #B06C1D 84%)',
     'linear-gradient(180deg, #161310 0%, #432E11 42%, #C97F22 84%)',
+    'linear-gradient(180deg, #211A10 0%, #5E3F14 42%, #E39A2B 84%)',
   ],
   /** Lumière rasante sous l'activité du moment (lot 44f) : jaune à 16 % à gauche, transparent à droite */
   now: 'linear-gradient(90deg, rgba(255,210,63,0.16) 0%, rgba(255,210,63,0.04) 60%, rgba(255,210,63,0) 100%)',

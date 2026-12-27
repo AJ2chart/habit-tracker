@@ -302,7 +302,7 @@ export interface Workout {
   durationSec: number | null;
   /** Ressenti de l'effort, de 1 à 10 ; null = non noté */
   rpe: number | null;
-  /** Note « pour la prochaine fois » ; null = jamais saisie, '' = effacée */
+  /** Note de séance ; null = jamais saisie, '' = effacée */
   note?: string | null;
   /** Repos en cours entre deux séries (heure de fin et durée prévue, en ms) ; null = aucun */
   rest?: { endAt: number; totalMs: number } | null;

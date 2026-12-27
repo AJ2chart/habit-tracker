@@ -11,11 +11,11 @@ import { BigButton, FocusScreen, useNow } from '@/components/session/focus';
 import { LIVE_SKY_MIN, LiveSky, liveSkyHeight } from '@/components/session/live-sky';
 import { ExerciseSwitch, UpcomingRows } from '@/components/session/exercise-rows';
 import { openExercises } from '@/components/session/open-exercises';
-import { RetexEditor, RetexToast, type RetexDraft } from '@/components/session/retex';
+import { PhraseEditor, RetexToast, type RetexDraft } from '@/components/session/retex';
+import { SessionEnd } from '@/components/session/session-end';
 import { FixSheet, NUMBER_ROW, SetNumbers, type Fix } from '@/components/session/set-numbers';
-import { Button, Field, Screen } from '@/components/ui';
 import { Display, MaxContentWidth, Spacing } from '@/constants/theme';
-import { addMeasure, correctSet, deleteSessionRecords, extendWorkout, finishWorkout, keepFreeSession, lastNotedSet, setRetex, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, undoLastSet, WORKOUT_NOTE_MAX } from '@/db/actions';
+import { addMeasure, correctSet, deleteSessionRecords, extendWorkout, finishWorkout, lastNotedSet, setRetex, setSlotDone, setWorkoutRest, startWorkout, undoLastSet } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -30,16 +30,13 @@ import {
   exerciseTypeOf,
   formatClock,
   formatPace,
-  formatSeconds,
   inSentence,
   isFinished,
-  isFreeSession,
   lastNotedExercise,
   lastSetLabel,
   lastSets,
   loadByHand,
   nextSetText,
-  notePrefill,
   nowHM,
   openExercisesAfter,
   paceSecPerKm,
@@ -48,6 +45,7 @@ import {
   previousNote,
   remainingSec,
   restAfter,
+  RETEX_MAX,
   restEndSeenLive,
   sessionPosition,
   sessionProgram,
@@ -86,7 +84,7 @@ const planned = (ex: Exercise): DoneSet => ({ value: ex.target, load: ex.load ??
  * Séance en cours (lot 58a) : un ciel d'Aube avec un bonhomme qui fait l'exercice, puis se repose. En série : kilos et
  * répétitions en grand (− / +, ou au clavier en les touchant) et « Valider la série ». En repos : le chrono, le soleil qui
  * monte, la prochaine série, celle qui vient d'être notée (à corriger d'un toucher) et la suite. Chaque série est notée
- * comme mesure du bloc ; la séance réalisée garde sa durée, et le ressenti (1 à 10) est demandé à la fin. L'ordre des
+ * comme mesure du bloc ; la séance réalisée garde sa durée, et l'écran de fin (`SessionEnd`) prend le relais. L'ordre des
  * exercices est libre et la séance peut finir avant la fin (lot 58b) : elle compte alors comme faite, « 5 sur 7 ».
  */
 export default function SessionScreen() {
@@ -319,22 +317,14 @@ export default function SessionScreen() {
   const early = !!done && workout?.durationSec != null && !resumed && !rest;
   if (!pos || !ex || early || !counts)
     return (
-      <Finished
+      <SessionEnd
+        key={slot.id}
+        data={data}
+        slot={slot}
+        program={program}
         share={counts && pos ? shareLabel(program.exercises.map((e) => e.sets), counts) : ''}
         sets={done ?? 0}
         onResume={pos && (ended || slot.date === today) ? () => setResumed(true) : undefined}
-        program={program}
-        slot={slot}
-        data={data}
-        onRpe={(n) => void setWorkoutRpe(db, slot.id, n).then(reload)}
-        onNote={async (note) => {
-          await setWorkoutNote(db, slot.id, note);
-          await reload();
-        }}
-        onKeep={async (name) => {
-          await keepFreeSession(db, program.id, name);
-          await reload();
-        }}
       />
     );
 
@@ -613,7 +603,7 @@ export default function SessionScreen() {
         }
       />
       {writing ? (
-        <RetexEditor draft={writing} canSave={rewritten && !busy} error={error} onChange={(text) => setWriting((w) => w && { ...w, text })} onSave={() => void saveRetex()} onClose={closeRetex} onHeight={setWritingRoom} />
+        <PhraseEditor label={`Retex, ${inSentence(writing.exercise)}`} placeholder="Une phrase pour la prochaine fois" what="le retex" text={writing.text} max={RETEX_MAX} canSave={rewritten && !busy} error={error} onChange={(text) => setWriting((w) => w && { ...w, text })} onSave={() => void saveRetex()} onClose={closeRetex} onHeight={setWritingRoom} />
       ) : (
         <>
         <ScrollView style={styles.flex} contentContainerStyle={[styles.body, typing && styles.close, allNext && atRest && styles.whole]} onContentSizeChange={() => allNext && atRest && scroll.current?.scrollToEnd()} ref={scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -786,144 +776,6 @@ function RestStep({ sec, onPress }: { sec: number; onPress: () => void }) {
   );
 }
 
-/** Fin de séance : le bloc est coché ; récapitulatif des séries notées, durée et ressenti de l'effort (facultatif). */
-/**
- * Fin de séance (S2) : durée et nombre de séries, ressenti 1 à 10 (facultatif), note « Pour la prochaine fois »
- * pré-remplie avec celle de la dernière séance du même modèle (modifiable ou effaçable), « Terminer » enregistre
- * et revient d'où l'on vient. Dans un `Screen` : le champ n'est jamais recouvert par le clavier. Le détail des
- * séries est dans la carte du jour (onglet Séances), plus ici.
- */
-function Finished({
-  program,
-  slot,
-  data,
-  share,
-  sets,
-  onResume,
-  onRpe,
-  onNote,
-  onKeep,
-}: {
-  program: Program;
-  slot: Slot;
-  data: NonNullable<ReturnType<typeof useAppData>['data']>;
-  /** « 5 sur 7 » si elle est finie avant la fin (lot 58b), sinon '' */
-  share: string;
-  /** Séries notées */
-  sets: number;
-  onResume?: () => void;
-  onRpe: (n: number | null) => void;
-  onNote: (note: string) => Promise<void>;
-  /** Séance libre : « Garder comme modèle » (lot P3b) */
-  onKeep: (name: string) => Promise<void>;
-}) {
-  const c = useTheme();
-  const workout = data.workouts.find((w) => w.slotId === slot.id);
-  const [rpe, setRpe] = useState<number | null>(workout?.rpe ?? null);
-  // Pré-remplie une seule fois, à l'arrivée sur l'écran.
-  const [prefill] = useState(() => notePrefill(data, slot));
-  const [note, setNote] = useState(prefill.note);
-  const [edited, setEdited] = useState(false);
-  const pick = (n: number) => {
-    const next = rpe === n ? null : n;
-    setRpe(next);
-    onRpe(next);
-  };
-  /** Nom du modèle en cours de saisie ; null tant que « + Garder comme modèle » n'est pas touché */
-  const [modelName, setModelName] = useState<string | null>(null);
-  const [kept, setKept] = useState(false);
-  const [keepError, setKeepError] = useState('');
-  const keep = async () => {
-    if (!modelName?.trim()) {
-      setKeepError('Donne un nom au modèle.');
-      return false;
-    }
-    try {
-      await onKeep(modelName);
-      setKept(true);
-      setKeepError('');
-      return true;
-    } catch {
-      setKeepError('Le modèle n’a pas pu être enregistré. Réessaie.');
-      return false;
-    }
-  };
-  /** « Reprendre » : ce qui vient d'être écrit est gardé, l'écran de fin le retrouvera. */
-  const resume = async () => {
-    if (edited) await onNote(note);
-    onResume?.();
-  };
-  const finish = async () => {
-    // Nom tapé sans avoir touché « Garder » : c'est bien pour le garder.
-    if (!kept && modelName?.trim() && !(await keep())) return;
-    await onNote(note);
-    if (router.canGoBack()) router.back();
-    else router.navigate('/seances');
-  };
-  return (
-    <Screen title="Séance terminée" subtitle={[program.name, share].filter(Boolean).join(', ')} back="/seances">
-      <View style={styles.doneHead}>
-        {share ? null : <Text style={[styles.kicker, { color: c.accent }]}>ϟ CHARGÉ À BLOC</Text>}
-        <Text style={[styles.doneLine, { color: c.text }]}>
-          {[workout?.durationSec != null ? formatSeconds(workout.durationSec) : '', `${sets} série${sets > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}
-        </Text>
-      </View>
-      <Text style={[styles.kicker, { color: c.textSecondary, marginTop: Spacing.three }]}>RESSENTI (FACULTATIF)</Text>
-      <View style={styles.rpe}>
-        {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
-          <Pressable
-            key={n}
-            onPress={() => pick(n)}
-            accessibilityRole="button"
-            accessibilityLabel={`Effort ${n} sur 10`}
-            accessibilityState={{ selected: rpe === n }}
-            aria-selected={rpe === n}
-            style={({ pressed }) => [
-              styles.rpeDot,
-              { borderColor: rpe === n ? c.accent : c.line, backgroundColor: rpe === n ? c.accent : 'transparent' },
-              pressed && { opacity: 0.6 },
-            ]}>
-            <Text style={[styles.rpeText, { color: rpe === n ? c.onAccent : c.text }]}>{n}</Text>
-          </Pressable>
-        ))}
-      </View>
-      <Text style={[styles.hint, { color: c.textSecondary }]}>1 = très facile · 10 = maximal</Text>
-      <Field
-        label="Pour la prochaine fois"
-        accessibilityLabel="Pour la prochaine fois"
-        value={note}
-        onChangeText={(t) => {
-          setNote(t);
-          setEdited(true);
-        }}
-        onBlur={() => void onNote(note)}
-        multiline
-        maxLength={WORKOUT_NOTE_MAX}
-        placeholder="Ex. forme au rowing, ajouter des dips"
-        style={styles.noteField}
-      />
-      {prefill.fromLast && !edited ? <Text style={[styles.noteHint, { color: c.textSecondary }]}>Reprise de la dernière fois. Modifie ou efface.</Text> : null}
-      {kept ? (
-        <Text style={[styles.hint, { color: c.textSecondary }]}>{`Gardé dans Modèles : ${program.name}`}</Text>
-      ) : isFreeSession(program) ? (
-        modelName === null ? (
-          <Pressable onPress={() => setModelName('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Garder comme modèle" style={styles.undo}>
-            <Text style={[styles.undoText, { color: c.textSecondary }]}>+ Garder comme modèle</Text>
-          </Pressable>
-        ) : (
-          <View style={styles.keep}>
-            <Field label="NOM DU MODÈLE" accessibilityLabel="Nom du modèle à garder" value={modelName} onChangeText={setModelName} placeholder="Haut du corps" maxLength={60} autoFocus />
-            {keepError ? <Text style={[styles.hint, { color: c.warn, textAlign: 'left' }]} accessibilityRole="alert">{keepError}</Text> : null}
-            <Button label="Garder" accessibilityLabel="Garder ce modèle" variant="ghost" onPress={() => void keep()} />
-          </View>
-        )
-      ) : null}
-      <Button label="Terminer" onPress={() => void finish()} style={styles.finish} />
-      {onResume ? <Button label="Reprendre" accessibilityLabel="Reprendre la séance" variant="ghost" onPress={() => void resume()} /> : null}
-    </Screen>
-  );
-}
-
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   page: { flex: 1 },
@@ -954,22 +806,10 @@ const styles = StyleSheet.create({
   veil: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 52, backgroundImage: 'linear-gradient(180deg, rgba(11,11,12,0) 0%, rgba(11,11,12,0.85) 85%)' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
   hint: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
-  kicker: { fontSize: 13, letterSpacing: 1.3, fontWeight: '500' },
-  doneHead: { alignItems: 'center', gap: 6, marginTop: Spacing.two },
-  doneLine: { fontFamily: Display.medium, fontSize: 20, fontVariant: ['tabular-nums'] },
-  noteField: { minHeight: 88, textAlignVertical: 'top' },
-  noteHint: { fontSize: 13, marginTop: -Spacing.one },
-  keep: { gap: Spacing.two },
-  finish: { marginTop: Spacing.four },
   pair: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   restStep: { minWidth: 72, minHeight: 56, justifyContent: 'center' },
   restMore: { alignItems: 'flex-end' },
   restText: { fontSize: 17 },
   ask: { gap: 10 },
-  undo: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: Spacing.two },
-  undoText: { fontSize: 14 },
   empty: { fontSize: 18, fontWeight: '600', textAlign: 'center' },
-  rpe: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6, maxWidth: 320 },
-  rpeDot: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  rpeText: { fontFamily: Display.semibold, fontSize: 15 },
 });

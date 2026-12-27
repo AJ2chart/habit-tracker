@@ -5,7 +5,7 @@ import { formatDuration } from "./sleep";
 import { exerciseKey } from "./exercises";
 import { setLabel } from "./live-set";
 import { formatClock, formatSeconds } from "./timer";
-import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, fillSets, opensSession, parseCount, parseDecimal, parseDuration, shareLabel } from "./workout";
+import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, fillSets, opensSession, parseCount, parseDecimal, parseDuration, shareLabel, slotMeasures } from "./workout";
 import type { Data, DayKey, Exercise, Measure, Plan, Program, Slot, Workout } from "./types";
 
 const isSession = (s: Slot) => s.kind === "seance" && !s.skipped;
@@ -172,7 +172,7 @@ export function doneLength(data: Data, s: Slot): string {
   return [w?.durationSec ? formatSeconds(w.durationSec) : "", w?.rpe ? `ressenti ${w.rpe}/10` : ""].filter(Boolean).join(" · ");
 }
 
-// ——— S2 : note « pour la prochaine fois », durée estimée ———
+// ——— S2 : note de séance, durée estimée ———
 
 /** Modèle d'origine d'un programme (une copie « juste aujourd'hui » compte pour son modèle). */
 export function modelId(data: Pick<Data, "programs">, programId: string | null | undefined): string | null {
@@ -241,17 +241,63 @@ export function lastSetLabel(e: Pick<Exercise, "kind">, last: (Pick<Measure, "va
   return last[set] && e.kind !== "intervalles" ? `Dernière fois : ${setLabel(e, last[set])}` : "";
 }
 
-/** Note laissée à la dernière séance du même modèle ('' si effacée ou jamais écrite). */
-export function previousNote(data: Data, s: Slot): string {
-  return sameModel(data, s).find((w) => w.note != null)?.note ?? "";
+/**
+ * Note de la séance d'avant, du même modèle ('' si elle n'en a pas). Plus rien ne la recopie d'une séance à l'autre (lot 58d) :
+ * remonter plus loin montrerait indéfiniment une vieille note comme si elle était de la dernière fois.
+ */
+export const previousNote = (data: Data, s: Slot): string => sameModel(data, s)[0]?.note ?? "";
+
+/** À l'effort, une répétition de plus sur dix (10 %) vaut environ 3 % de charge. */
+const LOAD_WEIGHT = 3;
+
+/** Un exercice qui a bougé depuis la dernière fois : « + 2,5 kg », « − 3 reps », « 1 min 20 plus vite ». */
+export interface Gap {
+  name: string;
+  up: boolean;
+  text: string;
 }
 
-/** Note de fin de séance pré-remplie : la sienne si déjà saisie, sinon celle de la dernière fois. */
-export function notePrefill(data: Data, s: Slot): { note: string; fromLast: boolean } {
-  const own = data.workouts.find((w) => w.slotId === s.id)?.note;
-  if (own != null) return { note: own, fromLast: false };
-  const note = previousNote(data, s);
-  return { note, fromLast: !!note };
+/**
+ * « Depuis la dernière fois » (lot 58d) : les trois plus gros écarts, hausses d'abord. Pour chaque exercice, autant de séries
+ * des deux côtés (les premières) : une séance écourtée ou une semaine allégée ne passe pas pour une baisse. Kilos si la charge
+ * la plus lourde a changé, sinon répétitions, durée ou distance ; à distance égale, le temps mis. Le plus gros écart se juge
+ * en proportion, seule façon de comparer des kilos et des répétitions ; 1 % de charge en vaut 3 de répétitions. [] : rien n'a bougé ; null : rien à comparer.
+ */
+export function sinceLast(data: Data, s: Slot): Gap[] | null {
+  const mine = slotMeasures(data.measures[s.date] ?? [], s.id);
+  const gaps: (Gap & { size: number })[] = [];
+  const seen = new Set<string>();
+  let compared = false;
+  for (const e of sessionProgram(data, s)?.exercises ?? []) {
+    const typeId = e.measureTypeId;
+    if (!typeId || seen.has(typeId)) continue;
+    seen.add(typeId);
+    const last = lastSets(data, s, typeId);
+    const now = mine.filter((m) => m.typeId === typeId).slice(0, last.length);
+    if (!now.length) continue;
+    compared = true;
+    const before = last.slice(0, now.length);
+    const add = (diff: number, base: number, text: string, up = diff > 0, weight = 1) => gaps.push({ name: e.name, up, text, size: base ? (weight * Math.abs(diff)) / base : 1 });
+    const signed = (diff: number, text: string) => `${diff > 0 ? "+" : "−"}\u00a0${text}`;
+    const heaviest = (list: Measure[]) => Math.max(...list.map((m) => m.load ?? 0));
+    const total = (list: Measure[]) => list.reduce((n, m) => n + m.value, 0);
+    const time = (list: Measure[]) => (list.every((m) => m.seconds) ? list.reduce((n, m) => n + m.seconds!, 0) : 0);
+    const kg = Math.round((heaviest(now) - heaviest(before)) * 100) / 100;
+    const diff = total(now) - total(before);
+    const size = Math.abs(diff);
+    if (e.kind === "reps" && kg) add(kg, heaviest(before), signed(kg, formatLoad(Math.abs(kg))), kg > 0, LOAD_WEIGHT);
+    else if (diff) add(diff, total(before), signed(diff, e.kind === "reps" ? plural(size, "rep") : e.kind === "distance" ? formatDistance(size) : formatSeconds(size)));
+    else if (e.kind === "distance" && time(now) && time(before) && time(now) !== time(before)) {
+      const sec = time(now) - time(before);
+      add(sec, time(before), `${formatSeconds(Math.abs(sec))} plus ${sec < 0 ? "vite" : "lent"}`, sec < 0);
+    }
+  }
+  if (!compared) return null;
+  return gaps
+    .sort((a, b) => b.size - a.size)
+    .slice(0, 3)
+    .sort((a, b) => Number(b.up) - Number(a.up))
+    .map(({ name, up, text }) => ({ name, up, text }));
 }
 
 /** Temps d'un exercice sans les repos, en secondes : ~3 s par répétition, durée prévue, 6 min/km, séquence. */
