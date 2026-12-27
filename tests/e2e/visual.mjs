@@ -3620,7 +3620,10 @@ async function cielPass(browser) {
     };
     /** Lot 51b : rangée des étapes dans les marges, faites en coche grise, une seule en jaune (`on`), nom inconnu en rond vide. */
     const stepsRow = async (on) => {
-      const cells = await page.getByRole('button', { name: /^(Check-in|Respiration|Push ups|Boire un verre d’eau)(, fait|, en cours)?$/ }).filter({ visible: true }).evaluateAll((els) =>
+      const steps = page.getByRole('button', { name: /^(Check-in|Respiration|Push ups|Boire un verre d’eau)(, fait|, en cours)?$/ }).filter({ visible: true });
+      // Sur le web, une icône n'a son image qu'une fois chargée : on l'attend (3 s au plus), sinon elle est lue vide.
+      for (let i = 0; i < 30 && !(await steps.evaluateAll((els) => els.every((e) => e.querySelector('img')?.src))); i++) await page.waitForTimeout(100);
+      const cells = await steps.evaluateAll((els) =>
         els.map((e) => ({
           name: e.getAttribute('aria-label'),
           icon: /\/icones\/([a-z-]+)/.exec(e.querySelector('img')?.src ?? '')?.[1],
