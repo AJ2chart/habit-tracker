@@ -316,3 +316,12 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 27 déc. 2026 — Réglages passera à la nouvelle direction artistique petit à petit, pas en une fois (utilisateur : « immonde en comparaison avec la nouvelle DA ») ; à cadrer, car le lot 55b ne couvre que les fiches.
 - 27 déc. 2026 — Lot 56a développé avant le 55a (l'utilisateur change l'ordre).
 - 27 déc. 2026 — Lot 56a, semaine : les soleils se lèvent derrière la colline, orange sombre en bas et jaune vif en haut, au lieu de six ronds jaunes identiques, parce qu'on aurait dit des balles et qu'il y avait trop de jaune (écart avec la maquette).
+- 27 déc. 2026 — Lots 57a à 57e : préparer ses séances se fait dans la semaine puis la séance, et le mot « modèle » disparaît, parce que l'utilisateur devait sortir du programme et retrouver le bon modèle pour changer un exercice, donc contournait ou n'utilisait pas l'écran.
+- 27 déc. 2026 — Lot 57 : pas de ciel et un seul jaune sur ces écrans, parce qu'on y règle quelque chose ; le ciel de Séances, juste avant, suffit.
+- 27 déc. 2026 — Lot 57a : à l'enregistrement, « Juste celle-ci » ou « Toutes les Pull A à venir » ; les séances réglées à part ne changent pas, pour ne pas effacer un réglage voulu.
+- 27 déc. 2026 — Lot 57a : exercices choisis d'abord (numérotés dans l'ordre), réglés ensuite, parce qu'Aube reprend déjà les derniers réglages : le plus souvent, rien n'est à changer. Le repos reste visible, il sert toujours.
+- 27 déc. 2026 — Lot 57b : déplacer une séance ne vaut que pour elle et dans sa semaine, parce que l'utilisateur ne l'a fait qu'une fois, par exception.
+- 27 déc. 2026 — Lot 57b : une charge réglée en préparant passe avant celle de la dernière fois (précise le lot 20), sinon la préparer ne servirait à rien.
+- 27 déc. 2026 — Lot 57c : un programme peut partir du dernier, d'un import ou de zéro, parce que l'utilisateur mélange les trois ; une semaine composée dans Aube se répète à l'identique, une semaine différente passe par l'import ou « Juste celle-ci ».
+- 27 déc. 2026 — Lot 57d : l'import Excel reste, l'utilisateur compte s'en servir ; seul le tableau d'Aube est lu. L'heure de chaque jour se règle avant d'importer.
+- 27 déc. 2026 — Lot 57e : Mes exercices montre les derniers réglages et mène à la progression, au lieu d'un nombre de séries, parce que l'écran ne servait qu'au ménage. « Cardio » est gardé plutôt que « Course », parce qu'il couvre aussi le vélo et le rameur.
