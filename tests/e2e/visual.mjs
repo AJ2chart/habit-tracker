@@ -8203,6 +8203,9 @@ async function changerPass(browser) {
     step('appli fermée');
     await note();
     await skip.click();
+    // Rien à l'écran ne dit que l'arrêt du repos est enregistré : fermée dans le même instant, la séance rouvrirait au
+    // repos (vu 1 fois sur 21 au lot 57c).
+    await page.waitForTimeout(1000);
     await page.goto(`${BASE}/seances`);
     await btn(page, 'Reprendre Pull A').click({ timeout: 60_000 });
     await see('Exercice 2 sur 5, série 2 sur 4', 'à la reprise');
