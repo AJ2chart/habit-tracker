@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fr"><head><!-- Maquette de l'onglet Analyse, 27 déc. 2026, PAS ENCORE VALIDÉE. Chiffres inventés. Les boutons « Hors appli » du bas ne font pas partie de l'écran. --><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aube, onglet Analyse</title>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&family=Space+Grotesk:wght@400;500&display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:"Space Grotesk";font-weight:500;src:url(../../node_modules/@expo-google-fonts/space-grotesk/500Medium/SpaceGrotesk_500Medium.ttf)}
+:root{color-scheme:dark;--ink:#F4F2EC;--soft:#B0ADA6;--sky:#D5D1C7;--sun:#FFD23F;--miss:#FF8A75}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#0B0B0C;color:var(--ink);font:16px/1.4 Roboto,system-ui,sans-serif;overflow-x:clip}
+main{max-width:440px;margin:auto}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+button:focus-visible{outline:2px solid var(--sun);outline-offset:2px;border-radius:8px}
+.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+h1,.n{font-family:"Space Grotesk",system-ui,sans-serif;font-weight:500}
+.sky{position:relative;height:348px;overflow:hidden;background:linear-gradient(#121110,#33240F 40%,#A5641B 78%)}
+.bar{display:flex;justify-content:space-between;padding:18px 24px 0;color:var(--sky);font-size:15px}
+.now{display:block;position:relative;padding:12px 24px 0;width:100%;color:var(--sky);font-size:15px}
+h1{font-size:42px;line-height:1.1;margin:2px 0;letter-spacing:-.02em;color:var(--ink)}
+.now span{display:flex;align-items:center;gap:4px;font-size:15px}.now .i{width:16px;height:16px}
+#rel{position:absolute;left:0;bottom:0;width:100%;height:210px;display:block}
+.dates{position:absolute;left:24px;right:24px;bottom:12px;display:flex;justify-content:space-between;color:var(--soft);font-size:14px}
+.key{display:flex;align-items:center;gap:7px;color:var(--ink)}.key:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--ink)}
+.tabs{display:flex;gap:28px;padding:10px 24px 0}.tabs button{min-height:44px;color:var(--soft)}
+.tabs b{font-weight:400;padding-bottom:4px;border-bottom:2px solid transparent}.tabs [aria-pressed=true] b{color:var(--ink);border-color:var(--sun)}
+.row{display:flex;align-items:center;gap:14px;width:100%;min-height:52px;padding:0 24px}.row>span{margin-left:auto;font-size:15px;color:var(--soft)}.row>.i:first-child,.row>.i:last-child{color:var(--soft)}
+.in{padding:0 24px 8px 58px}.in p{margin:0 0 4px;font-size:15px;color:var(--soft)}
+.h{display:grid;grid-template-columns:1fr 46px 46px 46px;align-items:center;width:100%;min-height:44px;font-size:15px}
+.h>b{font-weight:400;display:flex;align-items:center;gap:4px}.h b .i{width:14px;height:14px}
+.h span{display:flex;align-items:center;justify-content:flex-end;gap:5px}.h span .i{width:15px;height:15px}
+.c{width:13px;height:13px;border:1.5px solid #8D897F;border-radius:50%}
+.why{color:var(--soft);font-size:14px;margin:-8px 0 6px}
+.all{display:flex;align-items:center;gap:4px;min-height:44px;font-size:15px}
+.out{margin:26px 24px;padding-top:14px;border-top:1px dashed #444;color:var(--soft);font-size:14px}.out button{min-height:44px;margin-right:18px;text-decoration:underline}
+</style></head><body><main>
+<div class="sky"><div class="bar"><span>Analyse</span><span id="noted"></span></div>
+<button class="now" id="now"></button><svg id="rel" preserveAspectRatio="none"></svg><div class="dates"><span id="from"></span><span class="key" id="key"></span><span>aujourd’hui</span></div></div>
+<div class="tabs" id="tabs"></div><div id="lines"></div>
+<div class="out">Hors appli, pour voir les autres cas :<br><button data-c="seance">Séances</button><button data-c="nuit">Nuits courtes</button><button data-c="lire">Une habitude</button><button data-c="rien">Rien de marquant</button></div>
+</main><script>
+const I={coche:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',croix:'<path d="M6 6l12 12M18 6L6 18"/>',droite:'<path d="M9 5l7 7-7 7"/>',bas:'<path d="M5 9l7 7 7-7"/>',haut:'<path d="M5 15l7-7 7 7"/>',hab:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 12l3 3 5-6"/>',sport:'<path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/>',lit:'<path d="M3 6v13M3 16h18v3M21 16v-3a3 3 0 0 0-3-3h-8v6"/><circle cx="6.500" cy="11.500" r="1.500"/>',hum:'<circle cx="12" cy="12" r="9"/><path d="M8.500 14.500q3.500 3 7 0M9 9.500v.1M15 9.500v.1"/>'};
+const i=(n,c)=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"${c?` style="color:${c}"`:''}>${I[n]}</svg>`;
+// Une humeur par soir (0 : pas notée), et les jours de chaque cas.
+const mood=[4,4,3,4,0,4,5,4,3,0,3,4,4,3,0,4,4,5,4,0,3,3,4,3,4,0,4,5,4,4];
+const cases={seance:{sub:'Les jours de séance',key:'séance',days:[2,8,10,13,17,20,21,23,28]},nuit:{sub:'Après une nuit de moins de 6 h',key:'nuit courte',days:[8,10,13,20,21]},lire:{sub:'Les jours où « Lire 20 pages » est fait',key:'lecture',days:[0,1,5,6,7,12,16,17,26,27]},rien:null};
+const fr=n=>n.toFixed(1).replace('.',','),avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const pts=mood.map((m,k)=>({m,k})).filter(p=>p.m).map((p,j,a)=>({k:p.k,m:p.m,v:(w=>w.reduce((t,[q,n])=>t+q*n,0)/w.reduce((t,[,n])=>t+n,0))([1,2,3,2,1].map((n,o)=>[a[j+o-2]?.m,n]).filter(([q])=>q))}));
+let cas='seance',per=0,open=0;
+function sky(){
+  const c=cases[cas],all=avg(pts.map(p=>p.m)),yes=c&&pts.filter(p=>c.days.includes(p.k)),no=c&&pts.filter(p=>!c.days.includes(p.k));
+  noted.textContent=pts.length+' soirs notés';
+  if(c){const a=avg(yes.map(p=>p.m)),b=avg(no.map(p=>p.m)),d=Math.round((a-b)*10)/10;
+    now.innerHTML=`${c.sub}<h1>Humeur ${d<0?'−':'+'}${fr(Math.abs(d))}</h1><span>${fr(a)} sur 5, contre ${fr(b)} les autres jours ${i('droite')}</span>`;key.textContent=c.key;key.style.display=''}
+  else{now.innerHTML=`Ton humeur sur 30 jours<h1>${fr(all)} sur 5</h1><span>Rien ne pèse nettement dessus ${i('droite')}</span>`;key.style.display='none'}
+  document.getElementById('from').textContent='28 nov.';
+  const W=rel.clientWidth,H=210,x=k=>12+k/29*(W-24),y=v=>H-116-(v-all)*78;rel.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  const P=pts.map(p=>[x(p.k),y(p.v)]);P.unshift([0,P[0][1]]);P.push([W,P.at(-1)[1]]);
+  // Courbe souple, sans marche ni bosse ajoutée entre deux soirs.
+  const S=P.slice(1).map((q,j)=>(q[1]-P[j][1])/(q[0]-P[j][0])),T=P.map((_,j)=>j&&j<P.length-1&&S[j-1]*S[j]>0?2*S[j-1]*S[j]/(S[j-1]+S[j]):0);
+  let d=`M${P[0]}`;P.slice(1).forEach((q,j)=>{const h=(q[0]-P[j][0])/3;d+=`C${P[j][0]+h} ${P[j][1]+T[j]*h} ${q[0]-h} ${q[1]-T[j+1]*h} ${q}`});
+  rel.innerHTML=`<defs><linearGradient id="g" x2="0" y2="1"><stop offset=".35" stop-color="#191612"/><stop offset="1" stop-color="#0B0B0C"/></linearGradient></defs><path d="${d}V${H}H0z" fill="url(#g)"/><path d="M0 ${y(all)}H${W}" stroke="#F4F2EC" stroke-opacity=".45" stroke-width="1.500" stroke-dasharray="1 6" stroke-linecap="round"/><path d="${d}" fill="none" stroke="#FFD23F" stroke-width="2.500"/>`+(yes||[]).map(p=>`<circle cx="${x(p.k)}" cy="${y(p.v)}" r="5" fill="#F4F2EC" stroke="#191612" stroke-width="2"/>`).join('')
+  +`<text x="24" y="${H-38}" fill="#B0ADA6" font-size="14">${c?`Ton humeur, moyenne ${fr(all)} en pointillé`:'La moyenne est en pointillé'}</text>`;
+}
+const habits=[['NFP',4,4,0,'Surtout : fatigue, 2 fois'],['Lire 20 pages',10,2,6],['Routine du matin',12,1,5],['Morning push ups',8,0,0]];
+const lines=[['hab','Habitudes','7 échecs',1],['sport','Sport','9 séances',0,['En hausse sur la période.','6 h 40 au total.']],['lit','Sommeil','7 h 30 par nuit',0,['Couché vers 23 h 15.']],['hum','Humeur','aucun jour difficile',0,['3,8/5 en moyenne.']]];
+const nb=(n,s)=>`<span>${n?s+n:''}</span>`;
+function list(){
+  tabs.innerHTML=['30 jours','90 jours','Tout'].map((t,k)=>`<button aria-pressed="${k===per}" data-p="${k}"><b>${t}</b></button>`).join('');
+  document.getElementById('lines').innerHTML=lines.map(([ic,n,v,bad,f],k)=>`<button class="row" aria-expanded="${open===k}" data-l="${k}">${i(ic)}${n}<span${bad?' style="color:var(--miss)"':''}>${v}</span>${i(open===k?'haut':'bas')}</button>`+(open!==k?'':`<div class="in">`+(k?f.map(t=>`<p>${t}</p>`).join('')+`<button class="all">${['','Tout le sport','Tout le sommeil','Toute l’humeur'][k]} ${i('droite')}</button>`
+    :habits.map(([h,a,b,c,w])=>`<button class="h"><b>${h}${i('droite')}</b>${nb(a,i('coche'))}${nb(b,i('croix','var(--miss)'))}${nb(c,'<i class="c"></i>')}</button>${w?`<div class="why">${w}</div>`:''}`).join('')+`<button class="all">Toutes les habitudes ${i('droite')}</button>`)+'</div>')).join('');
+}
+document.onclick=e=>{const b=e.target.closest('button');if(!b)return;const{c,p,l}=b.dataset;if(c){cas=c;sky();scrollTo(0,0)}if(p){per=+p;list()}if(l){open=open===+l?-1:+l;list()}};
+sky();list();onresize=sky;
+</script></body></html>
