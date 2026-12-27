@@ -1,38 +1,41 @@
 <!DOCTYPE html>
-<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lot 54a, Prépare ta journée</title>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lot 54a : Prépare ta journée</title>
+<!-- Maquette validée dans le chat le 27 déc. 2026 : six écrans, dans l'ordre. Les textes, tâches et activités sont des exemples. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.31.0/dist/tabler-icons.min.css">
+<style>body{margin:0;padding:20px 12px;background:#46464A;font-family:system-ui,Roboto,sans-serif;--text-primary:#F2F3F5}</style>
 <style>
-body{margin:0;background:#1C1D20;font-family:"Space Grotesk",system-ui,sans-serif}.w{display:flex;justify-content:center;padding:20px 8px}
-.t{border:1px solid #3D4045!important;border-radius:8px;padding:0 10px!important;font-size:14px!important;color:#A6A9B0!important}.t[aria-pressed=true]{color:#0B0B0C!important;background:#F2F3F5!important}
-.k{font-size:13px;color:#A6A9B0;margin:18px 0 4px}
-.p{width:320px;border-radius:28px;background:#0B0B0C;color:#F2F3F5;padding:20px;box-sizing:border-box;font-size:15px;line-height:1.4}
-.p textarea{width:100%;box-sizing:border-box;height:124px;background:transparent;border:0;color:#F2F3F5;font-family:inherit;font-size:16px;line-height:1.5;resize:none;padding:0;box-shadow:none}
-.p button{font:inherit;color:#F2F3F5;background:transparent;border:0;padding:0;min-height:44px;cursor:pointer;text-align:left}
-#mk{width:100%;border-top:1px solid #3D4045;border-bottom:1px solid #3D4045;border-radius:0;display:flex;align-items:center;gap:12px}
-#mk[hidden]{display:none}
-#mk span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.r{display:flex;align-items:center;gap:12px;min-height:40px}.r i{font-size:20px}.r span:last-child{margin-left:auto;color:#A6A9B0}
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500&display=swap');
+.wp{display:flex;flex-wrap:wrap;gap:28px 20px;justify-content:center}.wp>div{width:100%;max-width:325px}
+.cp{font-size:15px;font-weight:500;color:var(--text-primary);margin:0 0 8px}
+.ph{height:700px;border-radius:26px;background:#0B0B0C;color:#F2F3F5;overflow:hidden;font-size:16px;line-height:1.4;display:flex;flex-direction:column;position:relative}
+.ph *{box-sizing:border-box}
+.sk{position:relative;flex:none;padding:12px 22px 0}.sk svg{position:absolute;top:0;left:0;width:100%;height:100%}.sk>div{position:relative}
+.dt{display:flex;justify-content:space-between;align-items:center;height:36px;color:#D5D1C7;font-size:15px}
+.t{font-family:'Space Grotesk',sans-serif;font-weight:500;font-size:26px;line-height:34px}
+.b{flex:1;min-height:0;overflow:hidden;padding:0 22px}
+.tx{line-height:26px}.s{color:#A6A9B0;font-size:14px}.on{color:#F2F3F5}
+.r{display:flex;align-items:center;gap:14px;min-height:42px}.r i{font-size:22px;width:22px}.r span{margin-left:auto;font-family:'Space Grotesk',sans-serif;font-size:15px;color:#A6A9B0}
+.hd{display:flex;justify-content:space-between;align-items:center;color:#A6A9B0;font-size:14px;min-height:38px;margin-top:6px}.hd i{font-size:22px}
+.y{height:52px;border-radius:16px;background:#FFD23F;color:#0B0B0C;font-weight:500;display:flex;align-items:center;justify-content:center;flex:none}
+.tg{display:flex;gap:14px;white-space:nowrap;overflow:hidden;margin-right:-22px;padding:4px 0 14px}
 </style>
-<div class="w"><div class="p">
-<div style="font-size:25px;font-weight:500;margin-bottom:16px">Prépare ta journée</div>
-<textarea id="tx" aria-label="Ton texte du matin">Jambes lourdes ce matin.
-Appeler le garage
-Racheter du café</textarea>
-<button id="mk"><b style="font-size:20px;font-weight:400" aria-hidden="true">+</b><span id="lb"></span></button>
-<div id="tags" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px"></div>
-<div class="k">Pas fait hier (lot 54b)</div><div class="r"><b style="color:#FF8A75" aria-hidden="true">!</b><span>Ranger le bureau</span><span>Recaler</span></div>
-<div style="display:flex;align-items:center;justify-content:space-between;margin-top:18px;color:#A6A9B0;font-size:13px"><span>Aujourd'hui</span><button id="pl" aria-label="Ajouter une activité" style="width:44px;text-align:right"><b style="font-size:20px;font-weight:400" aria-hidden="true">+</b></button></div>
-<div id="ms" aria-live="polite" style="font-size:13px;color:#FFD23F"></div>
-<div id="day"><div class="r"><b style="width:14px;height:14px;border:1.5px solid currentColor;border-radius:50%" aria-hidden="true"></b><span>Séance</span><span>10:00</span></div><div class="r"><b style="width:14px;height:14px;border:1.5px solid currentColor;border-radius:50%" aria-hidden="true"></b><span>Lecture</span><span>14:00</span></div></div>
-<button style="background:#FFD23F;color:#0B0B0C;border-radius:12px;width:100%;text-align:center;margin-top:16px">C'est parti</button>
-</div></div>
+<div class="wp" id="wp"></div>
 <script>
-const $=i=>document.getElementById(i),tx=$('tx'),done=new Set();
-const line=()=>{const v=tx.value,p=tx.selectionStart,a=p?v.lastIndexOf('\n',p-1)+1:0;let e=v.indexOf('\n',p);if(e<0)e=v.length;return v.slice(a,e).trim()};
-const up=()=>{const l=line();$('mk').hidden=!l||done.has(l);$('lb').textContent='Tâche : '+l};
-tx.setSelectionRange(tx.value.length,tx.value.length);up();
-['input','keyup','click','select','focus'].forEach(n=>tx.addEventListener(n,()=>setTimeout(up)));
-$('mk').onclick=()=>{const l=line();if(!l||done.has(l))return;done.add(l);const r=document.createElement('div');r.className='r';r.innerHTML='<b style="width:14px;height:14px;border:1.5px solid currentColor;border-radius:50%" aria-hidden="true"></b><span></span><span>sans heure</span>';r.children[1].textContent=l;$('day').append(r);$('ms').textContent='Ajouté : '+l;up()};
-['courbatures','rêve','stress','motivé'].forEach(n=>{const b=document.createElement('button');b.className='t';b.textContent=n;b.setAttribute('aria-pressed',false);b.onclick=()=>b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');$('tags').append(b)});
-$('pl').onclick=()=>{$('ms').textContent='Ici s’ouvre la fiche « Nouveau bloc ».'};
+(()=>{const ic=n=>'<i class="ti ti-'+n+'" aria-hidden="true"></i>',r=(i,a,h='')=>'<div class="r">'+ic(i)+a+(h?'<span>'+h+'</span>':'')+'</div>',hd=(a,p=1)=>'<div class="hd">'+a+(p?ic('plus'):'')+'</div>',y=(a,s='')=>'<div class="y" style="'+s+'">'+a+'</div>';
+const P=r('barbell','Pull B','10:00')+r('tools-kitchen-2','Déjeuner','12:30')+r('book','Lecture','14:00')+r('school','TSSR','15:00')+r('walk','Marche','17:00')+r('code','Aube','18:00')+r('yoga','Méditation','20:30')+r('moon','Journal','21:00');
+const S=r('square','Stocks research'),G=r('square','Appeler le garage');
+let k=0;const gr=()=>{k++;return '<defs><linearGradient id="g'+k+'" x2="0" y2="1"><stop stop-color="#211A10"/><stop offset=".45" stop-color="#5E3F14"/><stop offset="1" stop-color="#D08B28"/></linearGradient></defs>'};
+const big=(s,t,b)=>'<div class="sk" style="height:300px"><svg viewBox="0 0 325 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'+gr()+'<rect width="325" height="300" fill="url(#g'+k+')"/><circle cx="162" cy="168" r="40" fill="#FFD23F"/><path d="M0 200C50 172 92 172 138 190S228 214 325 168V300H0z" fill="#2B2216"/><path d="M0 226C65 200 122 228 174 220S268 190 325 208V300H0z" fill="#191612"/><path d="M0 252C74 234 130 254 195 248S285 234 325 244V300H0z" fill="#0B0B0C"/></svg><div class="dt" style="margin-bottom:10px"><span class="on" style="font-weight:500">Dimanche 27 décembre</span>'+ic('settings')+'</div><div style="color:#D5D1C7;font-size:15px">'+s+'</div><div class="t">'+t+'</div>'+y(b,'position:absolute;left:22px;right:22px;top:236px')+'</div>';
+const low='<div class="sk" style="height:142px"><svg viewBox="0 0 400 142" preserveAspectRatio="none" aria-hidden="true">'+gr()+'<rect width="400" height="142" fill="url(#g'+k+')"/><path d="M0 112C60 90 130 92 200 106S330 110 400 82V142H0z" fill="#2B2216"/><path d="M0 128C90 112 160 128 235 123S330 110 400 118V142H0z" fill="#0B0B0C"/></svg><div class="dt"><span>Dimanche 27 décembre</span><span>Fermer</span></div><div class="t">Prépare ta journée</div></div>';
+const go='<div style="padding:10px 22px 18px;flex:none">'+y('C’est parti')+'</div>',rt='<div class="r s" style="font-size:16px">'+ic('check')+'Routine du matin</div>';
+const tags='<div class="s tg"><u class="on">#courbatures</u><u class="on">#rêve</u><b style="font-weight:400">#stress</b><b style="font-weight:400">#fatigue</b><b style="font-weight:400">#motivé</b></div>';
+const E=[
+['1. Aujourd’hui, routine finie',big('Routine faite','Prépare ta journée','Commencer')+'<div class="b">'+rt+P+'</div>'],
+['2. L’écran, avant d’écrire',low+'<div class="b"><div class="tx s" style="font-size:16px;min-height:52px">Ton corps, tes rêves, ta journée…</div>'+hd('Tâches')+S+hd('Planning')+P+'</div>'+go],
+['3. Pendant que tu écris','<div style="display:flex;justify-content:space-between;align-items:center;padding:14px 22px 10px;flex:none"><span class="s">125 mots</span><span style="color:#FFD23F;font-weight:500">Terminé</span></div><div class="b tx" style="display:flex;flex-direction:column;justify-content:flex-end"><div>Tout le monde connaissait le chemin sauf moi. Je ne me souviens pas de la fin.<br><br>Pour aujourd’hui, je veux avancer sur le TSSR avant 17 h, sans ouvrir le téléphone entre deux exercices.<br><br>Il faut aussi que je règle un truc qui traîne :<br>Appeler le garage</div></div><div style="padding:0 22px;border-top:1px solid #2A2B2F;margin-top:8px;flex:none">'+r('plus','Tâche : Appeler le garage')+tags+'</div><div class="s" style="height:225px;flex:none;background:#1C1D20;display:flex;align-items:center;justify-content:center">Clavier du téléphone</div>'],
+['4. L’écran, texte terminé',low+'<div class="b"><div class="tx" style="display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden">Réveil un peu avant l’alarme. Jambes lourdes, surtout les cuisses, la séance d’hier se paie ce matin. Le haut du corps va bien, donc la séance…</div><div class="s" style="padding-top:6px">125 mots &nbsp;<span class="on">#courbatures #rêve</span></div>'+hd('Tâches')+S+G+hd('Planning')+P+'</div>'+go],
+['5. Retour à Aujourd’hui, en bas de l’écran','<div class="b" style="padding-top:14px">'+P+hd('Tâches')+S+G+hd('Notes')+'<div class="r">'+ic('pencil')+'<b style="font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Réveil un peu avant l’alarme</b><span>07:40</span></div></div>'],
+['6. Réglages, Matin : ajouter une étape','<div class="b" style="padding-top:22px"><div style="color:#D5D1C7;font-size:15px">Routine du matin</div><div class="t">Ajouter une étape</div>'+hd('Pratiques',0)+r('wind','Respiration')+r('stretching','Étirements')+hd('Séances',0)+r('barbell','Morning push ups')+hd('Habitudes',0)+r('book','Lire 20 pages')+r('plus','Nouvelle habitude')+'<div style="border-bottom:1px solid #3a3a3f;padding:10px 0;margin-bottom:18px">Boire de l’eau</div>'+y('Ajouter à la routine')+'</div>']];
+document.getElementById('wp').innerHTML=E.map(e=>'<div><p class="cp">'+e[0]+'</p><div class="ph">'+e[1]+'</div></div>').join('')})();
 </script>
 </html>
