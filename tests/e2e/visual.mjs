@@ -5979,10 +5979,14 @@ async function seancesPass(browser) {
   await open();
   if (!(await page.getByRole('button', { name: 'Lancer Méditation, 10 min' }).filter({ visible: true }).count())) report(where.current, 'défaut changé', 'lancer une ligne du panneau a changé le préréglage par défaut');
 
-  // f2) Programme ouvre les programmes, où sont Modèles et Exercices.
+  // f2) Programme ouvre la semaine, puis les programmes, où sont Modèles et Exercices.
   where.current = 'Séances · liens';
   await open();
   await btn(page, 'Programme, commence lundi').click();
+  // Lot 57a : la semaine 1 d'un programme pas encore commencé ; « ··· » mène à la liste, jusqu'au lot 57e.
+  await expect(/^Semaine 1 sur \d+$/, 'd’un programme qui commence lundi');
+  await check(page, `${where.current} · semaine`);
+  await btn(page, 'Tous les programmes').click();
   await page.getByRole('button', { name: 'Importer un programme' }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', 'Programme n’ouvre pas la liste des programmes'));
   await expect(/^Programme importé /, 'de l’écran Programmes');
   await check(page, `${where.current} · Programmes`);
