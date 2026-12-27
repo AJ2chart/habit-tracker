@@ -10,7 +10,7 @@ import { Display, Gradients, MaxContentWidth, Radius } from '@/constants/theme';
 import { useAutosaveText } from '@/hooks/use-autosave-text';
 import { useKeepFocusedInputVisible, useKeyboardHeight } from '@/hooks/use-keyboard';
 import { useTheme } from '@/hooks/use-theme';
-import { cleanTag, fold, nowHM, prepareTags, prepareText, taskLine, wordLabel, type Prepared } from '@/logic';
+import { cleanTag, fold, nowHM, prepareTags, prepareText, selectedTask, wordLabel, type Prepared } from '@/logic';
 
 /** Marge de l'écran, la même qu'Aujourd'hui. */
 const EDGE = 24;
@@ -191,14 +191,14 @@ function Writer({
   const { top } = useSafeAreaInsets();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [startsEmpty] = useState(!text.trim());
-  /** null : texte pas encore touché, aucune ligne à proposer */
-  const [cursor, setCursor] = useState<number | null>(null);
-  /** Lignes touchées, pas encore relues dans la journée : deux appuis rapides ne font qu'une tâche. */
+  const [selection, setSelection] = useState({ start: 0, end: 0 });
+  /** Tâches ajoutées, pas encore relues dans la journée : deux appuis rapides n'en font qu'une. */
   const [adding, setAdding] = useState<string[]>([]);
-  const line = taskLine(text, cursor, [...titles, ...adding]);
+  const task = selectedTask(text, selection.start, selection.end);
+  const known = !!task && [...titles, ...adding].some((t) => fold(t.trim()) === fold(task));
   const addTask = () => {
-    setAdding([...adding, line]);
-    void onAddTask(line).finally(() => setAdding((a) => a.filter((t) => t !== line)));
+    setAdding([...adding, task]);
+    void onAddTask(task).finally(() => setAdding((a) => a.filter((t) => t !== task)));
   };
 
   // Ordre fixé à l'ouverture : rien ne bouge sous le doigt. Une étiquette choisie avant y est toujours.
@@ -249,28 +249,20 @@ function Writer({
         ref={input}
         value={text}
         onChangeText={onChange}
-        onSelectionChange={(e) => setCursor(e.nativeEvent.selection.end)}
+        onSelectionChange={(e) => setSelection(e.nativeEvent.selection)}
         autoFocus={startsEmpty}
         multiline
+        // Surligné au jaune d'Aube ; les poignées et le curseur suivent.
+        selectionColor={`${c.accent}59`}
+        cursorColor={c.accent}
+        selectionHandleColor={c.accent}
         placeholder="Ton corps, tes rêves, ta journée…"
         placeholderTextColor={c.textSecondary}
         accessibilityLabel="Texte du matin"
         style={[styles.flex, styles.text, styles.input, { color: c.text }]}
       />
       <View style={[styles.tools, { borderTopColor: c.backgroundSelected }]}>
-        {/* Place gardée quand il n'y a rien à proposer : les étiquettes ne sautent pas sous le doigt. */}
-        <View style={styles.toolRow}>
-          {line ? (
-            <Pressable onPress={addTask} accessibilityRole="button" accessibilityLabel={`Ajouter la tâche : ${line}`} style={({ pressed }) => [rowStyles.line, pressed && styles.pressed]}>
-              <View style={rowStyles.icon}>
-                <LineIcon name="plus" color={c.text} />
-              </View>
-              <Text style={[rowStyles.title, styles.flex, { color: c.text }]} numberOfLines={1}>
-                {`Tâche : ${line}`}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
+        {/* Une seule rangée : les étiquettes, ou la tâche tant qu'un texte est sélectionné. */}
         {own != null ? (
           <View style={styles.toolRow}>
             <View style={styles.ownRow}>
@@ -304,6 +296,24 @@ function Writer({
               </Pressable>
             </View>
           </View>
+        ) : task && known ? (
+          <View style={rowStyles.line}>
+            <View style={rowStyles.icon}>
+              <LineIcon name="coche" color={c.textSecondary} />
+            </View>
+            <Text style={[rowStyles.title, styles.flex, { color: c.textSecondary }]} numberOfLines={1}>
+              Dans ta journée
+            </Text>
+          </View>
+        ) : task ? (
+          <Pressable onPress={addTask} accessibilityRole="button" accessibilityLabel={`Ajouter la tâche : ${task}`} style={({ pressed }) => [rowStyles.line, pressed && styles.pressed]}>
+            <View style={rowStyles.icon}>
+              <LineIcon name="plus" color={c.text} />
+            </View>
+            <Text style={[rowStyles.title, styles.flex, { color: c.text }]} numberOfLines={1}>
+              {`Tâche : ${task}`}
+            </Text>
+          </Pressable>
         ) : (
           <ScrollView
             ref={row}
@@ -360,7 +370,7 @@ const styles = StyleSheet.create({
   writerBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 52 },
   done: { fontSize: 16, lineHeight: 21, fontWeight: '500' },
   input: { paddingHorizontal: 0, paddingVertical: 4, textAlignVertical: 'top' },
-  tools: { borderTopWidth: 1, marginTop: 8, marginHorizontal: -EDGE, paddingHorizontal: EDGE },
+  tools: { borderTopWidth: 1, marginTop: 8, marginHorizontal: -EDGE, paddingHorizontal: EDGE, paddingVertical: 4 },
   toolRow: { minHeight: 44 },
   // Jusqu'au bord de l'écran : la dernière étiquette coupée montre que la rangée défile.
   tags: { flexGrow: 0, marginRight: -EDGE, marginLeft: -7 },

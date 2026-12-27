@@ -2477,27 +2477,35 @@ async function preparerPass(browser) {
     if (await button(/^Ajouter la tâche/).count()) report(where.current, 'ligne vide', 'une tâche est proposée sans texte');
     await page.setViewportSize(kb);
     const long = Array.from({ length: 80 }, (_, i) => `Ligne ${i + 1} du matin, jambes lourdes et tête claire aujourd’hui.`).join('\n');
-    await field.fill(`${long}\nAppeler le garage`);
-    await field.press('End');
+    await field.fill(`${long}\nIl faut appeler le garage`);
+    await field.press('Control+End');
     await field.pressSequentially(' à 14 h');
-    await wait(button('Ajouter la tâche : Appeler le garage à 14 h'), '« + Tâche » avec le texte exact de la ligne');
+    await wait(button(/^Étiquette /), 'étiquettes sans sélection');
+    if (await button(/^Ajouter la tâche/).count()) report(where.current, 'tâche de trop', 'proposée sans sélection');
+    await shot('3-ecrire');
+    const words = 'appeler le garage à 14 h'.length;
+    await page.keyboard.down('Shift');
+    for (let i = 0; i < words; i++) await page.keyboard.press('ArrowLeft');
+    await page.keyboard.up('Shift');
+    await wait(button('Ajouter la tâche : Appeler le garage à 14 h'), '« + Tâche » avec le texte sélectionné');
+    if (await button(/^Étiquette /).count()) report(where.current, 'deux rangées', 'les étiquettes restent sous « + Tâche »');
+    await shot('3-selection');
     const view = await field.evaluate((e) => ({ under: e.scrollHeight - e.clientHeight - e.scrollTop, scrolls: e.scrollHeight > e.clientHeight, bottom: e.getBoundingClientRect().bottom }));
     if (!view.scrolls || view.under > 30) report(where.current, 'curseur caché', `la dernière ligne est ${Math.round(view.under)} px sous le champ`);
-    for (const loc of [button(/^Ajouter la tâche/), button(/^Étiquette /).first(), button('Terminé')]) {
+    for (const loc of [button(/^Ajouter la tâche/), button('Terminé')]) {
       const b = await loc.boundingBox();
       if (!b || b.y < 0 || b.y + b.height > kb.height + 1) report(where.current, 'sous le clavier', `« ${await loc.getAttribute('aria-label')} »`);
       if (b && b.height < 44) report(where.current, 'zone de toucher', `« ${await loc.getAttribute('aria-label')} » : ${b.height} px`);
       if (b && b.y > 100 && b.y < view.bottom - 1) report(where.current, 'texte recouvert', `« ${await loc.getAttribute('aria-label')} »`);
     }
     await button(/^Ajouter la tâche/).dblclick();
-    await gone(button(/^Ajouter la tâche/), 'la ligne déjà ajoutée se propose encore');
-    if (!(await field.inputValue()).endsWith('Appeler le garage à 14 h')) report(where.current, 'texte changé', 'la ligne a quitté le texte');
-    // Curseur remonté sur la première ligne, puis sur une ligne vide.
-    await field.press('Control+Home');
-    await wait(button(/^Ajouter la tâche : Ligne 1 du matin/), 'ligne du curseur remonté au début');
+    await gone(button(/^Ajouter la tâche/), 'la tâche déjà ajoutée se propose encore');
+    await wait(seen('Dans ta journée'), 'retour après l’ajout');
+    if (!(await field.inputValue()).endsWith('Il faut appeler le garage à 14 h')) report(where.current, 'texte changé', 'la sélection a quitté le texte');
     await field.press('Control+End');
-    await field.press('Enter');
-    await gone(button(/^Ajouter la tâche/), 'une ligne vide propose une tâche');
+    await wait(button(/^Étiquette /), 'étiquettes revenues, sélection quittée');
+    const tagBox = await button(/^Étiquette /).first().boundingBox();
+    if (!tagBox || tagBox.height < 44 || tagBox.y + tagBox.height > kb.height + 1) report(where.current, 'étiquettes sous le clavier', JSON.stringify(tagBox));
 
     step('étiquettes');
     const names = () => button(/^Étiquette /).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
@@ -2507,7 +2515,7 @@ async function preparerPass(browser) {
     if ((await button('Étiquette fatigue').getAttribute('aria-selected')) !== 'true') report(where.current, 'étiquette', '« fatigue » pas choisie');
     if ((await names()).join() !== before.join()) report(where.current, 'étiquettes déplacées', 'l’ordre a changé sous le doigt');
     if ((await field.inputValue()).includes('#')) report(where.current, 'texte changé', 'l’étiquette s’est écrite dans le texte');
-    await shot('3-ecrire');
+    await shot('etiquettes');
     await button('Ajouter une étiquette').click();
     const own = page.getByLabel('Nouvelle étiquette', { exact: true }).filter({ visible: true });
     await own.fill('Mal de tête');

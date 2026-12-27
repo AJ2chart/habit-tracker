@@ -25,7 +25,7 @@ SplashScreen.preventAutoHideAsync();
 // navigateur, si : le voisin était poussé hors de la carte). :where() cède devant toute largeur minimale voulue.
 if (process.env.EXPO_OS === 'web' && typeof document !== 'undefined') {
   const style = document.createElement('style');
-  style.textContent = 'div, span { overflow-wrap: anywhere; } :where([dir="auto"], input, textarea) { min-width: 0; }';
+  style.textContent = 'div, span { overflow-wrap: anywhere; } :where([dir="auto"], input, textarea) { min-width: 0; } ::selection { background: #FFD23F59; }';
   document.head.appendChild(style);
 }
 
