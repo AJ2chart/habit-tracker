@@ -2465,7 +2465,7 @@ async function preparerPass(browser) {
     await field.fill(`${long}\nIl faut appeler le garage`);
     await field.press('Control+End');
     await field.pressSequentially(' à 14 h');
-    await wait(seen('Sélectionne un texte pour en faire une tâche'), 'indication sans sélection');
+    await wait(button(/^Étiquette /), 'étiquettes sans sélection');
     if (await button(/^Ajouter la tâche/).count()) report(where.current, 'tâche de trop', 'proposée sans sélection');
     await shot('3-ecrire');
     const words = 'appeler le garage à 14 h'.length;
@@ -2473,10 +2473,11 @@ async function preparerPass(browser) {
     for (let i = 0; i < words; i++) await page.keyboard.press('ArrowLeft');
     await page.keyboard.up('Shift');
     await wait(button('Ajouter la tâche : Appeler le garage à 14 h'), '« + Tâche » avec le texte sélectionné');
+    if (await button(/^Étiquette /).count()) report(where.current, 'deux rangées', 'les étiquettes restent sous « + Tâche »');
     await shot('3-selection');
     const view = await field.evaluate((e) => ({ under: e.scrollHeight - e.clientHeight - e.scrollTop, scrolls: e.scrollHeight > e.clientHeight, bottom: e.getBoundingClientRect().bottom }));
     if (!view.scrolls || view.under > 30) report(where.current, 'curseur caché', `la dernière ligne est ${Math.round(view.under)} px sous le champ`);
-    for (const loc of [button(/^Ajouter la tâche/), button(/^Étiquette /).first(), button('Terminé')]) {
+    for (const loc of [button(/^Ajouter la tâche/), button('Terminé')]) {
       const b = await loc.boundingBox();
       if (!b || b.y < 0 || b.y + b.height > kb.height + 1) report(where.current, 'sous le clavier', `« ${await loc.getAttribute('aria-label')} »`);
       if (b && b.height < 44) report(where.current, 'zone de toucher', `« ${await loc.getAttribute('aria-label')} » : ${b.height} px`);
@@ -2484,10 +2485,12 @@ async function preparerPass(browser) {
     }
     await button(/^Ajouter la tâche/).dblclick();
     await gone(button(/^Ajouter la tâche/), 'la tâche déjà ajoutée se propose encore');
-    await wait(seen('Déjà dans ta journée'), 'retour après l’ajout');
+    await wait(seen('Dans ta journée'), 'retour après l’ajout');
     if (!(await field.inputValue()).endsWith('Il faut appeler le garage à 14 h')) report(where.current, 'texte changé', 'la sélection a quitté le texte');
     await field.press('Control+End');
-    await wait(seen('Sélectionne un texte pour en faire une tâche'), 'indication revenue, sélection quittée');
+    await wait(button(/^Étiquette /), 'étiquettes revenues, sélection quittée');
+    const tagBox = await button(/^Étiquette /).first().boundingBox();
+    if (!tagBox || tagBox.height < 44 || tagBox.y + tagBox.height > kb.height + 1) report(where.current, 'étiquettes sous le clavier', JSON.stringify(tagBox));
 
     step('étiquettes');
     const names = () => button(/^Étiquette /).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
