@@ -30,26 +30,28 @@ export function MonthGrid({ blanks, days, canFill, chosen, onChoose }: { blanks:
           </Text>
         ))}
       </View>
-      <View style={styles.wrap}>
-        {Array.from({ length: blanks }, (_, i) => (
-          <View key={`b${i}`} style={styles.cell} />
-        ))}
-        {days.map((d) => {
-          const label = `${longDay(d.day)} : ${SPOKEN[d.mark]}`;
-          if (!canFill(d.day))
+      {/* Une rangée par semaine : des cases en pour-cent qui passent seules à la ligne n'en laissent que 6 sur Android (arrondi). */}
+      {Array.from({ length: Math.ceil((blanks + days.length) / 7) }, (_, week) => (
+        <View key={week} style={styles.row}>
+          {Array.from({ length: 7 }, (_, i) => {
+            const d = days[week * 7 + i - blanks];
+            if (!d) return <View key={i} style={styles.cell} />;
+            const label = `${longDay(d.day)} : ${SPOKEN[d.mark]}`;
+            if (!canFill(d.day))
+              return (
+                <View key={i} accessible accessibilityLabel={label} style={styles.cell}>
+                  {inside(d)}
+                </View>
+              );
+            const on = d.day === chosen;
             return (
-              <View key={d.day} accessible accessibilityLabel={label} style={styles.cell}>
-                {inside(d)}
-              </View>
+              <Pressable key={i} onPress={() => onChoose(on ? null : d.day)} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} aria-selected={on} style={({ pressed }) => [styles.cell, pressed && styles.pressed]}>
+                <View style={[styles.round, { borderColor: on ? c.text : d.mark === 'vide' ? '#8D897F' : 'transparent' }]}>{inside(d)}</View>
+              </Pressable>
             );
-          const on = d.day === chosen;
-          return (
-            <Pressable key={d.day} onPress={() => onChoose(on ? null : d.day)} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} aria-selected={on} style={({ pressed }) => [styles.cell, pressed && styles.pressed]}>
-              <View style={[styles.round, { borderColor: on ? c.text : d.mark === 'vide' ? '#8D897F' : 'transparent' }]}>{inside(d)}</View>
-            </Pressable>
-          );
-        })}
-      </View>
+          })}
+        </View>
+      ))}
     </View>
   );
 }
@@ -180,9 +182,8 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
   flex: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row' },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap' },
   letter: { flex: 1, textAlign: 'center', fontSize: 14, lineHeight: 20 },
-  cell: { width: `${100 / 7}%`, height: 44, alignItems: 'center', justifyContent: 'center' },
+  cell: { flex: 1, height: 44, alignItems: 'center', justifyContent: 'center' },
   round: { width: 36, height: 36, borderRadius: 18, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   number: { fontFamily: Display.regular, fontSize: 15, lineHeight: 20 },
   edit: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 56, marginTop: 6 },

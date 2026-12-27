@@ -4262,6 +4262,16 @@ async function suiviPass(browser) {
     await namesApart();
     await shot('lire');
 
+    // Chaque jour sous sa lettre, dimanche compris (vu sur le téléphone : la colonne du dimanche était vide).
+    const off = await page.getByLabel(/^\S+ \S+ novembre : /).filter({ visible: true }).evaluateAll((els) => {
+      const mid = (e) => { const b = e.getBoundingClientRect(); return b.left + b.width / 2; };
+      const letters = [...document.querySelectorAll('div')].filter((e) => !e.children.length && /^[LMJVSD]$/.test(e.textContent) && e.checkVisibility() && e.getBoundingClientRect().width > 0).slice(-7).map(mid);
+      const names = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+      const wrong = els.filter((e) => !(Math.abs(mid(e) - letters[names.indexOf(e.getAttribute('aria-label').split(' ')[0].toLowerCase())]) < 2)).map((e) => e.getAttribute('aria-label'));
+      return els.length === 30 ? wrong : [`${els.length} jours lus au lieu de 30`];
+    });
+    if (off.length) report(where.current, 'calendrier', `jours pas sous leur lettre : ${off.join(', ')}`);
+
     // Le 7e jour se complète, le 8e se lit.
     step('compléter');
     if (!(await button('Lundi 23 novembre : fait').count())) report(where.current, 'jour fermé', 'le 7e jour ne se touche pas');
