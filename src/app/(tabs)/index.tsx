@@ -1,10 +1,10 @@
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon } from '@/components/line-icon';
-import { openExercises } from '@/components/session/open-exercises';
+import { openExercises, openPlanned } from '@/components/session/open-exercises';
 import { SessionSheet } from '@/components/session/session-sheet';
 import { JournalScreen } from '@/components/today/journal-screen';
 import { LastNote } from '@/components/today/last-note';
@@ -76,6 +76,7 @@ import {
   morningChecklist,
   isSessionRunning,
   opensSession,
+  plannedOpening,
   nowHM,
   parseMorningSettings,
   parseTiles,
@@ -238,13 +239,23 @@ export default function TodayScreen() {
     if (JSON.stringify(steps) !== JSON.stringify(data.routineDays[today] ?? [])) void saveRoutineDay(db, today, steps).then(reload);
   }, [data, settings, settingsRead, today, db, reload]);
 
+  /** Séance du programme demandée par le widget : elle s'ouvre dans son écran, une fois l'affichage fini. */
+  const [widgetSession, setWidgetSession] = useState<{ slot: Slot } | null>(null);
+  const openWidgetSession = useEffectEvent((s: Slot) => {
+    if (data) openPlanned(data, s, today);
+  });
+  useEffect(() => {
+    if (widgetSession) openWidgetSession(widgetSession.slot);
+  }, [widgetSession]);
+
   // Bloc demandé par le widget : ouvert dès qu'il existe (une répétition est créée au chargement du jour).
   const widgetSlot = data && widgetBlock && widgetBlock.day === day ? findWidgetBlock(data.slots[day] ?? [], widgetBlock.key) : undefined;
   useOnChange(widgetSlot?.id ?? '', () => {
     if (!widgetSlot) return;
     setWidgetBlock(null);
     setNotesOpen(null);
-    if (opensSession(widgetSlot)) setSessionId(widgetSlot.id);
+    if (plannedOpening(data!, widgetSlot, today)) setWidgetSession({ slot: widgetSlot });
+    else if (opensSession(widgetSlot)) setSessionId(widgetSlot.id);
     else if (widgetSlot.practice) setPracticeId(widgetSlot.id);
     else setEditor({ mode: 'edit', slot: widgetSlot });
   });
@@ -272,8 +283,13 @@ export default function TodayScreen() {
   /** Donner une heure à un bloc (ou la changer) : l'éditeur s'ouvre avec une heure. */
   const planSlot = (s: Slot) => setEditor({ mode: 'edit', slot: s, timed: true });
   const sessionSlot = sessionId ? (slots.find((s) => s.id === sessionId) ?? null) : null;
-  /** Toucher un bloc : un bloc Séance lié à un modèle ouvre sa fiche (exercices, Commencer) ; les autres, l'éditeur. */
-  const openSlot = (s: Slot) => (opensSession(s) ? setSessionId(s.id) : s.practice ? setPracticeId(s.id) : setEditor({ mode: 'edit', slot: s }));
+  /** Toucher un bloc : une séance du programme à faire ouvre son écran ; une autre séance, sa fiche ; le reste, l'éditeur. */
+  const openSlot = (s: Slot) => {
+    if (openPlanned(data, s, today)) return;
+    if (opensSession(s)) setSessionId(s.id);
+    else if (s.practice) setPracticeId(s.id);
+    else setEditor({ mode: 'edit', slot: s });
+  };
   // Lot 18 : un bloc avec pratique lance le minuteur ou les intervalles de son préréglage ; coché à la fin.
   const tiles = parseTiles(settings);
   const practiceSlot = practiceId ? (slots.find((s) => s.id === practiceId) ?? null) : null;

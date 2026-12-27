@@ -3287,6 +3287,9 @@ async function clavierPass(browser) {
       if (n && b && n.y + n.height > b.y) report(where.current, 'note recouverte', `« Enregistrer » recouvre la note de ${Math.round(n.y + n.height - b.y)} px`);
     }
     if (name === 'note d’un exercice') {
+      // Rien d'écrit : le bouton propose encore de commencer. Il devient « Enregistrer » dès la première lettre.
+      await loc.fill('Coudes serrés');
+      await btn(page, 'Enregistrer').waitFor({ timeout: 10_000 });
       const [n, b] = [await loc.boundingBox(), await btn(page, 'Enregistrer').boundingBox()];
       if (!b || b.y + b.height > kb.height + 2) report(where.current, 'bouton sous le clavier', '« Enregistrer » de la séance est caché par le clavier simulé');
       else if (n && n.y + n.height > b.y) report(where.current, 'note recouverte', '« Enregistrer » recouvre la note de l’exercice');
@@ -5183,9 +5186,10 @@ async function programmePass(browser) {
     for (const t of ['Lundi 30 novembre, à venir', 'Développé couché', '3 × 8 à 50 kg', 'Voir la séance']) await has(t, 'd’une séance à venir en deload');
     await check(page, `${where.current} · à venir`);
     await btn(page, 'Voir la séance').click();
-    await has('Commencer la séance', 'de la fiche « Voir la séance »');
-    await page.waitForTimeout(600); // la feuille est montée
-    await page.keyboard.press('Escape');
+    // Séance du programme à venir : son écran, sans fiche ; ses séries ne se notent pas au jour prévu.
+    await has('Faire maintenant', 'd’une séance d’un autre jour');
+    await none('Commencer la séance', 'd’une séance d’un autre jour');
+    await btn(page, 'Retour').click();
     await page.waitForTimeout(600);
     await trail(page).scrollIntoViewIfNeeded();
     await page.mouse.click(vp.width * 0.4, (await trail(page).boundingBox()).y + 30);
@@ -6771,13 +6775,9 @@ async function semainesPass(browser) {
   await page.clock.setFixedTime(new Date('2026-12-12T09:00:00'));
   await gotoToday(page);
   await page.getByRole('button', { name: /^Séance A importée, .*Ouvrir$/ }).filter({ visible: true }).first().click();
-  await expect('Semaine deload : une série de moins par exercice.', 'de la fiche de la séance');
-  await expect('1 exercice · 2 séries', 'de la fiche de la séance');
+  await expect('Semaine allégée : une série de moins par exercice aujourd’hui.', 'de l’écran de la séance');
   await page.waitForTimeout(500);
   await check(page, where.current);
-  await btn(page, 'Modifier les exercices').click();
-  await expect('Semaine allégée : une série de moins par exercice le jour venu.', 'de l’écran de la séance');
-  await check(page, `${where.current} · exercices`);
 
   where.current = 'Semaines · séance deload commencée';
   await gotoToday(page);
@@ -8170,6 +8170,10 @@ async function reglagePass(browser) {
     for (const t of ['Tu changes quoi ?', '3 séances', 'mer. 2 déc.', '2 séances réglées à part ne changent pas.']) await has(t, 'de la question');
     await shot('question');
     await btn(page, 'Toutes les Pull A à venir, 3 séances').click();
+    await has('4 × 12 à 42,5 kg', 'une fois enregistrée');
+    await btn(page, 'Enregistré').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'écran quitté', 'enregistrer ne laisse pas sur la séance'));
+    await yellow(0);
+    await btn(page, 'Retour').click();
     await has('Semaine 4 sur 4', 'après l’enregistrement');
     for (const [day, w] of [['Mercredi 25 novembre', 3], ['Samedi 28 novembre', 3]]) {
       while (!(await page.getByText(`Semaine ${w} sur 4`).filter({ visible: true }).count())) await btn(page, 'Semaine précédente').click();
@@ -8237,6 +8241,9 @@ async function reglagePass(browser) {
     await page.waitForTimeout(500);
     await btn(page, 'Enregistrer').click();
     await btn(page, 'Juste celle-ci').click();
+    await btn(page, 'Enregistré').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'écran quitté', 'enregistrer ne laisse pas sur la séance'));
+    await yellow(0);
+    await btn(page, 'Retour').click();
     await has('Semaine 4 sur 4', 'après l’enregistrement');
     await has(/^7 exercices, \d+ séries, modifiée$/, 'de la séance réglée seule');
     await row(/^Pull B, Vendredi 4 décembre/).click();
@@ -8269,12 +8276,35 @@ async function reglagePass(browser) {
   });
 
   const links = (async () => {
-    const { context, page, where, has, none, row, shot } = await open(VIEWPORTS.telephone, 'Réglage · depuis Aujourd’hui');
+    const { context, page, where, has, none, row, shot, yellow } = await open(VIEWPORTS.telephone, 'Réglage · depuis Aujourd’hui');
     await page.goto(`${BASE}/`);
     await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 60_000 });
-    await btn(page, 'Modifier les exercices').click();
+    // Sans fiche : son écran s'ouvre directement, « Commencer » en bas le jour même.
     await has('Mercredi 25 novembre', 'depuis Aujourd’hui');
+    const sessionUrl = page.url();
+    // Touchée dans le widget : le même écran, et le retour ramène à Aujourd'hui.
+    await page.goto(`${BASE}/?w=1&t=1&day=2026-11-25&block=${new URL(sessionUrl).searchParams.get('slot')}`);
+    await btn(page, 'Commencer la séance').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'widget', 'la séance touchée dans le widget ne s’ouvre pas'));
+    await btn(page, 'Retour').click();
+    await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 15_000 });
     await none(/modèle/i, 'dans l’écran d’une séance');
+    await none('Modifier le bloc', 'l’ancienne fiche ne s’ouvre plus');
+    await yellow(1);
+    await shot('commencer');
+    await row(/^Curl, /).click();
+    await btn(page, 'Repos plus').click();
+    await none('Commencer la séance', 'tant qu’un changement n’est pas enregistré');
+    await btn(page, 'Enregistrer').click();
+    await btn(page, 'Juste celle-ci').click();
+    // Un second toucher juste après ne lance pas la séance.
+    await btn(page, 'Enregistré').click({ force: true, timeout: 10_000 }).catch(() => report(where.current, 'enregistré absent', '« Enregistré » ne s’affiche pas'));
+    await none('Valider la série', 'après un second toucher sur « Enregistrer »');
+    await btn(page, 'Commencer la séance').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'commencer absent', '« Commencer la séance » ne revient pas après l’enregistrement'));
+    // Lancée d'ici, la quitter ramène à Aujourd'hui, pas à la préparation.
+    await btn(page, 'Commencer la séance').click();
+    await btn(page, 'Valider la série').waitFor({ timeout: 15_000 });
+    await page.goBack();
+    await row(/^Pull A, .*Ouvrir$/).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'retour', 'quitter la séance ne ramène pas à Aujourd’hui'));
     where.current = 'Réglage · séance en cours';
     await page.goto(`${BASE}/`);
     await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 60_000 });
@@ -8297,7 +8327,10 @@ async function reglagePass(browser) {
     where.current = 'Réglage · supprimer une séance notée';
     await page.goto(`${BASE}/`);
     await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 60_000 });
-    await btn(page, 'Modifier les exercices').click();
+    // Reprise en plein repos, ou sur la série suivante : c'est l'écran de la séance dans les deux cas.
+    await page.waitForURL(/\/seance\?slot=/, { timeout: 15_000 }).catch(() => report(where.current, 'reprise', `une séance commencée ne se rouvre pas directement (${page.url()})`));
+    await btn(page, 'Passer le repos').or(btn(page, 'Valider la série')).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'reprise', 'écran de la séance absent'));
+    await page.goto(sessionUrl);
     await btn(page, 'Supprimer la séance').click();
     for (const t of ['Séance déjà notée', 'Garder les séries', 'Supprimer aussi les séries']) await has(t, 'd’une séance déjà notée');
     await shot('notee');
@@ -8328,6 +8361,9 @@ async function reglagePass(browser) {
     await yellow(0);
     await btn(page, 'Dimanche 29 novembre').click();
     await btn(page, 'Déplacer à dimanche').click();
+    await btn(page, 'Enregistré').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'écran quitté', 'enregistrer ne laisse pas sur la séance'));
+    await yellow(0);
+    await btn(page, 'Retour').click();
     await has('Semaine 3 sur 4', 'après « Déplacer » (sans question)');
     await none('Tu changes quoi ?', 'pour un simple changement de jour');
     await row(/^Pull A, Dimanche 29 novembre à 18:00$/).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance non déplacée', 'Pull A absente du dimanche 29'));
@@ -8345,6 +8381,9 @@ async function reglagePass(browser) {
     for (const t of ['2 séances', /1 séance à une autre heure garde la sienne\./]) await has(t, 'de la question');
     await shot('heure-question');
     await btn(page, 'Toutes les Pull A à venir, 2 séances').click();
+    await btn(page, 'Enregistré').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'écran quitté', 'enregistrer ne laisse pas sur la séance'));
+    await yellow(0);
+    await btn(page, 'Retour').click();
     await has('Semaine 3 sur 4', 'après l’enregistrement');
     for (const re of [/^Pull A, Mercredi 25 novembre à 08:00$/, /^Pull A, Dimanche 29 novembre à 18:00$/]) await row(re).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'heure', `${re} absent`));
     await none(/modifiée$/, 'pour un simple changement d’heure');
@@ -8368,6 +8407,9 @@ async function reglagePass(browser) {
     await value(page, 'Charge (kg)').fill('62,5');
     await btn(page, 'Enregistrer').click();
     await btn(page, 'Juste celle-ci').click();
+    await btn(page, 'Enregistré').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'écran quitté', 'enregistrer ne laisse pas sur la séance'));
+    await yellow(0);
+    await btn(page, 'Retour').click();
     await has('Semaine 3 sur 4', 'après l’enregistrement');
     await page.goto(`${BASE}/`);
     await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 60_000 });
@@ -8389,6 +8431,17 @@ async function reglagePass(browser) {
     await btn(page, 'Juste celle-ci').click();
     await btn(page, 'Passer le repos').click();
     await load('65', 'après un changement pendant la séance');
+
+    // Une séance d'un autre jour, faite aujourd'hui : elle change de jour avant de commencer.
+    where.current = `Réglage · faire maintenant · ${vp.width}`;
+    await week();
+    await row(/^Pull A, Dimanche 29 novembre/).click();
+    await none('Commencer la séance', 'd’une séance d’un autre jour');
+    await btn(page, 'Faire maintenant').click();
+    await btn(page, 'Valider la série').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'séance absente', '« Faire maintenant » n’ouvre pas la séance'));
+    await week();
+    await row(/^Pull A, Mercredi 25 novembre à 18:00/).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'jour', 'la séance n’est pas passée à aujourd’hui'));
+    if (await row(/^Pull A, Dimanche 29 novembre/).count()) report(where.current, 'séance en double', 'Pull A est restée le dimanche 29');
     await context.close();
   });
 
