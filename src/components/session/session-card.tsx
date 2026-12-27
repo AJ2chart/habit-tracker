@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Muted } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { doneExercises, doneLength, fromKey, opensSession, slotNote, type Data, type Slot } from '@/logic';
+import { doneExercises, doneLength, doneTitle, fromKey, opensSession, slotNote, type Data, type Slot } from '@/logic';
 
 /** « LUN. 8 » */
 const dayTag = (k: string) => fromKey(k).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' }).toUpperCase();
@@ -22,7 +22,7 @@ export function SessionCard({ data, slot, today, onEdit }: { data: Data; slot: S
     <Card>
       <Text style={[styles.kicker, { color: c.textSecondary }]}>{kicker}</Text>
       <Text style={[styles.title, { color: c.text }]} numberOfLines={2}>
-        {slot.title}
+        {doneTitle(data, slot)}
       </Text>
       {length ? <Text style={[styles.length, { color: c.text }]}>{length}</Text> : null}
       {lines.length ? (

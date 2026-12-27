@@ -17,6 +17,7 @@ import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useSettings } from '@/hooks/use-settings';
 import {
   besideClimb,
+  canResume,
   climbFinished,
   climbHead,
   climbOf,
@@ -27,12 +28,14 @@ import {
   daySessions,
   dayWord,
   defaultPreset,
+  doneTitle,
   FREE_SESSION,
   freeHead,
   lastToRedo,
   nextAim,
   opensSession,
   parseTiles,
+  partialLabel,
   planClimb,
   planReview,
   plural,
@@ -220,7 +223,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
   // Une séance de la routine du matin reste dans l'Historique, mais n'est pas nommée ici (lot 44a).
   const history = sessionHistory(data);
   const last = history.find((s) => !s.routineStep);
-  const lastLabel = (s: Slot) => `${s.title}, ${dayWord(s.date, today)}`;
+  const lastLabel = (s: Slot) => `${doneTitle(data, s)}, ${dayWord(s.date, today)}`;
   const redo = climb ? undefined : lastToRedo(data);
   const coming = comingPlan(data, today);
   // Séances du jour que le titre ne montre pas : hors programme, ou une autre que la première à faire.
@@ -232,6 +235,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
       data={data}
       session={s}
       onEdit={'removed' in s.slot ? undefined : () => setEditId(s.slot.id)}
+      onResume={canResume(data, s.slot, today) ? () => router.navigate({ pathname: '/seance', params: { slot: s.slot.id, reprendre: '1' } }) : undefined}
       onView={() => void view(s.slot)}
       onDoNow={() => void doNow(s.slot)}
       onMove={() => void move(s.slot)}
@@ -258,7 +262,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
           onPick={choose}
           follow={follow}
           onFollow={setFollow}
-          title={pick ? pick.slot.title : head.title}
+          title={pick ? doneTitle(data, pick.slot) : head.title}
           sub={pick ? climbSub(pick) : head.sub}
           same={type}
           low={!!climb && !review && !canStart}
@@ -294,9 +298,9 @@ export function SessionsHome({ planId }: { planId?: string }) {
                   icon={done ? 'coche' : failed ? 'croix' : 'haltere'}
                   bad={failed}
                   label={s.title}
-                  value={done ? 'faite' : failed ? 'échec' : s.untimed || !s.start ? 'aujourd’hui' : s.start}
-                  onPress={() => (!opensSession(s) ? void move(s) : done ? setEditId(s.id) : void start(s))}
-                  accessibilityLabel={`${!opensSession(s) ? 'Modifier le bloc' : done ? 'Modifier la séance faite' : 'Commencer'} ${s.title}`}
+                  value={done ? partialLabel(data, s) || 'faite' : failed ? 'échec' : s.untimed || !s.start ? 'aujourd’hui' : s.start}
+                  onPress={() => (!opensSession(s) ? void move(s) : done && !canResume(data, s, today) ? setEditId(s.id) : void start(s))}
+                  accessibilityLabel={`${!opensSession(s) ? 'Modifier le bloc' : done ? (canResume(data, s, today) ? 'Voir la séance' : 'Modifier la séance faite') : 'Commencer'} ${s.title}`}
                 />
               );
             })}

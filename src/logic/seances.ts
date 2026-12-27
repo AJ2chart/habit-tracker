@@ -5,7 +5,7 @@ import { formatDuration } from "./sleep";
 import { exerciseKey } from "./exercises";
 import { setLabel } from "./live-set";
 import { formatClock, formatSeconds } from "./timer";
-import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, opensSession, parseCount, parseDecimal, parseDuration } from "./workout";
+import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, fillSets, opensSession, parseCount, parseDecimal, parseDuration, shareLabel } from "./workout";
 import type { Data, DayKey, Exercise, Measure, Plan, Program, Slot, Workout } from "./types";
 
 const isSession = (s: Slot) => s.kind === "seance" && !s.skipped;
@@ -63,6 +63,26 @@ export function doneExercises(data: Data, s: Slot): { name: string; summary: str
   const measures = (data.measures[s.date] ?? []).filter((m) => m.slotId === s.id);
   return program.exercises.map((e) => ({ name: e.name, summary: doneSummary(e, measures.filter((m) => m.typeId === e.measureTypeId)) }));
 }
+
+/**
+ * Séance finie avant la fin (lot 58b) : « 5 sur 7 », exercices finis sur prévus ce jour-là. '' si elle est complète, pas
+ * faite, sans série notée, ou d'avant le lot 33 (prévu inconnu).
+ */
+export function partialLabel(data: Data, s: Slot): string {
+  const planned = data.workouts.find((w) => w.slotId === s.id)?.planned;
+  if (!planned?.length || !sessionDone(data, s)) return "";
+  const noted = (data.measures[s.date] ?? []).filter((m) => m.slotId === s.id).map((m) => m.typeId);
+  if (!noted.length) return "";
+  // Exercice réuni avec un autre depuis : ses séries ont changé de type.
+  const now = new Map(data.measureTypes.map((t) => [t.id, t.mergedInto ?? t.id]));
+  return shareLabel(planned.map((e) => e.sets), fillSets(planned.map((e) => ({ typeId: now.get(e.typeId) ?? e.typeId, sets: e.sets })), noted));
+}
+
+/** « Push A, 5 sur 7 » : nom d'une séance faite, qui n'est jamais montrée comme complète si elle ne l'est pas. */
+export const doneTitle = (data: Data, s: Slot): string => [s.title, partialLabel(data, s)].filter(Boolean).join(", ");
+
+/** « Reprendre » une séance finie avant la fin : le jour même seulement ; après, « Modifier » la corrige. */
+export const canResume = (data: Data, s: Slot, today: DayKey): boolean => s.date === today && opensSession(s) && !!partialLabel(data, s);
 
 /** Modèles de séance listés (ni archivés, ni copies « juste aujourd'hui »). */
 export const sessionModels = (data: Pick<Data, "programs">): Program[] => data.programs.filter((p) => !p.archived && !p.sourceId);

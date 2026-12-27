@@ -4,7 +4,7 @@ import { AppState, Pressable, StyleSheet, Text, Vibration, View } from 'react-na
 
 import { BigButton, FocusScreen, useNow } from '@/components/session/focus';
 import { Display, Spacing } from '@/constants/theme';
-import { addMeasure, saveTimedStep, startWorkout } from '@/db/actions';
+import { addMeasure, extendWorkout, saveTimedStep, startWorkout } from '@/db/actions';
 import { loadSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on';
@@ -231,6 +231,7 @@ export default function IntervalsScreen() {
         if (slot && exercise?.measureTypeId) {
           await startWorkout(db, slot, startedMs);
           await addMeasure(db, { date: slot.date, typeId: exercise.measureTypeId, value: doneSec, time: nowHM(), slotId: slot.id });
+          await extendWorkout(db, slot.id, startedMs); // séance déjà finie puis reprise
         } else if (habit) await saveTimedStep(db, { date: today, time: nowHM(), habitId: habit.id, name: habit.name, seconds: doneSec });
         // Tuile « Lancer » (S3) : pratique toujours enregistrée ; habitude liée cochée s'il y en a une.
         else if (tile) await saveTimedStep(db, { date: today, time: nowHM(), habitId: tileHabit?.id ?? null, name: tileHabit?.name ?? TILE_NAMES[tile], seconds: doneSec, slotId: bloc ?? null, routineStep: etape ?? null });

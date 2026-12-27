@@ -9,12 +9,12 @@ import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon } from '@/components/line-icon';
 import { BigButton, FocusScreen, useNow } from '@/components/session/focus';
 import { LIVE_SKY_MIN, LiveSky, liveSkyHeight } from '@/components/session/live-sky';
+import { ExerciseSwitch, UpcomingRows } from '@/components/session/exercise-rows';
 import { openExercises } from '@/components/session/open-exercises';
-import { ExerciseList } from '@/components/session/session-sheet';
 import { FixSheet, NUMBER_ROW, SetNumbers, type Fix } from '@/components/session/set-numbers';
-import { Button, Field, Screen, Sheet } from '@/components/ui';
+import { Button, Field, Screen } from '@/components/ui';
 import { Display, MaxContentWidth, Spacing } from '@/constants/theme';
-import { addMeasure, correctSet, deleteSessionRecords, finishWorkout, keepFreeSession, lastNotedSet, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, undoLastSet, WORKOUT_NOTE_MAX } from '@/db/actions';
+import { addMeasure, correctSet, deleteSessionRecords, extendWorkout, finishWorkout, keepFreeSession, lastNotedSet, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, undoLastSet, WORKOUT_NOTE_MAX } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -25,7 +25,6 @@ import {
   countdownAlarm,
   countdownProgress,
   DOUBLE_TAP_MS,
-  exerciseSummary,
   exerciseTypeOf,
   formatClock,
   formatPace,
@@ -33,30 +32,35 @@ import {
   inSentence,
   isFinished,
   isFreeSession,
+  lastNotedExercise,
   lastSetLabel,
   lastSets,
   loadByHand,
   nextSetText,
   notePrefill,
   nowHM,
+  openExercisesAfter,
   paceSecPerKm,
   planSummary,
   poseOf,
-  positionAfter,
   previousNote,
   remainingSec,
   restAfter,
   restEndSeenLive,
+  sessionPosition,
   sessionProgram,
   setFields,
   setLabel,
-  setsDoneForSlot,
+  setsByExercise,
+  shareLabel,
   SIGNAL_CHANNELS,
+  slotMeasures,
   slotRecords,
   startCountdown,
   startLoad,
+  sumSets,
   totalSets,
-  undoTypeId,
+  type ChosenExercise,
   type Countdown,
   type DoneSet,
   type Exercise,
@@ -78,18 +82,30 @@ const planned = (ex: Exercise): DoneSet => ({ value: ex.target, load: ex.load ??
  * Séance en cours (lot 58a) : un ciel d'Aube avec un bonhomme qui fait l'exercice, puis se repose. En série : kilos et
  * répétitions en grand (− / +, ou au clavier en les touchant) et « Valider la série ». En repos : le chrono, le soleil qui
  * monte, la prochaine série, celle qui vient d'être notée (à corriger d'un toucher) et la suite. Chaque série est notée
- * comme mesure du bloc ; la séance réalisée garde sa durée, et le ressenti (1 à 10) est demandé à la fin.
+ * comme mesure du bloc ; la séance réalisée garde sa durée, et le ressenti (1 à 10) est demandé à la fin. L'ordre des
+ * exercices est libre et la séance peut finir avant la fin (lot 58b) : elle compte alors comme faite, « 5 sur 7 ».
  */
 export default function SessionScreen() {
-  const { slot: slotId } = useLocalSearchParams<{ slot?: string }>();
-  const { db, data, reload } = useAppData();
+  // `reprendre` : « Reprendre » une séance finie avant la fin, depuis Séances.
+  const { slot: slotId, reprendre } = useLocalSearchParams<{ slot?: string; reprendre?: string }>();
+  const { db, data, today, reload } = useAppData();
   const c = useTheme();
 
   const slot: Slot | undefined = data && slotId ? Object.values(data.slots).flat().find((s) => s.id === slotId) : undefined;
   const program: Program | undefined = data && slot ? sessionProgram(data, slot) : undefined;
 
-  /** Séries validées ; null tant que les données ne sont pas chargées (reprise d'après les mesures déjà notées). */
-  const [done, setDone] = useState<number | null>(null);
+  /** Séries validées par exercice ; null tant que les données ne sont pas chargées (reprise d'après les mesures déjà notées). */
+  const [counts, setCounts] = useState<number[] | null>(null);
+  /** Exercice choisi dans « Tu fais quoi ? », ou celui de la dernière série validée ici ; null à l'ouverture */
+  const [chosen, setChosen] = useState<ChosenExercise | null>(null);
+  /** Séance finie avant la fin et reprise ; `ended` : finie ici, « Reprendre » reste proposé même passé minuit */
+  const [resumed, setResumed] = useState(reprendre === '1');
+  const [ended, setEnded] = useState(false);
+  useOnChange(slotId, () => {
+    setChosen(null);
+    setResumed(reprendre === '1');
+    setEnded(false);
+  });
   const [val, setVal] = useState<DoneSet>({ value: 0, load: 0, seconds: null });
   /** Un chiffre est ouvert au clavier : le ciel se réduit, le reste s'efface */
   const [typing, setTyping] = useState(false);
@@ -107,7 +123,7 @@ export default function SessionScreen() {
   /** Correction de la dernière série ouverte ; le repos continue derrière */
   const [fix, setFix] = useState<Fix | null>(null);
   /** Dernière série validée ou corrigée ici, affichée sans attendre la relecture des données ; `count` : son rang dans la séance */
-  const [noted, setNoted] = useState<{ count: number; set: DoneSet } | null>(null);
+  const [noted, setNoted] = useState<{ count: number; set: DoneSet; exercise: string } | null>(null);
   /** « À venir » au complet, pendant le repos */
   const [allNext, setAllNext] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -118,13 +134,24 @@ export default function SessionScreen() {
   const [room, setRoom] = useState(height);
 
   // Les données arrivent après le premier rendu (et reviennent de l'écran Intervalles) : la reprise est recalculée.
-  const measuresKey = data ? Object.values(data.measures).flat().filter((m) => m.slotId === slotId).length : -1;
-  useOnChange(`${slotId}|${program?.id}|${measuresKey}`, () => {
-    if (!program || !slot || !data) return setDone(null);
-    setDone(setsDoneForSlot(program, Object.values(data.measures).flat(), slot.id));
+  // Séance modifiée en route (« Modifier la séance ») : aussi.
+  const measures = data && slotId ? slotMeasures(Object.values(data.measures).flat(), slotId) : [];
+  const measuresKey = data ? measures.length : -1;
+  useOnChange(`${slotId}|${program?.id}|${measuresKey}|${program?.exercises.map((e) => `${e.id}:${e.sets}`).join()}`, () => {
+    if (!program || !slot || !data) return setCounts(null);
+    setCounts(setsByExercise(program, measures, slot.id));
   });
+  // Séance finie puis reprise : la durée s'allonge du temps passé depuis la reprise ou la série d'avant.
+  const since = useRef(0);
+  useEffect(() => {
+    since.current = Date.now();
+  }, [resumed, measuresKey]);
 
-  const pos = program && done !== null ? positionAfter(program, done) : null;
+  const done = counts && sumSets(counts);
+  /** Exercice de la dernière série notée : celle qu'on corrige, et là où la séance reprend à l'ouverture. */
+  const notedHere = noted && noted.count === done && program ? program.exercises.findIndex((e) => e.id === noted.exercise) : -1;
+  const lastEx = notedHere >= 0 ? notedHere : program && slot ? lastNotedExercise(program, measures, slot.id) : null;
+  const pos = program && counts?.length === program.exercises.length ? sessionPosition(program, counts, chosen ?? (lastEx === null ? null : program.exercises[lastEx])) : null;
   const ex = program && pos ? program.exercises[pos.ex] : undefined;
   /** Séries du même exercice à la dernière séance du même nom (lot 20) : charge préremplie et ligne grise. */
   const last = data && slot && ex ? lastSets(data, slot, ex.measureTypeId) : [];
@@ -137,7 +164,8 @@ export default function SessionScreen() {
     if (!ex || !pos) return;
     // Changée pendant la séance (« Modifier la séance ») : elle passe aussi avant la série d'avant.
     const type = ex.measureTypeId ?? '';
-    const changed = shownHand.current.type === type && shownHand.current.hand !== hand;
+    const sameEx = shownHand.current.type === type;
+    const changed = sameEx && shownHand.current.hand !== hand;
     shownHand.current = { type, hand };
     if (restored.current) {
       setVal(restored.current);
@@ -146,8 +174,9 @@ export default function SessionScreen() {
     }
     // Charge de la série d'avant : celle qu'on vient de valider (l'écran n'attend pas la relecture des données) ; à la
     // reprise d'une séance, la dernière série notée.
-    const today = data && slot ? (data.measures[slot.date] ?? []).filter((m) => m.slotId === slot.id && m.typeId === ex.measureTypeId) : [];
-    const previous = pos.set > 0 && !changed ? val.load || (today[today.length - 1]?.load ?? null) : null;
+    const before = measures.filter((m) => m.typeId === ex.measureTypeId);
+    // Exercice repris après un autre (lot 58b) : la charge à l'écran est celle de l'autre, elle ne compte pas.
+    const previous = pos.set > 0 && !changed ? (sameEx && val.load) || (before[before.length - 1]?.load ?? null) : null;
     setVal({ ...planned(ex), load: ex.kind === 'reps' ? startLoad(last, pos.set, previous, ex.load, !!hand) : 0 });
   });
 
@@ -159,12 +188,14 @@ export default function SessionScreen() {
 
   // Repos gardé dans la séance : repris à l'arrivée sur l'écran (une fois les données chargées). Fini entre-temps :
   // « Repos terminé ».
-  const savedRest = data && slotId ? data.workouts.find((w) => w.slotId === slotId)?.rest : undefined;
+  const workout = data && slotId ? data.workouts.find((w) => w.slotId === slotId) : undefined;
+  const savedRest = workout?.rest;
   useOnChange(`${slotId}|${!!data}`, () => {
     if (!data || !savedRest) return;
     const cd: Countdown = { endAt: savedRest.endAt, totalMs: savedRest.totalMs, pausedLeft: null };
     setRest(cd);
     setRestOver(isFinished(cd, Date.now()));
+    setResumed(true); // un repos en cours : la séance continue, même si elle avait été finie avant la fin
   });
 
   const persistRest = (cd: Countdown | null) => {
@@ -220,16 +251,16 @@ export default function SessionScreen() {
 
   // Toutes les séries notées (y compris par l'écran Intervalles) : bloc coché et durée de la séance enregistrée.
   const complete = !!program && done !== null && done >= totalSets(program) && totalSets(program) > 0;
+  const restSaved = !!savedRest;
   useEffect(() => {
-    if (!complete || !slot || slot.done) return;
+    // Déjà faite (reprise après « Finir maintenant ») : il reste à arrêter un repos, si un exercice vient d'être retiré.
+    if (!complete || !slot || (slot.done && !restSaved)) return;
     void (async () => {
       await cancelTimerEnd();
-      await setWorkoutRest(db, slot.id, null);
-      await finishWorkout(db, slot.id, Date.now());
-      await setSlotDone(db, slot, true);
+      await finishSession(db, slot);
       await reload();
     })();
-  }, [complete, slot, db, reload]);
+  }, [complete, slot, restSaved, db, reload]);
 
   if (!data) return <FocusScreen title={<Text style={[styles.top, { color: c.textSecondary }]}>Séance</Text>}>{null}</FocusScreen>;
 
@@ -245,9 +276,14 @@ export default function SessionScreen() {
     );
 
   const total = totalSets(program);
-  if (!pos || !ex)
+  /** Finie avant la fin, et pas reprise : l'écran de fin, avec « Reprendre » le jour même. */
+  const early = !!done && workout?.durationSec != null && !resumed && !rest;
+  if (!pos || !ex || early || !counts)
     return (
       <Finished
+        share={counts && pos ? shareLabel(program.exercises.map((e) => e.sets), counts) : ''}
+        sets={done ?? 0}
+        onResume={pos && (ended || slot.date === today) ? () => setResumed(true) : undefined}
         program={program}
         slot={slot}
         data={data}
@@ -293,16 +329,19 @@ export default function SessionScreen() {
           load: ex.kind === 'reps' ? val.load : null,
           seconds: ex.kind === 'distance' ? val.seconds : null,
         });
-      setNoted({ count: done + 1, set: val });
+      if (workout?.durationSec != null) await extendWorkout(db, slot.id, since.current);
+      setNoted({ count: done + 1, set: val, exercise: ex.id });
       // Avec le repos, d'un seul coup : sinon il annonce un instant la série qui vient d'être faite.
-      setDone(done + 1);
-      const pause = restAfter(program, pos);
-      if (done + 1 < total && pause > 0) {
+      const after = counts.map((n, i) => (i === pos.ex ? n + 1 : n));
+      setCounts(after);
+      setChosen(ex);
+      const pause = restAfter(program, counts, pos.ex);
+      if (pause > 0) {
         const cd = startCountdown(Date.now(), pause);
         setRest(cd);
         setRestOver(false);
         await setWorkoutRest(db, slot.id, cd);
-        schedule(cd, positionAfter(program, done + 1));
+        schedule(cd, sessionPosition(program, after, ex));
       }
       await reload();
     } catch {
@@ -328,15 +367,24 @@ export default function SessionScreen() {
     void cancelTimerEnd();
   };
 
-  /** Série que la correction change ou supprime : la dernière validée. */
-  const prev = done ? positionAfter(program, done - 1) : null;
-  const prevEx = prev ? program.exercises[prev.ex] : undefined;
-  const typeId = undoTypeId(program, Object.values(data.measures).flat(), slot.id, done ?? 0);
-  const fixedEx = prevEx?.measureTypeId === typeId ? prevEx : program.exercises.find((e) => e.measureTypeId === typeId);
-  const notedSets = (data.measures[slot.date] ?? []).filter((m) => m.slotId === slot.id && m.typeId === typeId);
+  /** Passer à un autre exercice (lot 58b) : celui qu'on laisse reste à finir. Un repos en cours continue, et annonce le nouveau. */
+  const goTo = (i: number) => {
+    const target = program.exercises[i];
+    setChosen(target);
+    setListOpen(false);
+    setAllNext(false);
+    setAskDouble(false);
+    setError('');
+    scroll.current?.scrollTo({ y: 0, animated: false });
+    if (resting && rest) schedule(rest, sessionPosition(program, counts, target));
+  };
+
+  /** Série que la correction change ou supprime : la dernière validée, quel que soit son exercice. */
+  const fixedEx = lastEx === null ? undefined : program.exercises[lastEx];
+  const typeId = fixedEx?.measureTypeId;
   /** Ce qui a été noté pour cette série ; après une validation, ce qui était à l'écran. */
-  const lastNoted = noted && noted.count === done ? noted.set : notedSets[notedSets.length - 1];
-  const fixedSet = prev && fixedEx === prevEx ? prev.set + 1 : notedSets.length;
+  const lastNoted = notedHere >= 0 ? noted!.set : measures.findLast((m) => m.typeId === typeId);
+  const fixedSet = lastEx === null ? 0 : counts[lastEx];
   const openFix = async () => {
     const m = typeId ? await lastNotedSet(db, slot.id, typeId).catch(() => null) : null;
     if (!m || !fixedEx) return setError('La série n’a pas pu être ouverte. Réessaie.');
@@ -350,8 +398,8 @@ export default function SessionScreen() {
     setError('');
     try {
       await correctSet(db, fix.id, v);
-      setNoted({ count: done ?? 0, set: v });
-      if (ex.kind === 'reps' && pos.set > 0 && prevEx === ex) setVal({ ...val, load: startLoad(last, pos.set, v.load || null, ex.load, !!hand) });
+      setNoted({ count: done ?? 0, set: v, exercise: fixedEx!.id });
+      if (ex.kind === 'reps' && pos.set > 0 && fixedEx === ex) setVal({ ...val, load: startLoad(last, pos.set, v.load || null, ex.load, !!hand) });
       setFix(null);
       await reload();
     } catch {
@@ -361,7 +409,7 @@ export default function SessionScreen() {
     }
   };
   const undo = async () => {
-    if (busy || !done || !typeId) return;
+    if (busy || !done || !typeId || lastEx === null) return;
     setBusy(true);
     setError('');
     try {
@@ -373,11 +421,34 @@ export default function SessionScreen() {
       setAskDouble(false);
       lastValid.current = 0; // revalider tout de suite n'est pas un double toucher
       void cancelTimerEnd();
-      if (back && typeId === prevEx?.measureTypeId) restored.current = { value: back.value, load: back.load ?? 0, seconds: back.seconds };
-      setDone(done - 1);
+      if (back) restored.current = { value: back.value, load: back.load ?? 0, seconds: back.seconds };
+      setChosen(fixedEx!);
+      setCounts(counts.map((n, i) => (i === lastEx ? n - 1 : n)));
+      // Plus rien de noté dans une séance reprise après « Finir maintenant » : elle redevient prévue.
+      if (measures.length === 1 && slot.done) await setSlotDone(db, slot, false);
       await reload();
     } catch {
       setError('La série n’a pas pu être supprimée. Réessaie.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  /** « Finir maintenant » (lot 58b) : la séance est faite, avec ce qui est noté. */
+  const finishNow = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await cancelTimerEnd();
+      await finishSession(db, slot);
+      setRest(null);
+      setRestOver(false);
+      setAllNext(false);
+      await reload();
+      setEnded(true);
+      setResumed(false);
+    } catch {
+      setError('La séance n’a pas pu être finie. Réessaie.');
     } finally {
       setBusy(false);
     }
@@ -408,7 +479,11 @@ export default function SessionScreen() {
   /** Note de la dernière fois : à l'ouverture seulement, avant la première série (lot 48a). */
   const lastNote = done === 0 ? previousNote(data, slot) : '';
   const type = data.measureTypes.find((t) => t.id === ex.measureTypeId);
-  const upcoming = program.exercises.map((e, i) => ({ e, i })).slice(pos.ex + 1);
+  const upcoming = openExercisesAfter(program, counts, pos.ex);
+  const following = upcoming.length ? program.exercises[upcoming[0]] : null;
+  const followingLeft = following && counts[upcoming[0]] ? `, reste ${following.sets - counts[upcoming[0]]}` : '';
+  /** « À venir » : replié, un toucher l'ouvre ; ouvert (ou un seul exercice), un toucher sur un exercice y passe. */
+  const pickNext = allNext || upcoming.length === 1;
   const next = nextSetText(ex, val.load);
   const setOf = `série ${pos.set + 1} sur ${ex.sets}`;
 
@@ -417,6 +492,7 @@ export default function SessionScreen() {
     actions: [
       ...(sets && !atRest ? [{ icon: 'crayon' as const, label: 'Corriger la dernière série', spoken: 'Corriger la dernière série', opens: true, onPress: () => void openFix() }] : []),
       { icon: 'liste', label: 'Modifier la séance', spoken: 'Modifier la séance', opens: true, onPress: () => openExercises(data, slot, true) },
+      ...(done ? [{ icon: 'drapeau' as const, label: 'Finir maintenant', spoken: 'Finir maintenant', onPress: () => void finishNow() }] : []),
       ...(sets
         ? [
             {
@@ -437,17 +513,8 @@ export default function SessionScreen() {
     ],
   };
 
-  const upcomingRow = ({ e, i }: { e: Exercise; i: number }) => (
-    <View key={e.id} style={styles.nextRow}>
-      <Text style={[styles.nextNum, { color: c.textSecondary }]}>{i + 1}</Text>
-      <Text style={styles.nextName} numberOfLines={allNext ? 2 : 1}>
-        {e.name}
-      </Text>
-      <Text style={[styles.nextPlan, { color: c.textSecondary }]} numberOfLines={1}>
-        {e.kind === 'intervalles' ? 'intervalles' : exerciseSummary(e)}
-      </Text>
-    </View>
-  );
+  const upcomingRows = <UpcomingRows program={program} counts={counts} ranks={allNext ? upcoming : upcoming.slice(0, 2)} oneLine={!allNext} onPick={pickNext ? goTo : undefined} />;
+  const upcomingTitle = <Text style={[styles.line, { color: c.textSecondary }]}>À venir</Text>;
 
   return (
     <Animated.View onLayout={(e) => setRoom(e.nativeEvent.layout.height)} style={[styles.page, { backgroundColor: c.background }, lifted]}>
@@ -493,14 +560,25 @@ export default function SessionScreen() {
                 <Text style={[styles.rowEnd, { color: c.textSecondary }]}>{setLabel(fixedEx, lastNoted)}</Text>
               </Pressable>
             ) : null}
-            {upcoming.length ? (
-              <Pressable onPress={() => setAllNext(!allNext)} disabled={upcoming.length < 2} accessibilityRole="button" accessibilityState={{ expanded: allNext }} accessibilityLabel={allNext ? 'Réduire les exercices à venir' : 'Voir tous les exercices à venir'} style={({ pressed }) => pressed && styles.pressed}>
-                <Text style={[styles.line, { color: c.textSecondary }]}>À venir</Text>
-                {(allNext ? upcoming : upcoming.slice(0, 2)).map(upcomingRow)}
+            {!upcoming.length ? null : pickNext ? (
+              <>
+                {allNext ? (
+                  <Pressable onPress={() => setAllNext(false)} hitSlop={{ top: 12, bottom: 6 }} accessibilityRole="button" accessibilityState={{ expanded: true }} accessibilityLabel="Réduire les exercices à venir" style={({ pressed }) => pressed && styles.pressed}>
+                    {upcomingTitle}
+                  </Pressable>
+                ) : (
+                  upcomingTitle
+                )}
+                {upcomingRows}
+              </>
+            ) : (
+              <Pressable onPress={() => setAllNext(true)} accessibilityRole="button" accessibilityState={{ expanded: false }} accessibilityLabel="Voir tous les exercices à venir" style={({ pressed }) => pressed && styles.pressed}>
+                {upcomingTitle}
+                {upcomingRows}
                 {/* Le second s'estompe sous un voile noir : son texte, lui, garde sa couleur. */}
-                {!allNext && upcoming.length > 1 ? <View pointerEvents="none" style={styles.veil} /> : null}
+                <View pointerEvents="none" style={styles.veil} />
               </Pressable>
-            ) : null}
+            )}
           </>
         ) : (
           <>
@@ -540,10 +618,10 @@ export default function SessionScreen() {
               )}
             </View>
             {typing ? null : (
-              <Pressable onPress={() => setListOpen(true)} accessibilityRole="button" accessibilityLabel="Voir les exercices de la séance" style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+              <Pressable onPress={() => setListOpen(true)} accessibilityRole="button" accessibilityLabel={following ? `Ensuite : ${following.name}${followingLeft}. Changer d’exercice` : 'Dernier exercice. Voir la séance'} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
                 <Text style={[styles.rowText, { color: c.text }]} numberOfLines={1}>
                   <Text style={{ color: c.textSecondary }}>{upcoming.length ? 'Ensuite\u2002' : 'Dernier exercice'}</Text>
-                  {upcoming[0]?.e.name}
+                  {following ? following.name + followingLeft : null}
                 </Text>
                 <LineIcon name="droite" size={20} color={c.textSecondary} />
               </Pressable>
@@ -585,13 +663,17 @@ export default function SessionScreen() {
       </View>
 
       <FixSheet fix={fix} busy={busy} error={error} onClose={() => setFix(null)} onSave={(v) => void saveFix(v)} onDelete={() => void undo()} />
-      <Sheet visible={listOpen} onClose={() => setListOpen(false)} title={program.name}>
-        <ExerciseList program={program} done={done ?? 0} active />
-        <Button label="Retour à la séance" variant="ghost" onPress={() => setListOpen(false)} />
-      </Sheet>
+      <ExerciseSwitch visible={listOpen} program={program} counts={counts} current={pos.ex} onPick={goTo} onClose={() => setListOpen(false)} />
       <ActionPanel panel={menuOpen ? menu : null} onClose={() => setMenuOpen(false)} />
     </Animated.View>
   );
+}
+
+/** La séance est faite : repos arrêté, durée enregistrée (celle d'une séance reprise ne change pas), bloc coché. */
+async function finishSession(db: ReturnType<typeof useAppData>['db'], slot: Slot) {
+  await setWorkoutRest(db, slot.id, null);
+  await finishWorkout(db, slot.id, Date.now());
+  if (!slot.done) await setSlotDone(db, slot, true);
 }
 
 /** « −15 s » et « +15 s », de part et d'autre de « Passer ». */
@@ -614,6 +696,9 @@ function Finished({
   program,
   slot,
   data,
+  share,
+  sets,
+  onResume,
   onRpe,
   onNote,
   onKeep,
@@ -621,6 +706,11 @@ function Finished({
   program: Program;
   slot: Slot;
   data: NonNullable<ReturnType<typeof useAppData>['data']>;
+  /** « 5 sur 7 » si elle est finie avant la fin (lot 58b), sinon '' */
+  share: string;
+  /** Séries notées */
+  sets: number;
+  onResume?: () => void;
   onRpe: (n: number | null) => void;
   onNote: (note: string) => Promise<void>;
   /** Séance libre : « Garder comme modèle » (lot P3b) */
@@ -633,7 +723,6 @@ function Finished({
   const [prefill] = useState(() => notePrefill(data, slot));
   const [note, setNote] = useState(prefill.note);
   const [edited, setEdited] = useState(false);
-  const sets = setsDoneForSlot(program, Object.values(data.measures).flat(), slot.id);
   const pick = (n: number) => {
     const next = rpe === n ? null : n;
     setRpe(next);
@@ -658,6 +747,11 @@ function Finished({
       return false;
     }
   };
+  /** « Reprendre » : ce qui vient d'être écrit est gardé, l'écran de fin le retrouvera. */
+  const resume = async () => {
+    if (edited) await onNote(note);
+    onResume?.();
+  };
   const finish = async () => {
     // Nom tapé sans avoir touché « Garder » : c'est bien pour le garder.
     if (!kept && modelName?.trim() && !(await keep())) return;
@@ -666,9 +760,9 @@ function Finished({
     else router.navigate('/seances');
   };
   return (
-    <Screen title="Séance terminée" subtitle={program.name} back="/seances">
+    <Screen title="Séance terminée" subtitle={[program.name, share].filter(Boolean).join(', ')} back="/seances">
       <View style={styles.doneHead}>
-        <Text style={[styles.kicker, { color: c.accent }]}>ϟ CHARGÉ À BLOC</Text>
+        {share ? null : <Text style={[styles.kicker, { color: c.accent }]}>ϟ CHARGÉ À BLOC</Text>}
         <Text style={[styles.doneLine, { color: c.text }]}>
           {[workout?.durationSec != null ? formatSeconds(workout.durationSec) : '', `${sets} série${sets > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}
         </Text>
@@ -724,6 +818,7 @@ function Finished({
         )
       ) : null}
       <Button label="Terminer" onPress={() => void finish()} style={styles.finish} />
+      {onResume ? <Button label="Reprendre" accessibilityLabel="Reprendre la séance" variant="ghost" onPress={() => void resume()} /> : null}
     </Screen>
   );
 }
@@ -752,10 +847,6 @@ const styles = StyleSheet.create({
   middle: { marginVertical: 'auto' },
   under: { fontSize: 15, lineHeight: 20, textAlign: 'center', marginTop: 6 },
   interval: { fontFamily: Display.medium, fontSize: 80, lineHeight: 90, letterSpacing: -2, textAlign: 'center', fontVariant: ['tabular-nums'] },
-  nextRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 },
-  nextNum: { width: 22, fontFamily: Display.regular, fontSize: 15 },
-  nextName: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 21, color: '#D5D1C7' },
-  nextPlan: { flexShrink: 0, maxWidth: '50%', fontFamily: Display.regular, fontSize: 15 },
   veil: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 52, backgroundImage: 'linear-gradient(180deg, rgba(11,11,12,0) 0%, rgba(11,11,12,0.85) 85%)' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
   hint: { fontSize: 14, lineHeight: 20, textAlign: 'center' },

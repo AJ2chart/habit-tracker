@@ -8,7 +8,7 @@ import { deleteSessionRecords, saveWorkoutEdit, skipSlot } from '@/db/actions';
 import { Spacing } from '@/constants/theme';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { doneLength, formatDayShort, sessionHistory, type HistoryItem, type Slot } from '@/logic';
+import { doneLength, doneTitle, formatDayShort, sessionHistory, type HistoryItem, type Slot } from '@/logic';
 
 /**
  * Historique des séances (S1b) : liste simple des séances faites, la plus récente d'abord (date, nom, durée,
@@ -35,16 +35,17 @@ export default function HistoryScreen() {
         top={data && !items.length ? <Card><Muted>Aucune séance faite pour l’instant. Elles s’ajoutent ici à la fin de chaque séance.</Muted></Card> : null}
         renderItem={(s) => {
           const meta = [data ? doneLength(data, s) : '', s.removed ? 'bloc retiré du planning' : ''].filter(Boolean).join(' · ');
+          const name = data ? doneTitle(data, s) : s.title;
           return (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${formatDayShort(s.date, true)}, ${s.title}${meta ? `, ${meta}` : ''}`}
+              accessibilityLabel={`${formatDayShort(s.date, true)}, ${name}${meta ? `, ${meta}` : ''}`}
               onPress={() => setOpen(s)}
               style={({ pressed }) => [styles.row, { borderBottomColor: c.line }, pressed && { opacity: 0.6 }]}>
               <Text style={[styles.date, { color: c.textSecondary }]}>{formatDayShort(s.date, true)}</Text>
               <View style={styles.main}>
                 <Text style={[styles.name, { color: c.text }]} numberOfLines={2}>
-                  {s.title}
+                  {name}
                 </Text>
                 {meta ? <Text style={[styles.meta, { color: c.textSecondary }]}>{meta}</Text> : null}
               </View>

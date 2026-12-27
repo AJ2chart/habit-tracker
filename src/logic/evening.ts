@@ -1,6 +1,6 @@
 import { addDays } from "./dates";
 import { fold } from "./search";
-import { sessionDone } from "./seances";
+import { doneTitle, sessionDone } from "./seances";
 import type { Cause, Data, DayKey, Mood } from "./types";
 
 // Journal du soir (lots 45a1 et 45a2) : habitudes et séances à trois états, causes d'un échec et question de la note.
@@ -51,7 +51,7 @@ export function eveningSessions(data: Data, day: DayKey): EveningLine[] {
     .filter((s) => s.kind === "seance" && !s.skipped && !s.routineStep)
     .map((s) => {
       const state: HabitState = sessionDone(data, s) ? "fait" : (data.sessionFails[day] ?? []).includes(s.id) ? "echec" : null;
-      return { kind: "seance", id: s.id, name: s.title, state, time: null, causes: causesOf(data, day, s.id, state) };
+      return { kind: "seance", id: s.id, name: doneTitle(data, s), state, time: null, causes: causesOf(data, day, s.id, state) };
     });
 }
 

@@ -2,7 +2,7 @@
 import { addDays, fromKey, plural } from "./dates";
 import { exerciseKey } from "./exercises";
 import { planWeekOf } from "./program-sheet";
-import { doneSummary, estimateMinutes, isDeloadSession, isFreeSession, lastSets, modelId, sessionDone, sessionProgram } from "./seances";
+import { doneSummary, doneTitle, estimateMinutes, isDeloadSession, isFreeSession, lastSets, modelId, sessionDone, sessionProgram } from "./seances";
 import { formatDuration } from "./sleep";
 import type { Data, DayKey, Plan, Slot } from "./types";
 import { exerciseSummary, formatLoad } from "./workout";
@@ -246,7 +246,7 @@ export function climbHead(data: Data, climb: Climb, today: DayKey): ClimbHead {
   const done = climb.sessions[climb.current];
   if (done.slot.date === today) {
     const word = done.state === "faite" ? "Faite" : "Échec";
-    return { title: done.slot.title, sub: `${word}. Prochaine\u00a0: ${next.title}, ${slotWhen(next, today)}`, slot: done.slot, start: false };
+    return { title: doneTitle(data, done.slot), sub: `${word}. Prochaine\u00a0: ${next.title}, ${slotWhen(next, today)}`, slot: done.slot, start: false };
   }
   return { title: next.title, sub: `Repos aujourd’hui. ${capital(slotWhen(next, today))}`, slot: next, start: false };
 }

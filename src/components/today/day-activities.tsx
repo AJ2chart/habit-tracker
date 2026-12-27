@@ -5,7 +5,7 @@ import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { Glyph, rowStyles } from '@/components/today/activity-parts';
 import { Display, Gradients, MaxContentWidth } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { currentLabel, isMissed, isMorningOver, isSessionRunning, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, tapChecks, type Activity, type ActivityIcon, type Data, type MorningItem, type Slot } from '@/logic';
+import { currentLabel, isMissed, isMorningOver, isSessionRunning, partialLabel, ROUTINE_NAME, routineIcon, routineLeft, routineProgress, tapChecks, type Activity, type ActivityIcon, type Data, type MorningItem, type Slot } from '@/logic';
 
 /** Marge de l'écran, de chaque côté. */
 const EDGE = 24;
@@ -162,17 +162,19 @@ export function DayActivities({
     const value = lit ? currentLabel(data, a, day, today, now) : '';
     const state = lit ? (value === a.time ? '' : value) : a.done ? 'fait' : day === today && isSessionRunning(data, a) ? 'en cours' : isMissed(a, day, today, now) ? 'pas fait' : '';
     const miss = state === 'pas fait';
+    // Séance finie avant la fin (lot 58b) : « 5 sur 7 », jamais montrée comme complète.
+    const partial = a.done && a.kind === 'slot' ? partialLabel(data, a.slot) : '';
     return (
       <Line
         key={a.key}
         icon={a.icon}
         mark={a.done ? 'coche' : miss ? 'pas-fait' : undefined}
         title={a.title}
-        value={a.done ? undefined : state === 'en cours' ? state : a.time}
+        value={a.done ? partial || undefined : state === 'en cours' ? state : a.time}
         dim={a.done}
         miss={miss}
         lit={lit}
-        label={activityLabel(a, state && `, ${state}`, !opens && tapChecks(a, day, today) ? (a.done ? 'Décocher' : 'Cocher') : 'Ouvrir')}
+        label={activityLabel(a, partial ? `, fait, ${partial}` : state && `, ${state}`, !opens && tapChecks(a, day, today) ? (a.done ? 'Décocher' : 'Cocher') : 'Ouvrir')}
         hint={a.kind === 'slot' ? 'Appui long : déplacer, modifier, supprimer' : undefined}
         onPress={() => onOpen(a)}
         onLongPress={a.kind === 'slot' ? () => onSlotMenu(a.slot) : undefined}
