@@ -202,6 +202,8 @@ export interface MeasureType {
   canUndoMerge?: boolean;
   /** Lot P3b : type choisi pour un exercice ; null ou absent = deviné d'après son nom (`exerciseTypeOf`) */
   exerciseType?: ExerciseType | null;
+  /** Lot 58c : une phrase pour la prochaine fois, la même dans toutes ses séances ; '' ou absent = aucune */
+  retex?: string;
 }
 
 /** Saisie chiffrée datée (table commune à tous les modules). */

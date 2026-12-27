@@ -9,7 +9,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 26;
+export const DB_VERSION = 27;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -569,6 +569,15 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(program_exercises)');
       if (!cols.some((c) => c.name === 'load_set')) await db.execAsync('ALTER TABLE program_exercises ADD COLUMN load_set TEXT;');
       await db.execAsync('PRAGMA user_version = 26;');
+    });
+  }
+
+  if (version < 27) {
+    // Lot 58c : retex d'un exercice, une phrase pour la prochaine fois. '' = aucun.
+    await inTransaction(db, async () => {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(measure_types)');
+      if (!cols.some((c) => c.name === 'retex')) await db.execAsync("ALTER TABLE measure_types ADD COLUMN retex TEXT NOT NULL DEFAULT '';");
+      await db.execAsync('PRAGMA user_version = 27;');
     });
   }
 

@@ -2787,6 +2787,8 @@ t("Lot 58a : nombres d'une série, au toucher et au clavier", () => {
   assert.deepEqual(L.nextSetText({ kind: "reps", target: 10 }, 30), { main: "30 kg", times: "10" });
   assert.deepEqual([L.nextSetText({ kind: "reps", target: 10 }, 0).main, L.nextSetText(plank, 0).main, L.nextSetText(run, 0).main], ["10 reps", "45 s", "5 km"]);
   assert.deepEqual([L.setLabel(reps, { value: 1, load: null }), L.setLabel(reps, { value: 8, load: 50 })], ["1 rep", "8 à 50 kg"]);
+  // Lot 58c : un retex tient en une phrase, sans retour à la ligne ni espace en trop.
+  assert.deepEqual(["  Coudes serrés,\n pause en bas ", " \n ", "a".repeat(89) + " bc"].map(L.cleanRetex), ["Coudes serrés, pause en bas", "", "a".repeat(89)]);
   assert.deepEqual(["Développé couché", "Élévations latérales", "TRX row", "L-sit"].map(L.inSentence), ["développé couché", "élévations latérales", "TRX row", "l-sit"]);
 });
 

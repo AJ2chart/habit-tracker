@@ -4,6 +4,7 @@ import {
   addDays,
   causeKey,
   cleanCause,
+  cleanRetex,
   exerciseKey,
   datedSessions,
   EXERCISE_KINDS,
@@ -1112,6 +1113,12 @@ export async function savePlanSessionEdit(db: SQLiteDatabase, slotId: string, to
 export async function setExerciseType(db: SQLiteDatabase, id: string, type: ExerciseType) {
   if (!EXERCISE_TYPES.includes(type)) throw new Error("Type d'exercice inconnu.");
   await db.runAsync("UPDATE measure_types SET exercise_type = ?, updated_at = datetime('now') WHERE id = ?", type, id);
+}
+
+/** Retex d'un exercice (lot 58c) : le nouveau remplace l'ancien ; vide, il est supprimé. */
+export async function setRetex(db: SQLiteDatabase, typeId: string, text: string) {
+  const r = await db.runAsync("UPDATE measure_types SET retex = ?, updated_at = datetime('now') WHERE id = ?", cleanRetex(text), typeId);
+  if (!r.changes) throw new Error('Exercice introuvable.');
 }
 
 /**

@@ -89,6 +89,10 @@ export function setLabel(e: Pick<Exercise, "kind">, m: Pick<Measure, "value" | "
   return formatSeconds(m.value);
 }
 
+/** Retex (lot 58c) : une phrase par exercice, courte pour se lire d'un coup d'œil entre deux séries. */
+export const RETEX_MAX = 90;
+export const cleanRetex = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, RETEX_MAX).trim();
+
 /** La prochaine série en grand, pendant le repos ; `times` : les répétitions, après le × (« 30 kg × 10 »). */
 export function nextSetText(e: Counted, load: number): { main: string; times: string } {
   if (e.kind === "reps" && load) return { main: formatLoad(load), times: String(e.target) };

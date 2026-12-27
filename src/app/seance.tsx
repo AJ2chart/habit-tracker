@@ -1,6 +1,6 @@
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { AppState, Keyboard, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, Vibration, View } from 'react-native';
+import { AppState, BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, Vibration, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,10 +11,11 @@ import { BigButton, FocusScreen, useNow } from '@/components/session/focus';
 import { LIVE_SKY_MIN, LiveSky, liveSkyHeight } from '@/components/session/live-sky';
 import { ExerciseSwitch, UpcomingRows } from '@/components/session/exercise-rows';
 import { openExercises } from '@/components/session/open-exercises';
+import { RetexEditor, RetexToast, type RetexDraft } from '@/components/session/retex';
 import { FixSheet, NUMBER_ROW, SetNumbers, type Fix } from '@/components/session/set-numbers';
 import { Button, Field, Screen } from '@/components/ui';
 import { Display, MaxContentWidth, Spacing } from '@/constants/theme';
-import { addMeasure, correctSet, deleteSessionRecords, extendWorkout, finishWorkout, keepFreeSession, lastNotedSet, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, undoLastSet, WORKOUT_NOTE_MAX } from '@/db/actions';
+import { addMeasure, correctSet, deleteSessionRecords, extendWorkout, finishWorkout, keepFreeSession, lastNotedSet, setRetex, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, undoLastSet, WORKOUT_NOTE_MAX } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -22,6 +23,7 @@ import { useTheme } from '@/hooks/use-theme';
 import {
   addSeconds,
   cancelSessionLabel,
+  cleanRetex,
   countdownAlarm,
   countdownProgress,
   DOUBLE_TAP_MS,
@@ -75,6 +77,8 @@ const REST_STEP = 15;
 /** Sous le ciel, clavier ouvert : la ligne « Dernière fois », puis le bouton et ses marges. */
 const LAST_LINE = 34;
 const FOOT = 88;
+/** Retex : libellé, champ de trois lignes et « Enregistrer », avant d'être mesurés. */
+const RETEX_ROOM = 185;
 
 const planned = (ex: Exercise): DoneSet => ({ value: ex.target, load: ex.load ?? 0, seconds: null });
 
@@ -101,10 +105,13 @@ export default function SessionScreen() {
   /** Séance finie avant la fin et reprise ; `ended` : finie ici, « Reprendre » reste proposé même passé minuit */
   const [resumed, setResumed] = useState(reprendre === '1');
   const [ended, setEnded] = useState(false);
+  /** Retex en cours d'écriture (lot 58c), à la place des chiffres ou du repos, qui continue */
+  const [writing, setWriting] = useState<RetexDraft | null>(null);
   useOnChange(slotId, () => {
     setChosen(null);
     setResumed(reprendre === '1');
     setEnded(false);
+    setWriting(null);
   });
   const [val, setVal] = useState<DoneSet>({ value: 0, load: 0, seconds: null });
   /** Un chiffre est ouvert au clavier : le ciel se réduit, le reste s'efface */
@@ -126,6 +133,10 @@ export default function SessionScreen() {
   const [noted, setNoted] = useState<{ count: number; set: DoneSet; exercise: string } | null>(null);
   /** « À venir » au complet, pendant le repos */
   const [allNext, setAllNext] = useState(false);
+  const [writingRoom, setWritingRoom] = useState(RETEX_ROOM);
+  const [askLeave, setAskLeave] = useState(false);
+  const [toast, setToast] = useState('');
+  const rewritten = !!writing && cleanRetex(writing.text) !== writing.start;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const now = useNow(!!rest && !restOver);
   useKeepScreenOn('seance');
@@ -211,7 +222,7 @@ export default function SessionScreen() {
   // Clavier : le ciel cède juste la place qu'il faut pour que les chiffres et « Valider la série » restent visibles.
   const keyboard = useReanimatedKeyboardAnimation();
   const full = liveSkyHeight(room, insets.top);
-  const need = ex && !atRest ? setFields(ex, true).length * NUMBER_ROW + LAST_LINE + FOOT + insets.bottom : 0;
+  const need = writing ? writingRoom + insets.bottom : ex && !atRest ? setFields(ex, true).length * NUMBER_ROW + LAST_LINE + FOOT + insets.bottom : 0;
   const lowest = LIVE_SKY_MIN + insets.top;
   const still = !!fix; // le clavier de la correction, posée par-dessus, ne fait pas bouger l'écran
   const skyHeight = useDerivedValue(() => Math.min(full, Math.max(lowest, room - need - (still ? 0 : Math.abs(keyboard.height.get())))));
@@ -225,7 +236,11 @@ export default function SessionScreen() {
     // Fin vue sous les yeux (écran affiché, appli ouverte) : on revient à la série, comme avant. Fini pendant
     // qu'on était ailleurs (autre écran, arrière-plan, appli fermée) : « Repos terminé » jusqu'au toucher.
     if (restEndSeenLive(rest, now, focused && AppState.currentState === 'active')) {
-      setRest(null);
+      // Retex en cours d'écriture : la saisie reste, on revient à la série en la quittant.
+      if (writing) {
+        setRestOver(true);
+        setWriting({ ...writing, restEnded: true });
+      } else setRest(null);
       setLiveEnds((n) => n + 1);
     } else setRestOver(true);
   });
@@ -238,6 +253,30 @@ export default function SessionScreen() {
       if (!ok) Vibration.vibrate(SIGNAL_CHANNELS.repos.vibration);
     });
   }, [liveEnds, db, slotId]);
+
+  const leaveRetex = () => {
+    Keyboard.dismiss();
+    if (writing?.restEnded) {
+      setRest(null);
+      setRestOver(false);
+    }
+    setError('');
+    setWriting(null);
+  };
+  /** Retour, flèche ou « Fermer » : un retex changé demande avant d'être perdu. */
+  const closeRetex = () => {
+    if (!rewritten) return leaveRetex();
+    Keyboard.dismiss();
+    setAskLeave(true);
+  };
+  useEffect(() => {
+    if (!writing || !focused) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeRetex();
+      return true;
+    });
+    return () => sub.remove();
+  });
 
   // Repos en cours : vérifie « Alarmes et rappels » (et au retour de la page Android qui la donne).
   const restKey = rest?.endAt ?? 0;
@@ -433,6 +472,29 @@ export default function SessionScreen() {
       setBusy(false);
     }
   };
+  /** Le retex d'un exercice, ouvert avec l'ancien texte. */
+  const openRetex = (e: Exercise) => {
+    const t = data.measureTypes.find((x) => x.id === e.measureTypeId);
+    if (!t) return;
+    setError('');
+    setToast('');
+    setWriting({ typeId: t.id, exercise: e.name, start: t.retex ?? '', text: t.retex ?? '' });
+  };
+  const saveRetex = async () => {
+    if (busy || !writing) return;
+    setBusy(true);
+    setError('');
+    try {
+      await setRetex(db, writing.typeId, writing.text);
+      await reload();
+      setToast(cleanRetex(writing.text) ? 'Retex gardé pour la prochaine fois.' : 'Retex effacé.');
+      leaveRetex();
+    } catch {
+      setError('Le retex n’a pas pu être enregistré. Réessaie.');
+    } finally {
+      setBusy(false);
+    }
+  };
   /** « Finir maintenant » (lot 58b) : la séance est faite, avec ce qui est noté. */
   const finishNow = async () => {
     if (busy) return;
@@ -491,6 +553,8 @@ export default function SessionScreen() {
     title: program.name,
     actions: [
       ...(sets && !atRest ? [{ icon: 'crayon' as const, label: 'Corriger la dernière série', spoken: 'Corriger la dernière série', opens: true, onPress: () => void openFix() }] : []),
+      // Au repos et sous la scène, le retex a sa ligne. Ici : le premier, y compris pour un dernier exercice, sans repos après lui.
+      ...(!atRest && type && !type.retex ? [{ icon: 'crayon' as const, label: 'Écrire un retex', spoken: 'Écrire un retex', opens: true, onPress: () => openRetex(ex) }] : []),
       { icon: 'liste', label: 'Modifier la séance', spoken: 'Modifier la séance', opens: true, onPress: () => openExercises(data, slot, true) },
       ...(done ? [{ icon: 'drapeau' as const, label: 'Finir maintenant', spoken: 'Finir maintenant', onPress: () => void finishNow() }] : []),
       ...(sets
@@ -513,6 +577,15 @@ export default function SessionScreen() {
     ],
   };
 
+  const leavePanel: Panel = {
+    title: 'Abandonner les modifications\u00a0?',
+    note: 'Ton retex ne sera pas enregistré.',
+    actions: [
+      { label: 'Abandonner', spoken: 'Abandonner', onPress: leaveRetex },
+      { label: 'Continuer', spoken: 'Continuer' },
+    ],
+  };
+
   const upcomingRows = <UpcomingRows program={program} counts={counts} ranks={allNext ? upcoming : upcoming.slice(0, 2)} oneLine={!allNext} onPick={pickNext ? goTo : undefined} />;
   const upcomingTitle = <Text style={[styles.line, { color: c.textSecondary }]}>À venir</Text>;
 
@@ -528,143 +601,171 @@ export default function SessionScreen() {
         sub={atRest ? 'Repos' : `Exercice ${pos.ex + 1} sur ${program.exercises.length}, ${ex.kind === 'intervalles' ? 'intervalles' : setOf}`}
         title={resting ? `Repos : ${left} secondes restantes` : restOver ? 'Repos terminé' : ex.name}
         clock={resting ? formatClock(left) : undefined}
-        typing={typing}
-        onBack={() => (router.canGoBack() ? router.back() : router.navigate('/'))}
-        onMenu={() => {
-          Keyboard.dismiss();
-          setMenuOpen(true);
-        }}
+        typing={typing || !!writing}
+        onBack={() => (writing ? closeRetex() : router.canGoBack() ? router.back() : router.navigate('/'))}
+        onMenu={
+          writing
+            ? undefined
+            : () => {
+                Keyboard.dismiss();
+                setMenuOpen(true);
+              }
+        }
       />
-      <ScrollView style={styles.flex} contentContainerStyle={[styles.body, typing && styles.close, allNext && atRest && styles.whole]} onContentSizeChange={() => allNext && atRest && scroll.current?.scrollToEnd()} ref={scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        {atRest ? (
-          <>
-            <Text style={[styles.line, styles.soft]}>{`${ex.kind === 'intervalles' ? 'Intervalles' : `Série ${pos.set + 1} sur ${ex.sets}`}, ${inSentence(ex.name)}`}</Text>
-            <Text style={[styles.nextSet, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2}>
-              {next.main}
-              {next.times ? <Text style={[styles.times, { color: c.textSecondary }]}> × </Text> : null}
-              {next.times}
-            </Text>
-            {lastLabel ? <Text style={[styles.line, { color: c.textSecondary }]}>{lastLabel}</Text> : null}
-            {resting && inexact ? (
-              <Pressable onPress={() => void requestExactAlarmPermission().then((ok) => setInexact(!ok))} accessibilityRole="button" accessibilityLabel="Autoriser les alarmes pour un bip de fin à l’heure" style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-                <LineIcon name="reveil" size={22} color={c.textSecondary} />
-                <Text style={[styles.rowText, styles.soft]}>Bip à l’heure même en veille : autoriser les alarmes</Text>
-              </Pressable>
-            ) : null}
-            {fixedEx && lastNoted ? (
-              <Pressable onPress={() => void openFix()} accessibilityRole="button" accessibilityLabel={`Corriger la série ${fixedSet} de ${fixedEx.name}, ${setLabel(fixedEx, lastNoted)}`} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-                <LineIcon name="coche" size={22} color={c.textSecondary} />
-                <Text style={[styles.rowText, styles.soft]} numberOfLines={2}>
-                  {`Série ${fixedSet}${fixedEx === ex ? '' : `, ${inSentence(fixedEx.name)}`}`}
-                </Text>
-                <Text style={[styles.rowEnd, { color: c.textSecondary }]}>{setLabel(fixedEx, lastNoted)}</Text>
-              </Pressable>
-            ) : null}
-            {!upcoming.length ? null : pickNext ? (
-              <>
-                {allNext ? (
-                  <Pressable onPress={() => setAllNext(false)} hitSlop={{ top: 12, bottom: 6 }} accessibilityRole="button" accessibilityState={{ expanded: true }} accessibilityLabel="Réduire les exercices à venir" style={({ pressed }) => pressed && styles.pressed}>
-                    {upcomingTitle}
-                  </Pressable>
-                ) : (
-                  upcomingTitle
-                )}
-                {upcomingRows}
-              </>
-            ) : (
-              <Pressable onPress={() => setAllNext(true)} accessibilityRole="button" accessibilityState={{ expanded: false }} accessibilityLabel="Voir tous les exercices à venir" style={({ pressed }) => pressed && styles.pressed}>
-                {upcomingTitle}
-                {upcomingRows}
-                {/* Le second s'estompe sous un voile noir : son texte, lui, garde sa couleur. */}
-                <View pointerEvents="none" style={styles.veil} />
-              </Pressable>
-            )}
-          </>
-        ) : (
-          <>
-            {typing ? null : (
-              <>
-                {ex.note ? (
-                  <View style={styles.row}>
-                    <LineIcon name="crayon" size={22} color={c.textSecondary} />
-                    <Text style={[styles.rowText, { color: c.text }]} numberOfLines={3}>
-                      {ex.note}
-                    </Text>
-                  </View>
-                ) : null}
-                {lastNote ? (
-                  <Text style={[styles.lastNote, { color: c.text }]} numberOfLines={4}>
-                    <Text style={{ color: c.textSecondary }}>Note de la dernière fois : </Text>
-                    {lastNote}
+      {writing ? (
+        <RetexEditor draft={writing} canSave={rewritten && !busy} error={error} onChange={(text) => setWriting((w) => w && { ...w, text })} onSave={() => void saveRetex()} onClose={closeRetex} onHeight={setWritingRoom} />
+      ) : (
+        <>
+        <ScrollView style={styles.flex} contentContainerStyle={[styles.body, typing && styles.close, allNext && atRest && styles.whole]} onContentSizeChange={() => allNext && atRest && scroll.current?.scrollToEnd()} ref={scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          {atRest ? (
+            <>
+              <Text style={[styles.line, styles.soft]}>{`${ex.kind === 'intervalles' ? 'Intervalles' : `Série ${pos.set + 1} sur ${ex.sets}`}, ${inSentence(ex.name)}`}</Text>
+              <Text style={[styles.nextSet, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2}>
+                {next.main}
+                {next.times ? <Text style={[styles.times, { color: c.textSecondary }]}> × </Text> : null}
+                {next.times}
+              </Text>
+              {lastLabel ? <Text style={[styles.line, { color: c.textSecondary }]}>{lastLabel}</Text> : null}
+              {resting && inexact ? (
+                <Pressable onPress={() => void requestExactAlarmPermission().then((ok) => setInexact(!ok))} accessibilityRole="button" accessibilityLabel="Autoriser les alarmes pour un bip de fin à l’heure" style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+                  <LineIcon name="reveil" size={22} color={c.textSecondary} />
+                  <Text style={[styles.rowText, styles.soft]}>Bip à l’heure même en veille : autoriser les alarmes</Text>
+                </Pressable>
+              ) : null}
+              {fixedEx && lastNoted ? (
+                <Pressable onPress={() => void openFix()} accessibilityRole="button" accessibilityLabel={`Corriger la série ${fixedSet} de ${fixedEx.name}, ${setLabel(fixedEx, lastNoted)}`} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+                  <LineIcon name="coche" size={22} color={c.textSecondary} />
+                  <Text style={[styles.rowText, styles.soft]} numberOfLines={2}>
+                    {`Série ${fixedSet}${fixedEx === ex ? '' : `, ${inSentence(fixedEx.name)}`}`}
                   </Text>
-                ) : null}
-              </>
-            )}
-            <View style={typing ? null : styles.middle}>
-              {ex.kind === 'intervalles' ? (
+                  <Text style={[styles.rowEnd, { color: c.textSecondary }]}>{setLabel(fixedEx, lastNoted)}</Text>
+                </Pressable>
+              ) : null}
+              {fixedEx?.measureTypeId ? (
+                <Pressable onPress={() => openRetex(fixedEx)} accessibilityRole="button" accessibilityLabel={`Retex, ${inSentence(fixedEx.name)}`} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+                  <LineIcon name="crayon" size={22} color={c.textSecondary} />
+                  <Text style={[styles.rowText, styles.soft]} numberOfLines={2}>
+                    {`Retex, ${inSentence(fixedEx.name)}`}
+                  </Text>
+                </Pressable>
+              ) : null}
+              {!upcoming.length ? null : pickNext ? (
                 <>
-                  <Text style={[styles.interval, { color: c.text }]}>{formatClock(ex.target)}</Text>
-                  <Text style={[styles.under, { color: c.textSecondary }]} numberOfLines={4}>
-                    {ex.intervals ? planSummary(ex.intervals) : ''}
-                  </Text>
+                  {allNext ? (
+                    <Pressable onPress={() => setAllNext(false)} hitSlop={{ top: 12, bottom: 6 }} accessibilityRole="button" accessibilityState={{ expanded: true }} accessibilityLabel="Réduire les exercices à venir" style={({ pressed }) => pressed && styles.pressed}>
+                      {upcomingTitle}
+                    </Pressable>
+                  ) : (
+                    upcomingTitle
+                  )}
+                  {upcomingRows}
                 </>
               ) : (
+                <Pressable onPress={() => setAllNext(true)} accessibilityRole="button" accessibilityState={{ expanded: false }} accessibilityLabel="Voir tous les exercices à venir" style={({ pressed }) => pressed && styles.pressed}>
+                  {upcomingTitle}
+                  {upcomingRows}
+                  {/* Le second s'estompe sous un voile noir : son texte, lui, garde sa couleur. */}
+                  <View pointerEvents="none" style={styles.veil} />
+                </Pressable>
+              )}
+            </>
+          ) : (
+            <>
+              {typing ? null : (
                 <>
-                  <SetNumbers exercise={ex} weighted={weighted} value={val} onChange={setVal} time={last[pos.set]?.seconds} onTyping={setTyping} />
-                  <Text style={[styles.under, { color: c.textSecondary }]} numberOfLines={1}>
-                    {[pace ? `Allure ${formatPace(pace)}` : '', lastLabel].filter(Boolean).join('. ')}
-                  </Text>
+                  {type?.retex ? (
+                    <Pressable onPress={() => openRetex(ex)} accessibilityRole="button" accessibilityLabel={`Ton retex, pour tout l’exercice : ${type.retex}`} style={({ pressed }) => [styles.row, styles.retex, pressed && styles.pressed]}>
+                      <LineIcon name="crayon" size={22} color={c.textSecondary} />
+                      <View style={styles.flex}>
+                        <Text style={[styles.retexText, { color: c.text }]}>{type.retex}</Text>
+                        <Text style={[styles.retexHint, { color: c.textSecondary }]}>Ton retex, pour tout l’exercice</Text>
+                      </View>
+                    </Pressable>
+                  ) : ex.note ? (
+                    <View style={styles.row}>
+                      <LineIcon name="crayon" size={22} color={c.textSecondary} />
+                      <Text style={[styles.rowText, { color: c.text }]} numberOfLines={3}>
+                        {ex.note}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {lastNote ? (
+                    <Text style={[styles.lastNote, { color: c.text }]} numberOfLines={4}>
+                      <Text style={{ color: c.textSecondary }}>Note de la dernière fois : </Text>
+                      {lastNote}
+                    </Text>
+                  ) : null}
                 </>
               )}
-            </View>
-            {typing ? null : (
-              <Pressable onPress={() => setListOpen(true)} accessibilityRole="button" accessibilityLabel={following ? `Ensuite : ${following.name}${followingLeft}. Changer d’exercice` : 'Dernier exercice. Voir la séance'} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-                <Text style={[styles.rowText, { color: c.text }]} numberOfLines={1}>
-                  <Text style={{ color: c.textSecondary }}>{upcoming.length ? 'Ensuite\u2002' : 'Dernier exercice'}</Text>
-                  {following ? following.name + followingLeft : null}
-                </Text>
-                <LineIcon name="droite" size={20} color={c.textSecondary} />
-              </Pressable>
-            )}
-          </>
-        )}
-      </ScrollView>
+              <View style={typing ? null : styles.middle}>
+                {ex.kind === 'intervalles' ? (
+                  <>
+                    <Text style={[styles.interval, { color: c.text }]}>{formatClock(ex.target)}</Text>
+                    <Text style={[styles.under, { color: c.textSecondary }]} numberOfLines={4}>
+                      {ex.intervals ? planSummary(ex.intervals) : ''}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <SetNumbers exercise={ex} weighted={weighted} value={val} onChange={setVal} time={last[pos.set]?.seconds} onTyping={setTyping} />
+                    <Text style={[styles.under, { color: c.textSecondary }]} numberOfLines={1}>
+                      {[pace ? `Allure ${formatPace(pace)}` : '', lastLabel].filter(Boolean).join('. ')}
+                    </Text>
+                  </>
+                )}
+              </View>
+              {typing ? null : (
+                <Pressable onPress={() => setListOpen(true)} accessibilityRole="button" accessibilityLabel={following ? `Ensuite : ${following.name}${followingLeft}. Changer d’exercice` : 'Dernier exercice. Voir la séance'} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+                  <Text style={[styles.rowText, { color: c.text }]} numberOfLines={1}>
+                    <Text style={{ color: c.textSecondary }}>{upcoming.length ? 'Ensuite\u2002' : 'Dernier exercice'}</Text>
+                    {following ? following.name + followingLeft : null}
+                  </Text>
+                  <LineIcon name="droite" size={20} color={c.textSecondary} />
+                </Pressable>
+              )}
+            </>
+          )}
+        </ScrollView>
 
-      <View style={[styles.foot, typing && styles.footClose]}>
-        {allNext && atRest ? <View pointerEvents="none" style={styles.footFade} /> : null}
-        {error && !fix ? (
-          <Text style={[styles.under, { color: c.warn }]} accessibilityRole="alert">
-            {error}
-          </Text>
-        ) : null}
-        {resting ? (
-          <View style={styles.pair}>
-            <RestStep sec={-REST_STEP} onPress={() => changeRest(-REST_STEP)} />
-            <BigButton label="Passer" accessibilityLabel="Passer le repos" variant="quiet" onPress={skip} style={styles.flex} />
-            <RestStep sec={REST_STEP} onPress={() => changeRest(REST_STEP)} />
-          </View>
-        ) : restOver ? (
-          <BigButton label="Série suivante" accessibilityLabel="Fin du repos : passer à la série suivante" onPress={skip} />
-        ) : ex.kind === 'intervalles' ? (
-          <BigButton label="Lancer les intervalles" onPress={() => router.push({ pathname: '/intervalles', params: { slot: slot.id, ex: String(pos.ex) } })} />
-        ) : askDouble ? (
-          <View style={styles.ask}>
-            <Text style={[styles.under, { color: c.text }]} accessibilityRole="alert">
-              Une série vient d’être validée. Valider aussi celle-ci ?
+        <View style={[styles.foot, typing && styles.footClose]}>
+          {allNext && atRest ? <View pointerEvents="none" style={styles.footFade} /> : null}
+          <RetexToast text={toast} onDone={setToast} />
+          {error && !fix ? (
+            <Text style={[styles.under, { color: c.warn }]} accessibilityRole="alert">
+              {error}
             </Text>
+          ) : null}
+          {resting ? (
             <View style={styles.pair}>
-              <BigButton label="Annuler" accessibilityLabel="Ne pas valider la série" variant="quiet" onPress={() => setAskDouble(false)} style={styles.flex} />
-              <BigButton label="Valider" accessibilityLabel="Valider quand même la série" onPress={() => void validate(true)} disabled={busy} style={styles.flex} />
+              <RestStep sec={-REST_STEP} onPress={() => changeRest(-REST_STEP)} />
+              <BigButton label="Passer" accessibilityLabel="Passer le repos" variant="quiet" onPress={skip} style={styles.flex} />
+              <RestStep sec={REST_STEP} onPress={() => changeRest(REST_STEP)} />
             </View>
-          </View>
-        ) : (
-          <BigButton label="Valider la série" onPress={() => void validate()} disabled={busy} />
-        )}
-      </View>
+          ) : restOver ? (
+            <BigButton label="Série suivante" accessibilityLabel="Fin du repos : passer à la série suivante" onPress={skip} />
+          ) : ex.kind === 'intervalles' ? (
+            <BigButton label="Lancer les intervalles" onPress={() => router.push({ pathname: '/intervalles', params: { slot: slot.id, ex: String(pos.ex) } })} />
+          ) : askDouble ? (
+            <View style={styles.ask}>
+              <Text style={[styles.under, { color: c.text }]} accessibilityRole="alert">
+                Une série vient d’être validée. Valider aussi celle-ci ?
+              </Text>
+              <View style={styles.pair}>
+                <BigButton label="Annuler" accessibilityLabel="Ne pas valider la série" variant="quiet" onPress={() => setAskDouble(false)} style={styles.flex} />
+                <BigButton label="Valider" accessibilityLabel="Valider quand même la série" onPress={() => void validate(true)} disabled={busy} style={styles.flex} />
+              </View>
+            </View>
+          ) : (
+            <BigButton label="Valider la série" onPress={() => void validate()} disabled={busy} />
+          )}
+        </View>
+        </>
+      )}
 
       <FixSheet fix={fix} busy={busy} error={error} onClose={() => setFix(null)} onSave={(v) => void saveFix(v)} onDelete={() => void undo()} />
       <ExerciseSwitch visible={listOpen} program={program} counts={counts} current={pos.ex} onPick={goTo} onClose={() => setListOpen(false)} />
       <ActionPanel panel={menuOpen ? menu : null} onClose={() => setMenuOpen(false)} />
+      <ActionPanel panel={askLeave ? leavePanel : null} onClose={() => setAskLeave(false)} />
     </Animated.View>
   );
 }
@@ -842,6 +943,9 @@ const styles = StyleSheet.create({
   times: { fontFamily: Display.regular, fontSize: 28 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 50 },
   rowText: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 22 },
+  retex: { paddingVertical: 4 },
+  retexText: { fontSize: 16, lineHeight: 22 },
+  retexHint: { fontSize: 14, lineHeight: 19 },
   rowEnd: { flexShrink: 0, fontSize: 16 },
   lastNote: { fontSize: 15, lineHeight: 21, marginTop: 6 },
   middle: { marginVertical: 'auto' },
