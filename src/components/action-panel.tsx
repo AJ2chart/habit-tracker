@@ -7,7 +7,8 @@ import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export type PanelAction = {
-  icon: LineIconName;
+  /** Absente quand le panneau pose une question (« Tu changes quoi ? ») */
+  icon?: LineIconName;
   label: string;
   /** Précision à droite (« 19:00 ») */
   hint?: string;
@@ -64,7 +65,7 @@ function ActionRow({ action, title, apart, onPress }: { action: PanelAction; tit
       accessibilityRole="button"
       accessibilityLabel={action.spoken ?? `${action.label} : ${title}`}
       style={({ pressed }) => [styles.row, apart && [styles.apart, { borderTopColor: c.line }], pressed && { opacity: 0.6 }]}>
-      <LineIcon name={action.icon} color={action.danger ? c.miss : c.textSecondary} />
+      {action.icon ? <LineIcon name={action.icon} color={action.danger ? c.miss : c.textSecondary} /> : null}
       <Text style={[styles.label, { color: action.danger ? c.miss : c.text }]}>{action.label}</Text>
       {action.hint ? <Text style={[styles.hint, { color: c.textSecondary }]}>{action.hint}</Text> : null}
     </Pressable>

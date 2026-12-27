@@ -10,6 +10,7 @@ import {
   NEW_INTERVALS,
   NOTE_MAX,
   planToDraft,
+  typeLabel,
   type ExerciseDraft,
   type ExerciseKind,
   type ExerciseType,
@@ -142,12 +143,12 @@ export function ExerciseSheet({
   );
 }
 
-/** Choix du type d'un exercice (Push, Pull, Jambes, Gainage, Cardio) : un seul. */
+/** Choix du type d'un exercice (Push, Pull, Legs, Gainage, Cardio) : un seul. */
 export function TypeChips({ value, onPick }: { value: ExerciseType | null; onPick: (t: ExerciseType) => void }) {
   return (
     <View style={styles.types}>
       {EXERCISE_TYPES.map((t) => (
-        <Chip key={t} label={t} accessibilityLabel={`Type de l’exercice : ${t}`} selected={value === t} onPress={() => onPick(t)} style={styles.type} />
+        <Chip key={t} label={typeLabel(t)} accessibilityLabel={`Type de l’exercice : ${typeLabel(t)}`} selected={value === t} onPress={() => onPick(t)} style={styles.type} />
       ))}
     </View>
   );

@@ -47,6 +47,7 @@ import {
 } from '@/logic';
 
 import { foldDeloadModels, refreshDeload, writeDeloadWeeks } from './deload';
+import { freezePastSessions } from './merge';
 import { newId } from './repo';
 import { inTransaction, serial } from './serial';
 
@@ -1018,6 +1019,26 @@ export async function saveProgramForSlot(db: SQLiteDatabase, slotId: string, p: 
     }
   });
   return id;
+}
+
+/**
+ * « Toutes les Pull A à venir » (lot 57a) : la liste de cette séance devient celle de toutes les séances qui suivent le
+ * même modèle, sans toucher aux passées, faites ou commencées (`freezePastSessions`), ni à celles réglées à part ou aux
+ * variantes. Réglée à part elle-même, la séance revient avec les autres. Tout ou rien.
+ */
+export async function saveProgramForComing(db: SQLiteDatabase, slotId: string, today: DayKey, list: ExerciseInput[]) {
+  const exercises = checkExercises(list);
+  if (!exercises.length) throw new Error('Au moins un exercice attendu.');
+  await inTransaction(db, async () => {
+    const model = await db.getFirstAsync<{ id: string; name: string }>(
+      'SELECT m.id, m.name FROM slots s JOIN programs p ON p.id = s.program_id JOIN programs m ON m.id = COALESCE(p.source_id, p.id) WHERE s.id = ?',
+      slotId,
+    );
+    if (!model) throw new Error('Bloc sans modèle de séance.');
+    await freezePastSessions(db, model.id, today, slotId);
+    await writeProgram(db, { id: model.id, isNew: false, name: model.name, exercises });
+    await db.runAsync("UPDATE slots SET program_id = ?, updated_at = datetime('now') WHERE id = ?", model.id, slotId);
+  });
 }
 
 /** Type d'un exercice (lot P3b), choisi dans Séances › Exercices. */

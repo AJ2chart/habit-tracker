@@ -97,9 +97,12 @@ export function exercisesLabel(data: Pick<Data, "programs" | "measureTypes" | "m
 
 // ——— Lot P3b : type d'un exercice et tuiles « Ajouter un exercice » ———
 
-/** Type reconnu dans un texte (base, colonne Type d'un tableau), accents et majuscules ignorés ; null sinon. */
+/** Nom affiché d'un type (lot 57a) : « Legs », gardé « Jambes » dans la base et les tableaux. */
+export const typeLabel = (t: ExerciseType): string => (t === "Jambes" ? "Legs" : t);
+
+/** Type reconnu dans un texte (base, colonne Type d'un tableau : « Legs » ou « Jambes »), accents et majuscules ignorés ; null sinon. */
 export const asExerciseType = (raw: string | null | undefined): ExerciseType | null =>
-  EXERCISE_TYPES.find((t) => exerciseKey(t) === exerciseKey(raw ?? "")) ?? null;
+  EXERCISE_TYPES.find((t) => [t, typeLabel(t)].some((n) => exerciseKey(n) === exerciseKey(raw ?? ""))) ?? null;
 
 /** Mots d'un nom, sans accents ni pluriel, séparés par des espaces : « Pull-ups », « pull up » → « pull up ». */
 const singular = (name: string) =>

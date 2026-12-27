@@ -36,7 +36,7 @@ export interface Climb {
 }
 
 /** « Pull A · S3 » (variante d'un tableau importé) et « Pull A – Déload » sont des « Pull A ». */
-const baseName = (name: string) => name.replace(/\s*[·–—-]\s*(S\d+|d[ée]load)\s*$/i, "").trim();
+export const baseName = (name: string) => name.replace(/\s*[·–—-]\s*(S\d+|d[ée]load)\s*$/i, "").trim();
 
 export function sessionType(data: Data, s: Pick<Slot, "programId" | "title">): string {
   const id = modelId(data, s.programId);

@@ -59,6 +59,7 @@ import {
   setPlanDeload,
   replacePlanSessions,
   saveProgramForSlot,
+  saveProgramForComing,
   createFreeSession,
   keepFreeSession,
   setExerciseType,
@@ -1652,6 +1653,55 @@ async function main() {
     data = await loadData(db as never);
     assert.equal(data.programs.length, 2);
     await assert.rejects(saveProgramForSlot(db as never, "inconnu", { name: "X", exercises: [{ name: "A", kind: "reps", sets: 1, target: 1, restSec: 0 }] }));
+  });
+
+  await t("lot 57a : « Toutes les Pull A à venir » laisse les séances passées, faites, commencées, réglées à part et les variantes", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const today = "2026-12-09";
+    const ex = (name: string, sets: number, load: number | null = null) => ({ name, kind: "reps" as const, sets, target: 8, restSec: 90, load });
+    const list = [ex("Tractions", 4), ex("Tirage serré", 3, 40)];
+    const model = await saveProgram(db as never, { name: "Pull A", exercises: list });
+    const variant = await saveProgram(db as never, { name: "Pull A · S3", exercises: list });
+    const load = () => loadData(db as never);
+    const add = async (date: string, programId = model) => addSlot(db as never, { date, start: "18:00", end: "19:00", title: "Pull A", habitId: null, kind: "seance", programId }, await load());
+    const [done, missed, started, edited, next, apart, other] = [await add("2026-12-02"), await add("2026-12-07"), await add(today), await add("2026-12-11"), await add("2026-12-14"), await add("2026-12-16"), await add("2026-12-18", variant)];
+    const [pull, serre] = (await load()).programs.find((p) => p.id === model)!.exercises;
+    await startWorkout(db as never, { id: done, date: "2026-12-02", programId: model }, 0);
+    await addMeasures(db as never, [{ date: "2026-12-02", typeId: pull.measureTypeId!, value: 7, time: "18:10", slotId: done }]);
+    await finishWorkout(db as never, done, 60_000);
+    await startWorkout(db as never, { id: started, date: today, programId: model }, 0);
+    await saveProgramForSlot(db as never, apart, { name: "Pull A", exercises: [ex("Tractions", 2)] });
+    // Une fusion d'avant doit rester annulable, copies des séances passées comprises.
+    const large = await addMeasureType(db as never, { name: "Tirage large", unit: "reps", kind: "nombre" }).then(async () => (await load()).measureTypes.find((x) => x.name === "Tirage large")!.id);
+    await mergeExercises(db as never, serre.measureTypeId!, large);
+
+    const shape = async () => {
+      const data = await load();
+      const at = (id: string) => data.programs.find((p) => p.id === Object.values(data.slots).flat().find((s) => s.id === id)!.programId)!;
+      return { data, at, read: (id: string) => at(id).exercises.map((e) => `${e.name} ${e.sets}`).join(", ") };
+    };
+    const old = "Tractions 4, Tirage large 3";
+    assert.equal((await shape()).read(done), old);
+    await saveProgramForComing(db as never, edited, today, [ex("Curl", 3, 12), ex("Tractions", 5)]);
+    let s = await shape();
+    assert.deepEqual([done, missed, started, edited, next, apart, other].map(s.read), [old, old, old, "Curl 3, Tractions 5", "Curl 3, Tractions 5", "Tractions 2", old]);
+    assert.deepEqual([s.at(edited).id, s.at(next).id, s.at(done).sourceId, s.at(done).name], [model, model, model, "Pull A"]);
+    assert.equal(s.data.workouts.find((w) => w.slotId === done)!.programId, s.at(done).id); // l'Historique lit la même copie
+    await undoMerge(db as never, serre.measureTypeId!);
+    s = await shape();
+    assert.deepEqual([done, missed].map(s.read), ["Tractions 4, Tirage serré 3", "Tractions 4, Tirage serré 3"]);
+
+    // Depuis la séance réglée à part : elle revient avec les autres ; une séance déjà mise de côté n'est pas recopiée.
+    const before = s.at(done).id;
+    await saveProgramForComing(db as never, apart, today, [ex("Rowing", 4, 50)]);
+    s = await shape();
+    assert.deepEqual([done, started, edited, next, apart, other].map(s.read), ["Tractions 4, Tirage serré 3", "Tractions 4, Tirage serré 3", "Rowing 4", "Rowing 4", "Rowing 4", "Tractions 4, Tirage serré 3"]);
+    assert.deepEqual([s.at(done).id, s.at(apart).id], [before, model]);
+    // Refusé : rien n'est écrit.
+    await assert.rejects(saveProgramForComing(db as never, "inconnu", today, [ex("X", 1)]));
+    await assert.rejects(saveProgramForComing(db as never, edited, today, []));
+    assert.equal((await shape()).read(edited), "Rowing 4");
   });
 
   await t("lot 20 : les kg de chaque série sont gardés (fin de séance, « juste aujourd'hui ») et repris à la Push A suivante", async () => {

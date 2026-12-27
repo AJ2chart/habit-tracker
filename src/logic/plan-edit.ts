@@ -1,0 +1,196 @@
+// Programme en cours (lot 57a) : la semaine, une séance à venir et ses réglages.
+import { baseName } from "./climb";
+import { addDays, plural } from "./dates";
+import { exerciseKey, exerciseTypeOf, findExercise, guessExerciseType, type ExerciseTile } from "./exercises";
+import type { PlanWeek } from "./plan-weeks";
+import { sessionStarted } from "./relief";
+import { doneSummary, isFreeSession, lastSets, modelId, sessionDone, sessionProgram } from "./seances";
+import type { Data, DayKey, ExerciseKind, ExerciseType, Program, Slot } from "./types";
+import {
+  checkProgramDraft,
+  decimalInput,
+  DEFAULT_TARGET,
+  exerciseSummary,
+  formatClockInput,
+  LOAD_STEP,
+  MAX_DISTANCE_KM,
+  MAX_LOAD_KG,
+  MAX_SETS,
+  NEW_EXERCISE,
+  parseCount,
+  parseDecimal,
+  parseDuration,
+  totalSets,
+  type ExerciseDraft,
+} from "./workout";
+
+// ——— La semaine ———
+
+/** « à venir » : s'ouvre pour être réglée (commencée aujourd'hui comprise) ; « ratée » : passée sans être faite, ou notée ✕ ce soir. */
+export type WeekSessionState = "faite" | "ratée" | "à venir";
+export interface WeekDay {
+  date: DayKey;
+  sessions: { slot: Slot; state: WeekSessionState; line: string }[];
+}
+
+/** Les 7 jours d'une semaine du programme, séances dans l'ordre des heures. */
+export function weekDays(data: Data, week: PlanWeek, today: DayKey): WeekDay[] {
+  return Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(week.monday, i);
+    return {
+      date,
+      sessions: week.sessions
+        .filter(({ slot }) => slot.date === date)
+        .map(({ slot, state }) => ({
+          slot,
+          state: state === "faite" ? "faite" : date < today || (date === today && data.sessionFails[today]?.includes(slot.id)) ? "ratée" : "à venir",
+          line: weekLine(data, slot),
+        })),
+    };
+  });
+}
+
+/** Séance qui a sa propre liste d'exercices (« Juste celle-ci »). */
+const setApart = (data: Data, s: Slot) => !!s.programId && modelId(data, s.programId) !== s.programId;
+
+/** « 5 exercices, 17 séries, modifiée » : séries telles qu'elles se feront, semaine allégée comprise. */
+function weekLine(data: Data, s: Slot): string {
+  const p = sessionProgram(data, s);
+  if (!p) return "Sans exercices";
+  return [plural(p.exercises.length, "exercice"), plural(totalSets(p), "série"), sessionStarted(data, s) && !sessionDone(data, s) ? "commencée" : setApart(data, s) ? "modifiée" : ""].filter(Boolean).join(", ");
+}
+
+// ——— « Tu changes quoi ? » ———
+
+/** Séance d'un programme importé : elle s'ouvre dans le nouvel écran. Les autres gardent l'ancien jusqu'au lot 57e. */
+export function planProgram(data: Data, s: Slot): Program | undefined {
+  const p = s.planId ? data.programs.find((x) => x.id === s.programId) : undefined;
+  return isFreeSession(p) ? undefined : p;
+}
+
+/**
+ * Séances que « Toutes les Pull A à venir » changerait (celle-ci comprise), et celles du même nom qui resteraient telles
+ * quelles : réglées à part, ou variante « · S3 » d'un tableau. Une séance passée ou commencée n'est dans aucun des deux.
+ */
+export function comingSessions(data: Data, s: Slot, today: DayKey): { name: string; all: number; apart: number } {
+  const model = data.programs.find((p) => p.id === modelId(data, s.programId));
+  const name = model?.name ?? s.title;
+  if (s.date < today || !model) return { name, all: 1, apart: 0 };
+  const started = new Set(data.workouts.map((w) => w.slotId));
+  for (const list of Object.values(data.measures)) for (const m of list) if (m.slotId) started.add(m.slotId);
+  const key = exerciseKey(baseName(name));
+  let [all, apart] = [1, 0];
+  for (const x of Object.values(data.slots).flat()) {
+    if (x.id === s.id || x.date < today || x.done || started.has(x.id)) continue;
+    if (x.programId === model.id) all++;
+    else if (x.planId && x.planId === s.planId) {
+      const other = data.programs.find((p) => p.id === modelId(data, x.programId));
+      if (other && exerciseKey(baseName(other.name)) === key) apart++;
+    }
+  }
+  return { name, all, apart };
+}
+
+/** « 2 séances réglées à part ne changent pas. » */
+export const apartLabel = (n: number) => (n > 1 ? `${n} séances réglées à part ne changent pas.` : "1 séance réglée à part ne change pas.");
+
+// ——— Réglages d'un exercice ———
+
+export type DraftField = "sets" | "target" | "load" | "rest";
+
+/** « 4 × 8 à 60 kg » d'un exercice en cours de réglage ; null s'il est incomplet. */
+export function draftSummary(d: ExerciseDraft): string | null {
+  const r = checkProgramDraft({ name: "x", exercises: [d] });
+  return r.ok ? exerciseSummary(r.value.exercises[0]) : null;
+}
+
+/** Valeur montrée dans le champ : une charge vide se lit 0. */
+export const fieldText = (d: ExerciseDraft, f: DraftField) => (f === "load" ? d.load || "0" : d[f]);
+
+/** Nombre lu dans un champ (secondes pour une durée, km pour une distance) ; null si ce n'est pas une valeur permise. */
+function readField(d: Pick<ExerciseDraft, "kind">, f: DraftField, text: string): number | null {
+  if (f === "sets") return parseCount(text, 1, MAX_SETS);
+  if (f === "load") return text.trim() ? parseDecimal(text, 0, MAX_LOAD_KG) : 0;
+  if (f === "rest") return parseDuration(text);
+  if (d.kind === "duree") return parseDuration(text) || null;
+  return d.kind === "distance" ? parseDecimal(text, 0.01, MAX_DISTANCE_KM) : parseCount(text, 1, 9999);
+}
+
+/** Le nombre remis en forme (« 1:30 », « 2,5 ») ; une charge à 0 redevient vide. */
+const withNumber = (d: ExerciseDraft, f: DraftField, n: number): ExerciseDraft => ({
+  ...d,
+  [f]: f === "load" && !n ? "" : f === "rest" || (f === "target" && d.kind === "duree") ? formatClockInput(n) : decimalInput(n),
+});
+
+/** Texte tapé au clavier : le brouillon changé, ou null tant que la valeur n'est pas permise (l'ancienne reste). */
+export function typeField(d: ExerciseDraft, f: DraftField, text: string): ExerciseDraft | null {
+  const n = readField(d, f, text);
+  return n == null ? null : withNumber(d, f, n);
+}
+
+/** − et + : 1 série, 1 répétition, 2,5 kg, 15 s de repos, 5 s puis 1 min de durée, 500 m (100 m sous 1 km). */
+export function stepField(d: ExerciseDraft, f: DraftField, dir: 1 | -1): ExerciseDraft {
+  const now = readField(d, f, d[f]) ?? 0;
+  // Au passage d'un palier, « + » puis « − » ramènent à la même valeur.
+  const under = (limit: number) => now < limit || (dir < 0 && now === limit);
+  const step = f === "load" ? LOAD_STEP : f === "rest" ? 15 : f === "sets" || d.kind === "reps" ? 1 : d.kind === "duree" ? (under(300) ? 5 : 60) : under(1) ? 0.1 : 0.5;
+  const min = f === "load" || f === "rest" ? 0 : f === "target" && d.kind !== "reps" ? step : 1;
+  const max = f === "sets" ? MAX_SETS : f === "load" ? MAX_LOAD_KG : f === "rest" ? 3600 : d.kind === "distance" ? MAX_DISTANCE_KM : d.kind === "duree" ? 24 * 3600 : 9999;
+  return withNumber(d, f, Math.max(min, Math.min(max, now + dir * step)));
+}
+
+/** Un exercice créé se compte en répétitions, en durée ou en distance. */
+export const setDraftKind = (d: ExerciseDraft, kind: ExerciseKind): ExerciseDraft =>
+  d.kind === kind ? d : { ...d, kind, target: DEFAULT_TARGET[kind], sets: kind === "distance" ? "1" : "3", load: "" };
+
+/** Séries vraiment faites la dernière fois : à la même séance, sinon où que ce soit ; '' si jamais fait. */
+export function lastTime(data: Data, s: Slot, d: Pick<ExerciseDraft, "name" | "kind">): string {
+  if (d.kind === "intervalles") return "";
+  const type = findExercise(data.measureTypes, d.name, d.kind);
+  if (!type) return "";
+  let sets = lastSets(data, s, type.id);
+  for (let i = data.workouts.length - 1; i >= 0 && !sets.length; i--) {
+    const w = data.workouts[i];
+    if (w.slotId !== s.id) sets = (data.measures[w.date] ?? []).filter((m) => m.slotId === w.slotId && m.typeId === type.id);
+  }
+  return sets.length ? doneSummary(d, sets) : "";
+}
+
+// ——— « Ajouter un exercice » ———
+
+/** Ordre des types à l'écran. */
+export const TYPE_TABS: readonly ExerciseType[] = ["Pull", "Push", "Jambes", "Gainage", "Cardio"];
+
+/**
+ * Type d'une séance d'après son nom (« Pull A ») ; `sure` faux quand le nom ne le dit pas (« Haut du corps ») : c'est
+ * alors le type de la plupart de ses exercices, et la liste propose aussi les autres.
+ */
+export function sessionExerciseType(data: Pick<Data, "measureTypes">, name: string, list: Pick<ExerciseDraft, "name" | "kind">[]): { type: ExerciseType; sure: boolean } {
+  const named = guessExerciseType(baseName(name));
+  if (named) return { type: named, sure: true };
+  const types = list.map((d) => {
+    const known = findExercise(data.measureTypes, d.name, d.kind);
+    return known ? exerciseTypeOf(known) : guessExerciseType(d.name);
+  });
+  const count = (t: ExerciseType) => types.filter((x) => x === t).length;
+  return { type: TYPE_TABS.reduce((a, b) => (count(b) > count(a) ? b : a)), sure: false };
+}
+
+/** Exercices dont le nom contient ce qui est tapé (accents, majuscules et tirets ignorés), tous types confondus. */
+export function searchTiles(tiles: ExerciseTile[], query: string): ExerciseTile[] {
+  const key = exerciseKey(query);
+  return key ? tiles.filter((t) => exerciseKey(t.name).includes(key)) : [];
+}
+
+/** Nom à créer, avec sa majuscule ; null s'il est vide ou si un exercice porte déjà ce nom. */
+export function newExerciseName(tiles: ExerciseTile[], query: string): string | null {
+  const [name, key] = [query.trim(), exerciseKey(query)];
+  return key && !tiles.some((t) => exerciseKey(t.name) === key) ? name.charAt(0).toUpperCase() + name.slice(1) : null;
+}
+
+export const newExerciseDraft = (name: string, type: ExerciseType): ExerciseDraft => ({
+  ...NEW_EXERCISE,
+  name,
+  type,
+  ...(type === "Cardio" ? { kind: "duree" as const, sets: "1", target: "30:00", rest: "0:00" } : {}),
+});

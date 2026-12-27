@@ -1,5 +1,5 @@
 import { router, type Href } from 'expo-router';
-import { Children, createContext, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Children, createContext, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import {
   Dimensions,
   FlatList,
@@ -389,7 +389,30 @@ export const SHEET_CLOSE_SPEED = 900;
 
 type Measurable = { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void };
 type Reveal = (view: Measurable | null) => void;
-const RevealContext = createContext<Reveal>(() => {});
+export const RevealContext = createContext<Reveal>(() => {});
+
+/** Fait défiler juste ce qu'il faut pour montrer une partie qui s'ouvre (`Unfold`) ; `offset` : défilement actuel. */
+export function useReveal(scrollRef: RefObject<unknown>, offset: RefObject<number>): Reveal {
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return (view) => {
+    clearTimeout(timer.current);
+    // Clavier en train de se fermer : attendre que la feuille ait repris sa hauteur.
+    timer.current = setTimeout(
+      () => {
+        const area = scrollRef.current as (Measurable & { scrollTo: (o: { y: number; animated: boolean }) => void }) | null;
+        area?.measureInWindow?.((_ax, top, _aw, height) => {
+          view?.measureInWindow?.((_x, y, _w, h) => {
+            // Partie plus haute que la place libre : son début, et la ligne qui l'ouvre, restent à l'écran.
+            const by = Math.min(y + h + Spacing.two - (top + height), y - top - 56);
+            if (by > 0) area.scrollTo({ y: offset.current + by, animated: true });
+          });
+        });
+      },
+      Keyboard.isVisible() ? 350 : 30,
+    );
+  };
+}
 
 /** Partie d'une feuille qui s'ouvre au toucher : la feuille défile juste ce qu'il faut pour la montrer en entier (lot 55a). */
 export function Unfold({ children, style }: { children: ReactNode; style?: ViewStyle }) {
@@ -455,25 +478,7 @@ export function Sheet({
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const offset = useRef(0);
   useKeepFocusedInputVisible(lift, scrollRef as never, offset);
-  const revealTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(revealTimer.current), []);
-  const reveal: Reveal = (view) => {
-    clearTimeout(revealTimer.current);
-    // Clavier en train de se fermer : attendre que la feuille ait repris sa hauteur.
-    revealTimer.current = setTimeout(
-      () => {
-        const area = scrollRef.current as unknown as Measurable | null;
-        area?.measureInWindow?.((_ax, top, _aw, height) => {
-          view?.measureInWindow?.((_x, y, _w, h) => {
-            // Partie plus haute que la place libre : son début, et la ligne qui l'ouvre, restent à l'écran.
-            const by = Math.min(y + h + Spacing.two - (top + height), y - top - 56);
-            if (by > 0) scrollRef.current?.scrollTo({ y: offset.current + by, animated: true });
-          });
-        });
-      },
-      Keyboard.isVisible() ? 350 : 30,
-    );
-  };
+  const reveal = useReveal(scrollRef, offset);
   const drag = useSharedValue(0);
   const [asking, setAsking] = useState(false);
   // Rouverte : repart de sa place, sans question.
