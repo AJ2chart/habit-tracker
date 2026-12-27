@@ -5984,8 +5984,10 @@ async function seancesPass(browser) {
   await open();
   await btn(page, 'Programme, commence lundi').click();
   // Lot 57a : la semaine 1 d'un programme pas encore commencé ; « ··· » mène à la liste, jusqu'au lot 57e.
-  await expect(/^Semaine 1 sur \d+$/, 'd’un programme qui commence lundi');
+  await visible(/^Semaine 1 sur \d+$/).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', '« Programme » n’ouvre pas la semaine 1 d’un programme qui commence lundi'));
+  await page.waitForTimeout(500);
   await check(page, `${where.current} · semaine`);
+  await page.screenshot({ path: `${OUT}/seances-programme-a-venir.png` });
   await btn(page, 'Tous les programmes').click();
   await page.getByRole('button', { name: 'Importer un programme' }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', 'Programme n’ouvre pas la liste des programmes'));
   await expect(/^Programme importé /, 'de l’écran Programmes');
