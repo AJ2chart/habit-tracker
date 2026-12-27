@@ -4,6 +4,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { PlanReviewLines, type ReviewList } from '@/components/session/plan-review';
 import { ClimbDetail, ClimbLine, LaunchIcons } from '@/components/session/climb-lines';
+import { openExercises } from '@/components/session/open-exercises';
 import { ClimbScene, ClimbSky, ReliefScene } from '@/components/session/climb-sky';
 import { EditSessionSheet } from '@/components/session/edit-session-sheet';
 import { SessionSheet } from '@/components/session/session-sheet';
@@ -174,7 +175,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
           if (!sheetSlot) return;
           const s = sheetSlot;
           setSheetId(null);
-          void realId(s).then((id) => router.push({ pathname: '/modele', params: { slot: id } }));
+          void realId(s).then((id) => openExercises(data, { ...s, id }));
         }}
         onEditBlock={() => {
           if (!sheetSlot) return;
@@ -303,13 +304,13 @@ export function SessionsHome({ planId }: { planId?: string }) {
                   <ClimbLine icon="progres" label={aim.name} hint={`Dernière fois ${aim.last}`} value={aim.aim} onPress={() => router.push({ pathname: '/analyse-exercice', params: { exercice: aim.typeId, periode: 'all' } })} />
                 ) : null}
                 {over && next ? <ClimbLine icon="haltere" label={`Prochaine\u00a0: ${next.title}`} value={slotWhen(next, today)} onPress={() => choose(sessions.findIndex((s) => s.slot.id === next.id))} /> : null}
-                <ClimbLine icon="calendrier" label="Programme" value={`semaine ${climb.week} sur ${climb.weeks}`} onPress={() => router.push('/programmes')} />
+                <ClimbLine icon="calendrier" label="Programme" value={`semaine ${climb.week} sur ${climb.weeks}`} onPress={() => router.push({ pathname: '/programme-semaine', params: { plan: climb.plan.id } })} />
               </>
             ) : (
               <>
                 {head.slot ? freeLine : null}
                 {redo ? <ClimbLine icon="refaire" label="Refaire la dernière" value={lastLabel(redo)} onPress={() => router.push({ pathname: '/seance-libre', params: { refaire: redo.id } })} /> : null}
-                <ClimbLine icon="calendrier" label={coming ? 'Programme' : 'Lancer un programme'} value={coming ? `commence ${dayWord(coming.start, today)}` : undefined} onPress={() => router.push('/programmes')} />
+                <ClimbLine icon="calendrier" label={coming ? 'Programme' : 'Lancer un programme'} value={coming ? `commence ${dayWord(coming.start, today)}` : undefined} onPress={() => (coming ? router.push({ pathname: '/programme-semaine', params: { plan: coming.id } }) : router.push('/programmes'))} />
               </>
             )}
             {review ? null : <ClimbLine icon="historique" label="Historique" value={!last ? (history.length ? undefined : 'rien encore') : relief?.sessions.length ? `${relief.sessions.length} en 30 jours` : lastLabel(last)} onPress={() => router.push('/historique')} />}

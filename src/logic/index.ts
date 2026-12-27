@@ -46,6 +46,7 @@ export * from "./xlsx";
 export * from "./program-sheet";
 export * from "./plan-weeks";
 export * from "./climb";
+export * from "./plan-edit";
 export * from "./relief";
 export * from "./move";
 export * from "./bilan";

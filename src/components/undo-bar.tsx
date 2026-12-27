@@ -10,7 +10,7 @@ const VISIBLE_MS = 6000;
 export type Undo = { text: string; undo: () => Promise<void> };
 
 /** Bandeau au-dessus des onglets après « Supprimer », « Demain » ou « Ce soir » (lot 52) : ce qui a été fait, et « Annuler ». */
-export function UndoBar({ item, onUndo, onDone }: { item: Undo; onUndo: () => void; onDone: () => void }) {
+export function UndoBar({ item, onUndo, onDone, tabs = true }: { item: Undo; onUndo: () => void; onDone: () => void; /** false : écran sans la barre d'onglets */ tabs?: boolean }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
   // `onDone` doit rester stable (setState), sinon le délai repartirait à chaque rendu.
@@ -19,7 +19,7 @@ export function UndoBar({ item, onUndo, onDone }: { item: Undo; onUndo: () => vo
     return () => clearTimeout(t);
   }, [item, onDone]);
   return (
-    <View style={[styles.wrap, { bottom: BottomTabInset + insets.bottom + 8 }]} pointerEvents="box-none">
+    <View style={[styles.wrap, { bottom: (tabs ? BottomTabInset : 0) + insets.bottom + 8 }]} pointerEvents="box-none">
       <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.bar, { backgroundColor: c.backgroundSelected, borderColor: c.line }]}>
         <Text style={[styles.text, { color: c.text }]}>{item.text}</Text>
         <Pressable onPress={onUndo} accessibilityRole="button" accessibilityLabel={`Annuler : ${item.text}`} style={({ pressed }) => [styles.button, pressed && { opacity: 0.6 }]}>

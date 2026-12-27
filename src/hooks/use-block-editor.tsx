@@ -1,6 +1,6 @@
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { BlockEditor, type BlockDraft, type EditorTarget, type EditScope } from '@/components/today/block-sheet';
@@ -115,12 +115,25 @@ export const catchUp = (db: SQLiteDatabase, data: Data, missed: Slot, b: Pick<Bl
   });
 };
 
+/** Séance à supprimer dès que l'écran d'avant réapparaît (lot 57a) : la question et « Annuler » s'y affichent. */
+let removeNext: Slot | null = null;
+export const removeOnReturn = (s: Slot) => {
+  removeNext = s;
+};
+/** Rendue une seule fois. Hors du composant : le compilateur React y relirait la variable déjà vidée. */
+const takeRemoval = () => {
+  const s = removeNext;
+  removeNext = null;
+  return s;
+};
+
 /**
  * Éditeur de bloc partagé (Aujourd'hui, onglet Séances) : état de la feuille, enregistrement (ponctuel ou
  * répété), retrait, duplication. Sorti de l'écran Aujourd'hui tel quel pour que l'onglet Séances ouvre le
  * même éditeur (« + Planifier une séance », « Déplacer »). `sheet` est la feuille à poser dans l'écran.
+ * `tabs` : false sur un écran sans la barre d'onglets.
  */
-export function useBlockEditor() {
+export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
   const app = useAppData();
   const { db, today, reload } = app;
   // Les fonctions ne servent qu'une fois l'éditeur ouvert, donc les données chargées.
@@ -223,6 +236,13 @@ export function useBlockEditor() {
     // La feuille du bloc, ou le menu d'appui long, se ferme avant que la question s'ouvre (deux fenêtres à la suite).
     setTimeout(() => setAskRemove({ slot: s, mode, label: recordsLabel(r) }), 350);
   };
+
+  // Séance supprimée depuis son écran (`removeOnReturn`) : c'est l'écran retrouvé qui la supprime.
+  const focused = useIsFocused();
+  useEffect(() => {
+    const s = focused && app.data ? takeRemoval() : null;
+    if (s) void remove(s, 'today');
+  });
 
   /** Enregistre l'éditeur (`writeBlock`). */
   const saveBlock = (b: BlockDraft, scope: EditScope, force = false, asDeload = false) =>
@@ -374,6 +394,7 @@ export function useBlockEditor() {
 
   const undoBar = undo ? (
     <UndoBar
+      tabs={tabs}
       item={undo}
       onDone={clearUndo}
       onUndo={() => {

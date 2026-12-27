@@ -3292,6 +3292,16 @@ async function clavierPass(browser) {
       await btn(page, '+ Ajouter une séance').click();
       return page.getByLabel('Heure de la séance', { exact: true });
     }],
+    // Lot 57a : dernier champ d'un exercice déplié ; « Enregistrer » reste au-dessus du clavier.
+    ['note d’un exercice', '2026-11-25T09:42:00', null, async (page) => {
+      await page.goto(`${BASE}/?seed=programme-regle`);
+      await waitReady(page);
+      await page.goto(`${BASE}/seances`);
+      await page.getByRole('button', { name: 'Programme, semaine 3 sur 4' }).filter({ visible: true }).click({ timeout: 60_000 });
+      await page.getByRole('button', { name: /^Pull A, Mercredi/ }).filter({ visible: true }).click();
+      await page.getByRole('button', { name: /^Gainage, / }).filter({ visible: true }).click();
+      return page.getByLabel('Note pour Gainage', { exact: true });
+    }],
     // Lot 47 : dernier champ du bilan, dans sa feuille (onglet Semaine).
     ['bilan de la semaine', '2026-11-25T20:10:00', null, async (page) => {
       await page.goto(`${BASE}/semaine`);
@@ -3331,6 +3341,11 @@ async function clavierPass(browser) {
       if (!(await visibleIn(save))) report(where.current, 'bouton sous le clavier', '« Enregistrer » du journal est caché par le clavier simulé');
       const [n, b] = [await loc.boundingBox(), await save.boundingBox()];
       if (n && b && n.y + n.height > b.y) report(where.current, 'note recouverte', `« Enregistrer » recouvre la note de ${Math.round(n.y + n.height - b.y)} px`);
+    }
+    if (name === 'note d’un exercice') {
+      const [n, b] = [await loc.boundingBox(), await btn(page, 'Enregistrer').boundingBox()];
+      if (!b || b.y + b.height > kb.height + 2) report(where.current, 'bouton sous le clavier', '« Enregistrer » de la séance est caché par le clavier simulé');
+      else if (n && n.y + n.height > b.y) report(where.current, 'note recouverte', '« Enregistrer » recouvre la note de l’exercice');
     }
     await page.screenshot({ path: `${OUT}/clavier-${name.replace(/ /g, '-')}.png` });
     await context.close();
@@ -5255,6 +5270,7 @@ async function programmePass(browser) {
       // Programmes : Modèles et Exercices ; note de la dernière fois avant la première série ; « Faire maintenant ».
       where.current = 'Programme · écran Programmes';
       await btn(page, /^Programme, /, false).click();
+      await btn(page, 'Tous les programmes').click(); // « ··· » de la semaine, jusqu'au lot 57e
       await btn(page, /^Modèles, \d+$/, false).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'ligne absente', '« Modèles » absent de Programmes'));
       await btn(page, /^Exercices, /, false).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'ligne absente', '« Exercices » absent de Programmes'));
       await check(page, where.current);
@@ -5963,10 +5979,16 @@ async function seancesPass(browser) {
   await open();
   if (!(await page.getByRole('button', { name: 'Lancer Méditation, 10 min' }).filter({ visible: true }).count())) report(where.current, 'défaut changé', 'lancer une ligne du panneau a changé le préréglage par défaut');
 
-  // f2) Programme ouvre les programmes, où sont Modèles et Exercices.
+  // f2) Programme ouvre la semaine, puis les programmes, où sont Modèles et Exercices.
   where.current = 'Séances · liens';
   await open();
   await btn(page, 'Programme, commence lundi').click();
+  // Lot 57a : la semaine 1 d'un programme pas encore commencé ; « ··· » mène à la liste, jusqu'au lot 57e.
+  await visible(/^Semaine 1 sur \d+$/).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', '« Programme » n’ouvre pas la semaine 1 d’un programme qui commence lundi'));
+  await page.waitForTimeout(500);
+  await check(page, `${where.current} · semaine`);
+  await page.screenshot({ path: `${OUT}/seances-programme-a-venir.png` });
+  await btn(page, 'Tous les programmes').click();
   await page.getByRole('button', { name: 'Importer un programme' }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', 'Programme n’ouvre pas la liste des programmes'));
   await expect(/^Programme importé /, 'de l’écran Programmes');
   await check(page, `${where.current} · Programmes`);
@@ -6810,7 +6832,7 @@ async function semainesPass(browser) {
   await page.waitForTimeout(500);
   await check(page, where.current);
   await btn(page, 'Modifier les exercices').click();
-  await expect('Semaine deload : garde ici les séries normales, la séance en retire une par exercice.', 'de l’éditeur de la séance');
+  await expect('Semaine allégée : une série de moins par exercice le jour venu.', 'de l’écran de la séance');
   await check(page, `${where.current} · exercices`);
 
   where.current = 'Semaines · séance deload commencée';
@@ -7020,7 +7042,7 @@ async function librePass(browser) {
     await btn(page, 'Séance libre').click();
     await tile('Squat').waitFor({ timeout: 30_000 });
     await btn(page, 'Type Cardio').click();
-    await btn(page, 'Type Jambes').click();
+    await btn(page, 'Type Legs').click();
     await tile('Squat').click();
   };
   where.current = 'P3b · depuis la fiche, autre jour';
@@ -8118,6 +8140,229 @@ async function menuPass(browser) {
   }));
 }
 
+/**
+ * Lot 57a : le programme en cours (`?seed=programme-regle`, mercredi 25 nov. 2026, semaine 3 sur 4). La semaine en sept
+ * jours, une séance réglée sur place (nombres, clavier, ordre, ajout, création), « Tu changes quoi ? » et ses séances à
+ * part, l'abandon, la suppression annulable, le même écran depuis Séances, Aujourd'hui et la séance en cours.
+ */
+async function reglagePass(browser) {
+  const open = async (vp, name) => {
+    const where = { current: name };
+    const context = await browser.newContext({ viewport: vp, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+    const page = await context.newPage();
+    watchConsole(page, where);
+    await page.clock.setFixedTime(new Date('2026-11-25T08:00:00'));
+    await page.goto(`${BASE}/?seed=programme-regle`);
+    await waitReady(page);
+    const seen = (t) => (typeof t === 'string' ? page.getByText(t, { exact: true }) : page.getByText(t)).filter({ visible: true });
+    const has = (t, what) => seen(t).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', `« ${t} » absent ${what}`));
+    const none = async (t, what) => (await seen(t).count()) && report(where.current, 'texte en trop', `« ${t} » affiché ${what}`);
+    const row = (re) => page.getByRole('button', { name: re }).filter({ visible: true });
+    const shot = async (file) => {
+      await page.waitForTimeout(500); // panneau ou écran posé
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/reglage-${file}-${vp.width}.png` });
+    };
+    const week = async () => {
+      await page.goto(`${BASE}/seances`);
+      await row(/^Programme, semaine 3 sur 4$/).click({ timeout: 60_000 });
+      await has('Semaine 3 sur 4', 'en ouvrant « Programme »');
+    };
+    const yellow = async (n) => {
+      const got = (await yellowButtons(page)).length;
+      if (got !== n) report(where.current, 'boutons jaunes', `${got} bouton(s) jaune(s) (attendu : ${n})`);
+    };
+    return { context, page, where, has, none, row, shot, week, yellow };
+  };
+  const value = (page, label) => page.getByLabel(label, { exact: true }).filter({ visible: true });
+
+  const sizes = [VIEWPORTS.telephone, VIEWPORTS.petit].map(async (vp) => {
+    const { context, page, where, has, none, row, shot, week, yellow } = await open(vp, `Réglage · semaine · ${vp.width}`);
+    await week();
+    for (const t of ['23 – 29 nov., 7 séances', 'Mer.', '25', 'Repos', 'Semaine allégée', '5 exercices, 17 séries']) await has(t, 'de la semaine 3');
+    const names = await row(/^(Push|Jambes|Pull|Sortie).*novembre/).evaluateAll((l) => l.map((x) => x.getAttribute('aria-label')));
+    const saturday = names.filter((n) => n.includes('Samedi 28'));
+    if (names.length !== 7 || !/^Sortie.*10:00/.test(saturday[0]) || !/^Pull A.*18:00/.test(saturday[1] ?? '')) report(where.current, 'séances de la semaine', names.join(' | '));
+    if (!names[0].endsWith(', faite') || !names[1].endsWith(', pas faite')) report(where.current, 'séances passées', `${names[0]} | ${names[1]}`);
+    await yellow(0);
+    await shot('semaine');
+
+    where.current = `Réglage · semaine finie et suivante · ${vp.width}`;
+    await btn(page, 'Semaine précédente').click();
+    await has('Semaine 2 sur 4', 'après ‹');
+    await none('Semaine allégée', 'dans une semaine finie');
+    await btn(page, 'Semaine suivante').click();
+    await btn(page, 'Semaine suivante').click();
+    await has('Semaine 4 sur 4', 'après ›');
+    for (const t of ['5 exercices, 12 séries', /modifiée$/]) await has(t, 'de la semaine allégée');
+    if (!(await btn(page, 'Semaine suivante').isDisabled())) report(where.current, 'bouton', '« › » reste actif sur la dernière semaine');
+    const light = page.getByRole('switch', { name: 'Semaine allégée' }).filter({ visible: true });
+    if ((await light.getAttribute('aria-checked')) !== 'true') report(where.current, 'interrupteur', 'la semaine 4 n’est pas allégée');
+    await shot('semaine-allegee');
+    await light.click();
+    await has('5 exercices, 17 séries', 'une fois la semaine normale');
+    await light.click();
+    await has('5 exercices, 12 séries', 'une fois la semaine de nouveau allégée');
+
+    where.current = `Réglage · séance · ${vp.width}`;
+    await row(/^Pull A, Mercredi 2 décembre/).click();
+    for (const t of ['Mercredi 2 décembre', '07:00', 'Tractions', '4 × 10 à 40 kg', 'Ajouter un exercice', 'Supprimer la séance', /^Semaine allégée : une série/]) await has(t, 'de la séance');
+    await yellow(0);
+    await shot('seance');
+    await row(/^Rowing barre, /).click();
+    for (const t of [/^Dernière fois : /, 'Séries', 'Répétitions', 'Charge (kg)', 'Repos', 'Retirer l’exercice']) await has(t, 'de l’exercice déplié');
+    await btn(page, 'Charge (kg) plus').click();
+    await has('4 × 10 à 42,5 kg', 'après « + »');
+    await yellow(1);
+    // Clavier : valeur tapée, valeur impossible remise en quittant le champ.
+    await value(page, 'Répétitions').fill('12');
+    await has('4 × 12 à 42,5 kg', 'après une valeur tapée');
+    await value(page, 'Séries').fill('0');
+    await value(page, 'Repos').click();
+    if ((await value(page, 'Séries').inputValue()) !== '4') report(where.current, 'saisie impossible', `« ${await value(page, 'Séries').inputValue()} » séries gardées`);
+    await value(page, 'Note pour Rowing barre').fill('Coudes serrés');
+    await shot('exercice');
+    await btn(page, 'Enregistrer').click();
+    for (const t of ['Tu changes quoi ?', '3 séances', 'mer. 2 déc.', '2 séances réglées à part ne changent pas.']) await has(t, 'de la question');
+    await shot('question');
+    await btn(page, 'Toutes les Pull A à venir, 3 séances').click();
+    await has('Semaine 4 sur 4', 'après l’enregistrement');
+    for (const [day, w] of [['Mercredi 25 novembre', 3], ['Samedi 28 novembre', 3]]) {
+      while (!(await page.getByText(`Semaine ${w} sur 4`).filter({ visible: true }).count())) await btn(page, 'Semaine précédente').click();
+      await row(new RegExp(`^Pull A, ${day}`)).click();
+      await has('4 × 12 à 42,5 kg', `de la Pull A du ${day}`);
+      await btn(page, 'Retour').click();
+      await has('Semaine 3 sur 4', 'au retour');
+    }
+    await btn(page, 'Semaine suivante').click();
+    for (const day of ['Dimanche 6 décembre', 'Vendredi 4 décembre']) {
+      await row(new RegExp(`^Pull A.*${day} à 18:00`)).click();
+      await has('4 × 10 à 40 kg', `de la séance à part du ${day}`);
+      await btn(page, 'Retour').click();
+      await has('Semaine 4 sur 4', 'au retour');
+    }
+
+    where.current = `Réglage · ajouter · ${vp.width}`;
+    await row(/^Pull A, Mercredi 2 décembre/).click();
+    await btn(page, 'Ajouter un exercice').click();
+    for (const t of ['Pull', 'Choisis dans l’ordre, règle ensuite.', 'déjà dans la séance']) await has(t, 'de l’ajout');
+    await row(/^Tirage vertical, /).click();
+    await has('6', 'devant le premier choix (cinq exercices déjà là)');
+    const search = page.getByLabel('Chercher ou créer un exercice').filter({ visible: true });
+    await search.fill('squat');
+    await none(/^Créer/, 'alors que Squat existe');
+    await row(/^Squat, /).click();
+    await has('7', 'devant l’exercice d’un autre type');
+    await search.fill('écarté-poulie');
+    await shot('creer');
+    await row(/^Créer « Écarté-poulie »$/).click();
+    await has('8', 'devant l’exercice créé');
+    await shot('ajouter');
+    await btn(page, 'Ajouter 3 exercices').click();
+    for (const t of ['Reps', 'Durée', 'Distance', '3 × 10']) await has(t, 'de l’exercice créé, déplié');
+    await page.getByRole('tab', { name: 'Durée' }).filter({ visible: true }).click();
+    await has('3 × 45 s', 'une fois compté en durée');
+    await shot('cree');
+    await btn(page, 'Retirer l’exercice').click();
+    await none('Écarté-poulie', 'après « Retirer l’exercice »');
+
+    where.current = `Réglage · glisser · ${vp.width}`;
+    const order = () => page.getByLabel(/^Déplacer /).filter({ visible: true }).evaluateAll((l) => l.map((x) => x.getAttribute('aria-label').slice(9)));
+    await page.getByLabel('Déplacer Tractions').filter({ visible: true }).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    const grip = await page.getByLabel('Déplacer Tractions').filter({ visible: true }).boundingBox();
+    const next = await page.getByLabel('Déplacer Curl').filter({ visible: true }).boundingBox();
+    if (grip.width < 44 || grip.height < 44) report(where.current, 'poignée trop petite', `${Math.round(grip.width)} × ${Math.round(grip.height)}`);
+    const x = grip.x + grip.width / 2;
+    await page.mouse.move(x, grip.y + grip.height / 2);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i++) await page.mouse.move(x, grip.y + grip.height / 2 + ((next.y - grip.y) * i) / 8);
+    await page.waitForTimeout(100);
+    await page.screenshot({ path: `${OUT}/reglage-glisser-${vp.width}.png` });
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    if ((await order()).slice(0, 3).join() !== 'Rowing barre,Curl,Tractions') report(where.current, 'ordre', (await order()).join(', '));
+    if (await page.getByRole('button', { expanded: true }).filter({ visible: true }).count()) report(where.current, 'toucher au relâcher', 'relâcher le glisser a déplié un exercice');
+
+    where.current = `Réglage · abandonner · ${vp.width}`;
+    await btn(page, 'Retour').click();
+    await has(/^Abandonner les modifications\s\?$/, 'en quittant une séance changée');
+    await shot('abandonner');
+    await btn(page, 'Continuer').click();
+    await has('Mercredi 2 décembre', 'après « Continuer »');
+    await page.waitForTimeout(500);
+    await btn(page, 'Enregistrer').click();
+    await btn(page, 'Juste celle-ci').click();
+    await has('Semaine 4 sur 4', 'après l’enregistrement');
+    await has(/^7 exercices, \d+ séries, modifiée$/, 'de la séance réglée seule');
+    await row(/^Pull B, Vendredi 4 décembre/).click();
+    await btn(page, 'Ajouter un exercice').click();
+    await row(/^Tractions, /).click();
+    await btn(page, 'Retour').click();
+    await btn(page, 'Abandonner').click();
+    await has('Vendredi 4 décembre', 'après l’abandon de l’ajout');
+    await yellow(0);
+
+    // Supprimée depuis son écran : la semaine la retire, « Annuler » la remet.
+    where.current = `Réglage · supprimer · ${vp.width}`;
+    await btn(page, 'Supprimer la séance').click();
+    await has('Supprimé', 'après la suppression');
+    if (await row(/^Pull B, Vendredi 4 décembre/).count()) report(where.current, 'séance gardée', 'la séance supprimée est encore dans la semaine');
+    await shot('supprimer');
+    await btn(page, 'Annuler : Supprimé').click();
+    await row(/^Pull B, Vendredi 4 décembre/).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'annulation', '« Annuler » ne remet pas la séance'));
+
+    where.current = `Réglage · séances passées · ${vp.width}`;
+    await btn(page, 'Semaine précédente').click();
+    await row(/^Jambes, .*pas faite$/).click();
+    await has('Faire maintenant', 'd’une séance ratée');
+    await shot('ratee');
+    await btn(page, 'Déplacer : Jambes').click();
+    await page.getByLabel('Activité', { exact: true }).or(row(/^Enregistrer/)).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'fiche absente', '« Déplacer » n’ouvre pas la fiche'));
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${OUT}/reglage-deplacer-${vp.width}.png` });
+    await context.close();
+  });
+
+  const links = (async () => {
+    const { context, page, where, has, none, row, shot } = await open(VIEWPORTS.telephone, 'Réglage · depuis Aujourd’hui');
+    await page.goto(`${BASE}/`);
+    await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 60_000 });
+    await btn(page, 'Modifier les exercices').click();
+    await has('Mercredi 25 novembre', 'depuis Aujourd’hui');
+    await none(/modèle/i, 'dans l’écran d’une séance');
+    where.current = 'Réglage · séance en cours';
+    await page.goto(`${BASE}/`);
+    await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 60_000 });
+    await btn(page, 'Commencer la séance').click();
+    await btn(page, 'Valider la série').click({ timeout: 30_000 });
+    await page.waitForTimeout(800);
+    await row(/^(Menu|Plus|Options)/).last().click();
+    await btn(page, 'Modifier la séance').click();
+    await has('Mercredi 25 novembre', 'depuis la séance en cours');
+    await none('Supprimer la séance', 'pendant la séance');
+    await row(/^Curl, /).click();
+    await btn(page, 'Séries plus').click();
+    await btn(page, 'Enregistrer').click();
+    await has('3 séances', 'depuis la séance en cours (celle-ci comprise)');
+    await shot('en-cours');
+    await btn(page, 'Juste celle-ci').click();
+    await row(/^Annuler la série 1/).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'écran absent', 'la séance en cours ne revient pas'));
+
+    // Déjà notée : supprimer sa séance demande quoi faire des séries.
+    where.current = 'Réglage · supprimer une séance notée';
+    await page.goto(`${BASE}/`);
+    await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 60_000 });
+    await btn(page, 'Modifier les exercices').click();
+    await btn(page, 'Supprimer la séance').click();
+    for (const t of ['Séance déjà notée', 'Garder les séries', 'Supprimer aussi les séries']) await has(t, 'd’une séance déjà notée');
+    await shot('notee');
+    await context.close();
+  })();
+
+  await Promise.all([...sizes, links]);
+}
+
 // Navigateur en UTF-8 quelle que soit la machine : sans cela, Chrome remplace un nom de fichier accentué
 // (« Prépa 10 km.xlsx ») par « download » et le contrôle de l'export donnerait une fausse alerte (vu au lot P2a).
 const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
@@ -8153,6 +8398,7 @@ try {
   if (run('session')) await sessionPass(browser);
   if (run('seances')) await seancesPass(browser);
   if (run('seances') || run('programme')) await programmePass(browser);
+  if (run('seances') || run('reglage')) await reglagePass(browser);
   if (run('seances') || run('rattraper')) await rattraperPass(browser);
   if (run('seances') || run('bilan')) await bilanPass(browser);
   if (run('seances') || run('relief')) await reliefPass(browser);

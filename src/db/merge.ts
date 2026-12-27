@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { canMerge, type MeasureKind } from '@/logic';
+import { canMerge, type DayKey, type MeasureKind } from '@/logic';
 
 import { newId } from './repo';
 import { inTransaction } from './serial';
@@ -127,6 +127,63 @@ export async function undoMerge(db: SQLiteDatabase, id: string) {
 }
 
 /**
+ * Copie cachée d'un modèle, comme « Juste aujourd'hui », aux dates du modèle : elle ne passe pas pour le dernier modèle
+ * créé (tuiles), ni pour un modèle changé aujourd'hui (prévu d'une séance passée). `twins` : exercice du modèle → sa copie.
+ */
+async function copyModel(db: SQLiteDatabase, modelId: string): Promise<{ copy: string; twins: [string, string][] }> {
+  const copy = newId();
+  await db.runAsync(
+    "INSERT INTO programs (id, name, source_id, plan_id, created_at, updated_at) SELECT ?, name, id, plan_id, datetime(created_at, '-1 second'), updated_at FROM programs WHERE id = ?",
+    copy,
+    modelId,
+  );
+  const twins: [string, string][] = [];
+  for (const e of await db.getAllAsync<{ id: string }>('SELECT id FROM program_exercises WHERE program_id = ? ORDER BY position, rowid', modelId)) {
+    const id = newId();
+    twins.push([e.id, id]);
+    await db.runAsync(
+      `INSERT INTO program_exercises (id, program_id, position, name, kind, sets, target, rest_sec, measure_type_id, load, note, intervals)
+       SELECT ?, ?, position, name, kind, sets, target, rest_sec, measure_type_id, load, note, intervals FROM program_exercises WHERE id = ?`,
+      id,
+      copy,
+      e.id,
+    );
+  }
+  return { copy, twins };
+}
+
+/**
+ * Avant de changer un modèle pour les séances à venir (lot 57a) : chaque séance passée, faite ou commencée qui le lit
+ * garde le contenu d'aujourd'hui dans sa propre copie, sinon l'historique changerait avec lui. `exceptSlot` : la séance
+ * en train d'être changée. Une fusion d'exercices faite avant reste annulable (la copie est notée avec elle). À appeler
+ * dans une transaction.
+ */
+export async function freezePastSessions(db: SQLiteDatabase, modelId: string, today: DayKey, exceptSlot: string) {
+  const rows = await db.getAllAsync<{ id: string }>(
+    `SELECT id FROM slots WHERE program_id = ? AND (date < ? OR done = 1
+       OR id IN (SELECT slot_id FROM measures WHERE slot_id IS NOT NULL) OR id IN (SELECT slot_id FROM workouts))
+     UNION SELECT slot_id AS id FROM workouts WHERE program_id = ?`,
+    modelId,
+    today,
+    modelId,
+  );
+  const twins = new Map<string, string[]>();
+  for (const { id } of rows) {
+    if (id === exceptSlot) continue;
+    const r = await copyModel(db, modelId);
+    for (const [from, to] of r.twins) twins.set(from, [...(twins.get(from) ?? []), to]);
+    await db.runAsync('UPDATE slots SET program_id = ? WHERE id = ? AND program_id = ?', r.copy, id, modelId);
+    await db.runAsync('UPDATE workouts SET program_id = ? WHERE slot_id = ? AND program_id = ?', r.copy, id, modelId);
+  }
+  if (!twins.size) return;
+  for (const t of await db.getAllAsync<Row>('SELECT * FROM measure_types WHERE merge_log IS NOT NULL')) {
+    const log = JSON.parse(t.merge_log!) as MergeLog;
+    const more = log.exercises.flatMap((e) => (twins.get(e.id) ?? []).map((id) => ({ id, name: e.name })));
+    if (more.length) await setLog(db, t.id, { ...log, exercises: [...log.exercises, ...more] });
+  }
+}
+
+/**
  * Séances notées depuis la fusion, sur l'exercice gardé : leur modèle va reprendre l'autre exercice, et leurs séries
  * ne s'afficheraient plus dans l'historique. Chacune garde une copie de sa séance telle qu'elle a été faite, comme
  * « Juste aujourd'hui ». Une copie ou une séance libre n'a pas de modèle à rendre : elle reste telle quelle.
@@ -144,16 +201,7 @@ async function keepSessionsSince(db: SQLiteDatabase, log: MergeLog, keptId: stri
       log.exercises = log.exercises.filter((e) => !list.some((x) => x.id === e.id));
       continue;
     }
-    const copy = newId();
-    await db.runAsync('INSERT INTO programs (id, name, source_id, plan_id) SELECT ?, name, id, plan_id FROM programs WHERE id = ?', copy, p.id);
-    for (const e of await db.getAllAsync<{ id: string }>('SELECT id FROM program_exercises WHERE program_id = ?', p.id))
-      await db.runAsync(
-        `INSERT INTO program_exercises (id, program_id, position, name, kind, sets, target, rest_sec, measure_type_id, load, note, intervals)
-         SELECT ?, ?, position, name, kind, sets, target, rest_sec, measure_type_id, load, note, intervals FROM program_exercises WHERE id = ?`,
-        newId(),
-        copy,
-        e.id,
-      );
+    const { copy } = await copyModel(db, p.id);
     await db.runAsync("UPDATE slots SET program_id = ?, updated_at = datetime('now') WHERE id = ?", copy, slotId);
   }
 }

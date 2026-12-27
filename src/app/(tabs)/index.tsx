@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 
 import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon } from '@/components/line-icon';
+import { openExercises } from '@/components/session/open-exercises';
 import { SessionSheet } from '@/components/session/session-sheet';
 import { JournalScreen } from '@/components/today/journal-screen';
 import { LastNote } from '@/components/today/last-note';
@@ -535,7 +536,7 @@ export default function TodayScreen() {
         onEditExercises={() => {
           if (!sessionSlot) return;
           setSessionId(null);
-          router.push({ pathname: '/modele', params: { slot: sessionSlot.id } });
+          openExercises(data, sessionSlot);
         }}
         onEditBlock={() => {
           if (!sessionSlot) return;

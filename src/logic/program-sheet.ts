@@ -69,7 +69,7 @@ const HELP: string[] = [
   "Heure : 18:30, ou vide pour une séance sans heure fixe.",
   "Séance : nom du modèle de séance (ex. Push A). Un nom qui contient « deload » (Push A deload) met sa semaine en deload, avec le modèle Push A.",
   "Semaine deload : le tableau garde les séries normales ; l'appli en retire une par exercice pendant cette semaine.",
-  "Type : Push, Pull, Jambes, Gainage ou Cardio. Un seul par exercice : le changer ici le change dans toute l'appli ; vide = inchangé.",
+  "Type : Push, Pull, Jambes (ou Legs), Gainage ou Cardio. Un seul par exercice : le changer ici le change dans toute l'appli ; vide = inchangé.",
   "Séries : nombre de séries.",
   "Reps / durée / distance : 12 (répétitions), 45 s ou 1 min 30 (durée), 5 km ou 400 m (distance), intervalles (séquence gardée dans l'appli).",
   "kg : charge en kilos, vide = sans charge.",

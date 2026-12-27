@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 
 import { BigButton, FocusScreen, RoundButton, useNow } from '@/components/session/focus';
+import { openExercises } from '@/components/session/open-exercises';
 import { ExerciseList } from '@/components/session/session-sheet';
 import { Button, Field, IconButton, MenuRow, Muted, Row, Screen, Sheet } from '@/components/ui';
 import { Display, Spacing } from '@/constants/theme';
@@ -554,7 +555,7 @@ export default function SessionScreen() {
               label="Modifier la séance"
               onPress={() => {
                 setMenuOpen(false);
-                router.push({ pathname: '/modele', params: { slot: slot.id } });
+                openExercises(data, slot, true);
               }}
             />
             {sets ? <MenuRow label="Annuler la séance" color={c.miss} onPress={() => setConfirmCancel(true)} /> : null}

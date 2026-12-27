@@ -5131,3 +5131,103 @@ t("lot 54a : quand le ciel propose « Prépare ta journée »", () => {
   assert.equal(hero("07:30", [], { checkIn: true }), "Check-in fait / Prépare ta journée");
 });
 console.log(`${passed} groupes au total (avec lots 54a et 55a)`);
+t("lot 57a : semaine d'un programme, séances visées par « Toutes », deux séances le même jour, semaine allégée", () => {
+  const e = (name: string, sets: number) => ({ id: name, name, kind: "reps" as const, sets, target: 8, restSec: 60, load: 40, measureTypeId: name });
+  const programs = [
+    { id: "a", name: "Pull A", planId: "pl", exercises: [e("Tractions", 4), e("Curl", 3)] },
+    { id: "c", name: "Pull A", planId: "pl", sourceId: "a", exercises: [e("Tractions", 2)] },
+    { id: "v", name: "Pull A · S3", planId: "pl", exercises: [e("Tractions", 5)] },
+    { id: "p", name: "Push A", planId: "pl", exercises: [e("Dips", 3)] },
+    { id: "z", name: "Pull A", planId: "autre", exercises: [e("Tractions", 1)] },
+  ];
+  const slot = (id: string, date: string, start: string, programId = "a", x = {}) => ({ id, date, start, end: start ? "19:15" : "", title: "Pull A", habitId: null, ruleId: null, done: false, kind: "seance" as const, untimed: !start, programId, planId: "pl", ...x });
+  const slots = [
+    slot("fait", "2026-12-07", "18:00", "a", { done: true }),
+    slot("rate", "2026-12-08", "18:00"),
+    slot("croix", "2026-12-09", "07:00"),
+    slot("cours", "2026-12-09", "12:00"),
+    slot("soir", "2026-12-11", "18:00"),
+    slot("matin", "2026-12-11", "07:00", "p"),
+    slot("allegee", "2026-12-14", "18:00", "a", { deload: true }),
+    slot("part", "2026-12-16", "18:00", "c"),
+    slot("variante", "2026-12-18", "18:00", "v"),
+    slot("ailleurs", "2026-12-19", "18:00", "z", { planId: "autre" }),
+  ];
+  const by: Record<string, unknown[]> = {};
+  for (const s of slots) (by[s.date] ??= []).push(s);
+  const plan = { id: "pl", name: "PPL", weeks: 2, start: "2026-12-07", deloadWeeks: [2] };
+  const today = "2026-12-09";
+  const data = { ...empty(), programs, slots: by, imports: [plan], sessionFails: { [today]: ["croix"] }, measures: { [today]: [{ id: "m", date: today, typeId: "Tractions", value: 7, load: 40, time: "12:05", slotId: "cours" }] } } as unknown as Data;
+  const days = L.planWeeks(data, plan as never, today).map((w) => L.weekDays(data, w, today));
+  assert.deepEqual(days[0].map((d) => `${d.date.slice(8)} ${d.sessions.map((s) => `${s.slot.id} ${s.state}`).join(", ")}`), ["07 fait faite", "08 rate ratée", "09 croix ratée, cours à venir", "10 ", "11 matin à venir, soir à venir", "12 ", "13 "]);
+  assert.deepEqual(days.flat().flatMap((d) => d.sessions.map((s) => s.line)), [
+    "2 exercices, 7 séries", "2 exercices, 7 séries", "2 exercices, 7 séries", "2 exercices, 7 séries, commencée", "1 exercice, 3 séries", "2 exercices, 7 séries",
+    "2 exercices, 5 séries", "1 exercice, 2 séries, modifiée", "1 exercice, 5 séries",
+  ]);
+  const coming = (id: string) => L.comingSessions(data, slots.find((s) => s.id === id) as unknown as Slot, today);
+  assert.deepEqual(coming("soir"), { name: "Pull A", all: 3, apart: 2 }); // croix (pas commencée), soir, allégée ; à part : copie et variante
+  assert.deepEqual(coming("part"), { name: "Pull A", all: 4, apart: 1 }); // elle revient avec les autres
+  assert.deepEqual(coming("variante"), { name: "Pull A · S3", all: 1, apart: 4 });
+  assert.deepEqual(coming("rate"), { name: "Pull A", all: 1, apart: 0 }); // passée : elle seule
+  assert.deepEqual([L.apartLabel(1), L.apartLabel(2)], ["1 séance réglée à part ne change pas.", "2 séances réglées à part ne changent pas."]);
+  assert.equal(L.planProgram(data, slots[0] as unknown as Slot)?.id, "a");
+  assert.equal(L.planProgram(data, { ...slots[0], planId: null } as unknown as Slot), undefined);
+});
+t("lot 57a : réglages d'un exercice (− et +, clavier, façon de compter)", () => {
+  const d: L.ExerciseDraft = { ...L.NEW_EXERCISE, name: "Rowing", sets: "4", target: "8", load: "60", rest: "1:30" };
+  const step = (x: L.ExerciseDraft, f: L.DraftField, dir: 1 | -1) => L.stepField(x, f, dir)[f];
+  assert.equal(L.draftSummary(d), "4 × 8 à 60 kg");
+  assert.deepEqual([step(d, "sets", 1), step(d, "target", -1), step(d, "load", 1), step(d, "rest", -1)], ["5", "7", "62,5", "1:15"]);
+  assert.deepEqual([step({ ...d, sets: "1" }, "sets", -1), step({ ...d, sets: "20" }, "sets", 1), step({ ...d, load: "2,5" }, "load", -1), step({ ...d, rest: "0:10" }, "rest", -1)], ["1", "20", "", "0:00"]);
+  assert.equal(L.fieldText({ ...d, load: "" }, "load"), "0");
+  const time = { ...d, kind: "duree" as const, target: "5:00" };
+  assert.deepEqual([step(time, "target", 1), step(time, "target", -1), step({ ...time, target: "0:45" }, "target", 1), step({ ...time, target: "0:05" }, "target", -1)], ["6:00", "4:55", "0:50", "0:05"]);
+  const km = { ...d, kind: "distance" as const, target: "1" };
+  assert.deepEqual([step(km, "target", 1), step(km, "target", -1), step({ ...km, target: "0,1" }, "target", -1)], ["1,5", "0,9", "0,1"]);
+  // Clavier : la valeur est remise en forme ; une saisie impossible ne change rien.
+  assert.deepEqual([L.typeField(d, "load", "62.5")?.load, L.typeField(d, "load", "")?.load, L.typeField(d, "rest", "90")?.rest, L.typeField(d, "target", "012")?.target], ["62,5", "", "1:30", "12"]);
+  for (const [f, text] of [["sets", ""], ["sets", "0"], ["sets", "21"], ["target", "abc"], ["load", "-5"], ["load", "12,"], ["rest", "1:7"]] as const) assert.equal(L.typeField(d, f, text), null, `${f} ${text}`);
+  assert.equal(L.typeField(time, "target", "0"), null);
+  assert.deepEqual([L.setDraftKind(d, "distance").target, L.setDraftKind(d, "duree").load, L.setDraftKind(d, "reps")], ["5", "", d]);
+  // Aucun réglage ne fabrique un exercice refusé à l'enregistrement.
+  for (const kind of ["reps", "duree", "distance"] as const) for (const f of ["sets", "target", "load", "rest"] as const) for (const dir of [1, -1] as const) {
+    let x = L.setDraftKind(d, kind);
+    for (let i = 0; i < 40; i++) x = L.stepField(x, f, dir);
+    assert.ok(L.draftSummary(x), `${kind} ${f} ${dir}`);
+  }
+});
+t("lot 57a : « Ajouter un exercice » (type de la séance, recherche, création, dernière fois, Legs)", () => {
+  assert.deepEqual([L.typeLabel("Jambes"), L.typeLabel("Pull"), L.asExerciseType("legs"), L.asExerciseType("JAMBES"), L.asExerciseType("autre")], ["Legs", "Pull", "Jambes", "Jambes", null]);
+  const type = (id: string, name: string, exerciseType: string | null = null) => ({ id, name, unit: "reps", kind: "nombre", archived: false, exerciseType });
+  const data = { ...empty(), measureTypes: [type("t", "Relevé de jambes", "Gainage"), type("m", "Mal-de-tête", "Pull"), type("s", "Squat")] } as unknown as Data;
+  const of = (name: string, ...list: string[]) => L.sessionExerciseType(data, name, list.map((n) => ({ name: n, kind: "reps" as const })));
+  assert.deepEqual(of("Pull A · S3"), { type: "Pull", sure: true });
+  assert.deepEqual(of("Legs B").type, "Jambes");
+  assert.deepEqual(of("Séance du mardi", "Squat", "Relevé de jambes", "Squat"), { type: "Jambes", sure: false });
+  assert.equal(of("Séance du mardi").sure, false);
+  const tile = (name: string): L.ExerciseTile => ({ id: name, name, type: null, summary: "", draft: { ...L.NEW_EXERCISE, name } });
+  const tiles = ["Relevé de jambes", "Mal-de-tête", "Rowing barre"].map(tile);
+  const find = (q: string) => L.searchTiles(tiles, q).map((x) => x.name);
+  assert.deepEqual([find("RELEVE"), find("mal de tete"), find("mal-de-tête"), find("zzz"), find("  "), find("(")], [["Relevé de jambes"], ["Mal-de-tête"], ["Mal-de-tête"], [], [], []]);
+  assert.deepEqual([L.newExerciseName(tiles, " rowing "), L.newExerciseName(tiles, "ROWING BARRE"), L.newExerciseName(tiles, " - "), L.newExerciseName(tiles, "écarté")], ["Rowing", null, null, "Écarté"]);
+  assert.equal(L.draftSummary(L.newExerciseDraft("Vélo", "Cardio")), "30 min");
+  assert.equal(L.draftSummary(L.newExerciseDraft("Écarté", "Push")), "3 × 10");
+
+  // « Dernière fois » : la même séance d'abord, sinon la dernière où l'exercice a été fait.
+  const e = { id: "e", name: "Squat", kind: "reps" as const, sets: 3, target: 8, restSec: 60, load: 60, measureTypeId: "s" };
+  const slot = (id: string, date: string, programId: string) => ({ id, date, start: "18:00", end: "19:00", title: programId, habitId: null, ruleId: null, done: date < "2026-12-10", kind: "seance", programId, planId: "pl" });
+  const m = (slotId: string, date: string, value: number) => ({ id: slotId, date, typeId: "s", value, load: 60, time: "18:10", slotId });
+  const w = (slotId: string, date: string, programId: string) => ({ slotId, date, programId, startedAt: 0, durationSec: 60 });
+  const full = {
+    ...data,
+    programs: [{ id: "A", name: "Legs A", exercises: [e] }, { id: "B", name: "Legs B", exercises: [e] }, { id: "C", name: "Legs C", exercises: [e] }],
+    slots: { "2026-12-01": [slot("x", "2026-12-01", "A")], "2026-12-03": [slot("y", "2026-12-03", "B")] },
+    measures: { "2026-12-01": [m("x", "2026-12-01", 7)], "2026-12-03": [m("y", "2026-12-03", 9)] },
+    workouts: [w("x", "2026-12-01", "A"), w("y", "2026-12-03", "B")],
+  } as unknown as Data;
+  const last = (programId: string, name = "Squat") => L.lastTime(full, slot("n", "2026-12-10", programId) as unknown as Slot, { name, kind: "reps" });
+  assert.ok(last("A").includes("7") && !last("A").includes("9"), last("A"));
+  assert.ok(last("C").includes("9"), last("C"));
+  assert.equal(last("C", "Jamais fait"), "");
+});
+console.log(`${passed} groupes au total (avec lot 57a)`);

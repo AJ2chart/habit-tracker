@@ -8,10 +8,14 @@ import { setExerciseType } from '@/db/actions';
 import { mergeExercises, undoMerge } from '@/db/merge';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { canMerge, duplicateSuggestions, exerciseList, exerciseTypeOf, mergeSummary, plural, quoted, undoableMerges, type ExerciseItem, type ExerciseType } from '@/logic';
+import { canMerge, duplicateSuggestions, exerciseList, exerciseTypeOf, mergeSummary, plural, quoted, typeLabel, undoableMerges, type ExerciseItem, type ExerciseType } from '@/logic';
 
 /** « Pull · 12 séries · Pull A, Pull B » ; « type à choisir » s'il n'a pas pu être deviné, « aucune série » si rien n'est encore noté. */
-const itemMeta = (x: ExerciseItem) => [exerciseTypeOf(x.type) ?? 'type à choisir', x.sets ? plural(x.sets, 'série') : 'aucune série', x.models.join(', ')].filter(Boolean).join(' · ');
+const typeOf = (x: ExerciseItem) => {
+  const t = exerciseTypeOf(x.type);
+  return t && typeLabel(t);
+};
+const itemMeta = (x: ExerciseItem) => [typeOf(x) ?? 'type à choisir', x.sets ? plural(x.sets, 'série') : 'aucune série', x.models.join(', ')].filter(Boolean).join(' · ');
 
 /**
  * Exercices des séances (lot 15c) : un exercice est l'endroit où ses séries sont notées. Les imports ont pu créer

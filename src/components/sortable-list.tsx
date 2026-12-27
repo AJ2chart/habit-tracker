@@ -7,7 +7,7 @@ import { dropIndex } from '@/logic';
 
 /**
  * Liste réordonnable par glisser-déposer : un appui long sur la poignée « soulève » l'élément (contour
- * jaune, ombre, comme un bloc glissé du planning), les autres s'écartent, et le relâcher le dépose.
+ * jaune, ombre, comme un bloc glissé du planning ; tout de suite avec `instant`), les autres s'écartent, et le relâcher le dépose.
  * `renderItem` reçoit la poignée (à placer dans l'élément) et l'état soulevé. Le lecteur d'écran garde
  * « Monter » / « Descendre » sur la poignée.
  */
@@ -19,6 +19,7 @@ export function SortableList<T>({
   renderItem,
   gap,
   handleLabel,
+  instant,
 }: {
   items: T[];
   keyOf: (item: T, index: number) => string;
@@ -28,6 +29,8 @@ export function SortableList<T>({
   renderItem: (item: T, index: number, handle: (children: ReactNode) => ReactNode, lifted: boolean) => ReactNode;
   gap: number;
   handleLabel: (item: T, index: number) => string;
+  /** Lot 57a : la poignée suit le doigt dès qu'il bouge, sans appui long */
+  instant?: boolean;
 }) {
   const [layouts, setLayouts] = useState<LayoutRectangle[]>([]);
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
@@ -46,9 +49,8 @@ export function SortableList<T>({
   const gestures = useMemo(
     () =>
       Array.from({ length: items.length }, (_, from) =>
-        Gesture.Pan()
+        (instant ? Gesture.Pan().minDistance(2) : Gesture.Pan().activateAfterLongPress(250))
           .runOnJS(true)
-          .activateAfterLongPress(250)
           .onStart(() => {
             dy.set(0);
             setDrag({ from, to: from });
@@ -69,7 +71,7 @@ export function SortableList<T>({
             onDragChange?.(false);
           }),
       ),
-    [items.length, layouts, onMove, onDragChange, dy],
+    [items.length, layouts, onMove, onDragChange, dy, instant],
   );
 
   const lifted = useAnimatedStyle(() => ({ transform: [{ translateY: dy.get() }] }));
@@ -84,7 +86,7 @@ export function SortableList<T>({
               accessible
               accessibilityRole="adjustable"
               accessibilityLabel={handleLabel(item, i)}
-              accessibilityHint="Appui long puis glisser pour déplacer"
+              accessibilityHint={instant ? 'Glisser pour déplacer' : 'Appui long puis glisser pour déplacer'}
               accessibilityActions={[
                 ...(i > 0 ? [{ name: 'up', label: 'Monter' }] : []),
                 ...(i < items.length - 1 ? [{ name: 'down', label: 'Descendre' }] : []),

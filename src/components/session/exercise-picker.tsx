@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Chip, Muted } from '@/components/ui';
 import { Display, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { EXERCISE_TYPES, exerciseKey, type ExerciseDraft, type ExerciseTile, type ExerciseType } from '@/logic';
+import { EXERCISE_TYPES, exerciseKey, typeLabel, type ExerciseDraft, type ExerciseTile, type ExerciseType } from '@/logic';
 
 /**
  * « Ajouter un exercice » (lot P3b) : pastilles Tous / types, puis une tuile par exercice connu. Toucher une tuile
@@ -33,7 +33,7 @@ export function ExercisePicker({
       {tiles.length ? (
         <View style={styles.chips}>
           {[null, ...EXERCISE_TYPES].map((t) => (
-            <Chip key={t ?? 'tous'} label={t ?? 'Tous'} accessibilityLabel={t ? `Type ${t}` : 'Tous les types'} selected={type === t} onPress={() => setType(t)} style={styles.chip} />
+            <Chip key={t ?? 'tous'} label={t ? typeLabel(t) : 'Tous'} accessibilityLabel={t ? `Type ${typeLabel(t)}` : 'Tous les types'} selected={type === t} onPress={() => setType(t)} style={styles.chip} />
           ))}
         </View>
       ) : null}
@@ -63,7 +63,7 @@ export function ExercisePicker({
         </View>
       ) : (
         <Muted>
-          {type ? `Aucun exercice de type ${type}. Le type se choisit dans Séances › Exercices.` : 'Aucun exercice pour l’instant : crée le premier, il aura ensuite sa tuile ici.'}
+          {type ? `Aucun exercice de type ${typeLabel(type)}. Le type se choisit dans Séances › Exercices.` : 'Aucun exercice pour l’instant : crée le premier, il aura ensuite sa tuile ici.'}
         </Muted>
       )}
       <Button label="+ Nouvel exercice" variant="ghost" onPress={() => onNew(type)} />

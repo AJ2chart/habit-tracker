@@ -37,6 +37,8 @@ import {
   finishWorkout,
   skipSlot,
   type MeasureInput,
+  savePlanSession,
+  saveProgramForSlot,
 } from './actions';
 import { BACKUP_TABLES } from './backup';
 import { DEFAULT_CAUSES } from './schema';
@@ -67,6 +69,7 @@ export function failForTests(kind: string) {
  * `?seed=semaine` : la semaine de la maquette, à ouvrir un vendredi (lot 47).
  * `?seed=challenge` : trois challenges terminés (lâché, tenu, fini plus fort), pour lire tous les textes du bilan (lot 45c).
  * `?seed=programme` : programme de 4 semaines en 3e semaine, échecs avec et sans cause (lot 48a) ; `?seed=programme-long` : 12 semaines.
+ * `?seed=programme-regle` : le même, avec deux séances un samedi, une Pull A réglée à part et une variante « Pull A · S4 » (lot 57a).
  * `?seed=programme-fini` : le même, fini samedi dernier, avec progrès, baisse et exercice fait une fois ; `?seed=programme-dernier` : en dernière semaine (à ouvrir un samedi, la dernière séance est à faire) (lot 48c).
  * `?seed=seances-libres` : 13 séances en 30 jours, sans programme (lot 48b) ; `?seed=seances-prevue` : avec une séance prévue aujourd'hui.
  * `?seed=preparer` : celles de `matin`, seules où « Prépare ta journée » n'est pas déjà fait aujourd'hui (lot 54a) ; ailleurs, le ciel propose l'activité suivante.
@@ -98,6 +101,7 @@ async function fillForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'challenge') return seedChallenge(db);
   if (kind === 'matin') return seedMatin(db);
   if (kind === 'seances-libres' || kind === 'seances-prevue') return seedFreeSessions(db, kind === 'seances-prevue');
+  if (kind === 'programme-regle') return seedReglages(db);
   if (kind === 'programme-fait') return seedProgramme(db, 4, 2, false, true);
   if (kind === 'programme' || kind === 'programme-long') return seedProgramme(db, kind === 'programme-long' ? 12 : 4);
   if (kind === 'programme-fini' || kind === 'programme-dernier') return seedProgramme(db, 4, kind === 'programme-fini' ? 4 : 3, true);
@@ -772,6 +776,25 @@ async function seedProgramme(db: SQLiteDatabase, weeks: number, before = 2, prog
   if (pull) await setWorkoutNote(db, pull.id, 'Prise plus large aux tractions.');
   if (before >= weeks) return;
   await addSlot(db, { date: today, start: '18:20', end: '18:50', habitId: null, kind: 'seance', title: 'Séance libre du soir', programId: past[0]?.programId ?? null }, await loadData(db));
+}
+
+/** `?seed=programme-regle` (lot 57a) : trois Pull A à venir (aujourd'hui, samedi, la semaine suivante), une réglée à part, une variante. */
+async function seedReglages(db: SQLiteDatabase) {
+  await seedProgramme(db, 4);
+  const today = toKey(new Date());
+  const monday = mondayOf(today);
+  const data = await loadData(db);
+  const pull = data.programs.find((p) => p.name === 'Pull A')!;
+  const planId = pull.planId!;
+  const exercises = pull.exercises.map((e) => ({ name: e.name, kind: e.kind, sets: e.sets, target: e.target, restSec: e.restSec, load: e.load }));
+  const variant = await saveProgram(db, { name: 'Pull A · S4', exercises });
+  await db.runAsync('UPDATE programs SET plan_id = ? WHERE id = ?', planId, variant);
+  const add = (day: number, model: { id: string; name: string }) => savePlanSession(db, planId, today, { date: addDays(monday, day), start: '18:00', end: '18:45', untimed: false, model });
+  await add(5, pull);
+  await add(11, { id: variant, name: 'Pull A · S4' });
+  await add(13, pull);
+  const apart = (await loadData(db)).slots[addDays(monday, 13)].find((s) => s.planId === planId)!;
+  await saveProgramForSlot(db, apart.id, { name: 'Pull A', exercises: exercises.slice(0, 3) });
 }
 
 /**
