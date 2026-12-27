@@ -52,8 +52,8 @@ const arm='stroke="#CFC8B8" stroke-width="3.200" stroke-linecap="round" fill="no
 const body=k=>`<path d="M-36 -8L-35 -21Q-31 -25.500 -27 -21L-26 -8z" fill="#F4F2EC"/><circle cx="-31" cy="-27.600" r="4.200" fill="#E8B98F"/><path d="M-35.400 -28C-35.400 -34.400 -26.600 -34.400 -26.600 -28z" fill="#E5484D"/><path d="M${k<0?-35:-27} -28.200h${k*3.6}" stroke="#E5484D" stroke-width="1.800" stroke-linecap="round"/>`;
 const man=[
  body(-1)+`<path d="M-32 -19L-39 -16" ${arm}/><path d="M-37 -15L-58 -34" stroke="#2A2119" stroke-width="1.600" stroke-linecap="round"/><path d="M-58 -34V2" stroke="#F4F2EC" stroke-opacity=".6" stroke-width=".9"/><circle cx="-58" cy="1" r="2" fill="#F4F2EC"/>`,
- `<path d="M-47 -17L-34 -15" stroke="#8d8370" stroke-width="2.200" stroke-linecap="round"/>`+body(1)+`<path d="M-32 -19.500L-38 -16" ${arm}/>`,
- // assis à la même place, bras en l'air
+ body(1)+`<path d="M-44 -11L-36 -15.500" stroke="#8d8370" stroke-width="2.200" stroke-linecap="round"/><path d="M-32 -19.500L-37 -15.500" ${arm}/>`,
+ // assis à la même place, bras en l'air : seulement quand les ailerons sont là
  `<path d="M-34.500 -19.500L-38.500 -23.500L-38 -29.500M-27.500 -19.500L-23.500 -23L-23.500 -29" ${arm} stroke-linejoin="round"/><circle cx="-38" cy="-30.500" r="1.700" fill="#E8B98F"/><circle cx="-23.500" cy="-30" r="1.700" fill="#E8B98F"/>`+body(1)+`<circle cx="-28.600" cy="-25.200" r="1.200" fill="#4A2A1C"/>`];
 const sails=['<path d="M1 -64C-3 -44 -9 -28 -19 -18L1 -15z" fill="#F0EADC"/><path d="M8 -61C14 -44 25 -29 38 -20L8 -17z" fill="#CFC5B1"/>','',
  // gros temps : voiles repliées
@@ -71,14 +71,14 @@ function scene(W,m,r,hunt,fog){
  o+=post(372,7,'#17130F')+post(340,7,'#17130F')+`<path d="M${306+D} 184H${W}V194H${306+D}z" fill="#241D16"/><path d="M${306+D} 184H${W}" stroke="#6B5B45" stroke-width="1.500"/>`;
  if(A)o+=G+`<path d="${wave(W,w-A*.5,A*.75,L*.82,31)}V${H+90}H0z" fill="${r>1?'#4E3519':'#6B471C'}"/></g>`;
  const sx=(146+W-76)/2-34;if(hunt)o+=G+fins([sx,wy(sx+14,...a)],[sx+52,wy(sx+59,...a)])+'</g>';
- o+=G+`<g transform="translate(${B} ${by.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(.92)"><g class="b"><circle cx="42" cy="-29" r="28" fill="url(#l)"/><path d="M4 -8V-68" stroke="#2A2119" stroke-width="2.400" stroke-linecap="round"/>${sails[r]}<path d="M42 -16V-27" stroke="#17130F" stroke-width="2"/><circle cx="42" cy="-29" r="4" fill="#FFD23F"/>${man[r]}<path d="M-40 -11C-26 -7 18 -7 46 -17C42 -4 36 5 28 12H-28C-35 6 -39 -2 -40 -11z" fill="#17130F"/><path d="M-40 -11C-26 -7 18 -7 46 -17" stroke="#8d8370" stroke-width="2" fill="none" stroke-linecap="round"/></g></g></g>`;
+ o+=G+`<g transform="translate(${B} ${by.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(.92)"><g class="b"><circle cx="42" cy="-29" r="28" fill="url(#l)"/><path d="M4 -8V-68" stroke="#2A2119" stroke-width="2.400" stroke-linecap="round"/>${sails[r]}<path d="M42 -16V-27" stroke="#17130F" stroke-width="2"/><circle cx="42" cy="-29" r="4" fill="#FFD23F"/>${man[r===2&&!hunt?1:r]}<path d="M-46 -13L-41 -12L-37 16H-46z" fill="#2A2119"/><path d="M-40 -11C-26 -7 18 -7 46 -17C42 -4 36 5 28 12H-28C-35 6 -39 -2 -40 -11z" fill="#17130F"/><path d="M-40 -11C-26 -7 18 -7 46 -17" stroke="#8d8370" stroke-width="2" fill="none" stroke-linecap="round"/></g></g></g>`;
  o+=post(314,10,'#2A2119')+[1,2,3,4,5].map(k=>`<path d="M${314+D} ${Y(k)}h10" stroke="#8d8370" stroke-width="1.500"/>`).join('');
  o+=G+`<path d="${wave(...a)}V${H+90}H0z" fill="url(#e)"/><path d="${wave(...a)}" fill="none" stroke="#F0B860" stroke-opacity=".8" stroke-width="1.600"/>`;
 ;
- if(A)[[24,.7,40,.28,'150 999'],[50,.5,5,.18,'60 30 62 999'],[76,.35,60,.1,'200 999']].forEach(([d,k,p,q,s])=>o+=`<path d="${wave(W,w+d,A*k,L*1.2,p)}" fill="none" stroke="#D9A55A" stroke-opacity="${q}" stroke-width="1.600" stroke-dasharray="${s}"/>`);
+ if(A)[[24,.7,40,.28,'150 999'],[50,.5,5,.18,'60 30 62 999'],[76,.35,60,.1,'200 999']].filter(([d])=>w+d<H-16).forEach(([d,k,p,q,s])=>o+=`<path d="${wave(W,w+d,A*k,L*1.2,p)}" fill="none" stroke="#D9A55A" stroke-opacity="${q}" stroke-width="1.600" stroke-dasharray="${s}"/>`);
  else o+=[[20,22,34],[60,30,20],[60,48,26],[196,60,30],[30,78,40],[150,84,30]].map(([x,d,l])=>`<path d="M${x} ${w+d}h${l}" stroke="#F0B860" stroke-opacity="${.32-d/330}" stroke-width="1.600" stroke-linecap="round"/>`).join('');
  o+=[[0,18,13],[-5,28,22],[3,38,12],[-2,49,17]].map(([x,d,l])=>`<path d="M${B+38+x-l/2} ${w+d+A*.5}h${l}" stroke="#FFD23F" stroke-opacity="${.6-d/95}" stroke-width="2" stroke-linecap="round"/>`).join('')+'</g>';
- if(fog)o+=`<path d="M0 150H${W}V310H0z" fill="url(#f)"/><path d="M0 200H${W}V350H0z" fill="url(#f)" opacity=".6"/>`;
+ if(fog)o+=`<path d="M0 150H${W}V310H0z" fill="url(#f)"/><path d="M0 196H${W}V${H-4}H0z" fill="url(#f)" opacity=".6"/>`;
  return o}
 
 // ——— Cas (chiffres inventés) : moyenne, soirs notés, soirs difficiles, point commun ———
