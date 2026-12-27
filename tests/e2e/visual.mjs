@@ -565,6 +565,8 @@ async function openFolds(page) {
  * le nom de son icône ; et ce qui est écrit à droite.
  */
 async function rowMark(row) {
+  // La teinte arrive avant l'image : sur une machine lente, l'icône se charge un peu après.
+  await row.locator('img[src*="/icones/"]').first().waitFor({ state: 'attached', timeout: 5_000 }).catch(() => {});
   return row.first().evaluate((e) => {
     const src = e.querySelector('img')?.src ?? '';
     const title = e.children[1]?.firstElementChild;
@@ -2960,6 +2962,8 @@ async function journalPass(browser) {
     await button('NFP : ajouter une cause').click();
     await field.fill('FATIGUÉ');
     await field.fill('FATIGUE');
+    // Le panneau « Réglée » qui finit de se fermer reprend le focus (piège propre à la version web) : Entrée partirait dedans.
+    for (let i = 0; i < 40 && !(await field.evaluate((e) => (e.focus(), document.activeElement === e))); i++) await page.waitForTimeout(100);
     await field.press('Enter');
     await expectCauses('NFP', ['écran-tard (22 h) + thé*', 'téléphone*', 'fatigue*', 'flemme', 'mal organisé']);
     if (await page.getByText('Séance du jour', { exact: true }).filter({ visible: true }).count()) report(where.current, 'titre en trop', '« Séance du jour » affiché sans séance');
