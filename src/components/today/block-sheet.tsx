@@ -686,6 +686,8 @@ export function BlockEditor({
             <Toggle label="Sans heure" value={d.untimed} onChange={(untimed) => set({ untimed })} />
             {!d.untimed ? (
               <TimeWheels
+                labels={['Début', 'Fin']}
+                length={toMin(d.end) - toMin(d.start)}
                 start={d.start}
                 end={d.end}
                 onStart={(v) => {

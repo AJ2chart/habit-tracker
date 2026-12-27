@@ -343,13 +343,7 @@ t("notes rapides", () => {
   assert.equal(r[0].hits[0].label, "14:30");
 });
 
-t("champ d'heure : pas de 15 min", () => {
-  assert.equal(L.stepTime("23:20", 1), "23:30");
-  assert.equal(L.stepTime("23:20", -1), "23:15");
-  assert.equal(L.stepTime("23:30", 1), "23:45");
-  assert.equal(L.stepTime("23:45", 1), "00:00"); // passe minuit
-  assert.equal(L.stepTime("00:00", -1), "23:45");
-  assert.equal(L.stepTime("07:07", 1), "07:15");
+t("champ d'heure : décalage et saisie", () => {
   assert.equal(L.shiftTime("23:30", 60), "00:30");
   assert.deepEqual(L.splitTime("09:58"), [10, 0]);
   assert.deepEqual(L.splitTime(""), [0, 0]); // valeur manquante
@@ -562,13 +556,7 @@ t("notes rapides", () => {
   assert.equal(r[0].hits[0].label, "14:30");
 });
 
-t("champ d'heure : pas de 15 min", () => {
-  assert.equal(L.stepTime("23:20", 1), "23:30");
-  assert.equal(L.stepTime("23:20", -1), "23:15");
-  assert.equal(L.stepTime("23:30", 1), "23:45");
-  assert.equal(L.stepTime("23:45", 1), "00:00"); // passe minuit
-  assert.equal(L.stepTime("00:00", -1), "23:45");
-  assert.equal(L.stepTime("07:07", 1), "07:15");
+t("champ d'heure : décalage et saisie", () => {
   assert.equal(L.shiftTime("23:30", 60), "00:30");
   assert.deepEqual(L.splitTime("09:58"), [10, 0]);
   assert.deepEqual(L.splitTime(""), [0, 0]); // valeur manquante
