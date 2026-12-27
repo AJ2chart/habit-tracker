@@ -1,16 +1,21 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { LineIcon } from '@/components/line-icon';
 import { SortableList } from '@/components/sortable-list';
-import { Button, Card, Chip, MenuRow, Muted, Row, Sheet, TextButton } from '@/components/ui';
+import { Glyph, rowStyles } from '@/components/today/activity-parts';
+import { SkyScreen } from '@/components/today/sky-screen';
+import { Button, Card, Chip, Muted, Row, Sheet, TextButton } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   CHECKIN_STEP,
+  fold,
   habitStep,
   INTERVAL_PRESETS,
   morningChecklist,
   moveItem,
+  nameIcon,
   practiceKey,
   practiceStep,
   presetHint,
@@ -22,10 +27,13 @@ import {
   TILE_NAMES,
   type Data,
   type DayKey,
+  type Habit,
   type PresetId,
+  type Program,
   type RecurringRule,
   type RoutineStep,
   type TileId,
+  type TilePreset,
   type TileSettings,
 } from '@/logic';
 
@@ -36,7 +44,7 @@ const STEP_MINUTES = [0, 5, 10, 15, 20, 30];
  * Réglages › Matin, la routine (lot 44a) : ses étapes dans l'ordre (poignée pour déplacer, toucher pour régler ou
  * retirer), puis « Ajouter une étape ». Chaque changement est enregistré tout de suite.
  */
-export function RoutineCard({ data, today, tiles, steps, onChange, onDragChange }: { data: Data; today: DayKey; tiles: Record<TileId, TileSettings>; steps: RoutineStep[]; onChange: (s: RoutineStep[]) => void; onDragChange: (dragging: boolean) => void }) {
+export function RoutineCard({ data, today, tiles, steps, onChange, onNewHabit, onDragChange }: { data: Data; today: DayKey; tiles: Record<TileId, TileSettings>; steps: RoutineStep[]; onChange: (s: RoutineStep[]) => void; onNewHabit: (name: string) => Promise<string>; onDragChange: (dragging: boolean) => void }) {
   const c = useTheme();
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -92,47 +100,21 @@ export function RoutineCard({ data, today, tiles, steps, onChange, onDragChange 
       <Button label="+ Ajouter une étape" variant="ghost" onPress={() => setAdding(true)} />
 
       {adding ? (
-        <Sheet visible onClose={() => setAdding(false)} title="Ajouter une étape">
-          {has(CHECKIN_STEP.id) ? null : <MenuRow label="Check-in" onPress={() => add(CHECKIN_STEP)} />}
-          {TILE_IDS.map((t) => {
-            const presets = tiles[t].presets.filter((p) => !has(`practice-${practiceKey(t, p.id)}`));
-            return presets.length ? (
-              <View key={t} style={styles.group}>
-                <Muted>{TILE_NAMES[t]}</Muted>
-                <Row style={{ flexWrap: 'wrap' }}>
-                  {presets.map((p) => (
-                    <Chip
-                      key={p.id}
-                      label={presetHint(p) === p.name || p.short ? p.name : `${p.name} · ${presetHint(p)}`}
-                      accessibilityLabel={`Ajouter ${TILE_NAMES[t]}, ${p.name}`}
-                      onPress={() => add(practiceStep(tiles, practiceKey(t, p.id)))}
-                    />
-                  ))}
-                </Row>
-              </View>
-            ) : null;
-          })}
-          {models.length ? (
-            <View style={styles.group}>
-              <Muted>Séances</Muted>
-              <Row style={{ flexWrap: 'wrap' }}>
-                {models.map((p) => (
-                  <Chip key={p.id} label={p.name} accessibilityLabel={`Ajouter la séance ${p.name}`} onPress={() => add(sessionStep(p.id))} />
-                ))}
-              </Row>
-            </View>
-          ) : null}
-          {habits.length ? (
-            <View style={styles.group}>
-              <Muted>Habitudes</Muted>
-              <Row style={{ flexWrap: 'wrap' }}>
-                {habits.map((h) => (
-                  <Chip key={h.id} label={h.name} accessibilityLabel={`Ajouter l’habitude ${h.name}`} onPress={() => add(habitStep(h.id))} />
-                ))}
-              </Row>
-            </View>
-          ) : null}
-        </Sheet>
+        <AddStepScreen
+          tiles={tiles}
+          has={has}
+          models={models}
+          habits={habits}
+          onAdd={add}
+          onNewHabit={(name) => {
+            // Une habitude du même nom existe déjà : elle est reprise, pas créée en double.
+            const known = data.habits.find((h) => !h.archived && fold(h.name) === fold(name));
+            if (known) return add(has(`habit-${known.id}`) ? null : habitStep(known.id));
+            setAdding(false);
+            void onNewHabit(name).then((id) => onChange([...list, habitStep(id)]));
+          }}
+          onClose={() => setAdding(false)}
+        />
       ) : null}
 
       {open ? (
@@ -180,6 +162,121 @@ export function RoutineCard({ data, today, tiles, steps, onChange, onDragChange 
   );
 }
 
+/**
+ * « Ajouter une étape » (lot 54a) : une ligne par pratique (ses préréglages dessous s'il y en a plusieurs), séance ou
+ * habitude. « Nouvelle habitude » la crée et l'ajoute à la routine d'un coup.
+ */
+function AddStepScreen({
+  tiles,
+  has,
+  models,
+  habits,
+  onAdd,
+  onNewHabit,
+  onClose,
+}: {
+  tiles: Record<TileId, TileSettings>;
+  /** L'étape est déjà dans la routine */
+  has: (id: string) => boolean;
+  models: Program[];
+  habits: Habit[];
+  onAdd: (s: RoutineStep | null) => void;
+  onNewHabit: (name: string) => void;
+  onClose: () => void;
+}) {
+  const c = useTheme();
+  const [tile, setTile] = useState<TileId | null>(null);
+  /** Nom de l'habitude à créer ; null : champ fermé */
+  const [name, setName] = useState<string | null>(null);
+  const presetsOf = (t: TileId) => tiles[t].presets.filter((p) => !has(`practice-${practiceKey(t, p.id)}`));
+  const practices = TILE_IDS.filter((t) => presetsOf(t).length);
+  const create = () => name?.trim() && onNewHabit(name.trim());
+  const presetRow = (t: TileId, p: TilePreset, sub: boolean) => (
+    <StepRow
+      key={p.id}
+      icon={sub ? undefined : <Glyph icon={t} color={c.textSecondary} />}
+      label={sub ? (presetHint(p) === p.name || p.short ? p.name : `${p.name} · ${presetHint(p)}`) : TILE_NAMES[t]}
+      spoken={`Ajouter ${TILE_NAMES[t]}, ${p.name}`}
+      onPress={() => onAdd(practiceStep(tiles, practiceKey(t, p.id)))}
+    />
+  );
+  return (
+    <SkyScreen
+      visible
+      plain
+      sub="Routine du matin"
+      title="Ajouter une étape"
+      quit="Fermer"
+      quitLabel="Fermer Ajouter une étape"
+      onClose={onClose}
+      footer={name != null ? <Button label="Ajouter à la routine" disabled={!name.trim()} onPress={create} style={styles.addNew} /> : undefined}>
+      {has(CHECKIN_STEP.id) ? null : <StepRow icon={<Glyph icon="checkin" color={c.textSecondary} />} label="Check-in" spoken="Check-in" onPress={() => onAdd(CHECKIN_STEP)} />}
+      {practices.length ? <GroupTitle text="Pratiques" /> : null}
+      {practices.map((t) => {
+        const presets = presetsOf(t);
+        if (presets.length === 1) return presetRow(t, presets[0], false);
+        const open = tile === t;
+        return (
+          <View key={t}>
+            <StepRow
+              icon={<Glyph icon={t} color={c.textSecondary} />}
+              label={TILE_NAMES[t]}
+              spoken={`${TILE_NAMES[t]}, ${presets.length} choix`}
+              expanded={open}
+              onPress={() => setTile(open ? null : t)}
+            />
+            {open ? presets.map((p) => presetRow(t, p, true)) : null}
+          </View>
+        );
+      })}
+      {models.length ? <GroupTitle text="Séances" /> : null}
+      {models.map((p) => (
+        <StepRow key={p.id} icon={<Glyph icon="seance" color={c.textSecondary} />} label={p.name} spoken={`Ajouter la séance ${p.name}`} onPress={() => onAdd(sessionStep(p.id))} />
+      ))}
+      <GroupTitle text="Habitudes" />
+      {habits.map((h) => (
+        <StepRow key={h.id} icon={<Glyph icon={nameIcon(h.name) ?? 'tache'} color={c.textSecondary} />} label={h.name} spoken={`Ajouter l’habitude ${h.name}`} onPress={() => onAdd(habitStep(h.id))} />
+      ))}
+      <StepRow icon={<LineIcon name="plus" color={c.textSecondary} />} label="Nouvelle habitude" spoken="Nouvelle habitude" expanded={name != null} chevron={false} onPress={() => setName(name == null ? '' : null)} />
+      {name != null ? (
+        <TextInput
+          autoFocus
+          value={name}
+          onChangeText={setName}
+          onSubmitEditing={create}
+          returnKeyType="done"
+          placeholder="Boire de l’eau"
+          placeholderTextColor={c.textSecondary}
+          accessibilityLabel="Nom de la nouvelle habitude"
+          style={[styles.newInput, { color: c.text, borderBottomColor: c.faint }]}
+        />
+      ) : null}
+    </SkyScreen>
+  );
+}
+
+function GroupTitle({ text }: { text: string }) {
+  const c = useTheme();
+  return <Text style={[styles.groupTitle, { color: c.textSecondary }]}>{text}</Text>;
+}
+
+function StepRow({ icon, label, spoken, expanded, chevron = true, onPress }: { icon?: ReactNode; label: string; spoken: string; expanded?: boolean; chevron?: boolean; onPress: () => void }) {
+  const c = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={spoken}
+      aria-expanded={expanded}
+      accessibilityState={expanded == null ? undefined : { expanded }}
+      style={({ pressed }) => [rowStyles.line, pressed && { opacity: 0.6 }]}>
+      <View style={rowStyles.icon}>{icon}</View>
+      <Text style={[rowStyles.title, styles.stepName, { color: c.text }]}>{label}</Text>
+      {expanded != null && chevron ? <LineIcon name={expanded ? 'haut' : 'bas'} color={c.textSecondary} /> : null}
+    </Pressable>
+  );
+}
+
 /** Blocs répétés qui font la même chose qu'une étape : proposer de les arrêter, jamais sans demander (lot 44a). */
 export function DuplicatesCard({ list, onStop, onKeep }: { list: { rule: RecurringRule; step: string }[]; onStop: (r: RecurringRule) => void; onKeep: (r: RecurringRule) => void }) {
   const c = useTheme();
@@ -208,7 +305,10 @@ const styles = StyleSheet.create({
   name: { fontSize: 15, fontWeight: '500' },
   hint: { fontSize: 13 },
   chevron: { fontSize: 22 },
-  group: { gap: Spacing.one },
+  groupTitle: { fontSize: 14, lineHeight: 18, paddingTop: 16, paddingBottom: 4 },
+  stepName: { flex: 1, minWidth: 0 },
+  newInput: { minHeight: 44, fontSize: 16, paddingHorizontal: 0, paddingVertical: 10, borderBottomWidth: 1 },
+  addNew: { minHeight: 52, borderRadius: Radius.big },
   duplicate: { gap: 4, paddingTop: Spacing.one },
   actions: { flexDirection: 'row', gap: Spacing.four, minHeight: 44, alignItems: 'center' },
 });

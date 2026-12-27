@@ -11,7 +11,8 @@ import { DayActivities } from '@/components/today/day-activities';
 import { MorningEntryCard } from '@/components/today/morning-entry-card';
 import { NotesSheet } from '@/components/today/notes-card';
 import { PracticeSheet } from '@/components/today/practice-sheet';
-import { NotesFold, TasksSection } from '@/components/today/day-lists';
+import { Head, NotesFold, TasksSection } from '@/components/today/day-lists';
+import { PrepareScreen } from '@/components/today/prepare-screen';
 import { Sky, SkyTitle } from '@/components/today/sky';
 import { SkyScreen } from '@/components/today/sky-screen';
 import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
@@ -45,7 +46,7 @@ import {
 } from '@/db/actions';
 import { addQuickNote } from '@/db/quick-note';
 import { ExactAlarmSheet, WakeScreenSheet } from '@/components/today/alarm-sheet';
-import { loadSettings } from '@/db/settings';
+import { loadSettings, saveSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useMinute } from '@/hooks/use-minute';
@@ -77,6 +78,8 @@ import {
   parseMorningSettings,
   parseTiles,
   practicePreset,
+  PREPARE_DONE_KEY,
+  preparedOf,
   presetScreen,
   doneBeforeRoutine,
   eveningCauses,
@@ -90,6 +93,7 @@ import {
   sleepMinutes,
   sortSlots,
   todoItems,
+  topTags,
   type Activity,
   type Habit,
   type MorningItem,
@@ -117,7 +121,7 @@ export default function TodayScreen() {
   const [practiceId, setPracticeId] = useState<string | null>(null);
   const [addingHabit, setAddingHabit] = useState(false);
   const [managing, setManaging] = useState(false);
-  /** Ouvert en plein écran : 'checkin', 'journal', ou 'hier' (journal de la veille, oublié, après le check-in ; lot 45b1) */
+  /** Ouvert en plein écran : 'checkin', 'journal', 'hier' (journal de la veille, oublié, après le check-in ; lot 45b1) ou 'prepare' (lot 54a) */
   const [openKey, setOpenKey] = useState<string | null>(null);
   /** Check-in ouvert en modification (lien « Modifier ») */
   const [checkInEditing, setCheckInEditing] = useState(false);
@@ -143,6 +147,8 @@ export default function TodayScreen() {
   useFocusEffect(
     useCallback(() => {
       void loadSettings(db).then(applySettings);
+      // Séance ou pratique lancée depuis « Prépare ta journée » : sa fenêtre se ferme, sinon elle cacherait l'écran ouvert.
+      return () => setOpenKey((k) => (k === 'prepare' ? null : k));
     }, [db, applySettings]),
   );
 
@@ -316,7 +322,9 @@ export default function TodayScreen() {
     moodLabel: evening?.mood != null ? MoodLabels[evening.mood] : null,
     habits: { done: evenHabits.filter((h) => h.state === 'fait').length, total: evenHabits.length },
     planned: activities.length + (plannedSteps ? 1 : 0),
+    prepare: settingsRead && settings[PREPARE_DONE_KEY] !== today,
   });
+  const prepared = preparedOf(data, day);
   const sky = skyState(data, { day, today, now, routine, checkInDone });
 
   // Challenge terminé depuis moins de 14 jours, dont le bilan n'a pas encore été ouvert.
@@ -432,6 +440,8 @@ export default function TodayScreen() {
         }
       : hero.kind === 'activity'
         ? { label: goLabel(hero.activity), title: hero.activity.title, onPress: () => onGo(hero.activity) }
+        : hero.kind === 'prepare'
+          ? { label: prepared.text ? 'Continuer' : 'Commencer', title: hero.title, onPress: () => setOpenKey('prepare') }
         : hero.kind === 'future'
           ? { label: 'Ajouter une activité', title: hero.title, onPress: () => setEditor({ mode: 'new', day }) }
           : null;
@@ -485,6 +495,72 @@ export default function TodayScreen() {
         <SkyTitle sub={hero.sub} title={hero.title} />
       )}
     </Sky>
+  );
+
+  const addTask = (title: string) => run(() => addSlot(db, { date: day, start: '', end: '', title, habitId: null, untimed: true }, data));
+  const tasks = { slots: untimed, onToggle: toggleSlot, onOpen: openSlot, onAdd: addTask, onMenu: slotMenu };
+
+  /** Fiches et menus ouverts depuis une activité ou une tâche : dans la fenêtre de « Prépare ta journée » si elle est ouverte. */
+  const sheets = (
+    <>
+      {journalOpen ? null : blockSheet}
+      <ActionPanel panel={menu} onClose={() => setMenu(null)} />
+      <PracticeSheet
+        slot={practiceSlot}
+        practice={practiceSlot ? practicePreset(tiles, practiceSlot.practice) : null}
+        onClose={() => setPracticeId(null)}
+        onLaunch={() => {
+          if (!practiceSlot) return;
+          setPracticeId(null);
+          launchPractice(practiceSlot);
+        }}
+        onEditBlock={() => {
+          if (!practiceSlot) return;
+          const s = practiceSlot;
+          setPracticeId(null);
+          // Laisse la fiche se fermer avant d'ouvrir l'éditeur (deux fenêtres à la suite).
+          setTimeout(() => setEditor({ mode: 'edit', slot: s }), 350);
+        }}
+      />
+      <SessionSheet
+        slot={sessionSlot}
+        data={data}
+        onClose={() => setSessionId(null)}
+        onStart={() => {
+          if (!sessionSlot) return;
+          setSessionId(null);
+          openSession(sessionSlot.id);
+        }}
+        onEditExercises={() => {
+          if (!sessionSlot) return;
+          setSessionId(null);
+          router.push({ pathname: '/modele', params: { slot: sessionSlot.id } });
+        }}
+        onEditBlock={() => {
+          if (!sessionSlot) return;
+          const s = sessionSlot;
+          setSessionId(null);
+          // Laisse la fiche se fermer avant d'ouvrir l'éditeur (deux fenêtres à la suite).
+          setTimeout(() => setEditor({ mode: 'edit', slot: s }), 350);
+        }}
+        onPlan={() => {
+          if (!sessionSlot) return;
+          const s = sessionSlot;
+          setSessionId(null);
+          setTimeout(() => planSlot(s), 350);
+        }}
+        onDoNow={
+          sessionSlot && canCatchUp(data, sessionSlot, today)
+            ? () => {
+                const { id } = sessionSlot;
+                setSessionId(null);
+                void doNow(id);
+              }
+            : undefined
+        }
+      />
+      {undoBar}
+    </>
   );
 
   return (
@@ -545,20 +621,13 @@ export default function TodayScreen() {
         />
 
         {/* Tâches toujours visibles, sur toute la largeur (lot 45a3 : les habitudes sont dans le journal) ; notes repliées en bas (« Il y a un an » dedans). */}
-        <TasksSection
-          slots={untimed}
-          onToggle={toggleSlot}
-          onOpen={openSlot}
-          onAdd={(title) => run(() => addSlot(db, { date: day, start: '', end: '', title, habitId: null, untimed: true }, data))}
-          onMenu={slotMenu}
-          focus={taskFocus && isToday}
-          onFocused={taskFocused}
-        />
+        <TasksSection {...tasks} focus={taskFocus && isToday} onFocused={taskFocused} />
 
         <NotesFold
           key={`notes-${day}`}
           notes={notes}
           notepad={notepadOfDay(data.notepad, day)}
+          morning={prepared.text ? { text: prepared.text, time: prepared.at, onOpen: () => setOpenKey('prepare') } : undefined}
           onNew={() => setNotesOpen('new')}
           onOpen={(id) => {
             setNotesEdit(id);
@@ -592,6 +661,51 @@ export default function TodayScreen() {
         {openKey === 'checkin' && isToday && last.note ? <LastNote text={last.note} /> : null}
         {openKey === 'checkin' ? checkInBody() : null}
       </SkyScreen>
+      {openKey === 'prepare' ? (
+        <PrepareScreen
+          key={day}
+          title={dayTitle}
+          saved={prepared}
+          suggestTags={() => topTags(data, today, 12)}
+          titles={slots.map((s) => s.title)}
+          tasks={<TasksSection {...tasks} />}
+          planning={
+            <View style={styles.planning}>
+              <Head title="Planning" addLabel="Nouveau bloc" onAdd={() => setEditor({ mode: 'new', day })} />
+              <DayActivities
+                data={data}
+                routine={[]}
+                routineCurrent={false}
+                plannedSteps={0}
+                items={activities.filter((a) => a.kind !== 'checkin')}
+                heroKey={null}
+                day={day}
+                today={today}
+                now={now}
+                canOpenStep={() => false}
+                onStep={openStep}
+                onStepMenu={stepMenu}
+                opens
+                onOpen={(a) => (a.kind === 'slot' ? openSlot(a.slot) : toggleOpen(a.key))}
+                onSlotMenu={slotMenu}
+                onAdd={() => setEditor({ mode: 'new', day })}
+              />
+            </View>
+          }
+          sheets={sheets}
+          onSave={(answers) => void run(() => saveMorning(db, day, { answers }))}
+          onAddTask={addTask}
+          onGo={
+            isToday
+              ? () => {
+                  setOpenKey(null);
+                  void run(() => saveSettings(db, { [PREPARE_DONE_KEY]: today }));
+                }
+              : undefined
+          }
+          onClose={() => setOpenKey(null)}
+        />
+      ) : null}
       {journalOpen ? (
         <JournalScreen
           key={eveningDay}
@@ -666,63 +780,7 @@ export default function TodayScreen() {
           setTimeout(() => router.push({ pathname: '/note', params: draft ? { text: draft } : {} }), 300);
         }}
       />
-      {journalOpen ? null : blockSheet}
-      <ActionPanel panel={menu} onClose={() => setMenu(null)} />
-      <PracticeSheet
-        slot={practiceSlot}
-        practice={practiceSlot ? practicePreset(tiles, practiceSlot.practice) : null}
-        onClose={() => setPracticeId(null)}
-        onLaunch={() => {
-          if (!practiceSlot) return;
-          setPracticeId(null);
-          launchPractice(practiceSlot);
-        }}
-        onEditBlock={() => {
-          if (!practiceSlot) return;
-          const s = practiceSlot;
-          setPracticeId(null);
-          // Laisse la fiche se fermer avant d'ouvrir l'éditeur (deux fenêtres à la suite).
-          setTimeout(() => setEditor({ mode: 'edit', slot: s }), 350);
-        }}
-      />
-      <SessionSheet
-        slot={sessionSlot}
-        data={data}
-        onClose={() => setSessionId(null)}
-        onStart={() => {
-          if (!sessionSlot) return;
-          setSessionId(null);
-          openSession(sessionSlot.id);
-        }}
-        onEditExercises={() => {
-          if (!sessionSlot) return;
-          setSessionId(null);
-          router.push({ pathname: '/modele', params: { slot: sessionSlot.id } });
-        }}
-        onEditBlock={() => {
-          if (!sessionSlot) return;
-          const s = sessionSlot;
-          setSessionId(null);
-          // Laisse la fiche se fermer avant d'ouvrir l'éditeur (deux fenêtres à la suite).
-          setTimeout(() => setEditor({ mode: 'edit', slot: s }), 350);
-        }}
-        onPlan={() => {
-          if (!sessionSlot) return;
-          const s = sessionSlot;
-          setSessionId(null);
-          setTimeout(() => planSlot(s), 350);
-        }}
-        onDoNow={
-          sessionSlot && canCatchUp(data, sessionSlot, today)
-            ? () => {
-                const { id } = sessionSlot;
-                setSessionId(null);
-                void doNow(id);
-              }
-            : undefined
-        }
-      />
-      {undoBar}
+      {openKey === 'prepare' ? null : sheets}
     </View>
   );
 }
@@ -748,6 +806,7 @@ const styles = StyleSheet.create({
   barHit: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   go: { minHeight: 52, borderRadius: Radius.big },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 },
+  planning: { paddingTop: 8 },
   facts: { gap: 8 },
   fact: { flexDirection: 'row', gap: Spacing.two },
   factLabel: { width: 64, fontSize: 13, paddingTop: 1 },

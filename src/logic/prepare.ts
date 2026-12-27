@@ -1,0 +1,49 @@
+// « Prépare ta journée » (lot 54a) : le texte libre du matin, ses étiquettes, et la ligne dont on fait une tâche.
+import { tagsOf } from "./search";
+import type { Data, DayKey } from "./types";
+
+/** Rangés dans les réponses du matin (`answers`) : la base ne change pas, recherche et sauvegarde les lisent déjà. */
+export const PREPARE = { text: "prepare", tags: "prepare.tags", at: "prepare.at" } as const;
+
+/** Réglage : dernier jour où « C'est parti » a été touché ; l'écran n'est plus proposé ce jour-là. */
+export const PREPARE_DONE_KEY = "prepare_done";
+
+export interface Prepared {
+  text: string;
+  tags: string[];
+  /** "HH:MM" de la première frappe ; "" sans texte */
+  at: string;
+}
+
+export function preparedOf(data: Data, day: DayKey): Prepared {
+  const a = data.morning[day]?.answers ?? {};
+  return { text: a[PREPARE.text] ?? "", tags: tagsOf(a[PREPARE.tags]), at: a[PREPARE.at] ?? "" };
+}
+
+/** Réponses à enregistrer pour ce texte. L'heure est celle de la première frappe ; un texte vidé l'efface. */
+export function prepareText(text: string, at: string, now: string): Record<string, string> {
+  const empty = !text.trim();
+  return { [PREPARE.text]: empty ? "" : text, [PREPARE.at]: empty ? "" : at || now };
+}
+
+export const prepareTags = (tags: string[]): Record<string, string> => ({ [PREPARE.tags]: tags.map((t) => `#${t}`).join(" ") });
+
+/** Réponses du matin qui se lisent : toutes, sauf l'heure du texte. */
+export const readableAnswers = (answers: Record<string, string> | undefined): [string, string][] =>
+  Object.entries(answers ?? {}).filter(([id, text]) => id !== PREPARE.at && text.trim());
+
+/** Mots d'un texte ; un signe seul (« : », « ? ») n'en est pas un. */
+export const wordCount = (text: string): number => text.match(/\S*[\p{L}\p{N}]\S*/gu)?.length ?? 0;
+export function wordLabel(text: string): string {
+  const n = wordCount(text);
+  return `${n} mot${n > 1 ? "s" : ""}`;
+}
+
+/** Texte exact de la ligne où est le curseur ; "" si elle est vide, déjà dans la journée, ou sans curseur. */
+export function taskLine(text: string, cursor: number | null, titles: string[]): string {
+  if (cursor == null) return "";
+  const at = Math.min(cursor, text.length);
+  const end = text.indexOf("\n", at);
+  const line = text.slice(at ? text.lastIndexOf("\n", at - 1) + 1 : 0, end < 0 ? undefined : end).trim();
+  return titles.some((t) => t.trim() === line) ? "" : line;
+}

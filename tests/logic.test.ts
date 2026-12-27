@@ -5022,4 +5022,59 @@ t("lot 55a : jours au choix écrits en clair dans la fiche", () => {
     ["Jamais", "Jours de semaine", "Lun, Mer", "Dim", "Sauf Dim", "Sauf Mar, Sam", "Chaque jour", "Jours au choix"],
   );
 });
-console.log(`${passed} groupes au total (avec lot 55a)`);
+t("lot 54a : la ligne où est le curseur, au début, au milieu et à la fin", () => {
+  const text = "Jambes lourdes.\n\n  Appeler le garage : 14 h \nRdv dentiste";
+  const garage = text.indexOf("Appeler");
+  for (const at of [garage - 2, garage, garage + 8, text.indexOf(" \nRdv") + 1]) assert.equal(L.taskLine(text, at, []), "Appeler le garage : 14 h"); // texte exact, aucune heure reconnue
+  assert.equal(L.taskLine(text, 0, []), "Jambes lourdes.");
+  assert.equal(L.taskLine(text, 15, []), "Jambes lourdes.");
+  assert.equal(L.taskLine(text, 16, []), ""); // ligne vide
+  assert.equal(L.taskLine(text, text.length, []), "Rdv dentiste");
+  assert.equal(L.taskLine(text, 9999, []), "Rdv dentiste"); // texte raccourci avant que le curseur suive
+  assert.equal(L.taskLine("\nAprès", 0, []), "");
+  assert.equal(L.taskLine(text, null, []), ""); // texte relu, pas touché
+  assert.equal(L.taskLine(text, garage, ["Appeler le garage : 14 h"]), ""); // déjà ajoutée
+  assert.equal(L.taskLine("", 0, []), "");
+});
+t("lot 54a : mots, heure de la première frappe, étiquettes à part et lues partout", () => {
+  assert.deepEqual(["", "  ", "Mal", "L’eau : 2 verres ?"].map(L.wordLabel), ["0 mot", "0 mot", "1 mot", "3 mots"]);
+  assert.equal(L.wordCount(Array.from({ length: 800 }, (_, i) => `mot${i}`).join("\n")), 800);
+  assert.deepEqual(L.prepareText("Bien dormi", "", "07:40"), { prepare: "Bien dormi", "prepare.at": "07:40" });
+  assert.deepEqual(L.prepareText("Bien dormi. Suite", "07:40", "09:00")["prepare.at"], "07:40");
+  assert.deepEqual(L.prepareText(" \n", "07:40", "09:00"), { prepare: "", "prepare.at": "" });
+  const day = "2026-11-25";
+  const d = empty();
+  d.morning[day] = { date: day, mood: null, energy: null, note: "", priorityKept: null, answers: { ...L.prepareText("Jambes lourdes ce matin", "", "07:40"), ...L.prepareTags(["mal-de-tête", "rêve"]) } };
+  assert.deepEqual(L.preparedOf(d, day), { text: "Jambes lourdes ce matin", tags: ["mal-de-tête", "rêve"], at: "07:40" });
+  assert.deepEqual(L.dayTags(d, day), ["mal-de-tête", "rêve"]);
+  assert.deepEqual(L.topTags(d, day, 2).sort(), ["mal-de-tête", "rêve"]);
+  assert.equal(L.answerLabel("prepare", []), "Prépare ta journée");
+  const labels = { prepare: "Prépare ta journée" };
+  assert.deepEqual(L.journalDays(d, day, "lourdes", { kind: "all" }, labels), [day]); // par un mot
+  for (const q of ["#Mal-de-tete", "#rêve"]) assert.deepEqual(L.journalDays(d, day, q, { kind: "all" }), [day]); // par une étiquette
+  assert.deepEqual(L.journalDays(d, day, "", { kind: "tag", tag: "rêve" }), [day]);
+  assert.deepEqual(L.search(d, "07:40"), []); // l'heure n'est pas une réponse
+});
+t("lot 54a : quand le ciel propose « Prépare ta journée »", () => {
+  const day = "2026-11-25";
+  const slot = (start: string, end: string, p: object = {}) => ({ id: start, date: day, start, end, title: `Bloc ${start}`, habitId: null, ruleId: null, done: false, ...p }) as L.Slot;
+  const steps = (...done: boolean[]) => done.map((x, i) => ({ key: `s${i}`, kind: i ? "habit" : "checkin", label: `Étape ${i}`, done: x }) as L.MorningItem);
+  const hero = (now: string, routine: L.MorningItem[], o: { slots?: L.Slot[]; prepare?: boolean; checkIn?: boolean } = {}) => {
+    const d = { ...empty(), slots: { [day]: o.slots ?? [slot("10:00", "11:00")] } };
+    const moments = L.dayMoments(d, { day, today: day, now, wake: "07:00", checkInDone: o.checkIn ?? routine[0]?.done ?? false, checkInInRoutine: routine.length > 0, journalDone: false });
+    const h = L.dayHero(d, moments, { day, today: day, now, routine, routineCurrent: L.isRoutineCurrent(d, { day, today: day, now, items: routine, journalDone: false }), prepare: o.prepare ?? true });
+    return `${h.sub} / ${h.title}`;
+  };
+  const go = "Routine faite / Prépare ta journée";
+  assert.equal(hero("07:30", steps(true, true)), go);
+  assert.equal(hero("09:55", steps(true, true)), go); // l'activité suivante n'a pas commencé
+  assert.equal(hero("10:05", steps(true, true)), "Jusqu’à 11:00 / Bloc 10:00"); // une activité en cours garde le ciel
+  assert.equal(hero("11:05", steps(true, true)), go); // même avec une activité pas faite
+  assert.equal(hero("18:30", steps(true, true)), "Pas fait. Journal à 21:00 / Bloc 10:00"); // plus le soir
+  assert.notEqual(hero("07:30", steps(true, true), { prepare: false }), go); // plus après « C'est parti »
+  assert.equal(hero("07:30", steps(true, false)), "Routine du matin, 1 sur 2 / Étape 1"); // la routine d'abord
+  assert.equal(hero("09:30", steps(true, false), { slots: [slot("08:30", "09:00", { done: true })] }), "Routine du matin, 1 sur 2 / Prépare ta journée"); // laissée en route, matin passé
+  assert.equal(hero("07:30", [], { checkIn: false }), "Nuit et énergie · 30 s / Check-in"); // sans routine : après le check-in
+  assert.equal(hero("07:30", [], { checkIn: true }), "Check-in fait / Prépare ta journée");
+});
+console.log(`${passed} groupes au total (avec lots 54a et 55a)`);

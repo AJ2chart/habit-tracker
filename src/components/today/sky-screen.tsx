@@ -23,6 +23,7 @@ export function SkyScreen({
   quitLabel,
   quit = 'Quitter',
   night,
+  plain,
   onClose,
   children,
   footer,
@@ -35,6 +36,8 @@ export function SkyScreen({
   /** « Passer » : saisie proposée, pas demandée (lot 45b1) */
   quit?: string;
   night?: boolean;
+  /** Fond noir, sans ciel (Réglages : ajouter une étape, lot 54a) */
+  plain?: boolean;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
@@ -49,7 +52,7 @@ export function SkyScreen({
   useKeepFocusedInputVisible(lift && footer ? lift + FOOTER : lift, scrollRef as never, offset);
   return (
     <Modal visible={visible} animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      <GestureHandlerRootView style={[styles.flex, { backgroundColor: c.background, backgroundImage: night ? Gradients.skyNight : Gradients.skyDawn, paddingBottom: lift }]}>
+      <GestureHandlerRootView style={[styles.flex, { backgroundColor: c.background, backgroundImage: plain ? undefined : night ? Gradients.skyNight : Gradients.skyDawn, paddingBottom: lift }]}>
         <ScrollView
           ref={scrollRef}
           style={styles.flex}

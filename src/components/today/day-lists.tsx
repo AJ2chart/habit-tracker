@@ -14,8 +14,8 @@ import { Box } from './habit-box';
 
 const NUM = { fontFamily: Display.medium, fontVariant: ['tabular-nums' as const] };
 
-/** Titre de Tâches ou de Notes (lot 51b) : petit et gris, un « + » à droite, aligné sur les heures du planning. */
-function Head({ title, addLabel, onAdd, fold }: { title: string; addLabel: string; onAdd: () => void; fold?: { open: boolean; label: string; onPress: () => void } }) {
+/** Titre de Tâches, de Notes ou de Planning (lots 51b, 54a) : petit et gris, un « + » à droite, aligné sur les heures du planning. */
+export function Head({ title, addLabel, onAdd, fold }: { title: string; addLabel: string; onAdd: () => void; fold?: { open: boolean; label: string; onPress: () => void } }) {
   const c = useTheme();
   const text = <Text style={[styles.kicker, { color: c.textSecondary }]}>{title}</Text>;
   return (
@@ -198,6 +198,7 @@ export function NotesFold({
   onNew,
   onOpen,
   lastYear,
+  morning,
 }: {
   notes: DayNote[];
   /** Lot 23c : notes du bloc-notes créées ou modifiées ce jour-là (icône carnet ; toucher = ouvrir la note) */
@@ -206,10 +207,12 @@ export function NotesFold({
   onOpen: (id: string) => void;
   /** « Il y a un an » : contenu affiché une fois déplié (absent sans journal l'an dernier) */
   lastYear?: ReactNode;
+  /** Texte de « Prépare ta journée » (lot 54a) : une ligne toujours visible, même notes repliées ; la toucher le rouvre */
+  morning?: { text: string; time: string; onOpen: () => void };
 }) {
   const c = useTheme();
   const [open, setOpen] = useState(false);
-  const count = notes.length + notepad.length;
+  const count = notes.length + notepad.length + (morning ? 1 : 0);
   // Notes du jour et du bloc-notes mêlées par heure, la plus récente d'abord.
   const items = [...notes.map((n) => ({ day: n, time: n.time })), ...notepad.map((p) => ({ pad: p.note, time: p.time }))].sort((a, b) =>
     a.time < b.time ? 1 : a.time > b.time ? -1 : 0,
@@ -217,6 +220,21 @@ export function NotesFold({
   return (
     <View>
       <Head title="Notes" addLabel="Écrire une note" onAdd={onNew} fold={{ open, label: count ? `Notes : ${count}` : 'Notes', onPress: () => setOpen(!open) }} />
+      {morning ? (
+        <Pressable
+          onPress={morning.onOpen}
+          accessibilityRole="button"
+          accessibilityLabel={`Texte du matin, ${morning.time} : ${morning.text}. Ouvrir`}
+          style={({ pressed }) => [rowStyles.line, pressed && { opacity: 0.6 }]}>
+          <View style={rowStyles.icon}>
+            <LineIcon name="crayon" color={c.textSecondary} />
+          </View>
+          <Text style={[rowStyles.title, styles.taskTitle, { color: c.text }]} numberOfLines={1}>
+            {morning.text.trim().replace(/\s+/g, ' ')}
+          </Text>
+          <Text style={[rowStyles.value, NUM, { color: c.textSecondary }]}>{morning.time}</Text>
+        </Pressable>
+      ) : null}
       {open ? (
         <View style={styles.notesBody}>
           {items.length ? (
@@ -248,7 +266,7 @@ export function NotesFold({
                 </Pressable>
               ) : null,
             )
-          ) : (
+          ) : morning ? null : (
             <Text style={[styles.hint, { color: c.textSecondary }]}>Pas encore de note aujourd’hui.</Text>
           )}
           {lastYear}

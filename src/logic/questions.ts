@@ -1,3 +1,4 @@
+import { PREPARE } from "./prepare";
 import type { Data, DayKey, PriorityKept } from "./types";
 
 /**
@@ -35,11 +36,14 @@ const OLD_GRATITUDE = { id: "gratitude", label: "Une chose pour laquelle je suis
 /** Questions retirées : leurs anciennes réponses restent lisibles sous ce libellé. */
 export const RETIRED_QUESTIONS: Record<string, string> = { [OLD_GRATITUDE.id]: OLD_GRATITUDE.label };
 
+/** Texte et étiquettes de « Prépare ta journée » (lot 54a) */
+export const PREPARE_LABELS: Record<string, string> = { [PREPARE.text]: "Prépare ta journée", [PREPARE.tags]: "Étiquettes" };
+
 /** Libellé à afficher pour une réponse enregistrée : question actuelle, question retirée, sinon « Autre question ». */
 export function answerLabel(id: string, questions: MorningQuestion[]): string {
   if (id === PARADE.id) return PARADE.label;
   if (id === WAKE_QUESTION.id) return WAKE_QUESTION.label;
-  return questions.find((q) => q.id === id)?.label ?? RETIRED_QUESTIONS[id] ?? "Autre question";
+  return questions.find((q) => q.id === id)?.label ?? RETIRED_QUESTIONS[id] ?? PREPARE_LABELS[id] ?? "Autre question";
 }
 
 /**

@@ -1,4 +1,5 @@
 import { addDays, mondayOf, weekday } from "./dates";
+import { readableAnswers } from "./prepare";
 import { sortSlots } from "./recurring";
 import type { Data, DayKey } from "./types";
 
@@ -71,7 +72,7 @@ export function search(data: Data, query: string, questions: Record<string, stri
     const m = data.morning?.[day];
     const hm = m?.note ? highlight(m.note, query) : null;
     if (hm) hits.push({ kind: "morning", label: "Ma priorité du jour", segments: hm });
-    for (const [id, text] of Object.entries(m?.answers ?? {})) {
+    for (const [id, text] of readableAnswers(m?.answers)) {
       const h = highlight(text, query);
       // Question supprimée depuis : la réponse reste trouvable, sans libellé.
       if (h) hits.push({ kind: "morning", label: questions[id], segments: h });
