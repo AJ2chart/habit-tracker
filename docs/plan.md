@@ -2,7 +2,7 @@
 
 Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, cochée à la fin de chaque phase.
 
-**Ordre des lots à venir (27 déc. 2026, remplace les ordres écrits plus bas)** : 54a, 55a et 56a vérifiés sur le téléphone le 27 déc. 2026 → 57a (fait, à vérifier sur le téléphone) → 57b (fait, à vérifier sur le téléphone) → 53 → 54b → 58a → 58b → 58c → 58d → 59a → 59b → 57c → 57d → 57e → 56b → 56c → 55b. Si le programme de sport en cours se termine dans moins de deux semaines, 57c et 57d passent avant 53. Lot 46 : toujours après une à deux semaines d'usage. Demander une sauvegarde à l'utilisateur avant 57b, 53, 58c et 56b (la base change sans doute).
+**Ordre des lots à venir (27 déc. 2026, remplace les ordres écrits plus bas)** : 54a, 55a et 56a vérifiés sur le téléphone le 27 déc. 2026 → 57a (fait, à vérifier sur le téléphone) → 57b (fait, à vérifier sur le téléphone) → 58a → 58b → 58c → 58d → 53 → 54b → 59a → 59b → 57c → 57d → 57e → 56b → 56c → 55b. Si le programme de sport en cours se termine dans moins de deux semaines, 57c et 57d passent avant 53. Lot 46 : toujours après une à deux semaines d'usage. Demander une sauvegarde à l'utilisateur avant 58c, 53 et 56b (la base change sans doute).
 
 - [x] Phase A1 — Écran Aujourd'hui : doublon d'habitudes, bouton « + Nouvelle », carte « À faire aujourd'hui »
 - [x] Phase A2 — Écran plein au réveil (module natif, version Android) — code fait ; à valider sur le téléphone avec la version 1.6.0
