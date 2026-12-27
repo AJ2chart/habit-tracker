@@ -4,7 +4,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { PlanReviewLines, type ReviewList } from '@/components/session/plan-review';
 import { ClimbDetail, ClimbLine, LaunchIcons } from '@/components/session/climb-lines';
-import { openExercises } from '@/components/session/open-exercises';
+import { openExercises, openPlanned } from '@/components/session/open-exercises';
 import { ClimbScene, ClimbSky, ReliefScene } from '@/components/session/climb-sky';
 import { EditSessionSheet } from '@/components/session/edit-session-sheet';
 import { SessionSheet } from '@/components/session/session-sheet';
@@ -133,6 +133,10 @@ export function SessionsHome({ planId }: { planId?: string }) {
     setChosen(null);
     router.navigate({ pathname: '/seance', params: { slot: id } });
   };
+  /** « Voir la séance » : celle du programme à faire s'ouvre directement, les autres dans leur fiche. */
+  const view = async (s: Slot) => {
+    if (!openPlanned(data, { ...s, id: await realId(s) }, today)) setSheetId(s.id);
+  };
   const move = async (s: Slot) => setEditor({ mode: 'edit', slot: { ...s, id: await realId(s) } });
   const sheets = (
     <>
@@ -228,7 +232,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
       data={data}
       session={s}
       onEdit={'removed' in s.slot ? undefined : () => setEditId(s.slot.id)}
-      onView={() => setSheetId(s.slot.id)}
+      onView={() => void view(s.slot)}
       onDoNow={() => void doNow(s.slot)}
       onMove={() => void move(s.slot)}
       onRemove={'removed' in s.slot ? undefined : () => void realId(s.slot).then((id) => remove({ ...s.slot, id }, 'today'))}

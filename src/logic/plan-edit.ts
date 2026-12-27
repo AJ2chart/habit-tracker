@@ -78,6 +78,15 @@ export function planProgram(data: Data, s: Slot): Program | undefined {
 }
 
 /**
+ * Toucher une séance du programme, aujourd'hui ou plus tard : 'preparer' ouvre son écran (exercices, jour, « Commencer »),
+ * 'reprendre' rouvre celle qui est commencée. null (passée, faite, hors programme) : l'ancienne fiche, jusqu'aux lots 55b et 57e.
+ */
+export function plannedOpening(data: Data, s: Slot, today: DayKey): 'preparer' | 'reprendre' | null {
+  if (sessionDone(data, s) || s.date < today || !planProgram(data, s)) return null;
+  return sessionStarted(data, s) ? 'reprendre' : 'preparer';
+}
+
+/**
  * Séances que « Toutes les Pull A à venir » changerait (celle-ci comprise), et celles du même nom qui resteraient telles
  * quelles : réglées à part, ou variante « · S3 » d'un tableau. Une séance passée ou commencée n'est dans aucun des deux.
  */
