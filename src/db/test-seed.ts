@@ -30,6 +30,7 @@ import {
   setWorkoutNote,
   settleCause,
   setPlanValidated,
+  setRetex,
   setRoutineStepDone,
   stopRule,
   setSlotDone,
@@ -248,6 +249,8 @@ async function fillForTests(db: SQLiteDatabase, kind: string) {
       { name: 'Planche', kind: 'duree', sets: 1, target: 5400, restSec: 0 },
     ],
   });
+  // Lot 58c : un retex de 90 caractères, sans un espace où couper son grand mot.
+  await setRetex(db, (await loadData(db)).measureTypes.find((t) => t.name.startsWith('Exercice '))!.id, `Coudes serrés, pause en bas, ${word}${word}${word}`);
   // Lot 4 : un modèle dans les autres modes (charge et note, distance, intervalles courts pour le contrôle).
   const mixed = await saveProgram(db, {
     name: 'Course et force',

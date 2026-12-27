@@ -62,6 +62,7 @@ import {
   saveProgramForComing,
   createFreeSession,
   keepFreeSession,
+  setRetex,
   setExerciseType,
   saveWorkoutEdit,
   deleteSessionRecords,
@@ -3221,6 +3222,75 @@ async function main() {
     await saveSettings(db as never, { morning_steps: serializeRoutine([CHECKIN_STEP, habitStep(id)]) });
     const steps = morningChecklist(await loadData(db as never), "2026-11-25", { routine: parseRoutine(await loadSettings(db as never)) });
     assert.deepEqual(steps.map((x) => x.label), ["Check-in", "Boire de l’eau"]);
+  });
+
+  await t("lot 58c : retex d'un exercice — partout, remplacé, vidé, fusion et annulation, sauvegardes", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const ex = (name: string) => ({ name, kind: "reps" as const, sets: 3, target: 10, restSec: 60 });
+    await saveProgram(db as never, { name: "Push A", exercises: [ex("Développé couché"), ex("Dips")] });
+    await saveProgram(db as never, { name: "Push B", exercises: [ex("Développé couché"), ex("Bench press")] });
+    await saveProgram(db as never, { name: "Push C", exercises: [ex("Chest press")] });
+    const load = (d = db) => loadData(d as never);
+    const data = await load();
+    const id = (name: string) => data.measureTypes.find((x) => x.name === name)!.id;
+    const [couche, bench, chest] = ["Développé couché", "Bench press", "Chest press"].map(id);
+    const retex = async (typeId: string, d = db) => (await load(d)).measureTypes.find((x) => x.id === typeId)!.retex;
+    assert.equal(await retex(couche), "");
+
+    // Rattaché à l'exercice : le même dans Push A et Push B. Une seule phrase, 90 caractères, remplacée puis vidée.
+    await setRetex(db as never, couche, "  Reste à 50 kg\ntant que la 4e ne passe pas  ");
+    const ids = (await load()).programs.filter((p) => p.name !== "Push C").map((p) => p.exercises[0].measureTypeId);
+    assert.deepEqual(ids, [couche, couche]);
+    assert.equal(await retex(couche), "Reste à 50 kg tant que la 4e ne passe pas");
+    await setRetex(db as never, couche, "é".repeat(120));
+    assert.equal(await retex(couche), "é".repeat(90));
+    await setRetex(db as never, couche, "   ");
+    assert.equal(await retex(couche), "");
+    await assert.rejects(setRetex(db as never, "inconnu", "x"));
+
+    // Fusion : le retex du nom gardé, sinon l'autre ; l'annulation rend chacun le sien.
+    const both = async (a: string, b: string) => {
+      await setRetex(db as never, couche, a);
+      await setRetex(db as never, bench, b);
+      await mergeExercises(db as never, bench, couche);
+    };
+    await both("Le mien", "L'autre");
+    assert.equal(await retex(couche), "Le mien");
+    await undoMerge(db as never, bench);
+    assert.deepEqual([await retex(couche), await retex(bench)], ["Le mien", "L'autre"]);
+    await both("", "L'autre");
+    assert.equal(await retex(couche), "L'autre");
+    await undoMerge(db as never, bench);
+    assert.deepEqual([await retex(couche), await retex(bench)], ["", "L'autre"]);
+    // Réécrit depuis la fusion : il reste sur l'exercice gardé.
+    await both("", "L'autre");
+    await setRetex(db as never, couche, "Nouveau");
+    await undoMerge(db as never, bench);
+    assert.deepEqual([await retex(couche), await retex(bench)], ["Nouveau", "L'autre"]);
+    // Fusions en chaîne, annulées dans un ordre puis dans l'autre : rien ne traîne.
+    for (const order of [[couche, bench], [bench, couche]]) {
+      await both("", "L'autre");
+      await mergeExercises(db as never, couche, chest);
+      assert.equal(await retex(chest), "L'autre");
+      for (const x of order) await undoMerge(db as never, x);
+      assert.deepEqual([await retex(couche), await retex(bench), await retex(chest)], ["", "L'autre", ""]);
+    }
+
+    // Sauvegarde et restauration ; puis une sauvegarde d'avant ce lot (v26), et une base v26 mise à jour.
+    const dump = JSON.parse(JSON.stringify(await dumpDatabase(db as never)));
+    const copy = fakeDb();
+    await migrate(copy as never);
+    await restoreDatabase(copy as never, dump);
+    assert.equal(await retex(bench, copy), "L'autre");
+    for (const r of dump.tables.measure_types) delete r.retex;
+    await restoreDatabase(copy as never, { ...dump, schemaVersion: 26 });
+    assert.equal(await retex(bench, copy), "");
+    db.raw.exec("ALTER TABLE measure_types DROP COLUMN retex; PRAGMA user_version = 26;");
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    assert.equal(await retex(bench), "");
+    assert.equal((await load()).measureTypes.length, data.measureTypes.length);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

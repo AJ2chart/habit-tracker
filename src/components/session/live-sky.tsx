@@ -23,6 +23,8 @@ const SUN = 80;
 const LOW = 208;
 const LOW_SCALE = 0.6;
 const LOW_SHIFT = 30;
+/** Petit écran, clavier ouvert (retex) : le chrono se réduit pour rester entier. */
+const SMALL_SCREEN = 700;
 const SKY_TEXT = '#D5D1C7';
 
 /** Poses au portique, à droite ; les autres se font à gauche. */
@@ -79,11 +81,12 @@ export function LiveSky({
   clock?: string;
   typing: boolean;
   onBack: () => void;
-  onMenu: () => void;
+  /** Absent pendant l'écriture d'un retex : le menu mène à d'autres écrans */
+  onMenu?: () => void;
 }) {
   const c = useTheme();
   const { top } = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height: screen } = useWindowDimensions();
   const k = Math.min(width, 440) / BASE_W;
   const rack = AT_RACK.includes(pose);
   // Clavier ouvert : une pose faite à gauche glisse à droite, hors du nom de l'exercice (le portique sort de l'écran).
@@ -121,13 +124,13 @@ export function LiveSky({
           <Text style={styles.name} numberOfLines={1}>
             {name}
           </Text>
-          <BarButton icon="menu" label="Options de la séance" onPress={onMenu} />
+          {onMenu ? <BarButton icon="menu" label="Options de la séance" onPress={onMenu} /> : null}
         </View>
         <Text style={styles.sub} numberOfLines={1}>
           {sub}
         </Text>
         {clock ? (
-          <Text style={[styles.clock, { color: c.text }]} maxFontSizeMultiplier={1.1} accessibilityRole="timer" accessibilityLabel={title}>
+          <Text style={[styles.clock, typing && screen < SMALL_SCREEN && styles.clockSmall, { color: c.text }]} maxFontSizeMultiplier={1.1} accessibilityRole="timer" accessibilityLabel={title}>
             {clock}
           </Text>
         ) : (
@@ -154,4 +157,5 @@ const styles = StyleSheet.create({
   // Le bonhomme est à droite : le nom lui laisse la place.
   aside: { maxWidth: '58%' },
   clock: { fontFamily: Display.medium, fontSize: 80, lineHeight: 84, letterSpacing: -3, marginLeft: -3, fontVariant: ['tabular-nums'] },
+  clockSmall: { fontSize: 56, lineHeight: 60, letterSpacing: -2, marginLeft: -2 },
 });

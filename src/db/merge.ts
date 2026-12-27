@@ -8,13 +8,15 @@ import { inTransaction } from './serial';
 // Fusion d'exercices (lot 15c) et son annulation (lot 31b). La fusion note ce qu'elle déplace sur l'exercice qui
 // disparaît (`measure_types.merge_log`, en JSON, donc dans la sauvegarde chiffrée comme le reste) ; l'annulation le relit.
 
-type Row = { id: string; name: string; unit: string; kind: MeasureKind; archived: number; merged_into: string | null; exercise_type: string | null; merge_log: string | null };
+type Row = { id: string; name: string; unit: string; kind: MeasureKind; archived: number; merged_into: string | null; exercise_type: string | null; retex: string; merge_log: string | null };
 
 interface MergeLog {
   /** Exercice gardé au moment de la fusion (il a pu être fusionné à son tour depuis) */
   into: string;
   /** L'exercice gardé, sans type choisi, a pris celui de l'autre */
   typed: boolean;
+  /** L'exercice gardé, sans retex, a pris celui de l'autre (lot 58c ; absent d'une fusion d'avant) */
+  retexed?: boolean;
   /** Séries déplacées */
   measures: string[];
   /** Exercices des modèles déplacés, avec leur nom d'avant */
@@ -51,6 +53,7 @@ export async function mergeExercises(db: SQLiteDatabase, fromId: string, intoId:
     const log: MergeLog = {
       into: intoId,
       typed: !into.exercise_type && !!from.exercise_type,
+      retexed: !into.retex && !!from.retex,
       measures: (await db.getAllAsync<{ id: string }>('SELECT id FROM measures WHERE type_id = ?', fromId)).map((r) => r.id),
       exercises: await db.getAllAsync<{ id: string; name: string }>('SELECT id, name FROM program_exercises WHERE measure_type_id = ?', fromId),
       slots: [],
@@ -60,6 +63,8 @@ export async function mergeExercises(db: SQLiteDatabase, fromId: string, intoId:
     };
     // P3b : le type choisi pour l'exercice gardé reste ; sinon il reprend celui de l'autre.
     if (log.typed) await db.runAsync('UPDATE measure_types SET exercise_type = ? WHERE id = ?', from.exercise_type, intoId);
+    // Lot 58c : même règle pour le retex. Celui qui n'est pas gardé reste sur l'exercice disparu, et revient avec lui.
+    if (log.retexed) await db.runAsync('UPDATE measure_types SET retex = ? WHERE id = ?', from.retex, intoId);
     await db.runAsync('UPDATE measures SET type_id = ? WHERE type_id = ?', intoId, fromId);
     await db.runAsync('UPDATE program_exercises SET measure_type_id = ?, name = ? WHERE measure_type_id = ?', intoId, into.name, fromId);
     for (const table of SLOT_TABLES) {
@@ -110,6 +115,7 @@ export async function undoMerge(db: SQLiteDatabase, id: string) {
       }
     for (const a of log.aliases) await db.runAsync("UPDATE measure_types SET merged_into = ?, updated_at = datetime('now') WHERE id = ? AND merged_into = ?", id, a, kept.id);
     if (log.typed && log.into === kept.id && kept.exercise_type === type.exercise_type) await db.runAsync('UPDATE measure_types SET exercise_type = NULL WHERE id = ?', kept.id);
+    if (log.retexed) await takeBackRetex(db, log.into, type.retex);
     await db.runAsync("UPDATE measure_types SET archived = 0, merged_into = NULL, merge_log = NULL, updated_at = datetime('now') WHERE id = ?", id);
 
     // Les autres fusions ne doivent plus reprendre ce qui vient de revenir ici.
@@ -124,6 +130,18 @@ export async function undoMerge(db: SQLiteDatabase, id: string) {
       });
     }
   });
+}
+
+/** Retex prêté par une fusion annulée : retiré de l'exercice gardé, et de ceux qui l'ont repris de lui depuis. Réécrit entre-temps, il reste. */
+async function takeBackRetex(db: SQLiteDatabase, from: string, retex: string) {
+  let id: string | null = from;
+  while (id) {
+    const t: Row | null = await getType(db, id);
+    if (!t || t.retex !== retex) return;
+    await db.runAsync("UPDATE measure_types SET retex = '' WHERE id = ?", id);
+    const log: MergeLog | null = t.merge_log ? (JSON.parse(t.merge_log) as MergeLog) : null;
+    id = log?.retexed ? log.into : null;
+  }
 }
 
 /**
