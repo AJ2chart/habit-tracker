@@ -11,7 +11,7 @@ import { SessionWhen } from '@/components/session/session-when';
 import { SortableList } from '@/components/sortable-list';
 import { Muted } from '@/components/ui';
 import { Display } from '@/constants/theme';
-import { savePlanSessionEdit } from '@/db/actions';
+import { savePlanSessionEdit, updateSlotBlock } from '@/db/actions';
 import { newId } from '@/db/repo';
 import { useAppData } from '@/hooks/use-app-data';
 import { removeOnReturn } from '@/hooks/use-block-editor';
@@ -36,12 +36,16 @@ import {
   sessionExerciseType,
   sessionStarted,
   slotHour,
+  slotNote,
   timeAt,
   weekdayName,
   type Data,
   type Program,
   type Slot,
 } from '@/logic';
+
+/** Durée de « Enregistré » avant que le bouton propose de commencer */
+const SAVED_MS = 2000;
 
 const leave = () => (router.canGoBack() ? router.back() : router.navigate('/seances'));
 
@@ -83,14 +87,23 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
   const [panel, setPanel] = useState<Panel | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  /** « Enregistré » reste un instant, sans agir : un second toucher ne lance pas la séance. */
+  const [justSaved, setJustSaved] = useState(false);
   /** Nombre d'enregistrements : on reste sur la séance, repartie de ce qui vient d'être écrit */
   const [saves, setSaves] = useState(0);
   useOnChange(saves, () => {
     if (!saves) return;
     const list = programToDraft(program).exercises;
     setStart(list);
+    setJustSaved(true);
     setRows((old) => old.map((x, i) => ({ ...x, d: list[i] ?? x.d })));
   });
+
+  useEffect(() => {
+    if (!saves) return;
+    const t = setTimeout(() => setJustSaved(false), SAVED_MS);
+    return () => clearTimeout(t);
+  }, [saves]);
 
   const drafts = rows.map((r) => r.d);
   const listChanged = draftChanged(start, drafts);
@@ -184,6 +197,32 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
     });
   };
 
+  // À faire : le jour même, le bouton du bas la lance dès que tout est enregistré. Un autre jour, ses séries seraient
+  // notées à ce jour-là : « Faire maintenant » la passe d'abord à aujourd'hui.
+  const todo = !running && !slot.done && !sessionStarted(data, slot) && rows.length > 0;
+  const canStart = todo && !dirty && !justSaved && slot.date === today;
+  const go = () => router.replace({ pathname: '/seance', params: { slot: slot.id } });
+  const doNow = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await updateSlotBlock(db, slot.id, { date: today });
+      await reload();
+      go();
+    } catch {
+      setError('La séance n’a pas pu être passée à aujourd’hui. Réessaie.');
+      setBusy(false);
+    }
+  };
+  const footer = canStart
+    ? { label: 'Commencer la séance', onPress: go }
+    : {
+        label: moved && !listChanged && !hourChanged ? `Déplacer à ${weekdayName(date)}` : saves && !dirty ? 'Enregistré' : 'Enregistrer',
+        onPress: save,
+        disabled: !dirty || !rows.length || busy,
+      };
+  const note = slotNote(data, slot);
+
   // Gardées d'un affichage à l'autre : le glisser en cours en dépend.
   const move = useCallback((from: number, to: number) => {
     setError('');
@@ -227,7 +266,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
         title={slot.title}
         locked={dragging}
         atEnd={added}
-        footer={{ label: moved && !listChanged && !hourChanged ? `Déplacer à ${weekdayName(date)}` : saves && !dirty ? 'Enregistré' : 'Enregistrer', onPress: save, disabled: !dirty || !rows.length || busy }}>
+        footer={footer}>
         <SessionWhen
           data={data}
           slot={slot}
@@ -253,7 +292,8 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
             setHour(h);
           }}
         />
-        {isDeloadSession(slot, program) ? <Text style={[styles.light, { color: c.textSecondary }]}>Semaine allégée : une série de moins par exercice le jour venu.</Text> : null}
+        {isDeloadSession(slot, program) ? <Text style={[styles.light, { color: c.textSecondary }]}>{`Semaine allégée : une série de moins par exercice ${slot.date === today ? 'aujourd’hui' : 'le jour venu'}.`}</Text> : null}
+        {note ? <Text style={[styles.light, { color: c.text }]}>{note}</Text> : null}
         <SortableList
           items={rows}
           keyOf={(r) => r.key}
@@ -314,6 +354,12 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
           <Text style={[styles.error, { color: c.miss }]} accessibilityRole="alert">
             {error}
           </Text>
+        ) : null}
+        {todo && !dirty && slot.date !== today ? (
+          <Pressable onPress={() => void doNow()} accessibilityRole="button" style={({ pressed }) => [styles.add, pressed && { opacity: 0.6 }]}>
+            <LineIcon name="haltere" size={20} color={c.text} />
+            <Text style={[styles.name, { color: c.text }]}>Faire maintenant</Text>
+          </Pressable>
         ) : null}
         {/* La séance en cours s'annule depuis son propre menu. */}
         {running ? null : (

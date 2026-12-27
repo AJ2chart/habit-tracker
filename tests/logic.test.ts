@@ -5229,4 +5229,18 @@ t("lot 57a : « Ajouter un exercice » (type de la séance, recherche, création
   assert.ok(last("C").includes("9"), last("C"));
   assert.equal(last("C", "Jamais fait"), "");
 });
-console.log(`${passed} groupes au total (avec lot 57a)`);
+t("toucher une séance du programme : son écran, la reprise ou l'ancienne fiche", () => {
+  const today = "2026-12-10";
+  const program = { id: "a", name: "Pull A", exercises: [{ id: "e", name: "Squat", kind: "reps", sets: 3, target: 8, restSec: 60, load: 60, measureTypeId: "s" }] };
+  const s = (x: Partial<Slot> = {}) => ({ id: "n", date: today, start: "07:00", end: "08:00", title: "Pull A", kind: "seance", programId: "a", planId: "p", done: false, skipped: false, ruleId: null, habitId: null, ...x }) as unknown as Slot;
+  const data = { ...empty(), programs: [program] } as unknown as Data;
+  assert.equal(L.plannedOpening(data, s(), today), "preparer");
+  assert.equal(L.plannedOpening(data, s({ start: "", end: "", untimed: true }), today), "preparer");
+  assert.equal(L.plannedOpening(data, s({ date: "2026-12-12" }), today), "preparer");
+  assert.equal(L.plannedOpening(data, s({ date: "2026-12-09" }), today), null);
+  assert.equal(L.plannedOpening(data, s({ done: true }), today), null);
+  assert.equal(L.plannedOpening(data, s({ planId: null }), today), null);
+  const begun = { ...data, measures: { [today]: [{ id: "m", date: today, typeId: "s", value: 8, load: 60, time: "07:10", slotId: "n" }] } } as unknown as Data;
+  assert.equal(L.plannedOpening(begun, s(), today), "reprendre");
+});
+console.log(`${passed} groupes au total (avec l’ouverture directe des séances)`);
