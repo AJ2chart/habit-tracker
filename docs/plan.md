@@ -2,7 +2,11 @@
 
 Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, cochée à la fin de chaque phase.
 
+<<<<<<< HEAD
+**Ordre des lots à venir (27 déc. 2026, remplace les ordres écrits plus bas)** : 54a, 55a et 56a vérifiés sur le téléphone le 27 déc. 2026 → 57a (fait, à vérifier sur le téléphone) → 57b (fait, à vérifier sur le téléphone) → 53 → 54b → 59a → 59b → 57c → 57d → 57e → 56b → 56c → 55b. Si le programme de sport en cours se termine dans moins de deux semaines, 57c et 57d passent avant 53. Lot 46 : toujours après une à deux semaines d'usage. Demander une sauvegarde à l'utilisateur avant 57b, 53 et 56b (la base change sans doute).
+=======
 **Ordre des lots à venir (27 déc. 2026, remplace les ordres écrits plus bas)** : 54a, 55a et 56a vérifiés sur le téléphone le 27 déc. 2026 → 57a (fait, à vérifier sur le téléphone) → 57b → 53 → 54b → 58a → 58b → 58c → 58d → 59a → 59b → 57c → 57d → 57e → 56b → 56c → 55b. Si le programme de sport en cours se termine dans moins de deux semaines, 57c et 57d passent avant 53. Lot 46 : toujours après une à deux semaines d'usage. Demander une sauvegarde à l'utilisateur avant 57b, 53, 58c et 56b (la base change sans doute).
+>>>>>>> origin/main
 
 - [x] Phase A1 — Écran Aujourd'hui : doublon d'habitudes, bouton « + Nouvelle », carte « À faire aujourd'hui »
 - [x] Phase A2 — Écran plein au réveil (module natif, version Android) — code fait ; à valider sur le téléphone avec la version 1.6.0
@@ -328,11 +332,12 @@ Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, coc
     (8) Mêmes écrans depuis le sentier de Séances, Aujourd'hui et la séance en cours, à la place de « Modifier les exercices ».
     Tests : (6) avec une séance réglée à part, une variante, une séance commencée, une passée ; deux séances le même jour ; deload. Fin : sur le téléphone, changer un exercice de la Pull A de la semaine prochaine se fait depuis Séances en deux appuis avant le réglage, clavier ouvert compris.
     Fait en plus ou autrement : une seule séance concernée s'enregistre sans question ; l'interrupteur « Semaine allégée » est blanc, pour garder un seul jaune ; pas de « + » sur un jour avant le 57c ; « Supprimer la séance » n'est pas proposé depuis la séance en cours, qui a déjà « Annuler la séance » ; les séances hors programme gardent l'ancien écran jusqu'au 57e.
-  - [ ] Lot 57b — Jour, heure et kilos (après le 57a). La base change sans doute (savoir qu'une charge a été réglée à la main) : demander une sauvegarde à l'utilisateur avant de fusionner.
+  - [x] Lot 57b — Jour, heure et kilos (27 déc. 2026, publié, à vérifier sur le téléphone ; mise à jour à distance suffisante). La base change (v26, colonne `load_set` : charge réglée à la main) ; sauvegarde faite par l’utilisateur avant la fusion.
     (1) Toucher la date dans la séance : les 7 jours de la semaine et l'heure s'ouvrent sur place. Un autre jour : bouton « Déplacer à mardi », sans question, cette séance seulement. Pas de report à une autre semaine, ni de changement de jour jusqu'à la fin du programme. Jour déjà pris : « Ce jour-là, tu as déjà Push A. », sans bloquer. Jours passés non proposés.
     (2) Changer l'heure passe par « Juste celle-ci » ou « Toutes » (remplace la feuille « Heures »). Rappels reprogrammés.
     (3) Au lancement d'une séance, `startLoad` ignore aujourd'hui la charge prévue dès qu'il existe une dernière fois. Désormais, une charge réglée à la main en préparant passe avant ; « Dernière fois : 60 kg » reste en gris. Charge pas touchée : dernière fois, comme aujourd'hui. La fois d'après repart de ce qui a été fait.
     Tests : (3) charge touchée ou non, prévu 62,5 et fait 60, « Toutes » puis deux séances de suite. Fin : sur le téléphone, 62,5 kg préparés la veille s'affichent à la salle.
+    Fait en plus ou autrement : « Toutes » ne change l'heure que des séances qui avaient la même, et le dit ; une charge réglée « Juste celle-ci » tient jusqu'à cette séance, réglée pour « Toutes » elle vaut pour la prochaine ; changée pendant la séance, elle sert dès la série suivante ; une séance peut redevenir « Sans heure » ; une séance commencée ou d'une semaine finie ne se déplace plus ici. La ligne « Heures » de Programmes est supprimée.
   - [ ] Lot 57c — Nouveau programme : le dernier, ou de zéro (après le 57b).
     (1) Trois entrées : « Lancer un programme » et « Choisir la suite » (Séances), « Nouveau programme » (menu de la semaine). Trois départs : « Mon dernier programme » (nommé ; absent s'il n'y en a pas), « Importer un programme » (57d ; en attendant, l'écran actuel), « De zéro ».
     (2) Le dernier : sa semaine la plus courante (ni allégée, ni variante), avec les charges vraiment soulevées en dernier.

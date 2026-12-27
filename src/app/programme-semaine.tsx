@@ -13,13 +13,9 @@ import { saveWorkoutEdit, setPlanDeload, updateSlotBlock } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useTheme } from '@/hooks/use-theme';
-import { currentPlanWeek, fromKey, longDay, plural, planWeeks, sessionStarted, weekDays, weekRange, type Slot, type WeekDay, type WeekSessionState } from '@/logic';
+import { currentPlanWeek, longDay, plural, planWeeks, sessionStarted, shortDay, weekDays, weekRange, type Slot, type WeekDay, type WeekSessionState } from '@/logic';
 
 const leave = () => (router.canGoBack() ? router.back() : router.navigate('/seances'));
-const shortDay = (day: string) => {
-  const w = fromKey(day).toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '');
-  return `${w.charAt(0).toUpperCase()}${w.slice(1)}.`;
-};
 
 /**
  * « Programme » (lot 57a) : la semaine en cours, sept jours, une ligne par séance. Toucher une séance à venir la règle ;

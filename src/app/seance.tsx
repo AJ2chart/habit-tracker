@@ -29,6 +29,7 @@ import {
   isFreeSession,
   lastSetLabel,
   lastSets,
+  loadByHand,
   SIGNAL_CHANNELS,
   LOAD_STEP,
   MAX_DISTANCE_KM,
@@ -125,10 +126,17 @@ export default function SessionScreen() {
   const ex = program && pos ? program.exercises[pos.ex] : undefined;
   /** Séries du même exercice à la dernière séance du même nom (lot 20) : charge préremplie et ligne grise. */
   const last = data && slot && ex ? lastSets(data, slot, ex.measureTypeId) : [];
+  /** Charge réglée à la main en préparant (lot 57b), qui passe avant la dernière fois ; '' sinon. */
+  const hand = data && slot && ex && loadByHand(data, slot, ex, last) ? String(ex.load ?? 0) : '';
+  const shownHand = useRef({ type: '', hand: '' });
   /** « Annuler la série » (lot 26) : réalisé retiré de la base, remis à l'écran au retour sur cette série. */
   const restored = useRef<Done | null>(null);
-  useOnChange(pos ? `${program?.id}-${pos.ex}-${pos.set}` : '', () => {
+  useOnChange(pos ? `${program?.id}-${pos.ex}-${pos.set}-${hand}` : '', () => {
     if (!ex || !pos) return;
+    // Changée pendant la séance (« Modifier la séance ») : elle passe aussi avant la série d'avant.
+    const type = ex.measureTypeId ?? '';
+    const changed = shownHand.current.type === type && shownHand.current.hand !== hand;
+    shownHand.current = { type, hand };
     if (restored.current) {
       setVal(restored.current);
       restored.current = null;
@@ -137,8 +145,8 @@ export default function SessionScreen() {
     // Charge de la série d'avant : celle qu'on vient de valider (l'écran n'attend pas la relecture des données) ; à la
     // reprise d'une séance, la dernière série notée.
     const today = data && slot ? (data.measures[slot.date] ?? []).filter((m) => m.slotId === slot.id && m.typeId === ex.measureTypeId) : [];
-    const previous = pos.set > 0 ? val.load || (today[today.length - 1]?.load ?? null) : null;
-    setVal({ ...planned(ex), load: ex.kind === 'reps' ? startLoad(last, pos.set, previous, ex.load) : 0 });
+    const previous = pos.set > 0 && !changed ? val.load || (today[today.length - 1]?.load ?? null) : null;
+    setVal({ ...planned(ex), load: ex.kind === 'reps' ? startLoad(last, pos.set, previous, ex.load, !!hand) : 0 });
   });
 
   // Une seule autorisation demandée, au début. La notification de fin reste programmée en quittant l'écran :

@@ -189,7 +189,8 @@ export function exerciseTiles(data: Pick<Data, "programs" | "measureTypes" | "me
   return exerciseList(data).flatMap(({ type }) => {
     const e = last.get(type.id) ?? planned.get(type.id);
     if (!e) return [];
-    const exercise = { ...e, name: type.name };
+    // Une charge reprise d'ailleurs n'est pas réglée à la main ici (lot 57b).
+    const exercise = { ...e, name: type.name, loadSet: undefined };
     return [{ id: type.id, name: type.name, type: exerciseTypeOf(type), summary: exerciseSummary(exercise), draft: programToDraft({ id: "", name: "", exercises: [exercise] }).exercises[0] }];
   });
 }

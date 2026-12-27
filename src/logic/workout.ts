@@ -220,6 +220,8 @@ export interface ExerciseDraft {
   rest: string;
   /** Charge en kg (mode répétitions) ; vide = sans charge */
   load: string;
+  /** Lot 57b : `LOAD_TOUCHED` = réglée à la main à l'instant ; sinon la marque déjà enregistrée (`Exercise.loadSet`) */
+  loadSet?: string;
   note: string;
   intervals: IntervalDraft;
   /** Type choisi dans la fiche (lot P3b) ; absent = celui de l'exercice, inchangé */
@@ -230,6 +232,9 @@ export interface ProgramDraft {
   name: string;
   exercises: ExerciseDraft[];
 }
+
+/** Marque d'une charge qu'on vient de régler à la main ; l'enregistrement la remplace (`writeProgram`). */
+export const LOAD_TOUCHED = "main";
 
 export const NEW_EXERCISE: ExerciseDraft = { name: "", kind: "reps", sets: "3", target: "10", rest: "1:30", load: "", note: "", intervals: NEW_INTERVALS };
 
@@ -246,6 +251,7 @@ export const programToDraft = (p: Program): ProgramDraft => ({
     target: e.kind === "duree" ? formatClockInput(e.target) : e.kind === "distance" ? decimalInput(e.target / 1000) : e.kind === "reps" ? String(e.target) : "",
     rest: formatClockInput(e.restSec),
     load: e.load ? decimalInput(e.load) : "",
+    ...(e.loadSet ? { loadSet: e.loadSet } : {}),
     note: e.note ?? "",
     intervals: e.intervals ? planToDraft(e.intervals) : NEW_INTERVALS,
   })),
@@ -262,6 +268,7 @@ export interface ExerciseValue {
   target: number;
   restSec: number;
   load: number | null;
+  loadSet?: string;
   note: string;
   intervals: IntervalPlan | null;
   /** Type à garder pour cet exercice (lot P3b) ; absent = inchangé */
@@ -313,7 +320,7 @@ export function checkProgramDraft(d: ProgramDraft): ProgramCheck {
     }
     const restSec = parseDuration(e.rest || "0");
     if (restSec == null) return { ok: false, error: `${n} : temps de repos invalide (ex. 1:30 ou 90).` };
-    exercises.push({ name: e.name.trim(), kind: e.kind, sets, target, restSec, load, note, intervals: null, ...type });
+    exercises.push({ name: e.name.trim(), kind: e.kind, sets, target, restSec, load, ...(e.kind === "reps" && e.loadSet ? { loadSet: e.loadSet } : {}), note, intervals: null, ...type });
   }
   return { ok: true, value: { name, exercises } };
 }

@@ -64,6 +64,8 @@ function Wheel({ values, selected, label, onSelect }: { values: string[]; select
             <Pressable
               key={v}
               onPress={() => {
+                // Un défilement qui vient de finir (roue tout juste ouverte) ne reprend pas l'ancienne valeur après coup.
+                if (settle.current) clearTimeout(settle.current);
                 ref.current?.scrollTo({ y: i * ITEM, animated: true });
                 pick(i);
               }}
@@ -134,27 +136,42 @@ export function TimeWheels({
 
 /**
  * Heure d'un réglage enregistré tout de suite (rappels) : une ligne, et les roues dessous seulement quand on la touche,
- * sinon faire défiler la page pourrait changer l'heure sans qu'on le voie.
+ * sinon faire défiler la page pourrait changer l'heure sans qu'on le voie. `suggested` (lot 57b) : l'heure est facultative,
+ * vide se lit « Sans heure » ; toucher la ligne pose celle-ci, et « Sans heure » sous les roues la retire.
  */
-export function TimeRow({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+export function TimeRow({ label, value, onChange, suggested }: { label: string; value: string; onChange: (v: string) => void; suggested?: string }) {
   const c = useTheme();
   const [open, setOpen] = useState(false);
   return (
     <View>
       <Pressable
-        onPress={() => setOpen(!open)}
+        onPress={() => {
+          if (!open && !value && suggested) onChange(suggested);
+          setOpen(!open);
+        }}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         aria-expanded={open}
-        accessibilityLabel={`${label} : ${value}`}
+        accessibilityLabel={`${label} : ${value || 'sans heure'}`}
         style={({ pressed }) => [styles.line, pressed && { opacity: 0.6 }]}>
         <Text style={[styles.lineLabel, { color: c.text }]}>{label}</Text>
-        {open ? <LineIcon name="haut" size={20} color={c.textSecondary} /> : <Text style={[styles.lineValue, { color: c.text }]}>{value}</Text>}
+        {open ? <LineIcon name="haut" size={20} color={c.textSecondary} /> : <Text style={[styles.lineValue, { color: c.text }]}>{value || 'Sans heure'}</Text>}
       </Pressable>
       {open ? (
         <View style={styles.pairs}>
           <TimePair label={label} value={value} onChange={onChange} />
         </View>
+      ) : null}
+      {open && suggested ? (
+        <Pressable
+          onPress={() => {
+            setOpen(false);
+            onChange('');
+          }}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.clear, pressed && { opacity: 0.6 }]}>
+          <Text style={[styles.clearText, { color: c.textSecondary }]}>Sans heure</Text>
+        </Pressable>
       ) : null}
     </View>
   );
@@ -170,6 +187,8 @@ const styles = StyleSheet.create({
   item: { height: ITEM, alignItems: 'center', justifyContent: 'center' },
   itemText: { fontSize: 17, fontFamily: Display.medium, fontVariant: ['tabular-nums'] },
   itemOn: { fontFamily: Display.semibold, fontSize: 19 },
+  clear: { minHeight: 44, justifyContent: 'center', alignSelf: 'center', paddingHorizontal: Spacing.three },
+  clearText: { fontSize: 15 },
   line: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: Spacing.two },
   lineLabel: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 21 },
   lineValue: { fontFamily: Display.medium, fontVariant: ['tabular-nums'], fontSize: 16, lineHeight: 21 },

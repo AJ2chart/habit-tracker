@@ -51,16 +51,11 @@ export function ModelsList({ data, today }: { data: Pick<Data, 'programs' | 'imp
 export function PlansList({
   imports,
   onRemovePlan,
-  hours,
-  onHours,
   reviews,
   onExport,
 }: {
   imports: Plan[];
   onRemovePlan: (id: string) => Promise<void>;
-  /** P1 : résumé des heures des séances à venir (« Lun, Mer 18:00 ») ; absent = plus de séance à venir */
-  hours?: Record<string, string>;
-  onHours?: (id: string) => void;
   /** Lot 48c : « 21 sur 24 séances tenues » de chaque programme fini */
   reviews?: Record<string, string>;
   /** P2a : « Exporter en tableau » (fichier .xlsx partagé) ; renvoie un message d'erreur, ou null */
@@ -138,21 +133,6 @@ export function PlansList({
               </View>
               <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
             </Pressable>
-            {hours?.[p.id] && onHours ? (
-              <Pressable
-                onPress={() => onHours(p.id)}
-                accessibilityRole="button"
-                accessibilityLabel={`Heures du programme ${p.name}`}
-                style={({ pressed }) => [styles.item, { borderTopColor: c.line }, pressed && { opacity: 0.6 }]}>
-                <View style={styles.flex}>
-                  <Text style={[styles.rowLabel, { color: c.text }]}>Heures</Text>
-                  <Text style={[styles.itemMeta, { color: c.textSecondary }]} numberOfLines={2}>
-                    {hours[p.id]}
-                  </Text>
-                </View>
-                <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text>
-              </Pressable>
-            ) : null}
             {exportError?.id === p.id ? (
               <Text style={[styles.error, { color: c.warn }]} accessibilityRole="alert">
                 {exportError.text}

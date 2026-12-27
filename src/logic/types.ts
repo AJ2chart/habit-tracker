@@ -263,6 +263,11 @@ export interface Exercise {
   measureTypeId: string | null;
   /** Charge prévue (kg) en mode répétitions ; null ou absent = sans charge */
   load?: number | null;
+  /**
+   * Charge réglée à la main en préparant (lot 57b, `loadByHand`) : 'seance' = pour cette séance seulement ; sinon le
+   * moment (« AAAA-MM-JJ HH:MM ») où elle l'a été pour toutes. Absent = pas réglée à la main.
+   */
+  loadSet?: string;
   /** Note libre (consigne, réglage de machine…) */
   note?: string;
   /** Séquence du mode intervalles */

@@ -120,6 +120,7 @@ type ExerciseRow = {
   rest_sec: number;
   measure_type_id: string | null;
   load: number | null;
+  load_set: string | null;
   note: string;
   intervals: string | null;
 };
@@ -405,7 +406,7 @@ const PARTS: Part[] = [
       const [programs, exercises] = await Promise.all([
         db.getAllAsync<ProgramRow>('SELECT id, name, archived, source_id, plan_id FROM programs ORDER BY created_at, rowid'),
         db.getAllAsync<ExerciseRow>(
-          'SELECT id, program_id, name, kind, sets, target, rest_sec, measure_type_id, load, note, intervals FROM program_exercises ORDER BY program_id, position, rowid',
+          'SELECT id, program_id, name, kind, sets, target, rest_sec, measure_type_id, load, load_set, note, intervals FROM program_exercises ORDER BY program_id, position, rowid',
         ),
       ]);
       const byProgram: Record<string, Exercise[]> = {};
@@ -419,6 +420,7 @@ const PARTS: Part[] = [
           restSec: e.rest_sec,
           measureTypeId: e.measure_type_id,
           load: e.load,
+          ...(e.load_set ? { loadSet: e.load_set } : {}),
           note: e.note,
           intervals: readPlan(e.intervals),
         });

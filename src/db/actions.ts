@@ -10,7 +10,9 @@ import {
   EXERCISE_TYPES,
   FREE_SESSION,
   mondayOf,
+  LOAD_TOUCHED,
   NOTE_MAX,
+  nowHM,
   noteStampOf,
   parsePlan,
   planTotalSec,
@@ -19,6 +21,7 @@ import {
   plannedOccurrences,
   parseAnswers,
   slotNote,
+  toKey,
   type BlockFields,
   type Data,
   type DayKey,
@@ -865,7 +868,7 @@ export async function deleteMeasure(db: SQLiteDatabase, id: string) {
 
 // ——— Modèles de séance ———
 
-export type ExerciseInput = Pick<ExerciseValue, 'name' | 'kind' | 'sets' | 'target' | 'restSec'> & Partial<Pick<ExerciseValue, 'load' | 'note' | 'intervals' | 'type'>>;
+export type ExerciseInput = Pick<ExerciseValue, 'name' | 'kind' | 'sets' | 'target' | 'restSec'> & Partial<Pick<ExerciseValue, 'load' | 'loadSet' | 'note' | 'intervals' | 'type'>>;
 
 const whole = (v: number, min: number, what: string) => {
   if (!Number.isInteger(v) || v < min) throw new Error(`${what} invalide.`);
@@ -888,6 +891,7 @@ function checkExercises(list: ExerciseInput[]) {
       target: intervals ? planTotalSec(intervals) : whole(e.target, 1, 'Objectif'),
       restSec: e.kind === 'intervalles' ? 0 : whole(e.restSec, 0, 'Temps de repos'),
       load: e.kind === 'reps' && e.load ? optional(e.load) : null,
+      loadSet: e.kind === 'reps' ? (e.loadSet ?? null) : null,
       note: (e.note ?? '').trim().slice(0, NOTE_MAX),
       intervals,
       type: e.type && EXERCISE_TYPES.includes(e.type) ? e.type : null,
@@ -929,11 +933,14 @@ function findExerciseType(types: TypeRow[], name: string, m: { kind: MeasureKind
  * durée, distance en mètres), repris s'il existe déjà, créé sinon : l'historique d'un exercice reste
  * groupé d'une séance à l'autre, copies « juste aujourd'hui » et programmes importés compris.
  * Un exercice déjà dans le modèle garde son identifiant : une fusion annulée plus tard le retrouve (lot 31b).
+ * `forSlot` : la liste d'une seule séance ; une charge réglée à la main l'est pour elle, sinon pour la prochaine (lot 57b).
  */
 async function writeProgram(
   db: SQLiteDatabase,
-  p: { id: string; isNew: boolean; name: string; exercises: ReturnType<typeof checkExercises>; sourceId?: string | null; planId?: string | null },
+  p: { id: string; isNew: boolean; name: string; exercises: ReturnType<typeof checkExercises>; sourceId?: string | null; planId?: string | null; forSlot?: boolean },
 ) {
+  const stamp = `${toKey(new Date())} ${nowHM()}`;
+  const loadMark = (at: string | null) => (at === LOAD_TOUCHED || (at === 'seance' && !p.forSlot) ? (p.forSlot ? 'seance' : stamp) : at);
   if (p.isNew) await db.runAsync('INSERT INTO programs (id, name, source_id, plan_id) VALUES (?, ?, ?, ?)', p.id, p.name, p.sourceId ?? null, p.planId ?? null);
   else await db.runAsync("UPDATE programs SET name = ?, updated_at = datetime('now') WHERE id = ?", p.name, p.id);
   type OldRow = { id: string; kind: string; sets: number; target: number; rest_sec: number; measure_type_id: string | null; load: number | null; note: string };
@@ -964,7 +971,7 @@ async function writeProgram(
     }
   for (const [i, { e, typeId, id }] of list.entries())
     await db.runAsync(
-      'INSERT INTO program_exercises (id, program_id, position, name, kind, sets, target, rest_sec, measure_type_id, load, note, intervals) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO program_exercises (id, program_id, position, name, kind, sets, target, rest_sec, measure_type_id, load, load_set, note, intervals) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       id ?? newId(),
       p.id,
       i,
@@ -975,6 +982,7 @@ async function writeProgram(
       e.restSec,
       typeId,
       e.load,
+      loadMark(e.loadSet),
       e.note,
       e.intervals ? JSON.stringify(e.intervals) : null,
     );
@@ -1002,22 +1010,27 @@ export async function saveProgramForSlot(db: SQLiteDatabase, slotId: string, p: 
   const exercises = checkExercises(p.exercises);
   let id = '';
   await inTransaction(db, async () => {
-    const cur = await db.getFirstAsync<{ id: string; source_id: string | null; plan_id: string | null }>(
-      'SELECT p.id, p.source_id, p.plan_id FROM slots s JOIN programs p ON p.id = s.program_id WHERE s.id = ?',
-      slotId,
-    );
-    if (!cur) throw new Error('Bloc sans modèle de séance.');
-    const shared = cur.source_id && (await db.getFirstAsync('SELECT 1 FROM slots WHERE program_id = ? AND id <> ?', cur.id, slotId));
-    if (cur.source_id && !shared) {
-      id = cur.id;
-      await writeProgram(db, { id, isNew: false, name, exercises });
-    } else {
-      id = newId();
-      const sourceId = cur.source_id === cur.id ? id : (cur.source_id ?? cur.id);
-      await writeProgram(db, { id, isNew: true, name, exercises, sourceId, planId: cur.plan_id });
-      await db.runAsync("UPDATE slots SET program_id = ?, updated_at = datetime('now') WHERE id = ?", id, slotId);
-    }
+    id = await writeForSlot(db, slotId, name, exercises);
   });
+  return id;
+}
+
+/** Dans une transaction : la liste de cette séance seulement (`saveProgramForSlot`). */
+async function writeForSlot(db: SQLiteDatabase, slotId: string, name: string, exercises: ReturnType<typeof checkExercises>): Promise<string> {
+  const cur = await db.getFirstAsync<{ id: string; source_id: string | null; plan_id: string | null }>(
+    'SELECT p.id, p.source_id, p.plan_id FROM slots s JOIN programs p ON p.id = s.program_id WHERE s.id = ?',
+    slotId,
+  );
+  if (!cur) throw new Error('Bloc sans modèle de séance.');
+  const shared = cur.source_id && (await db.getFirstAsync('SELECT 1 FROM slots WHERE program_id = ? AND id <> ?', cur.id, slotId));
+  if (cur.source_id && !shared) {
+    await writeProgram(db, { id: cur.id, isNew: false, name, exercises, forSlot: true });
+    return cur.id;
+  }
+  const id = newId();
+  const sourceId = cur.source_id === cur.id ? id : (cur.source_id ?? cur.id);
+  await writeProgram(db, { id, isNew: true, name, exercises, sourceId, planId: cur.plan_id, forSlot: true });
+  await db.runAsync("UPDATE slots SET program_id = ?, updated_at = datetime('now') WHERE id = ?", id, slotId);
   return id;
 }
 
@@ -1029,15 +1042,69 @@ export async function saveProgramForSlot(db: SQLiteDatabase, slotId: string, p: 
 export async function saveProgramForComing(db: SQLiteDatabase, slotId: string, today: DayKey, list: ExerciseInput[]) {
   const exercises = checkExercises(list);
   if (!exercises.length) throw new Error('Au moins un exercice attendu.');
+  await inTransaction(db, () => writeForComing(db, slotId, today, exercises));
+}
+
+/** Dans une transaction : la liste de toutes les séances à venir du même modèle (`saveProgramForComing`). */
+async function writeForComing(db: SQLiteDatabase, slotId: string, today: DayKey, exercises: ReturnType<typeof checkExercises>) {
+  const model = await db.getFirstAsync<{ id: string; name: string }>(
+    'SELECT m.id, m.name FROM slots s JOIN programs p ON p.id = s.program_id JOIN programs m ON m.id = COALESCE(p.source_id, p.id) WHERE s.id = ?',
+    slotId,
+  );
+  if (!model) throw new Error('Bloc sans modèle de séance.');
+  await freezePastSessions(db, model.id, today, slotId);
+  await writeProgram(db, { id: model.id, isNew: false, name: model.name, exercises });
+  await db.runAsync("UPDATE slots SET program_id = ?, updated_at = datetime('now') WHERE id = ?", model.id, slotId);
+}
+
+/** Réglages d'une séance du programme (lot 57b) ; rien d'autre que ce qui est donné ne change. */
+export interface PlanSessionEdit {
+  /** Nouvelle liste d'exercices, pour cette séance ou (`all`) pour toutes les séances à venir du même modèle */
+  exercises?: { name: string; list: ExerciseInput[]; all: boolean };
+  /** Nouvelles heures (`comingTimes`), de cette séance ou de plusieurs */
+  times?: SlotTime[];
+  /** Nouveau jour, pour cette séance seulement */
+  date?: DayKey;
+}
+
+/**
+ * « Enregistrer » d'une séance du programme : exercices, heure et jour, tout ou rien. Une autre séance cochée ou commencée
+ * entre-temps garde son heure ; si c'est celle-ci, rien n'est écrit. Une séance qui prend une heure reçoit le rappel de
+ * l'import (15 min) si elle n'en avait pas ; sans heure, elle n'a plus de rappel. Déplacée, elle suit la semaine où elle arrive (allégée ou non).
+ */
+export async function savePlanSessionEdit(db: SQLiteDatabase, slotId: string, today: DayKey, e: PlanSessionEdit) {
+  const exercises = e.exercises && checkExercises(e.exercises.list);
+  if (exercises && !exercises.length) throw new Error('Au moins un exercice attendu.');
+  if (e.date && e.date < today) throw new Error('Jour passé.');
+  const free = `plan_id IS NOT NULL AND done = 0
+     AND id NOT IN (SELECT slot_id FROM measures WHERE slot_id IS NOT NULL) AND id NOT IN (SELECT slot_id FROM workouts)`;
+  const started = () => new Error('Séance déjà faite ou commencée.');
   await inTransaction(db, async () => {
-    const model = await db.getFirstAsync<{ id: string; name: string }>(
-      'SELECT m.id, m.name FROM slots s JOIN programs p ON p.id = s.program_id JOIN programs m ON m.id = COALESCE(p.source_id, p.id) WHERE s.id = ?',
-      slotId,
-    );
-    if (!model) throw new Error('Bloc sans modèle de séance.');
-    await freezePastSessions(db, model.id, today, slotId);
-    await writeProgram(db, { id: model.id, isNew: false, name: model.name, exercises });
-    await db.runAsync("UPDATE slots SET program_id = ?, updated_at = datetime('now') WHERE id = ?", model.id, slotId);
+    for (const s of e.times ?? []) {
+      const r = await db.runAsync(
+        `UPDATE slots SET start_time = ?, end_time = ?, untimed = ?,
+           reminder_min = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(reminder_min, 15) END, updated_at = datetime('now')
+         WHERE id = ? AND (date >= ? OR id = ?) AND ${free}`,
+        s.start,
+        s.end,
+        s.untimed ? 1 : 0,
+        s.untimed ? 1 : 0,
+        s.id,
+        today,
+        slotId,
+      );
+      if (!r.changes && s.id === slotId) throw started();
+    }
+    if (e.date) {
+      const r = await db.runAsync(`UPDATE slots SET date = ?, updated_at = datetime('now') WHERE id = ? AND ${free}`, e.date, slotId);
+      if (!r.changes) throw started();
+      const plan = await db.getFirstAsync<{ plan_id: string }>('SELECT plan_id FROM slots WHERE id = ?', slotId);
+      if (plan) await refreshDeload(db, plan.plan_id);
+    }
+    if (e.exercises && exercises) {
+      if (e.exercises.all) await writeForComing(db, slotId, today, exercises);
+      else await writeForSlot(db, slotId, e.exercises.name.trim(), exercises);
+    }
   });
 }
 
@@ -1274,37 +1341,8 @@ export async function importPlan(db: SQLiteDatabase, p: ImportedProgram, start: 
 }
 
 /**
- * P1 : nouvelles heures des séances à venir d'un programme (calculées par `planTimeChanges`). Une séance cochée ou
- * commencée entre-temps n'est pas touchée. Une séance qui prend une heure reçoit le rappel de l'import (15 min) si
- * elle n'en avait pas ; une séance qui perd son heure perd son rappel. Tout ou rien ; renvoie le nombre de séances changées.
- */
-export async function setPlanTimes(db: SQLiteDatabase, planId: string, today: DayKey, changes: SlotTime[]): Promise<number> {
-  let changed = 0;
-  await inTransaction(db, async () => {
-    for (const s of changes) {
-      const r = await db.runAsync(
-        `UPDATE slots SET start_time = ?, end_time = ?, untimed = ?,
-           reminder_min = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(reminder_min, 15) END, updated_at = datetime('now')
-         WHERE id = ? AND plan_id = ? AND date >= ? AND done = 0
-           AND id NOT IN (SELECT slot_id FROM measures WHERE slot_id IS NOT NULL)
-           AND id NOT IN (SELECT slot_id FROM workouts)`,
-        s.start,
-        s.end,
-        s.untimed ? 1 : 0,
-        s.untimed ? 1 : 0,
-        s.id,
-        planId,
-        today,
-      );
-      changed += r.changes;
-    }
-  });
-  return changed;
-}
-
-/**
  * P3a : ajoute une séance au programme, ou change le modèle, le jour ou l'heure d'une séance à venir. Refusé si elle
- * a été cochée ou commencée entre-temps. Elle suit la semaine où elle tombe (deload ou non). Rappel : comme `setPlanTimes`.
+ * a été cochée ou commencée entre-temps. Elle suit la semaine où elle tombe (deload ou non). Rappel : comme `savePlanSessionEdit`.
  */
 export async function savePlanSession(db: SQLiteDatabase, planId: string, today: DayKey, s: PlanSessionInput) {
   if (s.date < today) throw new Error('Jour passé.');

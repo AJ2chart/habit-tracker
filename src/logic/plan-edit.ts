@@ -1,7 +1,9 @@
 // Programme en cours (lot 57a) : la semaine, une séance à venir et ses réglages.
 import { baseName } from "./climb";
-import { addDays, plural } from "./dates";
+import { addDays, mondayOf, plural } from "./dates";
+import { weekdayName } from "./days";
 import { exerciseKey, exerciseTypeOf, findExercise, guessExerciseType, type ExerciseTile } from "./exercises";
+import { planUpcoming } from "./plan-times";
 import type { PlanWeek } from "./plan-weeks";
 import { sessionStarted } from "./relief";
 import { doneSummary, isFreeSession, lastSets, modelId, sessionDone, sessionProgram } from "./seances";
@@ -13,6 +15,7 @@ import {
   exerciseSummary,
   formatClockInput,
   LOAD_STEP,
+  LOAD_TOUCHED,
   MAX_DISTANCE_KM,
   MAX_LOAD_KG,
   MAX_SETS,
@@ -25,6 +28,12 @@ import {
 } from "./workout";
 
 // ——— La semaine ———
+
+/** « Lun. » */
+export const shortDay = (day: DayKey) => {
+  const w = weekdayName(day);
+  return `${w.charAt(0).toUpperCase()}${w.slice(1, 3)}.`;
+};
 
 /** « à venir » : s'ouvre pour être réglée (commencée aujourd'hui comprise) ; « ratée » : passée sans être faite, ou notée ✕ ce soir. */
 export type WeekSessionState = "faite" | "ratée" | "à venir";
@@ -72,17 +81,18 @@ export function planProgram(data: Data, s: Slot): Program | undefined {
  * Séances que « Toutes les Pull A à venir » changerait (celle-ci comprise), et celles du même nom qui resteraient telles
  * quelles : réglées à part, ou variante « · S3 » d'un tableau. Une séance passée ou commencée n'est dans aucun des deux.
  */
-export function comingSessions(data: Data, s: Slot, today: DayKey): { name: string; all: number; apart: number } {
+export function comingSessions(data: Data, s: Slot, today: DayKey): { name: string; all: Slot[]; apart: number } {
   const model = data.programs.find((p) => p.id === modelId(data, s.programId));
   const name = model?.name ?? s.title;
-  if (s.date < today || !model) return { name, all: 1, apart: 0 };
+  if (s.date < today || !model) return { name, all: [s], apart: 0 };
   const started = new Set(data.workouts.map((w) => w.slotId));
   for (const list of Object.values(data.measures)) for (const m of list) if (m.slotId) started.add(m.slotId);
   const key = exerciseKey(baseName(name));
-  let [all, apart] = [1, 0];
+  const all = [s];
+  let apart = 0;
   for (const x of Object.values(data.slots).flat()) {
     if (x.id === s.id || x.date < today || x.done || started.has(x.id)) continue;
-    if (x.programId === model.id) all++;
+    if (x.programId === model.id) all.push(x);
     else if (x.planId && x.planId === s.planId) {
       const other = data.programs.find((p) => p.id === modelId(data, x.programId));
       if (other && exerciseKey(baseName(other.name)) === key) apart++;
@@ -93,6 +103,37 @@ export function comingSessions(data: Data, s: Slot, today: DayKey): { name: stri
 
 /** « 2 séances réglées à part ne changent pas. » */
 export const apartLabel = (n: number) => (n > 1 ? `${n} séances réglées à part ne changent pas.` : "1 séance réglée à part ne change pas.");
+
+// ——— Jour et heure (lot 57b) ———
+
+/** Heure écrite d'une séance ; '' sans heure. */
+export const slotHour = (s: Pick<Slot, "start" | "untimed">) => (s.untimed ? "" : s.start);
+
+/** Heure proposée à une séance qui n'en a pas : la plus fréquente des séances à venir du programme, sinon 18:00. */
+export function suggestedHour(data: Data, s: Slot, today: DayKey): string {
+  const count = new Map<string, number>();
+  for (const x of s.planId ? planUpcoming(data, s.planId, today) : []) if (slotHour(x)) count.set(x.start, (count.get(x.start) ?? 0) + 1);
+  return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? "18:00";
+}
+
+/** Séances de `all` qui suivent « Toutes » pour l'heure : celles qui avaient la même. Une heure différente a été choisie exprès. */
+export const sameHour = (all: Slot[], s: Slot) => all.filter((x) => slotHour(x) === slotHour(s));
+
+/** Les 7 jours de la semaine de la séance ; un jour passé n'est pas proposé. */
+export function moveDays(s: Slot, today: DayKey): { date: DayKey; open: boolean }[] {
+  const monday = mondayOf(s.date);
+  return Array.from({ length: 7 }, (_, i) => addDays(monday, i)).map((date) => ({ date, open: date >= today }));
+}
+
+/** « Ce jour-là, tu as déjà Push A. » : autres séances du jour choisi, routine du matin à part. */
+export function dayTaken(data: Data, s: Slot, date: DayKey): string {
+  const names = (data.slots[date] ?? []).filter((x) => x.id !== s.id && x.kind === "seance" && !x.routineStep).map((x) => x.title);
+  if (!names.length) return "Rien d’autre ce jour-là.";
+  return `Ce jour-là, tu as déjà ${names.length > 1 ? `${names.slice(0, -1).join(", ")} et ${names[names.length - 1]}` : names[0]}.`;
+}
+
+/** « 1 séance à une autre heure garde la sienne. » */
+export const otherHourLabel = (n: number) => (n > 1 ? `${n} séances à une autre heure gardent la leur.` : "1 séance à une autre heure garde la sienne.");
 
 // ——— Réglages d'un exercice ———
 
@@ -116,10 +157,11 @@ function readField(d: Pick<ExerciseDraft, "kind">, f: DraftField, text: string):
   return d.kind === "distance" ? parseDecimal(text, 0.01, MAX_DISTANCE_KM) : parseCount(text, 1, 9999);
 }
 
-/** Le nombre remis en forme (« 1:30 », « 2,5 ») ; une charge à 0 redevient vide. */
+/** Le nombre remis en forme (« 1:30 », « 2,5 ») ; une charge à 0 redevient vide, et touchée elle passe avant la dernière fois. */
 const withNumber = (d: ExerciseDraft, f: DraftField, n: number): ExerciseDraft => ({
   ...d,
   [f]: f === "load" && !n ? "" : f === "rest" || (f === "target" && d.kind === "duree") ? formatClockInput(n) : decimalInput(n),
+  ...(f === "load" ? { loadSet: LOAD_TOUCHED } : {}),
 });
 
 /** Texte tapé au clavier : le brouillon changé, ou null tant que la valeur n'est pas permise (l'ancienne reste). */
@@ -141,7 +183,7 @@ export function stepField(d: ExerciseDraft, f: DraftField, dir: 1 | -1): Exercis
 
 /** Un exercice créé se compte en répétitions, en durée ou en distance. */
 export const setDraftKind = (d: ExerciseDraft, kind: ExerciseKind): ExerciseDraft =>
-  d.kind === kind ? d : { ...d, kind, target: DEFAULT_TARGET[kind], sets: kind === "distance" ? "1" : "3", load: "" };
+  d.kind === kind ? d : { ...d, kind, target: DEFAULT_TARGET[kind], sets: kind === "distance" ? "1" : "3", load: "", loadSet: undefined };
 
 /** Séries vraiment faites la dernière fois : à la même séance, sinon où que ce soit ; '' si jamais fait. */
 export function lastTime(data: Data, s: Slot, d: Pick<ExerciseDraft, "name" | "kind">): string {
