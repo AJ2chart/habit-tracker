@@ -2008,6 +2008,12 @@ t("lot 56a : cinq habitudes au plus, archivées non comptées", () => {
   assert.deepEqual([4, 5, 6].map((n) => L.habitsFull({ habits: [...habits(n), old] })), [false, true, true]);
 });
 
+t("grille de 7 jours : jamais de cases en septième de largeur (Android arrondit, la 7e passe à la ligne)", () => {
+  const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx"));
+  assert.ok(files.length > 50);
+  assert.deepEqual(files.filter((f) => /100\s*\/\s*7|14\.2[89]\d*%/.test(readFileSync(`src/${f}`, "utf8"))), []);
+});
+
 t("lot 56a : nom court sous un soleil", () => {
   const names = { "Routine du matin": "Routine", "Lire 20 pages": "Lire", "Morning push ups": "Push ups", NFP: "NFP", "Méditation du matin avec respiration": "Méditation", "Mal-de-tête noté": "Mal-de-tête", "ÉCRIRE UN PEU": "ÉCRIRE", Anticonstitutionnellement: "Anticonstit…" };
   for (const [name, short] of Object.entries(names)) assert.equal(L.shortHabitName(name), short);
