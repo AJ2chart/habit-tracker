@@ -7,6 +7,7 @@ import {
   DEFAULT_TARGET,
   EXERCISE_TYPES,
   INTERVAL_PRESETS,
+  LOAD_TOUCHED,
   NEW_INTERVALS,
   NOTE_MAX,
   planToDraft,
@@ -112,7 +113,7 @@ export function ExerciseSheet({
               <Row>
                 {e.kind === 'reps' ? (
                   <View style={styles.wide}>
-                    <Field label="CHARGE (KG)" accessibilityLabel={`Charge en kg de l’exercice ${n}`} value={e.load} onChangeText={(load) => set({ load })} keyboardType="decimal-pad" placeholder="sans" maxLength={6} style={styles.num} />
+                    <Field label="CHARGE (KG)" accessibilityLabel={`Charge en kg de l’exercice ${n}`} value={e.load} onChangeText={(load) => set({ load, loadSet: LOAD_TOUCHED })} keyboardType="decimal-pad" placeholder="sans" maxLength={6} style={styles.num} />
                   </View>
                 ) : null}
                 <View style={styles.wide}>

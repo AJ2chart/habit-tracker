@@ -7,10 +7,11 @@ import { LineIcon } from '@/components/line-icon';
 import { ExerciseChoice, type Picked } from '@/components/session/exercise-choice';
 import { ExerciseSettings } from '@/components/session/exercise-settings';
 import { PlanPage } from '@/components/session/plan-page';
+import { SessionWhen } from '@/components/session/session-when';
 import { SortableList } from '@/components/sortable-list';
 import { Muted } from '@/components/ui';
 import { Display } from '@/constants/theme';
-import { saveProgramForComing, saveProgramForSlot } from '@/db/actions';
+import { savePlanSessionEdit } from '@/db/actions';
 import { newId } from '@/db/repo';
 import { useAppData } from '@/hooks/use-app-data';
 import { removeOnReturn } from '@/hooks/use-block-editor';
@@ -24,12 +25,18 @@ import {
   formatDayShort,
   isDeloadSession,
   lastTime,
-  longDay,
+  moveDays,
   moveItem,
+  otherHourLabel,
   planProgram,
   plural,
   programToDraft,
+  sameHour,
   sessionExerciseType,
+  sessionStarted,
+  slotHour,
+  timeAt,
+  weekdayName,
   type Data,
   type Program,
   type Slot,
@@ -61,6 +68,10 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
   const { height } = useWindowDimensions();
   const [start] = useState(() => programToDraft(program).exercises);
   const [rows, setRows] = useState<RowDraft[]>(() => start.map((d) => ({ key: newId(), d })));
+  /** Jour et heure (lot 57b), dépliés sous le titre */
+  const [date, setDate] = useState(slot.date);
+  const [hour, setHour] = useState(slotHour(slot));
+  const [whenOpen, setWhenOpen] = useState(false);
   /** Exercice déplié */
   const [open, setOpen] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -73,7 +84,12 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
   const [busy, setBusy] = useState(false);
 
   const drafts = rows.map((r) => r.d);
-  const dirty = draftChanged(start, drafts);
+  const listChanged = draftChanged(start, drafts);
+  const hourChanged = hour !== slotHour(slot);
+  const moved = date !== slot.date;
+  const dirty = listChanged || hourChanged || moved;
+  // Commencée, ou sa semaine est finie : le jour et l'heure ne se règlent plus ici.
+  const canMove = !running && !sessionStarted(data, slot) && moveDays(slot, today).some((d) => d.open);
   const change = (next: RowDraft[]) => {
     setError('');
     setRows(next);
@@ -106,11 +122,19 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
     if (!focused) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (!picks && open) setOpen(null);
+      else if (!picks && whenOpen) setWhenOpen(false);
       else back();
       return true;
     });
     return () => sub.remove();
   });
+
+  /** Séances à venir que « Toutes » changerait : pour l'heure seule, celles qui avaient la même. */
+  const concerned = () => {
+    const coming = comingSessions(data, slot, today);
+    const hours = sameHour(coming.all, slot);
+    return { ...coming, hours, all: listChanged ? coming.all : hours };
+  };
 
   const write = async (all: boolean) => {
     const r = checkProgramDraft({ name: program.name, exercises: drafts });
@@ -118,8 +142,11 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
     if (busy) return;
     setBusy(true);
     try {
-      if (all) await saveProgramForComing(db, slot.id, today, r.value.exercises);
-      else await saveProgramForSlot(db, slot.id, r.value);
+      await savePlanSessionEdit(db, slot.id, today, {
+        exercises: listChanged ? { name: program.name, list: r.value.exercises, all } : undefined,
+        times: hourChanged ? (all ? concerned().hours : [slot]).map((s) => timeAt(s, hour)) : undefined,
+        date: moved ? date : undefined,
+      });
       await reload();
       leave();
     } catch {
@@ -131,15 +158,17 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
     Keyboard.dismiss();
     const r = checkProgramDraft({ name: program.name, exercises: drafts });
     if (!r.ok) return setError(r.error);
-    const coming = comingSessions(data, slot, today);
-    // Une seule séance concernée : rien à demander.
-    if (coming.all < 2) return void write(false);
+    const coming = concerned();
+    const n = coming.all.length;
+    // Seul le jour change, ou une seule séance concernée : rien à demander.
+    if ((!listChanged && !hourChanged) || n < 2) return void write(false);
+    const others = hourChanged ? comingSessions(data, slot, today).all.length - coming.hours.length : 0;
     setPanel({
       title: 'Tu changes quoi ?',
-      note: coming.apart ? apartLabel(coming.apart) : undefined,
+      note: [coming.apart ? apartLabel(coming.apart) : '', others ? otherHourLabel(others) : '', moved ? 'Le jour ne change que pour celle-ci.' : ''].filter(Boolean).join(' ') || undefined,
       actions: [
-        { label: 'Juste celle-ci', spoken: 'Juste celle-ci', hint: formatDayShort(slot.date, true), onPress: () => void write(false) },
-        { label: `Toutes les ${coming.name} à venir`, spoken: `Toutes les ${coming.name} à venir, ${plural(coming.all, 'séance')}`, hint: plural(coming.all, 'séance'), onPress: () => void write(true) },
+        { label: 'Juste celle-ci', spoken: 'Juste celle-ci', hint: formatDayShort(date, true), onPress: () => void write(false) },
+        { label: `Toutes les ${coming.name} à venir`, spoken: `Toutes les ${coming.name} à venir, ${plural(n, 'séance')}`, hint: plural(n, 'séance'), onPress: () => void write(true) },
       ],
     });
   };
@@ -187,12 +216,32 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
         title={slot.title}
         locked={dragging}
         atEnd={added}
-        footer={{ label: 'Enregistrer', onPress: save, disabled: !dirty || !rows.length || busy }}>
-        <View style={[styles.when, { borderBottomColor: c.line }]}>
-          <LineIcon name="calendrier" size={22} color={c.textSecondary} />
-          <Text style={[styles.name, { color: c.text }]}>{longDay(slot.date)}</Text>
-          {slot.start && !slot.untimed ? <Text style={[styles.hour, { color: c.textSecondary }]}>{slot.start}</Text> : null}
-        </View>
+        footer={{ label: moved && !listChanged && !hourChanged ? `Déplacer à ${weekdayName(date)}` : 'Enregistrer', onPress: save, disabled: !dirty || !rows.length || busy }}>
+        <SessionWhen
+          data={data}
+          slot={slot}
+          today={today}
+          date={date}
+          hour={hour}
+          open={whenOpen}
+          onToggle={
+            canMove
+              ? () => {
+                  Keyboard.dismiss();
+                  setOpen(null);
+                  setWhenOpen(!whenOpen);
+                }
+              : undefined
+          }
+          onDate={(d) => {
+            setError('');
+            setDate(d);
+          }}
+          onHour={(h) => {
+            setError('');
+            setHour(h);
+          }}
+        />
         {isDeloadSession(slot, program) ? <Text style={[styles.light, { color: c.textSecondary }]}>Semaine allégée : une série de moins par exercice le jour venu.</Text> : null}
         <SortableList
           items={rows}
@@ -213,6 +262,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
                   <Pressable
                     onPress={() => {
                       Keyboard.dismiss();
+                      setWhenOpen(false);
                       setOpen(on ? null : r.key);
                     }}
                     accessibilityRole="button"
@@ -288,8 +338,6 @@ function Grip({ color }: { color: string }) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  when: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 56, paddingBottom: 8, marginBottom: 8, borderBottomWidth: 1 },
-  hour: { marginLeft: 'auto', fontFamily: Display.medium, fontVariant: ['tabular-nums'], fontSize: 15 },
   light: { fontSize: 14, lineHeight: 20, marginTop: 4, marginBottom: 4 },
   row: { flexDirection: 'row', alignItems: 'stretch', marginLeft: -14 },
   lifted: { backgroundColor: '#1B1B1E', borderRadius: 14, boxShadow: '0 0 0 6px #1B1B1E, 0 8px 24px 6px rgba(0,0,0,0.66)' },

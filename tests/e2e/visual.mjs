@@ -2062,61 +2062,11 @@ async function sessionPass(browser) {
   // Heure lue sur la séance « Endurance » elle-même : un autre bloc de test est aussi à 07:15 ce jour-là.
   const importedTime = await page.getByText('Endurance', { exact: true }).filter({ visible: true }).first().locator('xpath=ancestor::*[@role="button"][1]').innerText().catch(() => '');
   if (!/\b07:15\b/.test(importedTime)) report(where.current, 'heure non appliquée', `la séance importée du mardi 8 déc. n’est pas à 07:15 (lu : « ${importedTime.replace(/\s+/g, ' ')} »)`);
-  // P1 : « Heures » d'un programme déjà importé : résumé, feuille (« Appliquer » en haut), heure fausse,
-  // heure appliquée aux séances à venir ; le samedi (deux séances) garde ses heures.
-  where.current = 'Programmes · heures';
   const shown = async (text, what) => {
     if (!(await page.getByText(text, { exact: true }).filter({ visible: true }).count())) report(where.current, 'texte absent', `« ${text} » absent ${what}`);
   };
-  await page.goto(`${BASE}/programmes`);
-  const hoursRow = page.getByRole('button', { name: 'Heures du programme Prépa 10 km' }).filter({ visible: true }).first();
-  await hoursRow.waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'ligne absente', '« Heures » absent du programme Prépa 10 km'));
-  await shown('Mar 07:15 · Sam heures variées', 'dans la ligne « Heures » de Prépa 10 km');
-  await shown('Lun 18:30 · Jeu sans heure', 'dans la ligne « Heures » du programme de test');
-  await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/programmes-heures.png`, fullPage: true });
-  await hoursRow.click();
-  const applyHours = page.getByRole('button', { name: 'Appliquer les heures' }).filter({ visible: true }).first();
-  await applyHours.waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'feuille absente', '« Heures » n’ouvre pas la feuille des heures'));
-  await page.waitForTimeout(600); // fin de la montée de la feuille
-  await shown('Prépa 10 km', 'sous le titre de la feuille des heures');
-  await shown('S’applique aux 3 séances à venir non commencées. Les séances faites ou commencées ne changent pas.', 'dans la feuille des heures');
-  await shown('heures gardées', 'pour le samedi (deux séances)');
-  await shown('Laisse vide pour un jour sans heure fixe. Un jour à plusieurs séances garde ses heures.', 'sous les heures');
-  const applyBox = await applyHours.boundingBox();
-  if (!applyBox || applyBox.y > page.viewportSize().height / 3) report(where.current, 'Appliquer hors d’atteinte', `« Appliquer » n’est pas en haut de la feuille des heures (y = ${applyBox?.y ?? 'absent'})`);
-  const tueHours = page.getByLabel('Heure des séances du mardi').filter({ visible: true }).first();
-  if ((await tueHours.inputValue().catch(() => '')) !== '07:15') report(where.current, 'heure non reprise', 'la feuille ne reprend pas l’heure actuelle du mardi (07:15)');
-  await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/programmes-heures-feuille.png`, fullPage: true });
-  where.current = 'Programmes · heure fausse';
-  // Lot 27 : champ vide affiché « --:-- » (plus « sans », lu comme un texte), clavier des chiffres, deux-points ajoutés.
-  if ((await tueHours.getAttribute('placeholder')) !== '--:--') report(where.current, 'indication', `champ d’heure vide indiqué « ${await tueHours.getAttribute('placeholder')} » au lieu de « --:-- »`);
-  if ((await tueHours.getAttribute('inputmode')) !== 'numeric') report(where.current, 'clavier', `le champ d’heure n’ouvre pas le clavier des chiffres (inputmode « ${await tueHours.getAttribute('inputmode')} »)`);
-  await tueHours.fill('1830');
-  if ((await tueHours.inputValue()) !== '18:30') report(where.current, 'deux-points', `« 1830 » tapé s’affiche « ${await tueHours.inputValue()} » au lieu de « 18:30 »`);
-  const helpBox = await page.getByText('Laisse vide pour un jour sans heure fixe. Un jour à plusieurs séances garde ses heures.').filter({ visible: true }).first().boundingBox();
-  const fieldBox = await tueHours.boundingBox();
-  if (!helpBox || !fieldBox || helpBox.y > fieldBox.y) report(where.current, 'explication cachée', '« Laisse vide pour un jour sans heure fixe » n’est pas au-dessus des heures (cachée par le clavier sur le téléphone)');
-  await tueHours.fill('2500');
-  await applyHours.click();
-  await shown('Heure du mardi invalide : écris-la comme 18:30 (ou laisse vide).', 'pour une heure fausse');
-  await check(page, where.current);
-  where.current = 'Programmes · heures appliquées';
-  await tueHours.fill('18');
-  await applyHours.click();
-  await page.getByText('Mar 18:00 · Sam heures variées', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 30_000 })
-    .catch(() => report(where.current, 'heure non appliquée', 'après « Appliquer », la ligne « Heures » ne montre pas le mardi à 18:00'));
-  await page.goto(`${BASE}/?w=1&day=2026-12-08`);
-  await page.getByRole('button', { name: 'Écrire une note' }).first().waitFor({ timeout: 120_000 });
-  await page.waitForTimeout(600);
-  await page.screenshot({ path: `${OUT}/programmes-heures-planning.png`, fullPage: true });
-  // L'heure lue est celle de la séance « Endurance » elle-même (un autre bloc de test est aussi à 07:15 ce jour-là).
-  const enduranceTime = await page.getByText('Endurance', { exact: true }).filter({ visible: true }).first().locator('xpath=ancestor::*[@role="button"][1]').innerText().catch(() => '');
-  if (!/\b18:00\b/.test(enduranceTime) || /07:15/.test(enduranceTime))
-    report(where.current, 'heure non appliquée', `la séance du mardi 8 déc. n’est pas passée de 07:15 à 18:00 (lu : « ${enduranceTime.replace(/\s+/g, ' ')} »)`);
   // P2a : « Exporter en tableau » : un fichier .xlsx téléchargé (menu Partager sur le téléphone), lisible, une ligne
-  // par exercice ; l'heure appliquée juste avant y figure (le tableau suit les séances, pas le fichier d'import).
+  // par exercice ; l'heure choisie à l'import y figure (le tableau suit les séances, pas le fichier d'import).
   where.current = 'Programmes · exporter en tableau';
   await page.goto(`${BASE}/programmes`);
   await planMenu(page, 'Options du programme Prépa 10 km').waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'bouton absent', '« ⋮ » absent du programme Prépa 10 km'));
@@ -2142,7 +2092,7 @@ async function sessionPass(browser) {
       report(where.current, 'fichier illisible', `le tableau exporté n’est pas un .xlsx lisible (${e.message})`);
     }
     const cells = [...sheet.matchAll(/<t xml:space="preserve">([^<]*)<\/t>/g)].map((m) => m[1]);
-    for (const want of ['Semaine', 'Reps / durée / distance', 'Mardi', '18:00', 'Endurance', 'Footing', '6 km', 'Samedi'])
+    for (const want of ['Semaine', 'Reps / durée / distance', 'Mardi', '07:15', 'Endurance', 'Footing', '6 km', 'Samedi'])
       if (!cells.includes(want)) report(where.current, 'tableau incomplet', `« ${want} » absent du tableau exporté`);
     const rows = (sheet.match(/<row /g) ?? []).length;
     if (rows !== 4) report(where.current, 'tableau incomplet', `${rows - 1} ligne(s) d’exercice au lieu de 3 (une par séance de Prépa 10 km)`);
@@ -3278,12 +3228,6 @@ async function clavierPass(browser) {
     ['nouvelle cause', '2026-11-25T20:10:00', 'Journal', async (page) => {
       await page.getByRole('button', { name: / : ajouter une cause$/ }).filter({ visible: true }).last().click();
       return page.getByLabel('Nouvelle cause', { exact: true });
-    }],
-    // P1 : feuille « Heures » d'un programme (écran Programmes).
-    ['heures du programme', '2026-11-25T09:42:00', null, async (page) => {
-      await page.goto(`${BASE}/programmes`);
-      await page.getByRole('button', { name: /^Heures du programme / }).filter({ visible: true }).first().click();
-      return page.getByLabel('Heure des séances du jeudi');
     }],
     // P3a : heure d'une séance ajoutée au programme (écran Semaines).
     ['heure d’une séance du programme', '2026-11-25T09:42:00', null, async (page) => {
@@ -8360,7 +8304,96 @@ async function reglagePass(browser) {
     await context.close();
   })();
 
+  // Lot 57b : jour et heure sur place, puis une charge préparée retrouvée à la salle.
+  const moves = [VIEWPORTS.telephone, VIEWPORTS.petit].map(async (vp) => {
+    const { context, page, where, has, none, row, shot, week, yellow } = await open(vp, `Réglage · jour · ${vp.width}`);
+    await week();
+    await row(/^Pull A, Samedi 28 novembre/).click();
+    const when = row(/^Samedi 28 novembre, 18:00$/);
+    await when.click();
+    for (const t of ['Lun.', 'Dim.', '28', 'Heure']) await has(t, 'du jour et de l’heure');
+    for (const [day, off] of [['Lundi 23 novembre', true], ['Mardi 24 novembre', true], ['Mercredi 25 novembre', false], ['Dimanche 29 novembre', false]])
+      if ((await btn(page, day).isDisabled()) !== off) report(where.current, 'jour proposé', `« ${day} » ${off ? 'proposé alors qu’il est passé' : 'pas proposé'}`);
+    await yellow(0);
+    await shot('jour');
+    await btn(page, 'Vendredi 27 novembre').click();
+    await has(/^Ce jour-là, tu as déjà /, 'd’un jour déjà pris');
+    await has('Déplacer à vendredi', 'une fois le jour choisi');
+    await yellow(1);
+    await shot('jour-pris');
+    await btn(page, 'Dimanche 29 novembre').click();
+    await has('Rien d’autre ce jour-là.', 'd’un jour libre');
+    // Retour du jour d'origine : plus rien à enregistrer.
+    await btn(page, 'Samedi 28 novembre').click();
+    await yellow(0);
+    await btn(page, 'Dimanche 29 novembre').click();
+    await btn(page, 'Déplacer à dimanche').click();
+    await has('Semaine 3 sur 4', 'après « Déplacer » (sans question)');
+    await none('Tu changes quoi ?', 'pour un simple changement de jour');
+    await row(/^Pull A, Dimanche 29 novembre à 18:00$/).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance non déplacée', 'Pull A absente du dimanche 29'));
+    if (await row(/^Pull A, Samedi 28 novembre/).count()) report(where.current, 'séance en double', 'Pull A est restée le samedi 28');
+
+    where.current = `Réglage · heure · ${vp.width}`;
+    await row(/^Pull A, Mercredi 25 novembre à 07:00$/).click();
+    await row(/^Mercredi 25 novembre, 07:00$/).click();
+    await btn(page, 'Heure : 07:00').click();
+    await btn(page, 'Heure, heure 08').click();
+    await row(/^Mercredi 25 novembre, 08:00$/).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'heure', 'la ligne du jour ne suit pas la roue'));
+    await shot('heure');
+    await btn(page, 'Enregistrer').click();
+    // La Pull A du dimanche est à 18:00 : elle garde son heure, et c'est dit.
+    for (const t of ['2 séances', /1 séance à une autre heure garde la sienne\./]) await has(t, 'de la question');
+    await shot('heure-question');
+    await btn(page, 'Toutes les Pull A à venir, 2 séances').click();
+    await has('Semaine 3 sur 4', 'après l’enregistrement');
+    for (const re of [/^Pull A, Mercredi 25 novembre à 08:00$/, /^Pull A, Dimanche 29 novembre à 18:00$/]) await row(re).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'heure', `${re} absent`));
+    await none(/modifiée$/, 'pour un simple changement d’heure');
+    await btn(page, 'Semaine suivante').click();
+    await row(/^Pull A, Mercredi 2 décembre à 08:00$/).click();
+    await row(/^Mercredi 2 décembre, 08:00$/).click();
+    await btn(page, 'Heure : 08:00').click();
+    await btn(page, 'Sans heure').click();
+    await row(/^Mercredi 2 décembre, sans heure$/).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'heure', '« Sans heure » ne retire pas l’heure'));
+    await btn(page, 'Heure : sans heure').click();
+    await btn(page, /^Heure : \d\d:\d\d$/).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'heure', 'une séance sans heure ne reçoit pas d’heure proposée'));
+    await btn(page, 'Sans heure').click();
+    await btn(page, 'Retour').click();
+    await btn(page, 'Abandonner').click();
+    await row(/^Pull A, Mercredi 2 décembre à 08:00$/).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'abandon', 'l’heure abandonnée a été enregistrée'));
+
+    where.current = `Réglage · charge préparée · ${vp.width}`;
+    await btn(page, 'Semaine précédente').click();
+    await row(/^Pull A, Mercredi 25 novembre/).click();
+    await row(/^Tractions, /).click();
+    await value(page, 'Charge (kg)').fill('62,5');
+    await btn(page, 'Enregistrer').click();
+    await btn(page, 'Juste celle-ci').click();
+    await has('Semaine 3 sur 4', 'après l’enregistrement');
+    await page.goto(`${BASE}/`);
+    await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 60_000 });
+    await btn(page, 'Commencer la séance').click();
+    const load = async (kg, what) => page.getByLabel(`Charge ${kg} kg`, { exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'charge', `« ${kg} kg » absent ${what}`));
+    await load('62,5', 'à la salle (préparée la veille)');
+    await has(/^Dernière fois : /, 'sous la charge préparée');
+    await shot('salle');
+    await btn(page, 'Valider la série').click();
+    await page.waitForTimeout(800);
+    // Changée pendant la séance : la série suivante la prend.
+    await row(/^(Menu|Plus|Options)/).last().click();
+    await btn(page, 'Modifier la séance').click();
+    await has('Mercredi 25 novembre', 'depuis la séance en cours');
+    if (await row(/^Mercredi 25 novembre, /).count()) report(where.current, 'jour réglable', 'le jour d’une séance commencée se règle encore');
+    await row(/^Tractions, /).click();
+    await value(page, 'Charge (kg)').fill('65');
+    await btn(page, 'Enregistrer').click();
+    await btn(page, 'Juste celle-ci').click();
+    await btn(page, 'Passer le repos').click();
+    await load('65', 'après un changement pendant la séance');
+    await context.close();
+  });
+
   await Promise.all([...sizes, links]);
+  await Promise.all(moves);
 }
 
 // Navigateur en UTF-8 quelle que soit la machine : sans cela, Chrome remplace un nom de fichier accentué

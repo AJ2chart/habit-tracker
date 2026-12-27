@@ -54,7 +54,7 @@ import {
   finishWorkout,
   importPlan,
   removePlan,
-  setPlanTimes,
+  savePlanSessionEdit,
   savePlanSession,
   setPlanDeload,
   replacePlanSessions,
@@ -79,7 +79,7 @@ import {
   attachDoneBlocks,
   setRoutineStepDone,
 } from "../src/db/actions";
-import { CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, undoTypeId, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, undoTypeId, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -2004,16 +2004,14 @@ async function main() {
     assert.deepEqual([back.imports.length, back.workouts.length, back.programs[1].exercises[0].intervals?.groups[0].repeat], [1, 1, 8]);
   });
 
-  // P1 : heures d'un programme déjà importé (sans heures) : seules les séances à venir, ni faites ni commencées,
-  // changent ; durée gardée, rappel ajouté ; rien ne bouge pour une séance cochée entre-temps.
-  await t("P1 : heures appliquées aux séances à venir non commencées d'un programme", async () => {
+  // Lot 57b : jour et heure d'une séance du programme ; les séances faites ou commencées ne bougent pas.
+  await t("lot 57b : heure d'une ou de plusieurs séances, jour d'une seule, rappel et semaine allégée", async () => {
     const db = fakeDb();
     await migrate(db as never);
     const r = parseProgram(`{
       "version": 1, "nom": "Prépa 10 km", "semaines": 2,
       "modeles": [ { "id": "c", "nom": "Cardio", "exercices": [ { "nom": "Course", "mode": "duree", "series": 1, "duree": "30:00" } ] } ],
       "seances": [
-        { "semaine": 1, "jour": "lundi", "modele": "c" },
         { "semaine": 1, "jour": "mercredi", "modele": "c", "duree": 45 },
         { "semaine": 2, "jour": "lundi", "modele": "c" },
         { "semaine": 2, "jour": "mercredi", "modele": "c", "heure": "06:00", "duree": 45 },
@@ -2023,38 +2021,104 @@ async function main() {
     assert.ok(r.ok, JSON.stringify(r));
     if (!r.ok) return;
     const planId = await importPlan(db as never, r.program, "2026-12-07");
-    let data = await loadData(db as never);
+    const load = () => loadData(db as never);
+    let data = await load();
     const today = "2026-12-08";
-    // Le lundi 7 est passé ; le mercredi 9 est commencé : restent le 14, le 16 et le 19.
-    const wed = data.slots["2026-12-09"][0];
+    const at = (date: string) => data.slots[date][0];
+    const [wed, mon, early, sat] = ["2026-12-09", "2026-12-14", "2026-12-16", "2026-12-19"].map(at);
     await startWorkout(db as never, { id: wed.id, date: wed.date, programId: wed.programId }, Date.now());
-    data = await loadData(db as never);
-    const up = planUpcoming(data, planId, today);
-    assert.deepEqual(up.map((s) => s.date), ["2026-12-14", "2026-12-16", "2026-12-19"]);
-    assert.equal(planHoursSummary(planDays(up)), "Lun, Sam sans heure · Mer 06:00");
-    const ch = planTimeChanges(up, { 0: "18:00", 2: "18:00", 5: "10h" });
-    assert.ok(ch.ok);
-    if (!ch.ok) return;
-    // Le samedi est coché entre l'ouverture de la feuille et « Appliquer » : il ne change pas.
-    await setSlotDone(db as never, data.slots["2026-12-19"][0], true);
-    assert.equal(await setPlanTimes(db as never, planId, today, ch.changes), 2);
-    data = await loadData(db as never);
-    const all = Object.values(data.slots).flat();
-    assert.deepEqual(all.map((s) => [s.date, s.start, s.end, s.untimed, s.reminderMin]), [
-      ["2026-12-07", "", "", true, null],
+    await setSlotDone(db as never, sat, true); // cochée entre l'ouverture de l'écran et « Enregistrer »
+    await savePlanSessionEdit(db as never, mon.id, today, { times: [mon, sat, early, wed].map((s) => timeAt(s, "18:00")) });
+    const all = async () => Object.values((data = await load()).slots).flat().map((s) => [s.date, s.start, s.end, s.untimed, s.reminderMin]);
+    assert.deepEqual(await all(), [
       ["2026-12-09", "", "", true, null],
       ["2026-12-14", "18:00", "19:00", false, 15],
       ["2026-12-16", "18:00", "18:45", false, 15],
       ["2026-12-19", "", "", true, null],
     ]);
-    assert.equal(planHoursSummary(planDays(planUpcoming(data, planId, today))), "Lun, Mer 18:00");
-    // Retour à « sans heure » : le rappel part avec l'heure.
-    const back = planTimeChanges(planUpcoming(data, planId, today), { 0: "" });
-    assert.ok(back.ok);
-    if (!back.ok) return;
-    assert.equal(await setPlanTimes(db as never, planId, today, back.changes), 1);
-    data = await loadData(db as never);
-    assert.deepEqual([data.slots["2026-12-14"][0].untimed, data.slots["2026-12-14"][0].start, data.slots["2026-12-14"][0].reminderMin], [true, "", null]);
+    const model = data.programs.length;
+    // Sans heure : le rappel part avec elle. Déplacée : elle seule, sans copie de sa liste.
+    await savePlanSessionEdit(db as never, mon.id, today, { times: [timeAt(at("2026-12-14"), "")], date: "2026-12-15" });
+    assert.deepEqual((await all()).slice(1, 3), [["2026-12-15", "", "", true, null], ["2026-12-16", "18:00", "18:45", false, 15]]);
+    assert.equal(data.programs.length, model);
+    await setPlanDeload(db as never, planId, 2, true);
+    await savePlanSessionEdit(db as never, early.id, today, { date: "2026-12-18" });
+    data = await load();
+    assert.equal(at("2026-12-18").deload, true);
+    // Refusé : rien n'est écrit, exercices compris.
+    const exercises = { name: "Cardio", list: [{ name: "Vélo", kind: "duree" as const, sets: 1, target: 600, restSec: 0 }], all: true };
+    await assert.rejects(savePlanSessionEdit(db as never, wed.id, today, { date: "2026-12-10", exercises }));
+    await assert.rejects(savePlanSessionEdit(db as never, wed.id, today, { times: [timeAt(wed, "10:00")], exercises }));
+    await assert.rejects(savePlanSessionEdit(db as never, early.id, today, { date: "2026-12-07" }));
+    data = await load();
+    assert.equal(at("2026-12-09").date, "2026-12-09");
+    assert.ok(!data.programs.some((p) => p.exercises.some((e) => e.name === "Vélo")));
+  });
+
+  await t("lot 57b : migration v25 → v26, les modèles et leurs charges restent, une sauvegarde d'avant se restaure", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    await saveProgram(db as never, { name: "Pull A", exercises: [{ name: "Rowing", kind: "reps", sets: 4, target: 8, restSec: 90, load: 60, note: "Coudes serrés" }] });
+    db.raw.exec("ALTER TABLE program_exercises DROP COLUMN load_set; PRAGMA user_version = 25;");
+    const old = JSON.parse(JSON.stringify(await dumpDatabase(db as never)));
+    await migrate(db as never);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    const read = async () => (await loadData(db as never)).programs.flatMap((p) => p.exercises.map((e) => [e.name, e.load, e.note, e.loadSet]));
+    assert.deepEqual(await read(), [["Rowing", 60, "Coudes serrés", undefined]]);
+    await restoreDatabase(db as never, old);
+    assert.deepEqual(await read(), [["Rowing", 60, "Coudes serrés", undefined]]);
+  });
+
+  await t("lot 57b : une charge réglée en préparant passe avant la dernière fois, une seule fois", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const ex = (load: number, x = {}) => ({ name: "Rowing", kind: "reps" as const, sets: 2, target: 8, restSec: 90, load, ...x });
+    const model = await saveProgram(db as never, { name: "Pull A", exercises: [ex(60)] });
+    const load = () => loadData(db as never);
+    // Jours autour d'aujourd'hui : « Toutes » garde le moment du réglage, lu à l'horloge.
+    const today = toKey(new Date());
+    const add = async (n: number) => addSlot(db as never, { date: addDays(today, n), start: "18:00", end: "19:00", title: "Pull A", habitId: null, kind: "seance", programId: model }, await load());
+    const [past, one, two, three] = [await add(-3), await add(1), await add(3), await add(5)];
+    const typeId = (await load()).programs[0].exercises[0].measureTypeId!;
+    const doIt = async (id: string, kg: number) => {
+      const s = Object.values((await load()).slots).flat().find((x) => x.id === id)!;
+      await startWorkout(db as never, { id, date: s.date, programId: s.programId! }, 0);
+      await addMeasures(db as never, [1, 2].map((n) => ({ date: s.date, typeId, value: 8, time: `18:1${n}`, slotId: id, load: kg })));
+      await finishWorkout(db as never, id, 60_000);
+    };
+    /** Charge de départ de la première série, comme à l'écran Séance. */
+    const first = async (id: string) => {
+      const data = await load();
+      const s = Object.values(data.slots).flat().find((x) => x.id === id)!;
+      const e = data.programs.find((p) => p.id === s.programId)!.exercises[0];
+      const last = lastSets(data, s, e.measureTypeId);
+      return startLoad(last, 0, null, e.load, loadByHand(data, s, e, last));
+    };
+    await doIt(past, 57.5);
+    // Pas touchée : la dernière fois, même si le prévu change par ailleurs.
+    await saveProgramForComing(db as never, one, today, [ex(65)]);
+    assert.deepEqual([await first(one), await first(two)], [57.5, 57.5]);
+    // Touchée, pour toutes : la prochaine la prend ; celle d'après repart de ce qui a été fait (prévu 62,5, fait 60).
+    await saveProgramForComing(db as never, one, today, [ex(62.5, { loadSet: LOAD_TOUCHED })]);
+    assert.equal(await first(one), 62.5);
+    await doIt(one, 60);
+    assert.equal(await first(two), 60);
+    // « Juste celle-ci », deux séances à l'avance : elle tient malgré la séance faite entre-temps.
+    await saveProgramForSlot(db as never, three, { name: "Pull A", exercises: [ex(70, { loadSet: LOAD_TOUCHED })] });
+    await doIt(two, 61);
+    assert.equal(await first(three), 70);
+    // Réglée de nouveau sans toucher à la charge, elle garde sa marque ; sauvegardée et restaurée aussi.
+    const kept = (await load()).programs.find((p) => p.sourceId === model && p.exercises[0].load === 70)!;
+    await saveProgramForSlot(db as never, three, { name: "Pull A", exercises: [ex(70, { sets: 3, loadSet: kept.exercises[0].loadSet })] });
+    assert.equal(await first(three), 70);
+    await restoreDatabase(db as never, JSON.parse(JSON.stringify(await dumpDatabase(db as never))));
+    assert.equal(await first(three), 70);
+    // Dupliquée une fois faite : la copie repart de ce qui a été fait.
+    await doIt(three, 68);
+    const data = await load();
+    const again = await addSlot(db as never, { date: addDays(today, 8), start: "18:00", end: "19:00", title: "Pull A", habitId: null, kind: "seance", programId: Object.values(data.slots).flat().find((s) => s.id === three)!.programId }, data);
+    assert.equal(await first(again), 68);
   });
 
   // P2b : réimport d'un tableau. Les séances à venir non commencées sont remplacées ; la séance commencée, la séance

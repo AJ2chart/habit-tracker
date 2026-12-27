@@ -2686,6 +2686,14 @@ t("lot 20 : séries de la dernière séance du même nom (Push A), charge prére
   assert.equal(L.startLoad(last, 2, 70, 50), 70); // série qui n'existait pas la dernière fois
   assert.equal(L.startLoad([], 0, null, 50), 50);
   assert.equal(L.startLoad([], 0, null, null), 0);
+  // Lot 57b : réglée à la main, la charge prévue passe avant la dernière fois ; la série d'avant la suit ensuite.
+  assert.equal(L.startLoad(last, 0, null, 62.5, true), 62.5);
+  assert.equal(L.startLoad(last, 1, 60, 62.5, true), 60);
+  assert.equal(L.startLoad(last, 0, null, null, true), 0);
+  const byHand = (loadSet?: string, x = {}) => L.loadByHand(d, { ...today, programId: "copie" }, { kind: "reps", measureTypeId: "dc", loadSet, ...x }, last);
+  const done = `${last[0].date} ${last[0].time}`;
+  assert.deepEqual([byHand(), byHand("seance"), byHand("2000-01-01 00:00"), byHand(done), byHand("2099-01-01 00:00"), byHand("seance", { kind: "duree" })], [false, true, false, false, true, false]);
+  assert.equal(L.loadByHand(d, today, { kind: "reps", measureTypeId: "dc", loadSet: "seance" }, last), false); // même liste, déjà faite dans une autre séance
   assert.equal(L.lastSetLabel({ kind: "reps" }, last, 0), "Dernière fois : 7 rép. · 65 kg");
   assert.equal(L.lastSetLabel({ kind: "reps" }, last, 1), "Dernière fois : 6 rép.");
   assert.equal(L.lastSetLabel({ kind: "reps" }, last, 2), "");
@@ -3086,7 +3094,7 @@ t("S4 : import, une heure par jour de la semaine (proposée d'après le fichier,
   assert.equal(dated.find((s) => s.date === "2026-12-16")!.start, "");
 });
 
-t("P1 : heures d'un programme importé (jours, résumé, changements, erreurs)", () => {
+t("P1 : séances à venir d'un programme importé, ni faites ni commencées", () => {
   const d = empty();
   const slot = (id: string, date: string, start: string, end: string, extra: Partial<Slot> = {}): Slot => ({
     id, date, start, end, title: "Push", habitId: null, ruleId: null, done: false, kind: "seance", untimed: !start, planId: "p1", ...extra,
@@ -3107,37 +3115,6 @@ t("P1 : heures d'un programme importé (jours, résumé, changements, erreurs)",
   const up = L.planUpcoming(d, "p1", "2026-12-14");
   // Passée, faite, commencée, avec une mesure ou d'un autre programme : écartées ; ordre du planning.
   assert.deepEqual(up.map((s) => s.id), ["a", "b", "c1", "c2", "d", "e"]);
-  assert.deepEqual(L.planDays(up), [
-    { weekday: 0, models: ["Push"], time: "18:00", several: false },
-    { weekday: 2, models: ["Jambes"], time: "", several: false },
-    { weekday: 5, models: ["Push", "Pull"], time: "10:00", several: true },
-    { weekday: 6, models: ["Push"], time: "", several: false },
-  ]);
-  assert.equal(L.planHoursSummary(L.planDays(up)), "Lun 18:00 · Mer, Dim sans heure · Sam heures variées");
-  assert.equal(L.planHoursSummary([]), "");
-  // Lundi inchangé (rien à écrire), mercredi à 7 h (durée par défaut 1 h), samedi gardé même si une heure est donnée.
-  const r = L.planTimeChanges(up, { 0: "18:00", 2: " 7h05 ", 5: "12:00", 6: "" });
-  assert.deepEqual(r, { ok: true, changes: [{ id: "b", start: "07:05", end: "08:05", untimed: false }] });
-  // Lundi à 9 h : la durée de chaque séance est gardée.
-  assert.deepEqual(L.planTimeChanges(up, { 0: "9H" }), {
-    ok: true,
-    changes: [
-      { id: "a", start: "09:00", end: "10:00", untimed: false },
-      { id: "d", start: "09:00", end: "10:00", untimed: false },
-    ],
-  });
-  assert.deepEqual(L.planTimeChanges(up, { 0: "" }), {
-    ok: true,
-    changes: [
-      { id: "a", start: "", end: "", untimed: true },
-      { id: "d", start: "", end: "", untimed: true },
-    ],
-  });
-  assert.deepEqual(L.planTimeChanges(up, { 2: "18-30" }), { ok: false, error: "Heure du mercredi invalide : écris-la comme 18:30 (ou laisse vide)." });
-  assert.deepEqual(L.planTimeChanges(up, { 0: "23:30" }), { ok: false, error: "Le lundi, la séance finirait après minuit : choisis une heure plus tôt." });
-  assert.ok(L.planTimeChanges(up, { 0: "23:00" }).ok);
-  // Les séances reçues ne sont pas modifiées sur place.
-  assert.equal(d.slots["2026-12-16"][0].start, "");
 });
 
 t("S5 : garde-fous séances (séance au bloc retiré dans l'Historique, ce qui est noté, séance sans heure à planifier)", () => {
@@ -5164,13 +5141,31 @@ t("lot 57a : semaine d'un programme, séances visées par « Toutes », deux sé
     "2 exercices, 7 séries", "2 exercices, 7 séries", "2 exercices, 7 séries", "2 exercices, 7 séries, commencée", "1 exercice, 3 séries", "2 exercices, 7 séries",
     "2 exercices, 5 séries", "1 exercice, 2 séries, modifiée", "1 exercice, 5 séries",
   ]);
-  const coming = (id: string) => L.comingSessions(data, slots.find((s) => s.id === id) as unknown as Slot, today);
+  const at = (id: string) => slots.find((s) => s.id === id) as unknown as Slot;
+  const coming = (id: string) => {
+    const r = L.comingSessions(data, at(id), today);
+    return { ...r, all: r.all.length };
+  };
   assert.deepEqual(coming("soir"), { name: "Pull A", all: 3, apart: 2 }); // croix (pas commencée), soir, allégée ; à part : copie et variante
   assert.deepEqual(coming("part"), { name: "Pull A", all: 4, apart: 1 }); // elle revient avec les autres
   assert.deepEqual(coming("variante"), { name: "Pull A · S3", all: 1, apart: 4 });
   assert.deepEqual(coming("rate"), { name: "Pull A", all: 1, apart: 0 }); // passée : elle seule
   assert.deepEqual([L.apartLabel(1), L.apartLabel(2)], ["1 séance réglée à part ne change pas.", "2 séances réglées à part ne changent pas."]);
   assert.equal(L.planProgram(data, slots[0] as unknown as Slot)?.id, "a");
+  // Lot 57b : « Toutes » pour l'heure ne prend que les séances à la même heure ; les jours passés ne sont pas proposés.
+  assert.deepEqual(L.sameHour(L.comingSessions(data, at("soir"), today).all, at("soir")).map((s) => s.id), ["soir", "allegee"]);
+  assert.deepEqual([L.otherHourLabel(1), L.otherHourLabel(2)], ["1 séance à une autre heure garde la sienne.", "2 séances à une autre heure gardent la leur."]);
+  assert.deepEqual(L.moveDays(at("soir"), today).map((d) => `${d.date.slice(8)}${d.open ? "" : " passé"}`), ["07 passé", "08 passé", "09", "10", "11", "12", "13"]);
+  assert.equal(L.dayTaken(data, at("soir"), "2026-12-10"), "Rien d’autre ce jour-là.");
+  assert.equal(L.dayTaken(data, at("soir"), "2026-12-14"), "Ce jour-là, tu as déjà Pull A.");
+  assert.equal(L.dayTaken(data, at("part"), "2026-12-09"), "Ce jour-là, tu as déjà Pull A et Pull A.");
+  assert.equal(L.dayTaken(data, at("matin"), "2026-12-11"), "Ce jour-là, tu as déjà Pull A."); // elle-même ne compte pas
+  assert.equal(L.suggestedHour(data, at("soir"), today), "18:00");
+  assert.equal(L.suggestedHour(empty(), at("soir"), today), "18:00");
+  assert.deepEqual(L.timeAt(at("soir"), "07:05"), { id: "soir", start: "07:05", end: "08:20", untimed: false }); // durée gardée
+  assert.deepEqual(L.timeAt(at("soir"), "23:30"), { id: "soir", start: "23:30", end: "23:59", untimed: false });
+  assert.deepEqual(L.timeAt(at("soir"), ""), { id: "soir", start: "", end: "", untimed: true });
+  assert.equal(L.timeAt({ ...at("soir"), start: "", end: "", untimed: true }, "18:00").end, "19:00");
   assert.equal(L.planProgram(data, { ...slots[0], planId: null } as unknown as Slot), undefined);
 });
 t("lot 57a : réglages d'un exercice (− et +, clavier, façon de compter)", () => {
@@ -5182,6 +5177,10 @@ t("lot 57a : réglages d'un exercice (− et +, clavier, façon de compter)", ()
   assert.equal(L.fieldText({ ...d, load: "" }, "load"), "0");
   const time = { ...d, kind: "duree" as const, target: "5:00" };
   assert.deepEqual([step(time, "target", 1), step(time, "target", -1), step({ ...time, target: "0:45" }, "target", 1), step({ ...time, target: "0:05" }, "target", -1)], ["6:00", "4:55", "0:50", "0:05"]);
+  // Lot 57b : seule une charge touchée est marquée ; la marque suit la vérification.
+  assert.deepEqual([L.stepField(d, "load", 1).loadSet, L.typeField(d, "load", "62")?.loadSet, L.stepField(d, "sets", 1).loadSet, L.typeField(d, "target", "9")?.loadSet], [L.LOAD_TOUCHED, L.LOAD_TOUCHED, undefined, undefined]);
+  const checked = L.checkProgramDraft({ name: "x", exercises: [L.stepField(d, "load", 1), d] });
+  assert.deepEqual(checked.ok && checked.value.exercises.map((e) => e.loadSet), [L.LOAD_TOUCHED, undefined]);
   const km = { ...d, kind: "distance" as const, target: "1" };
   assert.deepEqual([step(km, "target", 1), step(km, "target", -1), step({ ...km, target: "0,1" }, "target", -1)], ["1,5", "0,9", "0,1"]);
   // Clavier : la valeur est remise en forme ; une saisie impossible ne change rien.

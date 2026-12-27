@@ -194,11 +194,25 @@ export function lastSets(data: Data, s: Slot, typeId: string | null | undefined)
 }
 
 /**
+ * La charge prévue a été réglée à la main en préparant, et pas encore faite (lot 57b) : elle passe avant celle de la
+ * dernière fois. Réglée pour cette séance seulement, elle tient jusqu'à elle, même si une autre est faite entre-temps ;
+ * réglée pour toutes, elle vaut pour la prochaine, et la suivante repart de ce qui a été fait. `last` : `lastSets`.
+ */
+export function loadByHand(data: Pick<Data, "workouts" | "measures">, s: Slot, e: Pick<Exercise, "kind" | "loadSet" | "measureTypeId">, last: Pick<Measure, "date" | "time">[]): boolean {
+  const at = e.loadSet;
+  if (e.kind !== "reps" || !at) return false;
+  if (at !== "seance") return !last.some((m) => `${m.date} ${m.time}` >= at);
+  // Bloc dupliqué : la même liste, déjà faite dans l'autre séance.
+  return !data.workouts.some((w) => w.slotId !== s.id && w.programId === s.programId && (data.measures[w.date] ?? []).some((m) => m.slotId === w.slotId && m.typeId === e.measureTypeId));
+}
+
+/**
  * Charge préremplie pour la série `set` (lot 20) : celle de la même série la dernière fois ; sinon celle de la série
  * d'avant aujourd'hui (une charge saisie n'est pas perdue à la série suivante) ; sinon la charge prévue du modèle.
+ * `byHand` (lot 57b) : la charge prévue a été réglée à la main, la dernière fois ne compte pas.
  */
-export function startLoad(last: Pick<Measure, "load">[], set: number, todayPrevious: number | null, planned: number | null | undefined): number {
-  return last[set]?.load ?? todayPrevious ?? planned ?? 0;
+export function startLoad(last: Pick<Measure, "load">[], set: number, todayPrevious: number | null, planned: number | null | undefined, byHand = false): number {
+  return (byHand ? null : last[set]?.load) ?? todayPrevious ?? planned ?? 0;
 }
 
 /** Ligne grise d'une série : « Dernière fois : 8 rép. · 70 kg » (la même série la dernière fois) ; '' si elle n'existait pas. */
