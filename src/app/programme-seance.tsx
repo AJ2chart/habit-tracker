@@ -15,6 +15,7 @@ import { savePlanSessionEdit } from '@/db/actions';
 import { newId } from '@/db/repo';
 import { useAppData } from '@/hooks/use-app-data';
 import { removeOnReturn } from '@/hooks/use-block-editor';
+import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
 import {
   apartLabel,
@@ -66,7 +67,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
   const { db, today, reload } = useAppData();
   const c = useTheme();
   const { height } = useWindowDimensions();
-  const [start] = useState(() => programToDraft(program).exercises);
+  const [start, setStart] = useState(() => programToDraft(program).exercises);
   const [rows, setRows] = useState<RowDraft[]>(() => start.map((d) => ({ key: newId(), d })));
   /** Jour et heure (lot 57b), dépliés sous le titre */
   const [date, setDate] = useState(slot.date);
@@ -82,6 +83,14 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
   const [panel, setPanel] = useState<Panel | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  /** Nombre d'enregistrements : on reste sur la séance, repartie de ce qui vient d'être écrit */
+  const [saves, setSaves] = useState(0);
+  useOnChange(saves, () => {
+    if (!saves) return;
+    const list = programToDraft(program).exercises;
+    setStart(list);
+    setRows((old) => old.map((x, i) => ({ ...x, d: list[i] ?? x.d })));
+  });
 
   const drafts = rows.map((r) => r.d);
   const listChanged = draftChanged(start, drafts);
@@ -148,11 +157,13 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
         date: moved ? date : undefined,
       });
       await reload();
-      leave();
+      // Pendant la séance, on revient à la série en cours ; sinon on reste ici pour continuer à régler.
+      if (running) return leave();
+      setSaves((n) => n + 1);
     } catch {
       setError('La séance n’a pas pu être enregistrée. Réessaie.');
-      setBusy(false);
     }
+    setBusy(false);
   };
   const save = () => {
     Keyboard.dismiss();
@@ -216,7 +227,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
         title={slot.title}
         locked={dragging}
         atEnd={added}
-        footer={{ label: moved && !listChanged && !hourChanged ? `Déplacer à ${weekdayName(date)}` : 'Enregistrer', onPress: save, disabled: !dirty || !rows.length || busy }}>
+        footer={{ label: moved && !listChanged && !hourChanged ? `Déplacer à ${weekdayName(date)}` : saves && !dirty ? 'Enregistré' : 'Enregistrer', onPress: save, disabled: !dirty || !rows.length || busy }}>
         <SessionWhen
           data={data}
           slot={slot}

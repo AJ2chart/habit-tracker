@@ -8170,6 +8170,10 @@ async function reglagePass(browser) {
     for (const t of ['Tu changes quoi ?', '3 séances', 'mer. 2 déc.', '2 séances réglées à part ne changent pas.']) await has(t, 'de la question');
     await shot('question');
     await btn(page, 'Toutes les Pull A à venir, 3 séances').click();
+    await has('4 × 12 à 42,5 kg', 'une fois enregistrée');
+    await btn(page, 'Enregistré').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'écran quitté', 'enregistrer ne laisse pas sur la séance'));
+    await yellow(0);
+    await btn(page, 'Retour').click();
     await has('Semaine 4 sur 4', 'après l’enregistrement');
     for (const [day, w] of [['Mercredi 25 novembre', 3], ['Samedi 28 novembre', 3]]) {
       while (!(await page.getByText(`Semaine ${w} sur 4`).filter({ visible: true }).count())) await btn(page, 'Semaine précédente').click();
@@ -8237,6 +8241,9 @@ async function reglagePass(browser) {
     await page.waitForTimeout(500);
     await btn(page, 'Enregistrer').click();
     await btn(page, 'Juste celle-ci').click();
+    await btn(page, 'Enregistré').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'écran quitté', 'enregistrer ne laisse pas sur la séance'));
+    await yellow(0);
+    await btn(page, 'Retour').click();
     await has('Semaine 4 sur 4', 'après l’enregistrement');
     await has(/^7 exercices, \d+ séries, modifiée$/, 'de la séance réglée seule');
     await row(/^Pull B, Vendredi 4 décembre/).click();
@@ -8328,6 +8335,9 @@ async function reglagePass(browser) {
     await yellow(0);
     await btn(page, 'Dimanche 29 novembre').click();
     await btn(page, 'Déplacer à dimanche').click();
+    await btn(page, 'Enregistré').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'écran quitté', 'enregistrer ne laisse pas sur la séance'));
+    await yellow(0);
+    await btn(page, 'Retour').click();
     await has('Semaine 3 sur 4', 'après « Déplacer » (sans question)');
     await none('Tu changes quoi ?', 'pour un simple changement de jour');
     await row(/^Pull A, Dimanche 29 novembre à 18:00$/).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance non déplacée', 'Pull A absente du dimanche 29'));
@@ -8345,6 +8355,9 @@ async function reglagePass(browser) {
     for (const t of ['2 séances', /1 séance à une autre heure garde la sienne\./]) await has(t, 'de la question');
     await shot('heure-question');
     await btn(page, 'Toutes les Pull A à venir, 2 séances').click();
+    await btn(page, 'Enregistré').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'écran quitté', 'enregistrer ne laisse pas sur la séance'));
+    await yellow(0);
+    await btn(page, 'Retour').click();
     await has('Semaine 3 sur 4', 'après l’enregistrement');
     for (const re of [/^Pull A, Mercredi 25 novembre à 08:00$/, /^Pull A, Dimanche 29 novembre à 18:00$/]) await row(re).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'heure', `${re} absent`));
     await none(/modifiée$/, 'pour un simple changement d’heure');
@@ -8368,6 +8381,9 @@ async function reglagePass(browser) {
     await value(page, 'Charge (kg)').fill('62,5');
     await btn(page, 'Enregistrer').click();
     await btn(page, 'Juste celle-ci').click();
+    await btn(page, 'Enregistré').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'écran quitté', 'enregistrer ne laisse pas sur la séance'));
+    await yellow(0);
+    await btn(page, 'Retour').click();
     await has('Semaine 3 sur 4', 'après l’enregistrement');
     await page.goto(`${BASE}/`);
     await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 60_000 });
