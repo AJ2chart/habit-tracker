@@ -206,7 +206,7 @@ export function TimeField({ label, value, onChange }: { label: string; value: st
 }
 
 /**
- * Début et fin d'un bloc sur les mêmes roues, traversées par une seule bande grise (lot 55a) : on fait glisser, il n'y a
+ * Début et fin d'un bloc sur les mêmes roues, une bande grise pour chaque heure (lot 55a) : on fait glisser, il n'y a
  * rien d'autre à ouvrir. La durée est écrite à côté de « Fin ». Une minute hors des pas de 5 (07:12) garde sa place.
  */
 export function TimeWheels({ start, end, onStart, onEnd }: { start: string; end: string; onStart: (v: string) => void; onEnd: (v: string) => void }) {
@@ -216,6 +216,7 @@ export function TimeWheels({ start, end, onStart, onEnd }: { start: string; end:
     const [h, m] = value.split(':');
     return (
       <View style={styles.pair}>
+        <View pointerEvents="none" style={[styles.band, styles.bandWide, { backgroundColor: c.backgroundSelected }]} />
         <Wheel plain values={HOURS} selected={h} label={`${label}, heure`} onSelect={(v) => onChange(`${v}:${m}`)} />
         <Text style={[styles.colon, { color: c.textSecondary }]}>:</Text>
         <Wheel plain values={MINUTES.includes(m) ? MINUTES : [...MINUTES, m].sort()} selected={m} label={`${label}, minutes`} onSelect={(v) => onChange(`${h}:${v}`)} />
@@ -229,7 +230,6 @@ export function TimeWheels({ start, end, onStart, onEnd }: { start: string; end:
         <Text style={[styles.pairLabel, { color: c.textSecondary }]}>{length > 0 ? `Fin · ${formatDuration(length)}` : 'Fin'}</Text>
       </View>
       <View style={styles.pairs}>
-        <View pointerEvents="none" style={[styles.band, styles.bandWide, { backgroundColor: c.backgroundSelected }]} />
         {wheels('Début', start, onStart)}
         {wheels('Fin', end, onEnd)}
       </View>
@@ -268,7 +268,7 @@ const styles = StyleSheet.create({
   stepText: { fontSize: 22, fontWeight: '500', lineHeight: 26 },
   timeBox: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 44 },
   time: { fontSize: 18, fontFamily: Display.semibold, fontVariant: ['tabular-nums'], textAlign: 'center' },
-  pairs: { flexDirection: 'row', gap: Spacing.four },
+  pairs: { flexDirection: 'row', gap: Spacing.three },
   pair: { flex: 1, flexDirection: 'row', alignItems: 'center' },
   pairLabel: { flex: 1, fontSize: 13, lineHeight: 18, textAlign: 'center' },
   wheelPlain: { borderWidth: 0 },
