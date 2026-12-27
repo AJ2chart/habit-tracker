@@ -2,7 +2,7 @@ import { router, type Href } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { interpolateColor, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LineIcon } from '@/components/line-icon';
@@ -15,8 +15,13 @@ import { ANCHOR_DAYS, pathPoint, pathShare, plural, shortHabitName, type DayCoun
 const HEIGHT = 350;
 const HILLS = 112;
 const SUN = 34;
-const SUN_LOW = 34;
+/** Semaine : à 0 jour, seul le haut du soleil dépasse de la colline ; il monte ensuite de `SUN_RISE`. */
+const SUN_LOW = 58;
 const SUN_RISE = 84;
+const SUN_HALO = 120;
+/** Orange sombre près de l'horizon, puis de plus en plus jaune : jamais la couleur du ciel derrière lui. */
+const SUN_STEPS = [0, 0.4, 0.6, 1];
+const SUN_COLORS = ['#9A3C0A', '#B4490C', '#F2B32F', '#FFD23F'];
 /** Cadre du chemin : 400 × 200, posé à 14 du bas du ciel. */
 const PATH_W = 400;
 const PATH_H = 200;
@@ -109,14 +114,12 @@ export function HabitsWeekSky({ tracks, counts, levels, low, dense, onOpen, ...b
   const [centers, setCenters] = useState<Record<string, number>>({});
   return (
     <View style={{ height: HEIGHT + top, backgroundColor: c.background, backgroundImage: Gradients.skyHabits }}>
-      <Muet>
-        <Image source={require('@/assets/images/ciel/habitudes-fond.png')} resizeMode="stretch" style={styles.hills} />
-      </Muet>
       <View style={styles.suns}>
         <Columns>
-          {/* Les soleils passent derrière la colline de devant, les noms devant : d'où deux couches, à la même place. */}
+          {/* Les soleils se lèvent derrière les collines, les noms restent devant : d'où deux couches, à la même place. */}
           <Muet>
             {tracks.map((t, i) => (levels[i] == null || centers[t.habit.id] == null ? null : <SunUp key={t.habit.id} level={levels[i]} x={centers[t.habit.id]} />))}
+            <Image source={require('@/assets/images/ciel/habitudes-fond.png')} resizeMode="stretch" style={styles.hills} />
             <Image source={require('@/assets/images/ciel/habitudes-avant.png')} resizeMode="stretch" style={styles.hills} />
           </Muet>
           {tracks.map((t, i) => (
@@ -146,11 +149,18 @@ export function HabitsWeekSky({ tracks, counts, levels, low, dense, onOpen, ...b
   );
 }
 
+/** Un soleil, d'autant plus haut, jaune et lumineux que l'objectif est tenu. */
 function SunUp({ level, x }: { level: number; x: number }) {
-  const c = useTheme();
-  const y = useEased(-level * SUN_RISE);
-  const move = useAnimatedStyle(() => ({ transform: [{ translateY: y.get() }] }));
-  return <Animated.View style={[styles.sun, { left: x - SUN / 2, backgroundColor: c.accent }, move]} />;
+  const at = useEased(level);
+  const move = useAnimatedStyle(() => ({ transform: [{ translateY: -at.get() * SUN_RISE }] }));
+  const glow = useAnimatedStyle(() => ({ opacity: at.get() ** 2 }));
+  const color = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(at.get(), SUN_STEPS, SUN_COLORS) }));
+  return (
+    <Animated.View style={[styles.sun, { left: x - SUN / 2 }, move]}>
+      <Animated.Image source={require('@/assets/images/ciel/halo.png')} style={[styles.sunHalo, glow]} />
+      <Animated.View style={[styles.disc, color]} />
+    </Animated.View>
+  );
 }
 
 /** Une habitude : le chemin de 66 jours faits jusqu'au drapeau. Le ciel s'éclaire et le soleil se lève en chemin. */
@@ -259,10 +269,12 @@ const styles = StyleSheet.create({
   title: { fontFamily: Display.medium, lineHeight: 48, letterSpacing: -0.8 },
   facts: { fontSize: 14, lineHeight: 20, color: SKY_TEXT },
   hills: { position: 'absolute', left: 0, bottom: 0, width: '100%', height: HILLS },
-  suns: { position: 'absolute', left: 0, right: 0, bottom: 0, height: SUN_LOW + SUN_RISE + SUN + 4 },
+  suns: { position: 'absolute', left: 0, right: 0, bottom: 0, height: SUN_LOW + SUN_RISE + (SUN + SUN_HALO) / 2 },
   columns: { flexGrow: 1, paddingHorizontal: 14 },
   column: { flexGrow: 1, minWidth: 48, alignItems: 'center', justifyContent: 'flex-end', paddingHorizontal: 5, paddingBottom: 2 },
-  sun: { position: 'absolute', bottom: SUN_LOW, width: SUN, height: SUN, borderRadius: SUN / 2 },
+  sun: { position: 'absolute', bottom: SUN_LOW, width: SUN, height: SUN },
+  disc: { width: SUN, height: SUN, borderRadius: SUN / 2 },
+  sunHalo: { position: 'absolute', left: (SUN - SUN_HALO) / 2, top: (SUN - SUN_HALO) / 2, width: SUN_HALO, height: SUN_HALO },
   name: { fontSize: 14, lineHeight: 20 },
   nameDense: { fontSize: 13 },
   tabs: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 44 },

@@ -17,9 +17,11 @@ const road = Array.from({ length: 61 }, (_, i) => `${(34 + (i / 60) * 318).toFix
 const limbs = (inner) => `<g transform="scale(.7)" fill="none" stroke-linecap="round" stroke-linejoin="round">${inner}</g>`;
 const flag = '<path d="M352 52V20" stroke="#F4F2EC" stroke-width="2.2" stroke-linecap="round"/><path d="M353 20C360 16 364 24 373 21V34C364 37 360 29 353 33z" fill="#E5484D"/>';
 
+// Colline du fond de la semaine : moins creusée que dans la maquette, pour que tous les soleils se lèvent à la même hauteur
+// (choix de l'utilisateur, 27 déc. 2026).
 /** Nom, cadre (x y largeur hauteur, en points), dessin. */
 const images = [
-  ['ciel/habitudes-fond', '0 0 400 110', '<path d="M0 40C60 10 112 10 168 30S280 54 400 6V110H0z" fill="#2B2216"/><path d="M0 58C80 36 150 60 214 52S330 24 400 42V110H0z" fill="#191612"/>'],
+  ['ciel/habitudes-fond', '0 0 400 110', '<path d="M0 34C60 20 112 20 168 30S290 42 400 20V110H0z" fill="#2B2216"/><path d="M0 58C80 36 150 60 214 52S330 24 400 42V110H0z" fill="#191612"/>'],
   ['ciel/habitudes-avant', '0 0 400 110', '<path d="M0 72C90 58 160 74 240 69S350 58 400 66V110H0z" fill="#0B0B0C"/>'],
   ['ciel/chemin-fond', '0 0 400 200', '<path d="M0 104C60 84 120 92 180 98S300 74 400 22V200H0z" fill="#4A351A"/>'],
   ['ciel/chemin-colline', '0 0 400 200', `<path d="M0 142L${road}C372 62 386 74 400 78V200H0z" fill="#1D1812"/><path d="M0 172C90 160 160 174 240 169S350 160 400 166V200H0z" fill="#0B0B0C"/><path d="M${road}" fill="none" stroke="#8d8370" stroke-width="2" stroke-dasharray="1 6" stroke-linecap="round"/>`],

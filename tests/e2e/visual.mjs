@@ -3663,7 +3663,10 @@ async function cielPass(browser) {
     };
     /** Lot 51b : rangée des étapes dans les marges, faites en coche grise, une seule en jaune (`on`), nom inconnu en rond vide. */
     const stepsRow = async (on) => {
-      const cells = await page.getByRole('button', { name: /^(Check-in|Respiration|Push ups|Boire un verre d’eau)(, fait|, en cours)?$/ }).filter({ visible: true }).evaluateAll((els) =>
+      const row = page.getByRole('button', { name: /^(Check-in|Respiration|Push ups|Boire un verre d’eau)(, fait|, en cours)?$/ }).filter({ visible: true });
+      // L'image d'une icône arrive un instant après son bouton ; si elle manque vraiment, la lecture qui suit le signale.
+      for (let i = 0; i < 25 && (await row.filter({ has: page.locator('img') }).count()) < 4; i++) await page.waitForTimeout(200);
+      const cells = await row.evaluateAll((els) =>
         els.map((e) => ({
           name: e.getAttribute('aria-label'),
           icon: /\/icones\/([a-z-]+)/.exec(e.querySelector('img')?.src ?? '')?.[1],
@@ -4263,6 +4266,12 @@ async function suiviPass(browser) {
     for (const t of [/^La moins faite\s: Lire 20 pages$/, '1 jour sur 7', '1 échec, 5 pas notés', '4 sur 4']) await wait(seen(t), `« ${t} »`);
     await namesApart();
     await shot('semaine');
+    // Du soleil le plus haut au plus bas : l'ordre des semaines les mieux tenues ; le plus bas est à moitié caché.
+    const suns = await page.locator('[data-decor="ciel"] div').filter({ visible: true }).evaluateAll((els) => els.filter((e) => e.offsetWidth === 34 && e.offsetHeight === 34 && getComputedStyle(e).borderRadius === '17px').map((e) => ({ y: Math.round(e.getBoundingClientRect().top + scrollY), color: getComputedStyle(e).backgroundColor })));
+    // Routine 4/7, Boire 6/7, Lire 1/7, Push ups 5/7, NFP 4/4, Écrire 1/3.
+    const rank = suns.map((_, i) => i).sort((a, b) => suns[a].y - suns[b].y).join();
+    if (rank !== '4,1,3,0,5,2') report(where.current, 'soleils', `ordre de hauteur ${rank} (4,1,3,0,5,2 attendu)`);
+    if (suns[4]?.color !== 'rgb(255, 210, 63)' || suns[2]?.color === suns[4]?.color) report(where.current, 'soleils', `éclat : ${suns.map((x) => x.color).join(' ')}`);
     if (await button('Semaine suivante').isEnabled()) report(where.current, 'semaine', 'on peut aller dans une semaine à venir');
     // Écrire n'est pas encore suivie la semaine d'avant : son nom reste, sans ligne.
     step('semaine d’avant');
