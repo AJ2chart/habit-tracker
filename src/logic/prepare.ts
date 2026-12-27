@@ -1,4 +1,4 @@
-// « Prépare ta journée » (lot 54a) : le texte libre du matin, ses étiquettes, et la ligne dont on fait une tâche.
+// « Prépare ta journée » (lot 54a) : le texte libre du matin, ses étiquettes, et la sélection dont on fait une tâche.
 import { tagsOf } from "./search";
 import type { Data, DayKey } from "./types";
 
@@ -39,11 +39,12 @@ export function wordLabel(text: string): string {
   return `${n} mot${n > 1 ? "s" : ""}`;
 }
 
-/** Texte exact de la ligne où est le curseur ; "" si elle est vide, déjà dans la journée, ou sans curseur. */
-export function taskLine(text: string, cursor: number | null, titles: string[]): string {
-  if (cursor == null) return "";
-  const at = Math.min(cursor, text.length);
-  const end = text.indexOf("\n", at);
-  const line = text.slice(at ? text.lastIndexOf("\n", at - 1) + 1 : 0, end < 0 ? undefined : end).trim();
-  return titles.some((t) => t.trim() === line) ? "" : line;
+/**
+ * Nom de la tâche à faire du texte sélectionné ; "" sans sélection. Plusieurs lignes n'en font qu'une, et la première
+ * lettre passe en majuscule : la sélection commence souvent au milieu d'une phrase.
+ */
+export function selectedTask(text: string, start: number, end: number): string {
+  const picked = text.slice(Math.min(start, end), Math.max(start, end)).replace(/\s+/g, " ").trim();
+  const [first = ""] = picked;
+  return first.toLocaleUpperCase("fr") + picked.slice(first.length);
 }

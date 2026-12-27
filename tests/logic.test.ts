@@ -5017,19 +5017,18 @@ t("lot 52 : « Faire maintenant » pour une séance ratée d'un jour passé seul
   assert.equal(L.canCatchUp({ ...empty(), workouts: [{ slotId: "s", durationSec: 1800 } as never] }, s(), today), false);
 });
 console.log(`${passed} groupes au total (avec lot 52)`);
-t("lot 54a : la ligne où est le curseur, au début, au milieu et à la fin", () => {
-  const text = "Jambes lourdes.\n\n  Appeler le garage : 14 h \nRdv dentiste";
-  const garage = text.indexOf("Appeler");
-  for (const at of [garage - 2, garage, garage + 8, text.indexOf(" \nRdv") + 1]) assert.equal(L.taskLine(text, at, []), "Appeler le garage : 14 h"); // texte exact, aucune heure reconnue
-  assert.equal(L.taskLine(text, 0, []), "Jambes lourdes.");
-  assert.equal(L.taskLine(text, 15, []), "Jambes lourdes.");
-  assert.equal(L.taskLine(text, 16, []), ""); // ligne vide
-  assert.equal(L.taskLine(text, text.length, []), "Rdv dentiste");
-  assert.equal(L.taskLine(text, 9999, []), "Rdv dentiste"); // texte raccourci avant que le curseur suive
-  assert.equal(L.taskLine("\nAprès", 0, []), "");
-  assert.equal(L.taskLine(text, null, []), ""); // texte relu, pas touché
-  assert.equal(L.taskLine(text, garage, ["Appeler le garage : 14 h"]), ""); // déjà ajoutée
-  assert.equal(L.taskLine("", 0, []), "");
+t("lot 54a : tâche faite du texte sélectionné", () => {
+  const text = "Jambes lourdes, il faut appeler le garage à 14 h.\n\n  Écrire à\n  Léa demain";
+  const pick = (part: string) => L.selectedTask(text, text.indexOf(part), text.indexOf(part) + part.length);
+  assert.equal(pick("appeler le garage à 14 h"), "Appeler le garage à 14 h"); // majuscule ; aucune heure reconnue
+  assert.equal(pick(" garage "), "Garage"); // espaces pris avec le mot
+  assert.equal(pick("Écrire à\n  Léa"), "Écrire à Léa"); // plusieurs lignes : une tâche
+  assert.equal(L.selectedTask("écrire", 0, 6), "Écrire");
+  assert.equal(L.selectedTask(text, 6, 0), "Jambes"); // sélection à l'envers
+  assert.equal(L.selectedTask(text, 0, 0), ""); // curseur seul
+  assert.equal(pick("\n\n"), ""); // rien que des retours à la ligne
+  assert.equal(L.selectedTask("Court", 40, 60), ""); // texte raccourci avant que la sélection suive
+  assert.equal(L.selectedTask("", 0, 0), "");
 });
 t("lot 54a : mots, heure de la première frappe, étiquettes à part et lues partout", () => {
   assert.deepEqual(["", "  ", "Mal", "L’eau : 2 verres ?"].map(L.wordLabel), ["0 mot", "0 mot", "1 mot", "3 mots"]);

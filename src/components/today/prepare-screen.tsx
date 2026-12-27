@@ -10,7 +10,7 @@ import { Display, Gradients, MaxContentWidth, Radius } from '@/constants/theme';
 import { useAutosaveText } from '@/hooks/use-autosave-text';
 import { useKeepFocusedInputVisible, useKeyboardHeight } from '@/hooks/use-keyboard';
 import { useTheme } from '@/hooks/use-theme';
-import { cleanTag, fold, nowHM, prepareTags, prepareText, taskLine, wordLabel, type Prepared } from '@/logic';
+import { cleanTag, fold, nowHM, prepareTags, prepareText, selectedTask, wordLabel, type Prepared } from '@/logic';
 
 /** Marge de l'écran, la même qu'Aujourd'hui. */
 const EDGE = 24;
@@ -191,14 +191,14 @@ function Writer({
   const { top } = useSafeAreaInsets();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [startsEmpty] = useState(!text.trim());
-  /** null : texte pas encore touché, aucune ligne à proposer */
-  const [cursor, setCursor] = useState<number | null>(null);
-  /** Lignes touchées, pas encore relues dans la journée : deux appuis rapides ne font qu'une tâche. */
+  const [selection, setSelection] = useState({ start: 0, end: 0 });
+  /** Tâches ajoutées, pas encore relues dans la journée : deux appuis rapides n'en font qu'une. */
   const [adding, setAdding] = useState<string[]>([]);
-  const line = taskLine(text, cursor, [...titles, ...adding]);
+  const task = selectedTask(text, selection.start, selection.end);
+  const known = !!task && [...titles, ...adding].some((t) => fold(t.trim()) === fold(task));
   const addTask = () => {
-    setAdding([...adding, line]);
-    void onAddTask(line).finally(() => setAdding((a) => a.filter((t) => t !== line)));
+    setAdding([...adding, task]);
+    void onAddTask(task).finally(() => setAdding((a) => a.filter((t) => t !== task)));
   };
 
   // Ordre fixé à l'ouverture : rien ne bouge sous le doigt. Une étiquette choisie avant y est toujours.
@@ -249,7 +249,7 @@ function Writer({
         ref={input}
         value={text}
         onChangeText={onChange}
-        onSelectionChange={(e) => setCursor(e.nativeEvent.selection.end)}
+        onSelectionChange={(e) => setSelection(e.nativeEvent.selection)}
         autoFocus={startsEmpty}
         multiline
         placeholder="Ton corps, tes rêves, ta journée…"
@@ -260,15 +260,19 @@ function Writer({
       <View style={[styles.tools, { borderTopColor: c.backgroundSelected }]}>
         {/* Place gardée quand il n'y a rien à proposer : les étiquettes ne sautent pas sous le doigt. */}
         <View style={styles.toolRow}>
-          {line ? (
-            <Pressable onPress={addTask} accessibilityRole="button" accessibilityLabel={`Ajouter la tâche : ${line}`} style={({ pressed }) => [rowStyles.line, pressed && styles.pressed]}>
+          {task && !known ? (
+            <Pressable onPress={addTask} accessibilityRole="button" accessibilityLabel={`Ajouter la tâche : ${task}`} style={({ pressed }) => [rowStyles.line, pressed && styles.pressed]}>
               <View style={rowStyles.icon}>
                 <LineIcon name="plus" color={c.text} />
               </View>
               <Text style={[rowStyles.title, styles.flex, { color: c.text }]} numberOfLines={1}>
-                {`Tâche : ${line}`}
+                {`Tâche : ${task}`}
               </Text>
             </Pressable>
+          ) : text.trim() ? (
+            <Text style={[styles.hint, { color: c.textSecondary }]} numberOfLines={1}>
+              {known ? 'Déjà dans ta journée' : 'Sélectionne un texte pour en faire une tâche'}
+            </Text>
           ) : null}
         </View>
         {own != null ? (
@@ -361,7 +365,8 @@ const styles = StyleSheet.create({
   done: { fontSize: 16, lineHeight: 21, fontWeight: '500' },
   input: { paddingHorizontal: 0, paddingVertical: 4, textAlignVertical: 'top' },
   tools: { borderTopWidth: 1, marginTop: 8, marginHorizontal: -EDGE, paddingHorizontal: EDGE },
-  toolRow: { minHeight: 44 },
+  toolRow: { minHeight: 44, justifyContent: 'center' },
+  hint: { fontSize: 14, lineHeight: 20 },
   // Jusqu'au bord de l'écran : la dernière étiquette coupée montre que la rangée défile.
   tags: { flexGrow: 0, marginRight: -EDGE, marginLeft: -7 },
   tagsContent: { paddingRight: EDGE },
