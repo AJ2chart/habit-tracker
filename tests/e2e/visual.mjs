@@ -6054,7 +6054,7 @@ async function gardesPass(browser) {
   // a) Retirer une séance notée (lundi 23 nov.) : « Supprimer aussi les séries » → elle ne compte plus nulle part.
   where.current = 'Garde-fous · retirer une séance notée';
   await day('2026-11-23');
-  const row23 = page.getByRole('button', { name: /^Séance course et force, 18:00 à 18:45(, [a-zé ]+)?\. Ouvrir$/ });
+  const row23 = page.getByRole('button', { name: /^Séance course et force, 18:00 à 18:45(, [a-zé0-9 ,]+)?\. Ouvrir$/ });
   await longPress(page, row23);
   await page.getByRole('button', { name: 'Supprimer : Séance course et force' }).click();
   await expect('Séance déjà notée', 'du titre de la question');
@@ -6071,7 +6071,7 @@ async function gardesPass(browser) {
   // b) « Garder les séries » (vendredi 20 nov.) : listée « bloc retiré du planning », puis supprimée depuis l'Historique.
   where.current = 'Garde-fous · garder les séries';
   await day('2026-11-20');
-  const row20 = page.getByRole('button', { name: /^Séance course et force, 18:00 à 18:45(, [a-zé ]+)?\. Ouvrir$/ });
+  const row20 = page.getByRole('button', { name: /^Séance course et force, 18:00 à 18:45(, [a-zé0-9 ,]+)?\. Ouvrir$/ });
   await longPress(page, row20);
   await page.getByRole('button', { name: 'Supprimer : Séance course et force' }).click();
   await page.getByRole('button', { name: 'Garder les séries' }).click();
@@ -6119,7 +6119,7 @@ async function gardesPass(browser) {
   await addSession('Séance en double');
   await page.getByRole('button', { name: 'Ajouter quand même' }).click();
   await page.waitForTimeout(1200);
-  if (!(await page.getByRole('button', { name: /^Séance en double, \d\d:\d\d à \d\d:\d\d(, [a-zé ]+)?\. Ouvrir$/ }).count())) report(where.current, 'séance non ajoutée', '« Ajouter quand même » n’ajoute pas la séance');
+  if (!(await page.getByRole('button', { name: /^Séance en double, \d\d:\d\d à \d\d:\d\d(, [a-zé0-9 ,]+)?\. Ouvrir$/ }).count())) report(where.current, 'séance non ajoutée', '« Ajouter quand même » n’ajoute pas la séance');
 
   // d) Double toucher sur « Valider la série » (pas de repos entre les deux) : confirmation demandée.
   where.current = 'Garde-fous · double toucher';
