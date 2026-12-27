@@ -126,7 +126,7 @@ export function ClimbDetail({
     const list = state === 'faite' ? doneExercises(data, slot) : (program?.exercises ?? []).map((e) => ({ name: e.name, summary: exerciseSummary(e) }));
     lines.push(...list.map((l, i) => <ClimbLine key={i} icon="haltere" label={l.name} value={l.summary} />));
     const next = state === 'faite' ? data.workouts.find((w) => w.slotId === slot.id)?.note : '';
-    if (next) lines.push(<ClimbLine key="note" icon="crayon" label="Pour la prochaine fois" value={next} />);
+    if (next) lines.push(<ClimbLine key="note" icon="crayon" label="Note de séance" value={next} />);
     if (state === 'faite' && opensSession(slot)) {
       if (onResume) buttons.push(ghost('Reprendre', onResume, `Reprendre ${slot.title}`));
       if (onEdit) buttons.push(ghost('Modifier', onEdit, `Modifier la séance faite ${slot.title}`));

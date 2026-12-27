@@ -10,7 +10,7 @@ import { savePlanSession, setPlanDeload } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { catchUp } from '@/hooks/use-block-editor';
 import { useTheme } from '@/hooks/use-theme';
-import { currentPlanWeek, formatDayShort, missedTwin, planSessionSummary, planWeeks, weekRange, weekRelative, type PlanSessionInput, type Slot } from '@/logic';
+import { currentPlanWeek, formatDayShort, missedTwin, partialLabel, planSessionSummary, planWeeks, weekRange, weekRelative, type PlanSessionInput, type Slot } from '@/logic';
 
 const PILL = 66;
 const GAP = Spacing.two;
@@ -154,7 +154,7 @@ export default function PlanWeeksScreen() {
                 <Text style={[styles.meta, { color: c.textSecondary }]}>{when}</Text>
                 <Text style={[styles.meta, { color: c.textSecondary }]}>{planSessionSummary(data, slot)}</Text>
               </View>
-              {open ? <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text> : <Text style={[styles.meta, { color: state === 'faite' ? c.accent : c.textSecondary }]}>{state === 'faite' ? 'faite ✓' : state}</Text>}
+              {open ? <Text style={[styles.chevron, { color: c.textSecondary }]}>›</Text> : <Text style={[styles.meta, { color: state === 'faite' ? c.accent : c.textSecondary }]}>{state === 'faite' ? partialLabel(data, slot) || 'faite ✓' : state}</Text>}
             </>
           );
           return open ? (

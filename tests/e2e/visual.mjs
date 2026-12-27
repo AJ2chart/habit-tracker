@@ -294,6 +294,17 @@ async function waitReady(page) {
  */
 const btn = (page, name, exact = true) => page.getByRole('button', { name, exact }).filter({ visible: true }).last();
 
+/** Fin de séance (lot 58d) : la barre du ressenti, sa valeur affichée, et un toucher sur `n`. */
+const effort = (page) => page.getByLabel('Ressenti de 1 à 10', { exact: true }).filter({ visible: true }).last();
+const felt = (page) => page.getByText(/^(–|\d+) sur 10$/).filter({ visible: true }).last().innerText();
+const feelAt = (b, n) => b.x + 13 + ((n - 1) / 9) * (b.width - 26);
+async function feel(page, n) {
+  await effort(page).scrollIntoViewIfNeeded();
+  const b = await effort(page).boundingBox();
+  await page.mouse.click(feelAt(b, n), b.y + b.height / 2);
+  await page.waitForTimeout(600);
+}
+
 /** Séance en cours (lot 58a) : le nombre affiché en grand dans un champ (« Kilos », « Répétitions », « Secondes »…). */
 async function numberIs(page, where, label, value, what) {
   const field = page.getByLabel(label, { exact: true }).filter({ visible: true }).last();
@@ -1755,24 +1766,25 @@ async function sessionPass(browser) {
     await page.waitForTimeout(300);
   }
   if (!lastSeen) report(where.current, 'texte absent', '« Dernier exercice » jamais affiché');
-  await page.getByText('Séance terminée').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Séance terminée » absent'));
+  await page.getByText('Séance finie', { exact: true }).waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Séance finie » absent'));
   // S2 : durée et nombre de séries (le détail des séries est dans la carte du jour), ressenti, note pour la prochaine fois.
-  await has('ϟ CHARGÉ À BLOC', 'en fin de séance');
-  await page.getByText(/ · 10 séries$/).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', '« … · 10 séries » absent en fin de séance'));
-  if (await page.getByText('Reprise de la dernière fois. Modifie ou efface.', { exact: true }).filter({ visible: true }).count())
-    report(where.current, 'texte en trop', '« Reprise de la dernière fois » sans note précédente');
-  const nextField = page.getByLabel('Pour la prochaine fois', { exact: true });
-  await nextField.fill('Forme au rowing · Ajouter des dips — 2 séries en plus');
+  await has(/, faite$/, 'en fin de séance');
+  await has(/, 10 séries$/, 'en fin de séance');
+  const NOTE = 'Forme au rowing · Ajouter des dips — 2 séries en plus';
+  const nextField = page.getByLabel('Bien dormi ? Mal quelque part ?', { exact: true }).filter({ visible: true });
+  await btn(page, 'Écrire une note de séance').click();
+  await nextField.fill(NOTE);
+  await btn(page, 'Enregistrer').click();
+  await btn(page, `Note de séance : ${NOTE}`).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'note absente', 'la note enregistrée n’est pas affichée'));
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-fin.png` });
-  // Le champ, touché en bas de l'écran, reste au-dessus du clavier (Screen) : vérifié par le détecteur de recouvrement.
   await page.getByRole('button', { name: 'Terminer', exact: true }).click();
   await page.getByRole('button', { name: 'Écrire une note' }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'retour absent', '« Terminer » ne revient pas à Aujourd’hui (d’où la séance a été ouverte)'));
   await openBlock('Séance haut du corps', 'Voir la séance'); // bouton « Voir » : le bloc est coché
   await page.keyboard.press('Escape');
 
-  // S2 : la note revient à l'ouverture de la prochaine séance du même modèle (Séance du soir = Haut du corps), puis
-  // pré-remplie à la fin de cette séance, avec « Reprise de la dernière fois ».
+  // S2 : la note revient à l'ouverture de la prochaine séance du même modèle (Séance du soir = Haut du corps) ; elle ne se
+  // recopie plus à la fin de celle-ci (lot 58d).
   where.current = 'Séance · note pour la prochaine fois';
   await page.goto(`${BASE}/seances`);
   await page.getByRole('button', { name: 'Commencer Séance du soir' }).waitFor({ timeout: 30_000 });
@@ -1786,14 +1798,10 @@ async function sessionPass(browser) {
     if (await skip.count()) await skip.click();
     await page.waitForTimeout(250);
   }
-  await page.getByText('Séance terminée').filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Séance terminée » absent (Séance du soir)'));
-  if ((await nextField.inputValue().catch(() => '')) !== 'Forme au rowing · Ajouter des dips — 2 séries en plus') report(where.current, 'note non reprise', 'la note de la dernière fois n’est pas pré-remplie');
-  await has('Reprise de la dernière fois. Modifie ou efface.', 'sous la note reprise');
+  await page.getByText('Séance finie', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Séance finie » absent (Séance du soir)'));
+  await btn(page, 'Écrire une note de séance').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'note recopiée', 'la note de la dernière fois est recopiée dans la nouvelle séance'));
   await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/seance-fin-note-reprise.png` });
-  // Effacer la note : la suivante n'a plus rien de repris.
-  await nextField.fill('');
-  if (await page.getByText('Reprise de la dernière fois. Modifie ou efface.', { exact: true }).filter({ visible: true }).count()) report(where.current, 'texte en trop', '« Reprise de la dernière fois » encore affiché après modification');
+  await page.screenshot({ path: `${OUT}/seance-fin-sans-note.png` });
   await page.getByRole('button', { name: 'Terminer', exact: true }).click();
   await page.waitForTimeout(800);
   await page.goto(`${BASE}/seances`);
@@ -1913,12 +1921,11 @@ async function sessionPass(browser) {
   await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
 
   where.current = 'Séance · fin et ressenti';
-  await page.getByText('Séance terminée').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Séance terminée » absent après les intervalles'));
+  await page.getByText('Séance finie', { exact: true }).waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Séance finie » absent après les intervalles'));
   // Seulement un texte visible : l'écran précédent reste caché derrière dans la pile (règle des repères visibles).
-  await page.getByText(/^\d+ (min|s|h)\b.* · \d+ séries?$/).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', '« durée · séries » absent en fin de séance'));
-  await page.getByRole('button', { name: 'Effort 7 sur 10' }).click();
-  await page.waitForTimeout(600);
-  if ((await page.getByRole('button', { name: 'Effort 7 sur 10' }).getAttribute('aria-selected')) !== 'true') report(where.current, 'ressenti non noté', '« Effort 7 sur 10 » non sélectionné après un toucher');
+  await page.getByText(/^\d+ (min|h)\b.*, \d+ séries?$/).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', '« durée, séries » absent en fin de séance'));
+  await feel(page, 7);
+  if ((await felt(page)) !== '7 sur 10') report(where.current, 'ressenti non noté', `ressenti à « ${await felt(page)} » après un toucher sur 7`);
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-fin-ressenti.png` });
   // Le détail des séries a quitté la fin de séance : il est dans la carte de l'Historique (charges, distance et temps).
@@ -2685,7 +2692,7 @@ async function routineAt(browser, vp) {
   await wait(seen(/série 2 sur 2$/), 'série notée gardée après avoir quitté');
   await page.clock.setFixedTime(new Date('2026-11-25T06:56:00'));
   await button('Valider la série').click();
-  await wait(seen('Séance terminée'), 'fin de séance');
+  await wait(seen('Séance finie'), 'fin de séance');
   await button('Terminer').last().click();
   await yellow(`Fait : ${Water}`);
   await button(`Fait : ${Water}`).click();
@@ -5774,13 +5781,13 @@ async function seancesPass(browser) {
   if ((await page.getByLabel('Squat, série 2 : répétitions', { exact: true }).inputValue().catch(() => '')) !== '6') report(where.current, 'série non recopiée', 'la série ajoutée ne recopie pas la précédente');
   await page.getByLabel('Durée de la séance', { exact: true }).fill('50');
   await page.getByRole('button', { name: 'Ressenti 8 sur 10' }).click();
-  await page.getByLabel('Note pour la prochaine fois', { exact: true }).fill('Corrigé après coup');
+  await page.getByLabel('Note de séance', { exact: true }).fill('Corrigé après coup');
   await check(page, `${where.current} · saisie`);
   await page.getByRole('button', { name: 'Enregistrer les corrections' }).click();
   await visible('2 × 6 à 72,5 kg').first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'correction absente', '« 2 × 6 à 72,5 kg » absent de la carte après correction'));
   await expect('50 min · ressenti 8/10', 'de la carte après correction');
   await expect('Corrigé après coup', 'de la carte après correction (note)');
-  await expect('Pour la prochaine fois', 'du détail d’une séance faite avec note');
+  await expect('Note de séance', 'du détail d’une séance faite avec note');
   await editBtn.click();
   await page.getByRole('button', { name: 'Retirer la série 2 de Squat' }).click();
   if (await page.getByLabel('Squat, série 2 : répétitions', { exact: true }).count()) report(where.current, 'série non retirée', '« × » ne retire pas la série');
@@ -6844,7 +6851,7 @@ async function semainesPass(browser) {
 /**
  * P3b : tuiles d'exercices et séance libre. Modèle composé en touchant des tuiles filtrées sur Push, sans rien taper ;
  * type choisi dans Exercices ; séance libre depuis l'onglet Séances (composée, faite, dans l'Historique, absente de
- * Modèles, puis « Garder comme modèle ») et depuis la fiche d'une Séance, aujourd'hui et un autre jour.
+ * Modèles, puis « La garder pour la refaire ») et depuis la fiche d'une Séance, aujourd'hui et un autre jour.
  */
 async function librePass(browser) {
   const full = VIEWPORTS.petit;
@@ -6958,33 +6965,34 @@ async function librePass(browser) {
   await has(/série 1 sur 1$/, 'après la modification');
   await validate.click();
 
-  // e) Fin : « + Garder comme modèle », nom vide refusé, champ au-dessus du clavier simulé, modèle créé.
-  where.current = 'P3b · garder comme modèle';
-  await has('Séance terminée', 'après la dernière série');
-  await check(page, `${where.current} · lien`);
+  // e) Fin : « La garder pour la refaire », nom vide refusé, « Enregistrer » au-dessus du clavier simulé, modèle créé.
+  where.current = 'P3b · garder pour la refaire';
+  await has('Séance libre, faite', 'après la dernière série');
+  await check(page, `${where.current} · ligne`);
   await shot('p3b-fin', true);
   await page.goto(`${BASE}/modeles`);
   await page.getByRole('button', { name: /^Modifier le modèle / }).filter({ visible: true }).first().waitFor({ timeout: 60_000 });
   if (await text('Séance libre').count()) report(where.current, 'modèle de trop', 'la séance libre est listée dans Modèles');
   await page.goBack();
-  await has('Séance terminée', 'en revenant à la séance');
-  await btn(page, 'Garder comme modèle').click();
-  await btn(page, 'Garder ce modèle').click();
-  await has('Donne un nom au modèle.', 'pour un nom vide');
-  const name = page.getByLabel('Nom du modèle à garder').filter({ visible: true });
+  await has('Séance libre, faite', 'en revenant à la séance');
+  await btn(page, 'La garder pour la refaire').click();
+  const name = page.getByLabel('Haut du corps', { exact: true }).filter({ visible: true });
+  await name.waitFor();
+  await name.fill('  ');
+  if (await btn(page, 'Enregistrer').isEnabled()) report(where.current, 'nom vide', '« Enregistrer » est actif sans nom');
   const kb = Math.round(full.height * 0.55);
   await page.setViewportSize({ width: full.width, height: kb });
-  await name.scrollIntoViewIfNeeded();
-  await name.click();
-  await page.waitForTimeout(500);
-  const box = await name.boundingBox();
-  if (!box || box.y < 0 || box.y + box.height > kb) report(where.current, 'champ sous le clavier', `« Nom du modèle » est caché par le clavier simulé (${kb} px visibles)`);
-  await page.setViewportSize(full);
-  await check(page, `${where.current} · erreur`);
-  await shot('p3b-garder', true);
   await name.fill('Tirage d’été');
-  await btn(page, 'Garder ce modèle').click();
-  await has('Gardé dans Modèles : Tirage d’été', 'après « Garder »');
+  await page.waitForTimeout(500);
+  const box = await btn(page, 'Enregistrer').boundingBox();
+  if (!box || box.y < 0 || box.y + box.height > kb) report(where.current, 'bouton sous le clavier', `« Enregistrer » est caché par le clavier simulé (${kb} px visibles)`);
+  await check(page, `${where.current} · nom`);
+  await shot('p3b-garder');
+  await btn(page, 'Enregistrer').click();
+  await page.setViewportSize(full);
+  await has('Tirage d’été, faite', 'après « Enregistrer »');
+  await has('Gardée. Elle est dans Modèles.', 'après « Enregistrer »');
+  if (await btn(page, 'La garder pour la refaire').count()) report(where.current, 'ligne en trop', 'une séance déjà gardée est encore proposée');
   await check(page, `${where.current} · gardé`);
   await btn(page, 'Terminer').click();
   await page.waitForTimeout(800);
@@ -7037,7 +7045,7 @@ async function librePass(browser) {
   await btn(page, 'Passer le repos').click();
   await page.clock.setFixedTime(new Date('2026-11-25T08:02:00')); // sinon la 2e série est prise pour un double toucher
   await validate.click();
-  await has('Séance terminée', 'après les deux séries de Squat');
+  await has('Séance libre, faite', 'après les deux séries de Squat');
   await btn(page, 'Terminer').click();
   await page.waitForTimeout(800);
   await page.goto(`${BASE}/historique`);
@@ -8229,7 +8237,7 @@ async function changerPass(browser) {
     await shot('menu');
     await btn(page, 'Finir maintenant').click();
     await see('Pull A, 1 sur 5', 'à la fin');
-    await gone(page.getByText('ϟ CHARGÉ À BLOC'), 'une séance pas finie est fêtée');
+    await gone(page.locator('[data-pose="win"]'), 'une séance pas finie est fêtée, bras levés');
     await page.waitForTimeout(400);
     await check(page, where.current);
     await shot('fin');
@@ -8459,6 +8467,168 @@ async function retexPass(browser) {
     const both = await page.locator('[role="button"], div').evaluateAll((els) => els.filter((e) => !e.children.length && e.textContent === 'Dos droit' && e.checkVisibility()).map((e) => e.getBoundingClientRect()).filter((r) => r.width && document.elementFromPoint(r.left + 2, r.top + 2)?.textContent === 'Dos droit').length);
     if (both) report(where.current, 'note en trop', 'la note réglée s’affiche en même temps que le retex');
     await check(page, where.current);
+    await context.close();
+  }));
+}
+
+/**
+ * Fin de séance (lot 58d) : bras levés ou assis, ce qui a bougé depuis la dernière fois, ressenti jamais noté sans toucher
+ * puis réglé en glissant, note écrite clavier ouvert et pas recopiée la fois d'après.
+ */
+async function finPass(browser) {
+  await Promise.all([{ width: 360, height: 640 }, VIEWPORTS.telephone].map(async (full) => {
+    const context = await browser.newContext({ viewport: full, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+    const page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+    const where = { current: '' };
+    const step = (t) => (where.current = `Fin de séance · ${full.width} px · ${t}`);
+    step('chargement');
+    watchConsole(page, where);
+    let clock = new Date(MORNING).getTime();
+    const later = async (sec) => {
+      clock += sec * 1000;
+      await page.clock.setFixedTime(new Date(clock));
+      await page.waitForTimeout(300);
+    };
+    const kb = { width: full.width, height: full.height === 640 ? 328 : Math.round(full.height * 0.55) };
+    const shot = (name) => page.screenshot({ path: `${OUT}/fin-${full.width}-${name}.png` });
+    const see = (text, what) => page.getByText(text, { exact: true }).filter({ visible: true }).last().waitFor().catch(() => report(where.current, 'texte absent', `« ${text} » absent ${what}`));
+    const gone = async (loc, what) => {
+      if (await loc.filter({ visible: true }).count()) report(where.current, 'élément en trop', what);
+    };
+    const pose = async (name) => {
+      if (!(await page.locator(`[data-pose="${name}"]`).filter({ visible: true }).count())) report(where.current, 'pose', `le bonhomme n’a pas la pose « ${name} »`);
+    };
+    const validate = btn(page, 'Valider la série');
+    const skip = btn(page, 'Passer le repos');
+    /** Toutes les séries d'un exercice ; `set` : [champ, valeur] à changer à la première. */
+    const exercise = async (sets, last, set) => {
+      for (let i = 0; i < sets; i++) {
+        await later(60);
+        await validate.waitFor();
+        if (set && (!i || set[0] === 'Répétitions')) {
+          const field = page.getByLabel(set[0], { exact: true }).filter({ visible: true }).last();
+          await field.fill(set[1]);
+          await field.press('Enter');
+          await page.waitForTimeout(200);
+        }
+        await validate.click();
+        if (!last || i < sets - 1) await skip.click();
+      }
+    };
+    await later(0);
+    await page.goto(`${BASE}/?seed=programme-regle`);
+    await waitReady(page);
+    await page.goto(`${BASE}/seances`);
+    await btn(page, 'Commencer Pull A').click({ timeout: 60_000 });
+    await validate.waitFor({ timeout: 30_000 });
+
+    // La dernière fois : une répétition de moins que prévu partout (7 tractions), rowing à 40 kg, curl et face pull.
+    step('complète');
+    await exercise(4);
+    await exercise(4, false, ['Kilos', '42,5']);
+    await exercise(3, false, ['Répétitions', '6']);
+    await exercise(3);
+    await exercise(3, true);
+    await see('Pull A, faite', 'à la fin');
+    await see('16 min, 17 séries', 'au-dessus du titre');
+    await see('Depuis la dernière fois', 'à la fin');
+    for (const t of ['Curl, moins bien, −\u00a015 reps', 'Tractions, mieux, +\u00a04 reps', 'Rowing barre, mieux, +\u00a02,5 kg'])
+      if (!(await page.getByLabel(t, { exact: true }).filter({ visible: true }).count())) report(where.current, 'écart absent', `« ${t} » absent`);
+    await pose('win');
+    await page.waitForTimeout(400);
+    await check(page, where.current);
+    await shot('complete');
+    await gone(page.getByRole('button', { name: 'Reprendre la séance' }), '« Reprendre » proposé alors que tout est fait');
+
+    step('ressenti');
+    if ((await felt(page)) !== '– sur 10') report(where.current, 'ressenti', `« ${await felt(page)} » avant tout toucher`);
+    // Défiler en passant sur la barre ne note rien.
+    await effort(page).scrollIntoViewIfNeeded();
+    let b = await effort(page).boundingBox();
+    await page.mouse.move(feelAt(b, 8), b.y + 22);
+    await page.mouse.down();
+    await page.mouse.move(feelAt(b, 8) + 2, b.y - 40, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    if ((await felt(page)) !== '– sur 10') report(where.current, 'ressenti', 'un geste de haut en bas note un ressenti');
+    b = await effort(page).boundingBox();
+    await page.mouse.move(feelAt(b, 5), b.y + 22);
+    await page.mouse.down();
+    await page.mouse.move(feelAt(b, 9), b.y + 24, { steps: 8 });
+    await page.mouse.move(feelAt(b, 7), b.y + 24, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+    if ((await felt(page)) !== '7 sur 10') report(where.current, 'ressenti', `glisser jusqu’à 7 donne « ${await felt(page)} »`);
+    for (const n of [1, 10, 7]) {
+      await feel(page, n);
+      if ((await felt(page)) !== `${n} sur 10`) report(where.current, 'ressenti', `toucher ${n} donne « ${await felt(page)} »`);
+    }
+    await check(page, where.current);
+    await shot('ressenti');
+
+    step('note');
+    const field = page.getByLabel('Bien dormi ? Mal quelque part ?', { exact: true }).filter({ visible: true });
+    const save = btn(page, 'Enregistrer');
+    await btn(page, 'Écrire une note de séance').click();
+    await field.waitFor();
+    if (await save.isEnabled()) report(where.current, 'bouton', '« Enregistrer » est actif sans changement');
+    await page.setViewportSize(kb);
+    await field.fill('Mal dormi, épaule droite qui tire sur le rowing. '.repeat(6).trim());
+    await page.waitForTimeout(400);
+    const box = await save.boundingBox();
+    if (!box || box.y < 0 || box.y + box.height > kb.height + 1) report(where.current, 'caché', '« Enregistrer » sous le clavier avec une note longue');
+    await field.fill('Mal dormi, épaule droite qui tire.');
+    await page.waitForTimeout(400);
+    await check(page, where.current);
+    await shot('note');
+    await btn(page, 'Fermer la note').click();
+    await btn(page, 'Continuer').waitFor();
+    await page.waitForTimeout(500);
+    await btn(page, 'Continuer').click();
+    await btn(page, 'Continuer').waitFor({ state: 'detached' });
+    await save.click();
+    await page.setViewportSize(full);
+    await btn(page, 'Note de séance : Mal dormi, épaule droite qui tire.').waitFor().catch(() => report(where.current, 'note absente', 'la note enregistrée n’est pas affichée'));
+    await page.waitForTimeout(400);
+    await check(page, `${where.current} · enregistrée`);
+    await shot('note-gardee');
+    await btn(page, 'Terminer').click();
+    await effort(page).waitFor({ state: 'detached' }).catch(() => {});
+
+    step('finie avant la fin');
+    await page.goto(`${BASE}/seances`);
+    await btn(page, 'Programme, semaine 3 sur 4').click({ timeout: 60_000 });
+    await page.getByRole('button', { name: /^Pull A, Samedi 28 novembre/ }).filter({ visible: true }).last().click({ timeout: 60_000 });
+    await btn(page, 'Faire maintenant').click();
+    await validate.waitFor();
+    await page.getByText(/^Note de la dernière fois : Mal dormi, épaule droite qui tire\.$/).filter({ visible: true }).last().waitFor().catch(() => report(where.current, 'note absente', 'la note de la dernière fois n’est pas affichée à l’ouverture'));
+    await exercise(4);
+    await btn(page, 'Options de la séance').click();
+    await btn(page, 'Finir maintenant').click();
+    await see('Pull A, 1 sur 5', 'à la fin');
+    await see('Pareil. Ni mieux, ni moins bien.', 'quand rien n’a bougé');
+    await pose('sit');
+    await gone(page.locator('[data-pose="win"]'), 'bras levés pour une séance pas finie');
+    await btn(page, 'Écrire une note de séance').waitFor().catch(() => report(where.current, 'note recopiée', 'la note de la dernière fois est recopiée'));
+    if ((await felt(page)) !== '– sur 10') report(where.current, 'ressenti', 'le ressenti d’une autre séance est repris');
+    await btn(page, 'Reprendre la séance').waitFor();
+    await page.waitForTimeout(400);
+    await check(page, where.current);
+    await shot('avant-la-fin');
+    // Retour à la semaine du programme, d'où elle a été ouverte : elle ne s'y dit pas « faite » tout court.
+    await btn(page, 'Terminer').click();
+    await btn(page, 'Pull A, Mercredi 25 novembre à 18:00, 1 sur 5').waitFor().catch(() => report(where.current, 'séance', '« 1 sur 5 » absent de la semaine du programme'));
+
+    step('Historique');
+    await page.goto(`${BASE}/historique`);
+    const lines = page.getByRole('button', { name: /Pull A/ }).filter({ visible: true });
+    await lines.first().waitFor({ timeout: 60_000 });
+    const names = await lines.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+    if (!names.some((n) => n.includes('1 sur 5'))) report(where.current, 'séance', `« 1 sur 5 » absent : ${names.join(' | ')}`);
+    await page.getByRole('button', { name: /Pull A(?!, 1 sur 5)/ }).filter({ visible: true }).first().click();
+    await page.getByText(/ressenti 7\/10$/).filter({ visible: true }).first().waitFor().catch(() => report(where.current, 'ressenti absent', '« ressenti 7/10 » absent de l’Historique'));
+
     await context.close();
   }));
 }
@@ -9037,6 +9207,7 @@ try {
   if (run('encours')) await enCoursPass(browser);
   if (run('changer')) await changerPass(browser);
   if (run('retex')) await retexPass(browser);
+  if (run('fin')) await finPass(browser);
   if (run('annuler')) await annulerPass(browser);
   if (run('gardes')) await gardesPass(browser);
   if (run('reglages')) await reglagesPass(browser);

@@ -2802,19 +2802,64 @@ t("S2 : note « pour la prochaine fois » reprise du même modèle (copie du jou
   const s = (id: string, date: string, programId: string) => ({ id, date, start: "18:00", end: "19:00", title: id, habitId: null, ruleId: null, done: false, kind: "seance" as const, programId });
   const w = (slotId: string, date: string, programId: string, note: string | null | undefined, durationSec: number | null = 3000) => ({ id: `w${slotId}`, slotId, date, programId, planId: null, durationSec, rpe: null, note });
   const today = s("now", "2026-12-10", "p");
-  assert.deepEqual(L.notePrefill(d, today), { note: "", fromLast: false });
+  assert.equal(L.previousNote(d, today), "");
   d.workouts = [w("a", "2026-12-01", "p", "Forme au rowing"), w("b", "2026-12-03", "pc", null), w("c", "2026-12-05", "q", "Pas celle-ci")];
-  assert.equal(L.previousNote(d, today), "Forme au rowing"); // la séance du 3 (copie, note jamais saisie) ne masque pas
-  assert.deepEqual(L.notePrefill(d, today), { note: "Forme au rowing", fromLast: true });
+  assert.equal(L.previousNote(d, today), ""); // lot 58d : la dernière fois (le 3, une copie) n'a pas de note, une plus vieille ne ressort pas
   d.workouts.push(w("b2", "2026-12-04", "pc", "Ajouter des dips"));
   assert.equal(L.previousNote(d, today), "Ajouter des dips"); // une nouvelle note remplace l'ancienne
   d.workouts.push(w("e", "2026-12-06", "p", ""));
-  assert.deepEqual(L.notePrefill(d, today), { note: "", fromLast: false }); // effacée : rien de repris
+  assert.equal(L.previousNote(d, today), ""); // effacée
   d.workouts.push(w("now", "2026-12-10", "p", "La mienne"));
-  assert.deepEqual(L.notePrefill(d, today), { note: "La mienne", fromLast: false });
   // Une séance future ou commencée sans être finie ne compte pas.
   d.workouts.push(w("f", "2026-12-12", "p", "Futur"), w("g", "2026-12-09", "p", "Pas finie", null));
   assert.equal(L.previousNote(d, today), "");
+});
+
+t("lot 58d : depuis la dernière fois", () => {
+  const e = (name: string, o = {}) => ({ id: name, name, kind: "reps" as const, sets: 3, target: 10, restSec: 60, measureTypeId: name, ...o });
+  const list = [e("Couché"), e("Dips"), e("Squat"), e("Curl"), e("Planche", { kind: "duree" }), e("Footing", { kind: "distance", sets: 1 })];
+  const slot = (id: string, date: string) => ({ id, date, start: "18:00", end: "19:00", title: "Push A", habitId: null, ruleId: null, done: true, kind: "seance" as const, programId: "p" });
+  type Sets = Record<string, [number, number?, number?][]>;
+  const gaps = (before: Sets, now: Sets, o: object = {}, exercises: object[] = list) => {
+    const notes = (slotId: string, date: string, sets: Sets) => Object.entries(sets).flatMap(([typeId, l]) => l.map(([value, load, seconds], i) => ({ id: `${slotId}${typeId}${i}`, date, typeId, value, time: "18:10", slotId, load: load ?? null, seconds: seconds ?? null })));
+    const w = (id: string, date: string) => ({ id, slotId: id, date, programId: "p", planId: null, durationSec: 1800, rpe: null });
+    const today = { ...slot("b", "2026-12-08"), ...o };
+    const data = {
+      ...empty(),
+      programs: [{ id: "p", name: "Push A", exercises }],
+      slots: { "2026-12-01": [slot("a", "2026-12-01")], "2026-12-08": [today] },
+      workouts: [...(Object.keys(before).length ? [w("a", "2026-12-01")] : []), w("b", "2026-12-08")],
+      measures: { "2026-12-01": notes("a", "2026-12-01", before), "2026-12-08": notes("b", "2026-12-08", now) },
+    } as unknown as Data;
+    return L.sinceLast(data, today)?.map((g) => `${g.up ? "↑" : "↓"} ${g.name} ${g.text.replace(/\u00a0/g, " ")}`) ?? null;
+  };
+  // Hausse et baisse : kilos si la charge la plus lourde a changé (même avec plus de répétitions), sinon répétitions.
+  assert.deepEqual(gaps({ Couché: [[8, 50], [8, 50]], Dips: [[10], [9]] }, { Couché: [[6, 52.5], [6, 50]], Dips: [[9], [9]] }), ["↑ Couché + 2,5 kg", "↓ Dips − 1 rep"]);
+  assert.deepEqual(gaps({ Dips: [[10], [9]] }, { Dips: [[12], [10]] }), ["↑ Dips + 3 reps"]);
+  assert.deepEqual(gaps({ Dips: [[10]] }, { Dips: [[10, 5]] }), ["↑ Dips + 5 kg"]); // premier lest
+  // Égalité, première fois, exercice jamais fait avant.
+  assert.deepEqual(gaps({ Couché: [[8, 50]] }, { Couché: [[8, 50]] }), []);
+  assert.deepEqual(gaps({ Dips: [[10], [8]] }, { Dips: [[9], [9]] }), []);
+  assert.equal(gaps({}, { Couché: [[8, 50]] }), null);
+  assert.equal(gaps({ Dips: [[10]] }, { Couché: [[8, 50]] }), null);
+  // Finie avant la fin ou semaine allégée : autant de séries des deux côtés, pas de fausse baisse.
+  assert.deepEqual(gaps({ Couché: [[8, 50], [8, 55], [8, 60]], Dips: [[10]] }, { Couché: [[8, 50]] }), []);
+  assert.deepEqual(gaps({ Dips: [[10], [9], [8]] }, { Dips: [[11], [9]] }, { deload: true }), ["↑ Dips + 1 rep"]);
+  assert.deepEqual(gaps({ Dips: [[10], [9]] }, { Dips: [[10], [9], [8]] }), []); // une série de plus que la dernière fois
+  // Durée, distance ; à distance égale, le temps mis.
+  assert.deepEqual(gaps({ Planche: [[45], [45]] }, { Planche: [[60], [90]] }), ["↑ Planche + 1 min"]);
+  assert.deepEqual(gaps({ Footing: [[5000, 0, 1500]] }, { Footing: [[5250, 0, 1600]] }), ["↑ Footing + 250 m"]);
+  assert.deepEqual(gaps({ Footing: [[5000, 0, 1500]] }, { Footing: [[5000, 0, 1420]] }), ["↑ Footing 1 min 20 plus vite"]);
+  assert.deepEqual(gaps({ Footing: [[5000, 0, 1500]] }, { Footing: [[5000, 0, 1510]] }), ["↓ Footing 10 s plus lent"]);
+  assert.deepEqual(gaps({ Footing: [[5000]] }, { Footing: [[5000, 0, 1510]] }), []);
+  // Trois lignes au plus, les plus gros écarts en proportion, hausses d'abord.
+  const many = [{ Couché: [[8, 100]], Dips: [[10]], Squat: [[10, 50]], Curl: [[10, 10]] }, { Couché: [[8, 102.5]], Dips: [[5]], Squat: [[10, 60]], Curl: [[10, 11]] }] as [Sets, Sets];
+  assert.deepEqual(gaps(...many), ["↑ Squat + 10 kg", "↑ Curl + 1 kg", "↓ Dips − 5 reps"]);
+  // Une charge montée d'un cran passe avant une répétition de plus par série.
+  const step: Sets = { Couché: [[8, 40]], Dips: [[10]], Squat: [[14, 15]], Curl: [[10, 10]] };
+  assert.deepEqual(gaps(step, { Couché: [[8, 42.5]], Dips: [[11]], Squat: [[15, 15]], Curl: [[5, 10]] }), ["↑ Couché + 2,5 kg", "↑ Dips + 1 rep", "↓ Curl − 5 reps"]);
+  // Le même exercice deux fois dans la séance : une seule ligne.
+  assert.deepEqual(gaps({ Dips: [[10], [10]] }, { Dips: [[11], [11]] }, {}, [e("Dips", { sets: 1 }), { ...e("Dips", { sets: 1 }), id: "x" }]), ["↑ Dips + 2 reps"]);
 });
 
 t("S2 : durée estimée (moyenne des 3 dernières, sinon calcul arrondi à 5 min)", () => {

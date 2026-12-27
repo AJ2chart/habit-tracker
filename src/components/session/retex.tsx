@@ -5,9 +5,10 @@ import { LineIcon } from '@/components/line-icon';
 import { Button } from '@/components/ui';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { inSentence, RETEX_MAX } from '@/logic';
 
 const TOAST_MS = 2600;
+/** Au-delà, le texte défile dans son champ : « Enregistrer » reste au-dessus du clavier. */
+const LONG = 100;
 
 /** Retex en cours d'écriture : son exercice (celui touché, même si la séance avance derrière) et son texte. */
 export interface RetexDraft {
@@ -21,10 +22,35 @@ export interface RetexDraft {
 }
 
 /**
- * Écriture du retex d'un exercice (lot 58c), sous le ciel : l'ancien texte est dans le champ, une croix le vide. L'écran
+ * Écriture d'une phrase sous le ciel : retex d'un exercice (lot 58c), note ou nom de la séance finie (lot 58d). L'ancien texte est dans le champ, une croix le vide. L'écran
  * compte sur `onHeight` (champ et bouton) pour laisser la place : « Enregistrer » reste au-dessus du clavier.
  */
-export function RetexEditor({ draft, canSave, error, onChange, onSave, onClose, onHeight }: { draft: RetexDraft; canSave: boolean; error: string; onChange: (text: string) => void; onSave: () => void; onClose: () => void; onHeight: (h: number) => void }) {
+export function PhraseEditor({
+  label,
+  placeholder,
+  what,
+  text,
+  max,
+  canSave,
+  error,
+  onChange,
+  onSave,
+  onClose,
+  onHeight,
+}: {
+  label: string;
+  placeholder: string;
+  /** « le retex », pour les boutons lus : « Effacer le retex » */
+  what: string;
+  text: string;
+  max: number;
+  canSave: boolean;
+  error: string;
+  onChange: (text: string) => void;
+  onSave: () => void;
+  onClose: () => void;
+  onHeight: (h: number) => void;
+}) {
   const c = useTheme();
   const field = useRef<ComponentRef<typeof TextInput>>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -32,33 +58,33 @@ export function RetexEditor({ draft, canSave, error, onChange, onSave, onClose, 
     // Le clavier s'ouvre : la place est déjà faite, on reste en haut au lieu de suivre le curseur.
     <ScrollView ref={scroll} onLayout={() => scroll.current?.scrollTo({ y: 0, animated: false })} style={styles.flex} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <View onLayout={(e) => onHeight(e.nativeEvent.layout.height)} style={styles.main}>
-        <Text style={[styles.label, { color: c.textSecondary }]} numberOfLines={1}>{`Retex, ${inSentence(draft.exercise)}`}</Text>
+        <Text style={[styles.label, { color: c.textSecondary }]} numberOfLines={1}>{label}</Text>
         <View style={[styles.field, { borderBottomColor: c.text }]}>
           <TextInput
             ref={field}
-            value={draft.text}
+            value={text}
             // Une seule phrase : pas de retour à la ligne, même collé.
             onChangeText={(t) => onChange(t.replace(/\s*\n\s*/g, ' '))}
             multiline
             submitBehavior="blurAndSubmit"
             returnKeyType="done"
             autoFocus
-            maxLength={RETEX_MAX}
-            placeholder="Une phrase pour la prochaine fois"
+            maxLength={max}
+            placeholder={placeholder}
             placeholderTextColor={c.textSecondary}
             selectionColor={c.accent}
             maxFontSizeMultiplier={1.3}
-            accessibilityLabel="Une phrase pour la prochaine fois"
-            style={[styles.input, { color: c.text }]}
+            accessibilityLabel={placeholder}
+            style={[styles.input, max > LONG && styles.long, { color: c.text }]}
           />
-          {draft.text ? (
+          {text ? (
             <Pressable
               onPress={() => {
                 onChange('');
                 field.current?.focus();
               }}
               accessibilityRole="button"
-              accessibilityLabel="Effacer le retex"
+              accessibilityLabel={`Effacer ${what}`}
               style={({ pressed }) => [styles.wipe, pressed && styles.pressed]}>
               <LineIcon name="croix" size={20} color={c.textSecondary} />
             </Pressable>
@@ -79,7 +105,7 @@ export function RetexEditor({ draft, canSave, error, onChange, onSave, onClose, 
           style={styles.save}
         />
       </View>
-      <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Fermer le retex" style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
+      <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={`Fermer ${what}`} style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
         <Text style={[styles.closeText, { color: c.textSecondary }]}>Fermer</Text>
       </Pressable>
     </ScrollView>
@@ -112,6 +138,7 @@ const styles = StyleSheet.create({
   field: { flexDirection: 'row', gap: 10, borderBottomWidth: 1, marginTop: 4, marginBottom: 12 },
   // Trois lignes : 90 caractères se lisent en entier, sans défiler, même à 360 px.
   input: { flex: 1, minWidth: 0, minHeight: 80, fontSize: 17, lineHeight: 24, paddingHorizontal: 0, paddingVertical: 4, textAlignVertical: 'top', outlineStyle: 'solid', outlineWidth: 0 },
+  long: { maxHeight: 80 },
   wipe: { width: 44, height: 44, marginRight: -12, alignItems: 'center', justifyContent: 'center' },
   save: { minHeight: 54, borderRadius: Radius.big },
   close: { minHeight: 50, alignItems: 'center', justifyContent: 'center' },

@@ -41,7 +41,7 @@ export function SessionCard({ data, slot, today, onEdit }: { data: Data; slot: S
       ) : null}
       {nextNote ? (
         <Text style={[styles.nextNote, { color: c.text }]}>
-          <Text style={{ color: c.textSecondary }}>Pour la prochaine fois : </Text>
+          <Text style={{ color: c.textSecondary }}>Note de séance : </Text>
           {nextNote}
         </Text>
       ) : null}

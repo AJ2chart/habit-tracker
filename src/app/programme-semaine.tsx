@@ -13,7 +13,7 @@ import { saveWorkoutEdit, setPlanDeload, updateSlotBlock } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useTheme } from '@/hooks/use-theme';
-import { currentPlanWeek, longDay, plural, planWeeks, sessionStarted, shortDay, weekDays, weekRange, type Slot, type WeekDay, type WeekSessionState } from '@/logic';
+import { currentPlanWeek, longDay, partialLabel, plural, planWeeks, sessionStarted, shortDay, weekDays, weekRange, type Data, type Slot, type WeekDay, type WeekSessionState } from '@/logic';
 
 const leave = () => (router.canGoBack() ? router.back() : router.navigate('/seances'));
 
@@ -103,7 +103,7 @@ export default function PlanWeekScreen() {
         sub={`${weekRange(week.monday)}, ${week.sessions.length ? plural(week.sessions.length, 'séance') : 'aucune séance'}`}>
         <View style={styles.days}>
           {weekDays(data, week, today).map((d) => (
-            <DayRows key={d.date} day={d} today={today} minHeight={rowHeight} onPress={press} />
+            <DayRows key={d.date} data={data} day={d} today={today} minHeight={rowHeight} onPress={press} />
           ))}
         </View>
         {week.past ? null : (
@@ -151,7 +151,7 @@ export default function PlanWeekScreen() {
 const SPOKEN: Record<WeekSessionState, string> = { faite: ', faite', ratée: ', pas faite', 'à venir': '' };
 
 /** Un jour : ses séances, ou « Repos ». Le jour et la date ne sont écrits que sur la première ligne. */
-function DayRows({ day, today, minHeight, onPress }: { day: WeekDay; today: string; minHeight: number; onPress: (s: Slot, state: WeekSessionState) => void }) {
+function DayRows({ data, day, today, minHeight, onPress }: { data: Data; day: WeekDay; today: string; minHeight: number; onPress: (s: Slot, state: WeekSessionState) => void }) {
   const c = useTheme();
   const now = day.date === today;
   const rest = day.sessions.length === 0;
@@ -170,13 +170,14 @@ function DayRows({ day, today, minHeight, onPress }: { day: WeekDay; today: stri
     );
   return day.sessions.map(({ slot, state, line }, i) => {
     const over = state !== 'à venir';
+    const partial = partialLabel(data, slot);
     const soft = over ? c.off : c.textSecondary;
     return (
       <Pressable
         key={slot.id}
         onPress={() => onPress(slot, state)}
         accessibilityRole="button"
-        accessibilityLabel={`${slot.title}, ${longDay(day.date)}${slot.start ? ` à ${slot.start}` : ''}${SPOKEN[state]}`}
+        accessibilityLabel={`${slot.title}, ${longDay(day.date)}${slot.start ? ` à ${slot.start}` : ''}${partial ? `, ${partial}` : SPOKEN[state]}`}
         style={({ pressed }) => [styles.row, { minHeight }, pressed && { opacity: 0.6 }]}>
         {i ? <View style={styles.date} /> : date(over)}
         <View style={styles.texts}>
