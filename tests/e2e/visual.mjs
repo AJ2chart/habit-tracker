@@ -6051,7 +6051,7 @@ async function fichePass(browser) {
     if (got.join() !== want.join()) report(where.current, 'jaune de la fiche', `${what} : attendu « ${want.join(', ')} », trouvé « ${got.join(', ')} »`);
   };
 
-  // Tâche : type en premier, puis le titre (curseur dedans, en haut de l'écran : le clavier ne le cache pas).
+  // Tâche : titre en premier, puis le type (curseur dedans, en haut de l'écran : le clavier ne le cache pas).
   where.current = 'Fiche · nouvelle tâche';
   await page.getByRole('button', { name: 'Ajouter un bloc', exact: true }).click();
   const title = page.getByLabel('Titre du bloc');
@@ -6062,7 +6062,7 @@ async function fichePass(browser) {
   for (const k of ['TSSR', 'Routine']) if (await page.getByRole('button', { name: `Type : ${k}`, exact: true }).count()) report(where.current, 'type retiré encore là', `tuile « ${k} » encore proposée (retirée au lot 15)`);
   const yType = (await btn(page, 'Type : Tâche').boundingBox())?.y ?? 0;
   const tBox = await title.boundingBox();
-  if (!tBox || tBox.y < yType) report(where.current, 'ordre de la fiche', 'le titre n’est pas sous le choix du type');
+  if (!tBox || tBox.y > yType) report(where.current, 'ordre de la fiche', 'le titre n’est pas au-dessus du choix du type');
   // Le clavier d'un téléphone prend environ la moitié basse de l'écran : le titre doit rester au-dessus.
   if (tBox && tBox.y + tBox.height > VIEWPORTS.petit.height * 0.5) report(where.current, 'titre sous le clavier', `le titre est trop bas (${Math.round(tBox.y)} px) : le clavier le cacherait`);
   // Titre vide : « Enregistrer » désactivé sans transparence et en texte clair, et indication du titre lisible.

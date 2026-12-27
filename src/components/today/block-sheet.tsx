@@ -633,29 +633,6 @@ export function BlockEditor({
     const titleStyle = [styles.title, d.title.length > 24 && styles.titleLong, { color: c.text }];
     body = (
       <View>
-        {/* Type : trois choix en haut à la création, une ligne ensuite */}
-        {isNew ? (
-          <View style={styles.tiles}>
-            {BLOCK_KINDS.map((k) => {
-              const on = d.kind === k;
-              const color = on ? c.text : c.textSecondary;
-              return (
-                <Pressable
-                  key={k}
-                  onPress={() => pickKind(k)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  aria-selected={on}
-                  accessibilityLabel={`Type : ${KIND_LABELS[k]}`}
-                  style={({ pressed }) => [styles.tile, pressed && { opacity: 0.6 }]}>
-                  <LineIcon name={KIND_ICONS[k]} size={22} color={color} />
-                  <Text style={[styles.tileLabel, { color }, on && styles.tileOn]}>{KIND_LABELS[k]}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
-
         {fromModel ? (
           <Text style={titleStyle} numberOfLines={1}>
             {d.title}
@@ -677,6 +654,29 @@ export function BlockEditor({
         {/* Une séance n'a de description que si elle en avait déjà une. */}
         {!seance || start.note || d.note ? (
           <NoteField value={d.note} onChange={(note) => set({ note })} placeholder={d.kind === 'rdv' ? 'Ajouter un lieu ou une description' : 'Ajouter une description'} />
+        ) : null}
+
+        {/* Type : trois choix en haut à la création, une ligne ensuite */}
+        {isNew ? (
+          <View style={styles.tiles}>
+            {BLOCK_KINDS.map((k) => {
+              const on = d.kind === k;
+              const color = on ? c.text : c.textSecondary;
+              return (
+                <Pressable
+                  key={k}
+                  onPress={() => pickKind(k)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  aria-selected={on}
+                  accessibilityLabel={`Type : ${KIND_LABELS[k]}`}
+                  style={({ pressed }) => [styles.tile, pressed && { opacity: 0.6 }]}>
+                  <LineIcon name={KIND_ICONS[k]} size={22} color={color} />
+                  <Text style={[styles.tileLabel, { color }, on && styles.tileOn]}>{KIND_LABELS[k]}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
         ) : null}
 
         {seance ? (
