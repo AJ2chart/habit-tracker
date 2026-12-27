@@ -458,6 +458,16 @@ export async function addHabit(db: SQLiteDatabase, name: string, perWeek: number
 
 // ——— Habitudes ———
 
+/** Lot 56a, à la 6e habitude : arrête `stopId` (son historique reste) et crée la nouvelle, l'une avec l'autre. */
+export async function replaceHabit(db: SQLiteDatabase, stopId: string, name: string, perWeek: number) {
+  let id = '';
+  await inTransaction(db, async () => {
+    await archiveHabit(db, stopId);
+    id = await addHabit(db, name, perWeek);
+  });
+  return id;
+}
+
 export async function updateHabit(db: SQLiteDatabase, id: string, name: string, perWeek: number) {
   await db.runAsync("UPDATE habits SET name = ?, per_week = ?, updated_at = datetime('now') WHERE id = ?", name, perWeek, id);
 }

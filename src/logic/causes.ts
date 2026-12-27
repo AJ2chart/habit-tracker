@@ -51,6 +51,31 @@ function settleAfter(data: Data, causeId: string, today: DayKey): number | null 
   return ok ? range(last, today).length - 1 : null;
 }
 
+/** Une cause des échecs d'un mois ; `id` null : échecs sans cause choisie. */
+export interface FailReason {
+  id: string | null;
+  name: string;
+  count: number;
+  settled: boolean;
+  /** Jours sans cette cause, s'il est temps de demander « Réglée ? » (`ask`) ; null sinon */
+  askAfter: number | null;
+}
+
+/** « Pourquoi tu échoues » (lot 56a) : les causes des échecs de `from` à `to`. `ask` : avec celles à régler, même absentes. */
+export function failReasons(data: Data, habitId: string, from: DayKey, to: DayKey, today: DayKey, ask: boolean): FailReason[] {
+  const fails = range(from, to).filter((k) => habitState(data, k, habitId) === "echec");
+  const causes = (k: DayKey) => data.failCauses[k]?.[habitId] ?? [];
+  const lines = data.causes.flatMap((x): FailReason[] => {
+    const count = fails.filter((k) => causes(k).includes(x.id)).length;
+    const known = ask && !x.settledOn && Object.values(data.failCauses).some((f) => f[habitId]?.includes(x.id));
+    const askAfter = known ? settleAfter(data, x.id, today) : null;
+    return count || askAfter ? [{ id: x.id, name: x.name, count, settled: !!x.settledOn, askAfter }] : [];
+  });
+  const bare = fails.filter((k) => !causes(k).length).length;
+  if (bare) lines.push({ id: null, name: "sans cause", count: bare, settled: false, askAfter: null });
+  return lines.sort((a, b) => b.count - a.count || Number(!a.id) - Number(!b.id) || a.name.localeCompare(b.name));
+}
+
 /** Causes des échecs d'une habitude sur la période, comparées à la période d'avant. */
 export function habitCauses(data: Data, habit: Habit, period: Period, today: DayKey): HabitCauses {
   const start = habitStart(data, habit, today);

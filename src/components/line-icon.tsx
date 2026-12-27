@@ -24,6 +24,7 @@ const IMAGES = {
   'pas-fait': require('@/assets/images/icones/pas-fait.png'),
   rond: require('@/assets/images/icones/rond.png'),
   croix: require('@/assets/images/icones/croix.png'),
+  retour: require('@/assets/images/icones/retour.png'),
   gauche: require('@/assets/images/icones/gauche.png'),
   droite: require('@/assets/images/icones/droite.png'),
   haut: require('@/assets/images/icones/haut.png'),

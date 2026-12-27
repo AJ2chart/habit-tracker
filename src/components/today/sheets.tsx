@@ -1,30 +1,59 @@
 import { useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button, Chip, Field, Muted, Row, Sheet } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import type { Data } from '@/logic';
+import { activeHabits, HABIT_MAX, habitsFull, type Data } from '@/logic';
 import { useOnChange } from '@/hooks/use-on-change';
+
+export const FULL_TITLE = `${HABIT_MAX} habitudes, c’est le max. Laquelle tu arrêtes\u00a0?`;
+
+/** À la 6e habitude (lot 56a) : la liste de celles qu'on peut arrêter. */
+export function StopHabitList({ data, onStop }: { data: Data; onStop: (id: string) => void }) {
+  const c = useTheme();
+  return (
+    <View>
+      <Muted>Elle garde son historique.</Muted>
+      {activeHabits(data).map((h) => (
+        <Pressable key={h.id} onPress={() => onStop(h.id)} accessibilityRole="button" accessibilityLabel={`Arrêter ${h.name}`} style={({ pressed }) => [styles.stop, pressed && { opacity: 0.6 }]}>
+          <Text style={[styles.stopText, { color: c.text }]}>{h.name}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
 
 export function AddHabitSheet({
   visible,
   onClose,
+  data,
   onSubmit,
 }: {
   visible: boolean;
   onClose: () => void;
-  onSubmit: (name: string, perWeek: number) => void;
+  data: Data;
+  /** `stopId` : habitude à arrêter pour lui faire de la place (lot 56a) */
+  onSubmit: (name: string, perWeek: number, stopId?: string) => void;
 }) {
   const [name, setName] = useState('');
   const [perWeek, setPerWeek] = useState(7);
+  /** Déjà 5 habitudes : la fiche demande laquelle arrêter */
+  const [asking, setAsking] = useState(false);
   useOnChange(visible, () => {
     if (visible) {
       setName('');
       setPerWeek(7);
+      setAsking(false);
     }
   });
 
+  if (asking)
+    return (
+      <Sheet visible={visible} onClose={onClose} onBack={() => setAsking(false)} light title={FULL_TITLE}>
+        <StopHabitList data={data} onStop={(id) => onSubmit(name.trim(), perWeek, id)} />
+      </Sheet>
+    );
   return (
     <Sheet visible={visible} onClose={onClose} dirty={!!name.trim() || perWeek !== 7} title="Nouvelle habitude">
       <Field label="Nom" value={name} onChangeText={setName} placeholder="Ex. Lecture 20 pages" autoFocus />
@@ -36,13 +65,15 @@ export function AddHabitSheet({
       </Row>
       <Row style={{ justifyContent: 'flex-end' }}>
         <Button label="Annuler" variant="ghost" onPress={onClose} />
-        <Button label="Ajouter" disabled={!name.trim()} onPress={() => onSubmit(name.trim(), perWeek)} />
+        <Button label="Ajouter" disabled={!name.trim()} onPress={() => (habitsFull(data) ? setAsking(true) : onSubmit(name.trim(), perWeek))} />
       </Row>
     </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
+  stop: { minHeight: 52, justifyContent: 'center' },
+  stopText: { fontSize: 16, lineHeight: 22 },
   flex: { flex: 1 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   repeatChip: { paddingHorizontal: 12 },

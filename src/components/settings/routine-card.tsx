@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LineIcon } from '@/components/line-icon';
 import { SortableList } from '@/components/sortable-list';
 import { Glyph, rowStyles } from '@/components/today/activity-parts';
+import { FULL_TITLE, StopHabitList } from '@/components/today/sheets';
 import { SkyScreen } from '@/components/today/sky-screen';
 import { Button, Card, Chip, Muted, Row, Sheet, TextButton } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
@@ -11,6 +12,7 @@ import { useTheme } from '@/hooks/use-theme';
 import {
   CHECKIN_STEP,
   fold,
+  habitsFull,
   habitStep,
   INTERVAL_PRESETS,
   morningChecklist,
@@ -44,7 +46,7 @@ const STEP_MINUTES = [0, 5, 10, 15, 20, 30];
  * Réglages › Matin, la routine (lot 44a) : ses étapes dans l'ordre (poignée pour déplacer, toucher pour régler ou
  * retirer), puis « Ajouter une étape ». Chaque changement est enregistré tout de suite.
  */
-export function RoutineCard({ data, today, tiles, steps, onChange, onNewHabit, onDragChange }: { data: Data; today: DayKey; tiles: Record<TileId, TileSettings>; steps: RoutineStep[]; onChange: (s: RoutineStep[]) => void; onNewHabit: (name: string) => Promise<string>; onDragChange: (dragging: boolean) => void }) {
+export function RoutineCard({ data, today, tiles, steps, onChange, onNewHabit, onDragChange }: { data: Data; today: DayKey; tiles: Record<TileId, TileSettings>; steps: RoutineStep[]; onChange: (s: RoutineStep[]) => void; onNewHabit: (name: string, stopId?: string) => Promise<string>; onDragChange: (dragging: boolean) => void }) {
   const c = useTheme();
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -53,6 +55,14 @@ export function RoutineCard({ data, today, tiles, steps, onChange, onNewHabit, o
   const shown = items.map((i) => ({ item: i, step: steps.find((s) => s.id === i.key)! }));
   const list = shown.map((x) => x.step);
   const open = shown.find((x) => x.step.id === openId);
+
+  /** Habitude à créer alors qu'il y en a déjà 5 (lot 56a) : attend de savoir laquelle arrêter */
+  const [waiting, setWaiting] = useState<string | null>(null);
+  const create = (name: string, stopId?: string) => {
+    setWaiting(null);
+    setAdding(false);
+    void onNewHabit(name, stopId).then((id) => onChange([...list.filter((s) => s.id !== `habit-${stopId}`), habitStep(id)]));
+  };
 
   const add = (s: RoutineStep | null) => {
     setAdding(false);
@@ -110,10 +120,15 @@ export function RoutineCard({ data, today, tiles, steps, onChange, onNewHabit, o
             // Une habitude du même nom existe déjà : elle est reprise, pas créée en double.
             const known = data.habits.find((h) => !h.archived && fold(h.name) === fold(name));
             if (known) return add(has(`habit-${known.id}`) ? null : habitStep(known.id));
-            setAdding(false);
-            void onNewHabit(name).then((id) => onChange([...list, habitStep(id)]));
+            if (habitsFull(data)) setWaiting(name);
+            else create(name);
           }}
           onClose={() => setAdding(false)}
+          sheets={
+            <Sheet visible={waiting != null} onClose={() => setWaiting(null)} light title={FULL_TITLE}>
+              <StopHabitList data={data} onStop={(id) => waiting && create(waiting, id)} />
+            </Sheet>
+          }
         />
       ) : null}
 
@@ -174,6 +189,7 @@ function AddStepScreen({
   onAdd,
   onNewHabit,
   onClose,
+  sheets,
 }: {
   tiles: Record<TileId, TileSettings>;
   /** L'étape est déjà dans la routine */
@@ -183,6 +199,8 @@ function AddStepScreen({
   onAdd: (s: RoutineStep | null) => void;
   onNewHabit: (name: string) => void;
   onClose: () => void;
+  /** Fiche ouverte d'ici, dans cette fenêtre : le nom écrit reste si on la ferme */
+  sheets: ReactNode;
 }) {
   const c = useTheme();
   const [tile, setTile] = useState<TileId | null>(null);
@@ -251,6 +269,7 @@ function AddStepScreen({
           style={[styles.newInput, { color: c.text, borderBottomColor: c.faint }]}
         />
       ) : null}
+      {sheets}
     </SkyScreen>
   );
 }

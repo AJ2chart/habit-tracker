@@ -12,6 +12,8 @@ import { Platform } from 'react-native';
 const Electric = {
   text: '#F2F3F5',
   textSecondary: '#A6A9B0',
+  /** Éteint (jour pas suivi, habitude pas encore commencée) : contraste de 4,8 sur le noir */
+  off: '#7B7E85',
   background: '#0B0B0C',
   backgroundElement: '#1C1D20',
   backgroundSelected: '#2A2B2F',
@@ -47,6 +49,9 @@ export const Gradients = {
   skyClimb: 'linear-gradient(180deg, #121110 0%, #33240F 42%, #C97F22 74%)',
   /** Programme fini (lot 48c) : le jour est levé */
   skyClimbDay: 'linear-gradient(180deg, #2A1E0F 0%, #7A4F16 40%, #F0AE3A 72%)',
+  /** Écran Habitudes (lot 56a) : la semaine, et le plein jour au bout du chemin ; puis la fin de nuit, à 0 jour */
+  skyHabits: 'linear-gradient(180deg, #211A10 0%, #5E3F14 50%, #E39A2B 76%)',
+  skyPath: 'linear-gradient(180deg, #0B0B0C 0%, #1A140E 50%, #603A14 76%)',
   /** Lumière rasante sous l'activité du moment (lot 44f) : jaune à 16 % à gauche, transparent à droite */
   now: 'linear-gradient(90deg, rgba(255,210,63,0.16) 0%, rgba(255,210,63,0.04) 60%, rgba(255,210,63,0) 100%)',
   /** Carte façon métal brossé */

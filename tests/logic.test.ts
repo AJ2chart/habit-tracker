@@ -1918,7 +1918,16 @@ t("lot 30 : tuiles de l'accueil Analyse (accords, avant, dernier jour difficile,
   assert.deepEqual(["30", "90", "all", undefined, "7", ["90"]].map(L.parsePeriod), ["30", "90", "all", "30", "30", "30"]);
 });
 
-t("lot 49b : fait, échec, pas noté et pas suivi, en semaine, mois, année et calendrier", () => {
+/** Lot 56a : une habitude suivie depuis `createdOn`, faite aux jours `held`. */
+const tracked = (createdOn: string, perWeek: number, held: string[], today: string, failed: string[] = []) => {
+  const d = empty();
+  d.habits.push({ id: "h", name: "Lire", perWeek, createdOn });
+  for (const k of held) d.checks[k] = ["h"];
+  for (const k of failed) d.fails[k] = ["h"];
+  return { d, track: L.habitTracks(d, today)[0] };
+};
+
+t("lots 49b et 56a : fait, échec, pas noté et pas suivi, en semaine et au calendrier", () => {
   const today = "2026-11-25"; // mercredi ; lundi 23
   const d = empty();
   d.habits.push({ id: "lire", name: "Lire", perWeek: 5, createdOn: "2026-11-10" }, { id: "vieille", name: "Vieille", perWeek: 7, createdOn: "2024-01-15" }, { id: "archivée", name: "Archivée", perWeek: 7, createdOn: "2026-01-01", archived: true });
@@ -1928,21 +1937,9 @@ t("lot 49b : fait, échec, pas noté et pas suivi, en semaine, mois, année et c
   assert.deepEqual(tracks.map((x) => x.habit.id), ["lire", "vieille"]); // sans routine, sans archivée
   const [lire, vieille] = tracks;
 
-  // Semaine : aujourd'hui vide, jours à venir jamais « pas notés ».
-  assert.deepEqual(L.weekMarks(lire, today).map((x) => x.mark), ["fait", "echec", "vide", "hors", "hors", "hors", "hors"]);
-  assert.deepEqual(L.countMarks(L.weekMarks(lire, today)), { held: 1, failed: 1, total: 3 });
-
-  // Mois : 30 points, ceux d'avant la création ne comptent pas.
-  const month = L.monthMarks(d, lire, today);
-  assert.deepEqual([month.length, month[0].day, month[0].mark, month.at(-1)!.day], [30, "2026-10-27", "hors", today]);
-  assert.deepEqual(L.countMarks(month), { held: 3, failed: 1, total: 16 });
-
-  // Année : 12 mois ; la part se compte sur les jours suivis, pas sur le mois entier.
-  const bars = L.yearBars(lire, today);
-  assert.deepEqual([bars.length, bars[0].month, bars[11].month], [12, "2025-12-01", "2026-11-01"]);
-  assert.deepEqual(bars[10], { month: "2026-10-01", held: 0, failed: 0, total: 0, heldPct: 0, failedPct: 0 });
-  assert.deepEqual(bars[11], { month: "2026-11-01", held: 3, failed: 1, total: 16, heldPct: 19, failedPct: 6 });
-  assert.equal(L.yearBars(vieille, "2028-03-31")[11 - 1].total, 29); // février bissextile, depuis un 31
+  // Aujourd'hui vide, jours à venir jamais « pas notés » ; une autre semaine par n'importe lequel de ses jours.
+  assert.deepEqual(L.weekMarks(lire, today, today).map((x) => x.mark), ["fait", "echec", "vide", "hors", "hors", "hors", "hors"]);
+  assert.deepEqual(L.weekMarks(lire, "2026-11-12", today).map((x) => x.mark), ["hors", "fait", "fait", "vide", "vide", "vide", "vide"]);
 
   // Calendrier : le 1er novembre 2026 est un dimanche ; on remonte jusqu'au mois de création, jamais dans l'avenir.
   const nov = L.monthCalendar(lire, "2026-11-01", today);
@@ -1952,15 +1949,85 @@ t("lot 49b : fait, échec, pas noté et pas suivi, en semaine, mois, année et c
   assert.deepEqual([old.blanks, old.previous, old.next], [0, false, true]);
   assert.equal(L.monthCalendar(vieille, "2026-11-01", today).previous, true);
 
-  // Vue de départ : la semaine sans période, sinon la plus proche.
-  assert.deepEqual([undefined, "30", "90", "all", "n’importe"].map(L.habitViewFor), ["semaine", "mois", "annee", "annee", "semaine"]);
-
   // Routine : en tête ; une étape sautée est un échec les jours passés, pas encore aujourd'hui.
   const step = { ...L.habitStep("lire"), label: "Lire" } as never;
   for (const k of ["2026-11-23", "2026-11-24", today]) d.routineDays[k] = [step];
   const routine = L.habitTracks(d, today)[0];
   assert.equal(routine.habit.id, L.ROUTINE_ID);
-  assert.deepEqual(L.weekMarks(routine, today).map((x) => x.mark), ["fait", "echec", "vide", "hors", "hors", "hors", "hors"]);
+  assert.deepEqual(L.weekMarks(routine, today, today).map((x) => x.mark), ["fait", "echec", "vide", "hors", "hors", "hors", "hors"]);
+});
+
+t("lot 56a : chemin de 66 jours à 0, 1, 65, 66 et 70 jours ; un jour raté ne fait pas reculer", () => {
+  const today = "2026-12-27";
+  const days = (n: number) => L.range(L.addDays(today, 1 - n), today).slice(0, n);
+  const at = (n: number, failed: string[] = []) => {
+    const { track } = tracked("2026-09-01", 7, n ? days(n) : [], today, failed);
+    const done = L.doneDays(track, today);
+    return [done, L.pathShare(done)];
+  };
+  assert.deepEqual(at(0), [0, 0]);
+  assert.deepEqual(at(1), [1, 1 / 66]);
+  assert.deepEqual(at(65), [65, 65 / 66]);
+  assert.deepEqual(at(66), [66, 1]);
+  assert.deepEqual(at(70), [70, 1]);
+  assert.deepEqual(at(1, ["2026-12-20", "2026-12-21"]), [1, 1 / 66]);
+  assert.deepEqual([L.pathPoint(0), L.pathPoint(1)], [{ x: 34, y: 138 }, { x: 352, y: 52 }]); // le bas du chemin et le drapeau des images
+});
+
+t("lot 56a : jours faits face à l'objectif ramené aux jours suivis, et la moins faite", () => {
+  const today = "2026-12-27"; // dimanche ; lundi 21
+  // Commencée le 4 : 24 jours suivis en décembre.
+  const lire = tracked("2026-12-04", 7, ["2026-12-06", "2026-12-18", "2026-12-20", "2026-12-26"], today).track;
+  const month = (x: L.HabitTrack, perWeek: number) => L.countDays(L.monthCalendar(x, "2026-12-01", today).days, perWeek);
+  assert.deepEqual(month(lire, 7), { held: 4, failed: 0, blank: 20, total: 24, goal: 24 });
+  // Visée 4 fois par semaine : 24 jours suivis → 14 ; une semaine → 4 ; commencée samedi → 1.
+  assert.equal(month(lire, 4).goal, 14);
+  assert.deepEqual([L.countDays(L.weekMarks(lire, today, today), 4).goal, L.countDays(L.weekMarks(tracked("2026-12-26", 4, [], today).track, today, today), 4).goal], [4, 1]);
+  assert.equal(L.countDays(L.weekMarks(tracked("2026-12-27", 1, [], today).track, today, today), 1).goal, 1); // jamais 0
+  // Pas encore suivie : ni soleil, ni « moins faite ».
+  const none = L.countDays(L.weekMarks(lire, "2026-11-30", "2026-11-30"), 7);
+  assert.deepEqual([none.total, none.goal, L.heldLevel(none)], [0, 0, null]);
+  const count = (held: number, goal: number): L.DayCount => ({ held, failed: 0, blank: 0, total: 7, goal });
+  assert.equal(L.heldLevel(count(5, 4)), 1); // au-delà de l'objectif, le soleil ne monte plus
+  assert.equal(L.leastDone([none, count(3, 7), count(2, 4), count(3, 7)]), 1);
+  assert.equal(L.leastDone([none]), -1);
+});
+
+t("lot 56a : on complète les 7 derniers jours, pas le 8e, ni avant le début, ni la routine", () => {
+  const today = "2026-12-27";
+  const { d, track } = tracked("2026-12-01", 7, ["2026-12-21"], today);
+  assert.deepEqual(["2026-12-20", "2026-12-21", "2026-12-22", today, "2026-12-28"].map((k) => L.canFill(track, k, today)), [false, true, true, true, false]);
+  assert.equal(L.canFill(tracked("2026-12-26", 7, [], today).track, "2026-12-25", today), false);
+  d.routineDays["2026-12-26"] = [{ ...L.habitStep("h"), label: "Lire" } as never];
+  assert.equal(L.canFill(L.habitTracks(d, today)[0], "2026-12-26", today), false);
+});
+
+t("lot 56a : cinq habitudes au plus, archivées non comptées", () => {
+  const habits = (n: number): L.Habit[] => Array.from({ length: n }, (_, i) => ({ id: `h${i}`, name: `H${i}`, perWeek: 7, createdOn: "2026-12-01" }));
+  const old: L.Habit = { id: "x", name: "X", perWeek: 7, createdOn: "2026-12-01", archived: true };
+  assert.deepEqual([4, 5, 6].map((n) => L.habitsFull({ habits: [...habits(n), old] })), [false, true, true]);
+});
+
+t("lot 56a : nom court sous un soleil", () => {
+  const names = { "Routine du matin": "Routine", "Lire 20 pages": "Lire", "Morning push ups": "Push ups", NFP: "NFP", "Méditation du matin avec respiration": "Méditation", "Mal-de-tête noté": "Mal-de-tête", "ÉCRIRE UN PEU": "ÉCRIRE", Anticonstitutionnellement: "Anticonstit…" };
+  for (const [name, short] of Object.entries(names)) assert.equal(L.shortHabitName(name), short);
+});
+
+t("lot 56a : pourquoi tu échoues, sur le mois affiché", () => {
+  const today = "2026-12-27";
+  const { d } = tracked("2026-10-01", 7, ["2026-12-10"], today, ["2026-11-20", "2026-12-02", "2026-12-05", "2026-12-06"]);
+  d.causes = ["téléphone", "fatigue"].map((name, position) => ({ id: name, name, position, settledOn: null }));
+  d.failCauses = { "2026-11-20": { h: ["fatigue"] }, "2026-12-02": { h: ["téléphone"] }, "2026-12-05": { h: ["téléphone"], autre: ["fatigue"] } };
+  const at = (from: string, to: string, ask: boolean) => L.failReasons(d, "h", from, to, today, ask).map((x) => [x.name, x.count, x.askAfter]);
+  assert.deepEqual(at("2026-12-01", "2026-12-31", true), [["téléphone", 2, null], ["sans cause", 1, null]]);
+  assert.deepEqual(at("2026-11-01", "2026-11-30", false), [["fatigue", 1, null]]);
+  assert.deepEqual(at("2026-10-01", "2026-10-31", false), []);
+  // « Réglée ? » : absente depuis plus de 30 jours, soirs remplis ; demandée ce mois-ci seulement.
+  delete d.failCauses["2026-12-05"].autre;
+  d.failCauses["2026-12-06"] = { h: ["téléphone"] };
+  for (let i = 0; i < 30; i++) d.journal[L.addDays(today, -i)] = { date: L.addDays(today, -i), mood: 3, energy: null, text: "" };
+  assert.deepEqual(at("2026-12-01", "2026-12-31", true), [["téléphone", 3, null], ["fatigue", 0, 37]]);
+  assert.deepEqual(at("2026-12-01", "2026-12-31", false), [["téléphone", 3, null]]);
 });
 
 t("lot 34 : habitudes dans le temps (semaines, tendance, semaine en cours, humeur, tuile)", () => {
@@ -2068,8 +2135,8 @@ t("lot 45b2 : une nuit ou une habitude pas notée n'entre d'aucun côté d'une c
 
   // Routine : un matin sans routine gardée est inconnu, pas « sans ».
   const steps = [{ id: "habit-h", kind: "habit" as const, label: "Marche", habitId: "h" }, { id: "habit-x", kind: "habit" as const, label: "Eau", habitId: "h" }];
-  for (let i = 0; i < 5; i++) d.routineDays[day(i)] = steps; // 4 tenus, 1 manqué, puis 5 inconnus
-  assert.equal(L.routineStats(d, "30", today)!.stats.mood, null);
+  for (let i = 0; i < 5; i++) d.routineDays[day(i)] = steps; // 5 matins gardés, puis 5 inconnus
+  assert.equal(L.routineSkips(d, day(0), today, today).known, 5);
 
   // Bilan de challenge : un jour sans coche ni échec n'est pas « manqué ».
   const g = { id: "c", level: "hebdo" as const, parentId: null, title: "Marcher", kind: "habit" as const, habitId: "h", target: 5, periodStart: "2026-11-30", endDate: "2026-12-13" };
@@ -4050,26 +4117,19 @@ t("lot 44a : blocs répétés en double (habitude, tuile, modèle, nom avec acce
   assert.deepEqual(L.parseKeptRules({ [L.ROUTINE_KEPT_KEY]: "abîmé" }), []);
 });
 
-t("lot 44a : Analyse de la routine (jours tenus, étape sautée, nuits courtes), sans compter aujourd'hui comme sauté", () => {
+t("lots 44a et 56a : ce que la routine saute le plus, sans compter aujourd'hui ni un jour inconnu", () => {
   const d = routineData();
   const today = "2026-12-25";
-  assert.equal(L.routineStats(d, "30", today), null);
+  assert.deepEqual(L.routineSkips(d, "2026-12-01", "2026-12-31", today), { known: 0, held: 0, top: null });
   const steps = [{ id: "habit-h", kind: "habit" as const, label: "Eau", habitId: "h" }, { id: "habit-med", kind: "habit" as const, label: "Méditation", habitId: "med" }];
   for (let i = 0; i <= 8; i++) {
     const k = L.addDays(today, -i);
-    if (i === 8) d.routineDays[k] = steps;
-    if (i === 7) continue; // appli pas ouverte : jour pas tenu, mais aucune étape « sautée »
+    if (i === 7) continue; // appli pas ouverte : aucune étape « sautée »
     d.routineDays[k] = steps;
-    const short = i === 1 || i === 2;
-    d.sleep[k] = { date: k, bed: short ? "02:00" : "23:00", wake: "07:00", quality: null, awakenings: 0 };
-    d.checks[k] = i === 0 ? [] : short ? ["h"] : ["h", "med"];
-    if (i) d.journal[k] = { date: k, mood: short ? 1 : 3, energy: null, text: "" };
+    d.checks[k] = i === 0 ? [] : i <= 2 ? ["h"] : ["h", "med"];
   }
-  const r = L.routineStats(d, "30", today)!;
-  assert.deepEqual([r.stats.held, r.stats.total, r.known], [5, 9, 7]);
-  assert.deepEqual(r.mostSkipped, { label: "Méditation", skipped: 2, days: 7 });
-  assert.deepEqual(r.byNight, { ready: true, a: { days: 5, value: 5 }, b: { days: 2, value: 0 } });
-  assert.deepEqual(r.stats.mood, { withAvg: 4, withDays: 5, withoutAvg: 2, withoutDays: 2 });
+  assert.deepEqual(L.routineSkips(d, "2026-12-01", "2026-12-31", today), { known: 7, held: 5, top: { label: "Méditation", skipped: 2, days: 7 } });
+  assert.deepEqual(L.routineSkips(d, "2026-12-17", "2026-12-20", today), { known: 3, held: 3, top: null });
 });
 
 // ——— Lot 44b : le ciel d'Aujourd'hui ———
