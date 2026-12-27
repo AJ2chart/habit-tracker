@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lot 54a, Prépare ta journée</title>
+<style>
+body{margin:0;background:#1C1D20;font-family:"Space Grotesk",system-ui,sans-serif}.w{display:flex;justify-content:center;padding:20px 8px}
+.t{border:1px solid #3D4045!important;border-radius:8px;padding:0 10px!important;font-size:14px!important;color:#A6A9B0!important}.t[aria-pressed=true]{color:#0B0B0C!important;background:#F2F3F5!important}
+.k{font-size:13px;color:#A6A9B0;margin:18px 0 4px}
+.p{width:320px;border-radius:28px;background:#0B0B0C;color:#F2F3F5;padding:20px;box-sizing:border-box;font-size:15px;line-height:1.4}
+.p textarea{width:100%;box-sizing:border-box;height:124px;background:transparent;border:0;color:#F2F3F5;font-family:inherit;font-size:16px;line-height:1.5;resize:none;padding:0;box-shadow:none}
+.p button{font:inherit;color:#F2F3F5;background:transparent;border:0;padding:0;min-height:44px;cursor:pointer;text-align:left}
+#mk{width:100%;border-top:1px solid #3D4045;border-bottom:1px solid #3D4045;border-radius:0;display:flex;align-items:center;gap:12px}
+#mk[hidden]{display:none}
+#mk span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r{display:flex;align-items:center;gap:12px;min-height:40px}.r i{font-size:20px}.r span:last-child{margin-left:auto;color:#A6A9B0}
+</style>
+<div class="w"><div class="p">
+<div style="font-size:25px;font-weight:500;margin-bottom:16px">Prépare ta journée</div>
+<textarea id="tx" aria-label="Ton texte du matin">Jambes lourdes ce matin.
+Appeler le garage
+Racheter du café</textarea>
+<button id="mk"><b style="font-size:20px;font-weight:400" aria-hidden="true">+</b><span id="lb"></span></button>
+<div id="tags" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px"></div>
+<div class="k">Pas fait hier (lot 54b)</div><div class="r"><b style="color:#FF8A75" aria-hidden="true">!</b><span>Ranger le bureau</span><span>Recaler</span></div>
+<div style="display:flex;align-items:center;justify-content:space-between;margin-top:18px;color:#A6A9B0;font-size:13px"><span>Aujourd'hui</span><button id="pl" aria-label="Ajouter une activité" style="width:44px;text-align:right"><b style="font-size:20px;font-weight:400" aria-hidden="true">+</b></button></div>
+<div id="ms" aria-live="polite" style="font-size:13px;color:#FFD23F"></div>
+<div id="day"><div class="r"><b style="width:14px;height:14px;border:1.5px solid currentColor;border-radius:50%" aria-hidden="true"></b><span>Séance</span><span>10:00</span></div><div class="r"><b style="width:14px;height:14px;border:1.5px solid currentColor;border-radius:50%" aria-hidden="true"></b><span>Lecture</span><span>14:00</span></div></div>
+<button style="background:#FFD23F;color:#0B0B0C;border-radius:12px;width:100%;text-align:center;margin-top:16px">C'est parti</button>
+</div></div>
+<script>
+const $=i=>document.getElementById(i),tx=$('tx'),done=new Set();
+const line=()=>{const v=tx.value,p=tx.selectionStart,a=p?v.lastIndexOf('\n',p-1)+1:0;let e=v.indexOf('\n',p);if(e<0)e=v.length;return v.slice(a,e).trim()};
+const up=()=>{const l=line();$('mk').hidden=!l||done.has(l);$('lb').textContent='Tâche : '+l};
+tx.setSelectionRange(tx.value.length,tx.value.length);up();
+['input','keyup','click','select','focus'].forEach(n=>tx.addEventListener(n,()=>setTimeout(up)));
+$('mk').onclick=()=>{const l=line();if(!l||done.has(l))return;done.add(l);const r=document.createElement('div');r.className='r';r.innerHTML='<b style="width:14px;height:14px;border:1.5px solid currentColor;border-radius:50%" aria-hidden="true"></b><span></span><span>sans heure</span>';r.children[1].textContent=l;$('day').append(r);$('ms').textContent='Ajouté : '+l;up()};
+['courbatures','rêve','stress','motivé'].forEach(n=>{const b=document.createElement('button');b.className='t';b.textContent=n;b.setAttribute('aria-pressed',false);b.onclick=()=>b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');$('tags').append(b)});
+$('pl').onclick=()=>{$('ms').textContent='Ici s’ouvre la fiche « Nouveau bloc ».'};
+</script>
+</html>
