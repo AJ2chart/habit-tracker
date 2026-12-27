@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { shiftTime, TimeField } from '@/components/time-field';
 import { SkyBand } from '@/components/today/sky';
-import { Button, Chip, Muted, Row, Sheet } from '@/components/ui';
+import { Chip, Muted, Row, Sheet } from '@/components/ui';
 import { Display, Radius, Spacing } from '@/constants/theme';
 import { useAutoGrow } from '@/hooks/use-auto-grow';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -94,17 +94,14 @@ export type EditorTarget =
   | { mode: 'edit'; slot: Slot; timed?: boolean };
 
 /** Page de la fiche : la fiche elle-même, ou le choix d'un de ses réglages. */
-type Page = 'main' | 'quand' | 'repeat' | 'reminder' | 'category' | 'model' | 'link' | 'practiceTile' | 'kind';
+type Page = 'main' | 'model' | 'link' | 'practiceTile';
+/** Réglage ouvert sous sa ligne, un seul à la fois : les choix courts restent dans la fiche (lot 55a). */
+type Fold = 'quand' | 'repeat' | 'reminder' | 'category' | 'kind';
 
 const PAGE_TITLES: Record<Exclude<Page, 'main'>, string> = {
-  quand: 'Quand',
-  repeat: 'Répétition',
-  reminder: 'Rappel',
-  category: 'Catégorie',
   model: 'Modèle',
   link: 'Habitude ou pratique',
   practiceTile: 'Pratique',
-  kind: 'Type',
 };
 
 /** Description : une ligne tant qu'elle est vide, quatre au plus (au-delà, elle défile). */
@@ -186,15 +183,18 @@ function Toggle({ label, value, onChange }: { label: string; value: boolean; onC
 
 /**
  * Ligne d'un réglage, comme une ligne du planning (lot 55a) : icône, nom, valeur à droite ; ouvre son choix.
+ * `open` : ses choix s'ouvrent dessous (vrai s'ils le sont) ; sinon elle mène à une page.
  * Réglée : toute en blanc ; vide (`empty`) : toute en gris. Lue « Nom : valeur », ou `a11y`.
  */
-function SettingRow({ icon, label, value, sub, dot, empty, a11y, onPress }: { icon?: LineIconName; label: string; value?: string; sub?: string; dot?: string; empty?: boolean; a11y?: string; onPress: () => void }) {
+function SettingRow({ icon, label, value, sub, dot, empty, a11y, open, onPress }: { icon?: LineIconName; label: string; value?: string; sub?: string; dot?: string; empty?: boolean; a11y?: string; open?: boolean; onPress: () => void }) {
   const c = useTheme();
   const color = empty ? c.textSecondary : c.text;
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityState={open == null ? undefined : { expanded: open }}
+      aria-expanded={open}
       accessibilityLabel={a11y ?? (value != null ? `${label} : ${value}` : label)}
       style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}>
       {icon ? <LineIcon name={icon} size={22} color={color} /> : null}
@@ -230,7 +230,7 @@ function Option({ label, a11y, selected, sub, dot, onPress }: { label: string; a
       accessibilityState={{ selected }}
       aria-selected={selected}
       accessibilityLabel={a11y}
-      style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}>
+      style={({ pressed }) => [styles.row, styles.option, pressed && { opacity: 0.6 }]}>
       {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
       <View style={styles.rowLeft}>
         <Text style={[styles.rowLabel, { color: c.text }]}>{label}</Text>
@@ -286,7 +286,7 @@ function NoteField({ value, onChange, placeholder }: { value: string; onChange: 
 
 /**
  * Fiche d'un bloc (lot 15, style du lot 55a), nouvelle ou « Modifier » : le ciel du moment, le titre en grand et la
- * description, modifiables sur place, puis une ligne par réglage qui ouvre son choix dans la même feuille. À la création,
+ * description, modifiables sur place, puis une ligne par réglage, qui ouvre ses choix juste dessous (une page pour les longues listes : modèle, habitude). À la création,
  * les trois types restent en haut ; ensuite, le type est une ligne. Une séance prend titre, durée et catégorie de son
  * modèle. Un seul jaune : « Enregistrer », dès qu'il y a quelque chose à enregistrer.
  * Pour une occurrence d'un bloc répété, enregistrer et supprimer demandent « cette occurrence » ou « toutes ».
@@ -321,6 +321,7 @@ export function BlockEditor({
   const [start, setStart] = useState(d);
   const [reminderSet, setReminderSet] = useState(false);
   const [page, setPage] = useState<Page>('main');
+  const [fold, setFold] = useState<Fold | null>(null);
   /** Choix du modèle : versions deload du programme affichées plutôt que les normales */
   const [deloadView, setDeloadView] = useState(false);
   /** Tuile dont on choisit le préréglage (page « Pratique », 2ᵉ niveau) */
@@ -336,6 +337,7 @@ export function BlockEditor({
     setStart(first);
     setReminderSet(target.mode === 'edit');
     setPage('main');
+    setFold(null);
     setDeloadView(false);
     setAsk(null);
   });
@@ -433,6 +435,20 @@ export function BlockEditor({
     );
   };
 
+  const toggleFold = (f: Fold) => {
+    Keyboard.dismiss(); // sinon le clavier recouvre ce qui s'ouvre
+    setFold(fold === f ? null : f);
+  };
+  /** Longue liste : sa page s'ouvre, et la ligne ouverte se referme pour retrouver la fiche entière au retour. */
+  const openPage = (p: Page) => {
+    setFold(null);
+    setPage(p);
+  };
+  /** Choix fait : la ligne se referme. */
+  const pick = (p: Partial<BlockDraft>) => {
+    set(p);
+    setFold(null);
+  };
   const back = () => setPage(page === 'practiceTile' ? 'link' : 'main');
   const pickPractice = (v: string, tile: TileId) => {
     // Sans titre, le bloc prend le nom de la tuile (« Méditation »).
@@ -452,109 +468,7 @@ export function BlockEditor({
   );
 
   let body: ReactNode;
-  if (page === 'quand') {
-    body = (
-      <>
-        <View>
-          <View style={styles.dateRow}>
-            <Text style={[styles.rowLabel, styles.flex, { color: c.text }]} accessibilityLabel={`Date : ${whenDay(d.date)}`}>
-              {whenDay(d.date)}
-            </Text>
-            {([[-1, 'gauche', 'Jour précédent'], [1, 'droite', 'Jour suivant']] as const).map(([n, icon, label]) => (
-              <Pressable key={label} onPress={() => set({ date: addDays(d.date, n) })} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.dateBtn, pressed && { opacity: 0.6 }]}>
-                <LineIcon name={icon} size={20} color={c.text} />
-              </Pressable>
-            ))}
-          </View>
-          {moved && rule ? <Muted>Cette occurrence quitte la répétition et passe à ce jour.</Muted> : null}
-          <Toggle label="Sans heure" value={d.untimed} onChange={(untimed) => set({ untimed })} />
-          {!d.untimed ? (
-            <>
-              <TimeField
-                line
-                label="Début"
-                value={d.start}
-                onChange={(v) => {
-                  // La fin suit le début en gardant la même durée.
-                  const len = Math.max(15, toMin(d.end) - toMin(d.start));
-                  set({ start: v, end: shiftTime(v, len) });
-                }}
-              />
-              <TimeField line label="Fin" value={d.end} onChange={(end) => set({ end })} />
-            </>
-          ) : null}
-          {!timesOk ? <Text style={{ color: c.miss, fontSize: 13 }}>La fin doit être après le début.</Text> : null}
-        </View>
-        <Button label="OK" disabled={!timesOk} onPress={back} />
-      </>
-    );
-  } else if (page === 'repeat') {
-    body = (
-      <>
-        <View>
-          {REPEAT_CHOICES.map((r) => (
-            <Option
-              key={r.value}
-              label={r.label}
-              a11y={`Répétition : ${r.label}`}
-              selected={d.repeat === r.value}
-              onPress={() => {
-                set({ repeat: r.value });
-                if (r.value !== 'custom') back();
-              }}
-            />
-          ))}
-        </View>
-        {d.repeat === 'custom' ? (
-          <>
-            <Row>
-              {DAY_CHIPS.map(([wd, l, full]) => (
-                <Chip
-                  key={wd}
-                  label={l}
-                  accessibilityLabel={full}
-                  selected={d.days.includes(wd)}
-                  style={{ ...styles.flex, ...(d.days.includes(wd) ? { borderColor: c.text, backgroundColor: c.backgroundSelected } : {}) }}
-                  onPress={() => set({ days: d.days.includes(wd) ? d.days.filter((x) => x !== wd) : [...d.days, wd] })}
-                />
-              ))}
-            </Row>
-            <Button label="OK" disabled={!d.days.length} onPress={back} />
-          </>
-        ) : null}
-      </>
-    );
-  } else if (page === 'reminder') {
-    body = (
-      <>
-        <View>
-          {reminders.map((m) => (
-            <Option
-              key={String(m)}
-              label={reminderRowLabel(m)}
-              a11y={`Rappel : ${reminderRowLabel(m)}`}
-              selected={d.reminderMin === m}
-              onPress={() => {
-                set({ reminderMin: m });
-                setReminderSet(true);
-                back();
-              }}
-            />
-          ))}
-        </View>
-        <Muted>Notification sur le téléphone (et la montre) avant le début du bloc.</Muted>
-      </>
-    );
-  } else if (page === 'category') {
-    body = (
-      <View>
-        <Option label="Aucune" a11y="Catégorie : Aucune" selected={d.categoryId === null} onPress={() => (set({ categoryId: null }), back())} />
-        {categories.map((cat) => (
-          <Option key={cat.id} label={cat.name} a11y={`Catégorie : ${cat.name}`} dot={cat.color} selected={d.categoryId === cat.id} onPress={() => (set({ categoryId: cat.id }), back())} />
-        ))}
-      </View>
-    );
-  } else if (page === 'model') {
+  if (page === 'model') {
     // Lot 15b : modèles du programme en cours d'abord (versions normales ou deload), puis les autres.
     const ch = modelChoices(data, d.date, d.programId);
     const both = ch.normal.length > 0 && ch.deload.length > 0;
@@ -604,14 +518,6 @@ export function BlockEditor({
         ) : null}
         {planModels.length || ch.others.length ? null : <Muted>Aucun modèle de séance pour l’instant : crée-le dans Séances › Modèles, puis choisis-le ici.</Muted>}
       </>
-    );
-  } else if (page === 'kind') {
-    body = (
-      <View>
-        {BLOCK_KINDS.map((k) => (
-          <Option key={k} label={KIND_LABELS[k]} a11y={`Type : ${KIND_LABELS[k]}`} selected={d.kind === k} onPress={() => (pickKind(k), back())} />
-        ))}
-      </View>
     );
   } else if (page === 'link') {
     // Lot 18 : pour une tâche, mêmes pratiques que l'appui long des tuiles Séances — une tuile, puis l'un de ses préréglages.
@@ -724,16 +630,91 @@ export function BlockEditor({
             a11y={`Modèle : ${program ? program.name : 'aucun'}`}
             onPress={() => {
               setDeloadView(!!program && isDeload(program.name));
-              setPage('model');
+              openPage('model');
             }}
           />
         ) : null}
-        <SettingRow icon="calendrier" label={whenDay(d.date)} value={d.untimed ? 'Sans heure' : `${d.start} → ${d.end}`} a11y={`Quand : ${whenLabel(d)}`} onPress={() => setPage('quand')} />
-        {!timesOk ? <Text style={{ color: c.miss, fontSize: 13 }}>La fin doit être après le début.</Text> : null}
-        <SettingRow icon="refaire" label="Répétition" value={repeatRowLabel(d.repeat, d.days)} empty={!repeated} onPress={() => setPage('repeat')} />
-        {!d.untimed ? <SettingRow icon="chrono" label="Rappel" value={reminderRowLabel(d.reminderMin)} empty={d.reminderMin === null} onPress={() => setPage('reminder')} /> : null}
-        {!seance ? <SettingRow icon="dossier" label="Catégorie" value={category ? category.name : 'Aucune'} dot={category?.color} empty={!category} onPress={() => setPage('category')} /> : null}
-        <SettingRow icon="habitudes" label="Habitude ou pratique" value={linkLabel} empty={linkLabel === 'Aucune'} onPress={() => setPage('link')} />
+        <SettingRow icon="calendrier" label={whenDay(d.date)} value={d.untimed ? 'Sans heure' : `${d.start} → ${d.end}`} a11y={`Quand : ${whenLabel(d)}`} open={fold === 'quand'} onPress={() => toggleFold('quand')} />
+        {fold === 'quand' ? (
+          <View style={styles.fold}>
+            <View style={styles.dateRow}>
+              <Text style={[styles.rowLabel, styles.flex, { color: c.text }]}>Jour</Text>
+              {([[-1, 'gauche', 'Jour précédent'], [1, 'droite', 'Jour suivant']] as const).map(([n, icon, label]) => (
+                <Pressable key={label} onPress={() => set({ date: addDays(d.date, n) })} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.dateBtn, pressed && { opacity: 0.6 }]}>
+                  <LineIcon name={icon} size={20} color={c.text} />
+                </Pressable>
+              ))}
+            </View>
+            <Toggle label="Sans heure" value={d.untimed} onChange={(untimed) => set({ untimed })} />
+            {!d.untimed ? (
+              <>
+                <TimeField
+                  line
+                  label="Début"
+                  value={d.start}
+                  onChange={(v) => {
+                    // La fin suit le début en gardant la même durée.
+                    const len = Math.max(15, toMin(d.end) - toMin(d.start));
+                    set({ start: v, end: shiftTime(v, len) });
+                  }}
+                />
+                <TimeField line label="Fin" value={d.end} onChange={(end) => set({ end })} />
+              </>
+            ) : null}
+          </View>
+        ) : null}
+        {moved && rule ? <Muted style={styles.under}>Cette occurrence quitte la répétition et passe à ce jour.</Muted> : null}
+        {!timesOk ? <Text style={[styles.error, { color: c.miss }]}>La fin doit être après le début.</Text> : null}
+        <SettingRow icon="refaire" label="Répétition" value={repeatRowLabel(d.repeat, d.days)} empty={!repeated} open={fold === 'repeat'} onPress={() => toggleFold('repeat')} />
+        {fold === 'repeat' ? (
+          <View style={styles.fold}>
+            {REPEAT_CHOICES.map((r) => (
+              <Option key={r.value} label={r.label} a11y={`Répétition : ${r.label}`} selected={d.repeat === r.value} onPress={() => (r.value === 'custom' ? set({ repeat: r.value }) : pick({ repeat: r.value }))} />
+            ))}
+          </View>
+        ) : null}
+        {fold === 'repeat' && d.repeat === 'custom' ? (
+          <Row style={styles.days}>
+            {DAY_CHIPS.map(([wd, l, full]) => (
+              <Chip
+                key={wd}
+                label={l}
+                accessibilityLabel={full}
+                selected={d.days.includes(wd)}
+                style={{ ...styles.flex, ...(d.days.includes(wd) ? { borderColor: c.text, backgroundColor: c.backgroundSelected } : {}) }}
+                onPress={() => set({ days: d.days.includes(wd) ? d.days.filter((x) => x !== wd) : [...d.days, wd] })}
+              />
+            ))}
+          </Row>
+        ) : null}
+        {d.repeat === 'custom' && !d.days.length ? <Text style={[styles.error, { color: c.miss }]}>Choisis au moins un jour.</Text> : null}
+        {!d.untimed ? <SettingRow icon="chrono" label="Rappel" value={reminderRowLabel(d.reminderMin)} empty={d.reminderMin === null} open={fold === 'reminder'} onPress={() => toggleFold('reminder')} /> : null}
+        {!d.untimed && fold === 'reminder' ? (
+          <View style={styles.fold}>
+            {reminders.map((m) => (
+              <Option
+                key={String(m)}
+                label={reminderRowLabel(m)}
+                a11y={`Rappel : ${reminderRowLabel(m)}`}
+                selected={d.reminderMin === m}
+                onPress={() => {
+                  setReminderSet(true);
+                  pick({ reminderMin: m });
+                }}
+              />
+            ))}
+          </View>
+        ) : null}
+        {!seance ? <SettingRow icon="dossier" label="Catégorie" value={category ? category.name : 'Aucune'} dot={category?.color} empty={!category} open={fold === 'category'} onPress={() => toggleFold('category')} /> : null}
+        {!seance && fold === 'category' ? (
+          <View style={styles.fold}>
+            <Option label="Aucune" a11y="Catégorie : Aucune" selected={d.categoryId === null} onPress={() => pick({ categoryId: null })} />
+            {categories.map((cat) => (
+              <Option key={cat.id} label={cat.name} a11y={`Catégorie : ${cat.name}`} dot={cat.color} selected={d.categoryId === cat.id} onPress={() => pick({ categoryId: cat.id })} />
+            ))}
+          </View>
+        ) : null}
+        <SettingRow icon="habitudes" label="Habitude ou pratique" value={linkLabel} empty={linkLabel === 'Aucune'} onPress={() => openPage('link')} />
         {repeated ? (
           <Pressable
             onPress={() => set({ work: !d.work })}
@@ -750,7 +731,23 @@ export function BlockEditor({
             <Text style={[styles.rowValueText, { color: d.work ? c.text : c.textSecondary }]}>{d.work ? 'Oui' : 'Non'}</Text>
           </Pressable>
         ) : null}
-        {!isNew ? <SettingRow icon="liste" label="Type" value={KIND_LABELS[d.kind]} onPress={() => setPage('kind')} /> : null}
+        {!isNew ? <SettingRow icon="liste" label="Type" value={KIND_LABELS[d.kind]} open={fold === 'kind'} onPress={() => toggleFold('kind')} /> : null}
+        {!isNew && fold === 'kind' ? (
+          <View style={styles.fold}>
+            {BLOCK_KINDS.map((k) => (
+              <Option
+                key={k}
+                label={KIND_LABELS[k]}
+                a11y={`Type : ${KIND_LABELS[k]}`}
+                selected={d.kind === k}
+                onPress={() => {
+                  pickKind(k);
+                  setFold(null);
+                }}
+              />
+            ))}
+          </View>
+        ) : null}
 
         {/* Actions */}
         <Pressable
@@ -800,6 +797,12 @@ const styles = StyleSheet.create({
   titleRead: { paddingBottom: Spacing.two },
   note: { minHeight: NOTE_MIN, maxHeight: NOTE_MAX, fontSize: 15, lineHeight: 21, paddingHorizontal: 0, paddingVertical: 11, textAlignVertical: 'top' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48, paddingVertical: 5 },
+  option: { minHeight: 44 },
+  /** Choix d'une ligne ouverte, alignés sous son nom (icône 22, espace 14) */
+  fold: { paddingLeft: 36, paddingBottom: Spacing.two },
+  days: { paddingBottom: Spacing.two },
+  under: { paddingLeft: 36, paddingBottom: Spacing.two },
+  error: { fontSize: 13, paddingLeft: 36, paddingBottom: Spacing.two },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   rowLabel: { fontSize: 16, lineHeight: 21 },
   rowValue: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, maxWidth: '62%' },
