@@ -380,6 +380,9 @@ export function Field({ label, style, secureTextEntry, ...props }: TextInputProp
   );
 }
 
+/** Ciel de la fiche d'un bloc, barre d'état du téléphone comprise (lot 55a). */
+const BAND_HEIGHT = 145;
+
 /** Distance (px) ou vitesse (px/s) vers le bas au-delà de laquelle une feuille glissée se ferme. */
 export const SHEET_CLOSE_DISTANCE = 90;
 export const SHEET_CLOSE_SPEED = 900;
@@ -390,6 +393,7 @@ export const SHEET_CLOSE_SPEED = 900;
  * (éditeur de bloc), une bande reste en haut pour la fermer d'un toucher.
  * Retour, voile et glisser suivent `sheetCloseAction` : sous-page → page précédente ; saisie modifiée (`dirty`)
  * → « Abandonner les modifications ? ». `onClose` (bouton « Annuler » de la feuille) ferme sans question.
+ * `black` (lot 55a) : tout l'écran, barre d'état comprise, sur le noir de l'appli ; `band` : ciel derrière un en-tête discret.
  */
 export function Sheet({
   visible,
@@ -401,6 +405,8 @@ export function Sheet({
   right,
   light,
   dirty,
+  black,
+  band,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -415,6 +421,10 @@ export function Sheet({
   light?: boolean;
   /** Saisie modifiée et pas encore enregistrée : fermer par le retour, le voile ou le glisser demande confirmation. */
   dirty?: boolean;
+  /** Fiche noire en plein écran (lot 55a) : elle se ferme par le retour, le glisser ou son bouton, il n'y a plus de voile à toucher */
+  black?: boolean;
+  /** Avec `black` : décor de l'en-tête (`SkyBand`), titre en petit */
+  band?: ReactNode;
 }) {
   const c = useTheme();
   const kb = useKeyboardHeight();
@@ -466,20 +476,26 @@ export function Sheet({
         <Animated.View
           style={[
             styles.sheet,
-            { backgroundColor: c.backgroundElement, backgroundImage: Gradients.sheet, borderColor: c.line, marginBottom: lift, maxHeight: lift ? Dimensions.get('window').height - lift - 48 : full ? '94%' : '85%' },
+            { backgroundColor: c.backgroundElement, backgroundImage: black ? undefined : Gradients.sheet, borderColor: c.line, marginBottom: lift, maxHeight: lift ? Dimensions.get('window').height - lift - 48 : full ? '94%' : '85%' },
             full && { height: lift ? Dimensions.get('window').height - lift - 48 : '94%' },
+            black && [styles.sheetBlack, { backgroundColor: c.background }],
             moved,
           ]}>
           <GestureDetector gesture={pan}>
-            <View style={styles.sheetHead} accessibilityHint="Glisser vers le bas pour fermer">
-              <View style={[styles.grabber, { backgroundColor: c.faint }]} />
-              <View style={styles.sheetTitleRow}>
+            <View
+              style={[styles.sheetHead, black && { paddingTop: insets.top + Spacing.two }, band ? { height: Math.max(BAND_HEIGHT, insets.top + 100) } : null]}
+              accessibilityHint="Glisser vers le bas pour fermer">
+              {band}
+              {black ? null : <View style={[styles.grabber, { backgroundColor: c.faint }]} />}
+              <View style={[styles.sheetTitleRow, black && styles.sheetTitleBlack]}>
                 {onBack ? (
                   <Pressable onPress={onBack} hitSlop={12} accessibilityRole="button" accessibilityLabel="Retour" style={styles.sheetBack}>
                     <Text style={[styles.sheetBackGlyph, { color: c.text }]}>‹</Text>
                   </Pressable>
                 ) : null}
-                <Text style={[styles.sheetTitle, light && styles.sheetTitleLight, styles.flexShrink, { color: c.text }]}>{title}</Text>
+                <Text accessibilityRole={black ? 'header' : undefined} style={[styles.sheetTitle, light && styles.sheetTitleLight, !!band && styles.sheetTitleBand, styles.flexShrink, { color: band ? '#D5D1C7' : c.text }]}>
+                  {title}
+                </Text>
                 {right}
               </View>
             </View>
@@ -592,6 +608,9 @@ const styles = StyleSheet.create({
   askButtons: { flexDirection: 'row', gap: Spacing.two },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
   sheet: { borderTopLeftRadius: 26, borderTopRightRadius: 26, borderTopWidth: 1, maxHeight: '85%', overflow: 'hidden' },
+  sheetBlack: { flex: 1, maxHeight: '100%', borderTopWidth: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0 },
+  sheetTitleBlack: { minHeight: 44 },
+  sheetTitleBand: { fontSize: 14, fontWeight: '400', letterSpacing: 0 },
   sheetHead: { paddingHorizontal: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.two, gap: Spacing.three },
   sheetContent: { padding: Spacing.four, paddingTop: Spacing.two, paddingBottom: Spacing.five, gap: Spacing.four },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },

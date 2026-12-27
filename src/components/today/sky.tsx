@@ -102,6 +102,20 @@ export function Sky({ state, bar, children, button }: { state: SkyState; bar: Re
   );
 }
 
+/** Bandeau de la fiche d'un bloc (lot 55a) : les couleurs du ciel du moment et les collines, sans soleil, lune ni étoiles. */
+export function SkyBand({ state }: { state: SkyState }) {
+  const layer = (image: string, opacity: number) => <View style={[StyleSheet.absoluteFill, { backgroundImage: image, opacity }]} />;
+  return (
+    <View {...{ dataSet: { decor: 'ciel' } }} style={[StyleSheet.absoluteFill, styles.clip]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {layer(Gradients.skyDawn, 1)}
+      {layer(Gradients.skyGlow, state.glow)}
+      {layer(Gradients.skyDay, state.light)}
+      {layer(Gradients.skyNight, state.night)}
+      <Image source={require('@/assets/images/ciel/collines.png')} resizeMode="stretch" style={styles.bandHills} />
+    </View>
+  );
+}
+
 /** Titre du ciel : plus petit quand il est long, pour tenir sur deux lignes au-dessus du soleil. */
 export function SkyTitle({ sub, title }: { sub: string; title: string }) {
   const c = useTheme();
@@ -121,6 +135,7 @@ export function SkyTitle({ sub, title }: { sub: string; title: string }) {
 const styles = StyleSheet.create({
   sky: { width: '100%' },
   clip: { overflow: 'hidden' },
+  bandHills: { position: 'absolute', left: 0, bottom: -22, width: '100%', height: 98 },
   star: { position: 'absolute', backgroundColor: '#F4F2EC' },
   disc: { position: 'absolute', top: 0, width: 0, height: 0 },
   content: { flex: 1, width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 24 },

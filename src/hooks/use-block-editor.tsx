@@ -28,6 +28,7 @@ import {
 import { loadData } from '@/db/repo';
 import { undoable } from '@/db/undo';
 import { useAppData } from '@/hooks/use-app-data';
+import { useMinute } from '@/hooks/use-minute';
 import { useSettings } from '@/hooks/use-settings';
 import { requestReminderPermission } from '@/notifications/reminders';
 import { useTheme } from '@/hooks/use-theme';
@@ -52,6 +53,10 @@ import {
   type DayKey,
   type MoveTo,
   type Slot,
+  dayRoutine,
+  isMorningEntryDone,
+  parseMorningSettings,
+  skyState,
 } from '@/logic';
 
 /**
@@ -125,6 +130,9 @@ export function useBlockEditor() {
   const editingSlot = editor?.mode === 'edit' ? editor.slot : null;
   /** Lot 18 : préréglages des tuiles Séances, pour la ligne « Pratique » de la fiche */
   const settings = useSettings(db, app.data);
+  const now = useMinute(app.data);
+  /** Ciel d'Aujourd'hui à cet instant, en haut de la fiche (lot 55a), quel que soit le jour du bloc. */
+  const skyNow = () => skyState(data, { day: today, today, now, routine: dayRoutine(data, today, today, parseMorningSettings(settings)), checkInDone: isMorningEntryDone(data, today) });
 
   const run = async (fn: () => Promise<unknown>) => {
     await fn();
@@ -348,6 +356,7 @@ export function useBlockEditor() {
       target={editor}
       data={app.data}
       tiles={parseTiles(settings)}
+      sky={editor ? skyNow() : null}
       onClose={() => setEditor(null)}
       onSave={saveBlock}
       onFree={composeFree}

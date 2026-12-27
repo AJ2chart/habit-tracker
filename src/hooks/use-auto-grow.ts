@@ -12,6 +12,7 @@ export function useAutoGrow(value: string, min: number, max: number) {
     if (Platform.OS !== 'web') return;
     const el = ref.current as unknown as HTMLTextAreaElement | null;
     if (!el?.style) return;
+    el.rows = 1; // sans cela, le navigateur garde la place de deux lignes, même vide
     el.style.height = 'auto';
     el.style.height = `${Math.min(max, Math.max(min, el.scrollHeight + 2))}px`;
   }, [value, min, max]);
