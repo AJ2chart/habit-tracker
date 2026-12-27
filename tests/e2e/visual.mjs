@@ -294,6 +294,18 @@ async function waitReady(page) {
  */
 const btn = (page, name, exact = true) => page.getByRole('button', { name, exact }).filter({ visible: true }).last();
 
+/** Séance en cours (lot 58a) : le nombre affiché en grand dans un champ (« Kilos », « Répétitions », « Secondes »…). */
+async function numberIs(page, where, label, value, what) {
+  const field = page.getByLabel(label, { exact: true }).filter({ visible: true }).last();
+  let got = null;
+  for (let i = 0; i < 40; i++) {
+    got = await field.inputValue({ timeout: 2_000 }).catch(() => null);
+    if (got === value) return;
+    await page.waitForTimeout(150);
+  }
+  report(where.current, 'nombre', `« ${label} » : ${got ?? 'absent'} au lieu de ${value} ${what}`);
+}
+
 /** Menu « ⋮ » d'un programme (lot 39, écran Programmes) : ouvre la feuille et rend la ligne demandée. */
 const planMenu = (page, plan) => page.getByRole('button', { name: plan }).filter({ visible: true }).first();
 async function openPlanMenu(page, plan, action) {
@@ -553,6 +565,8 @@ async function openFolds(page) {
  * le nom de son icône ; et ce qui est écrit à droite.
  */
 async function rowMark(row) {
+  // La teinte arrive avant l'image : sur une machine lente, l'icône se charge un peu après.
+  await row.locator('img[src*="/icones/"]').first().waitFor({ state: 'attached', timeout: 5_000 }).catch(() => {});
   return row.first().evaluate((e) => {
     const src = e.querySelector('img')?.src ?? '';
     const title = e.children[1]?.firstElementChild;
@@ -1543,6 +1557,7 @@ async function sessionPass(browser) {
   await waitReady(page);
   await gotoToday(page);
   const has = (text, what) => expectText(page, where, text, what);
+  const number = (name, value, what) => numberIs(page, where, name, value, what);
   const validate = page.getByRole('button', { name: 'Valider la série' });
   const tap = async () => {
     shift += 3;
@@ -1598,9 +1613,9 @@ async function sessionPass(browser) {
   await page.getByRole('button', { name: 'Commencer la séance' }).click();
   await validate.waitFor({ timeout: 30_000 });
   where.current = 'Séance · série';
-  for (const t of ['Pompes', 'Série 1 sur 4', '15', 'Ensuite : Gainage · 3 × 45 s']) await has(t, 'en série');
-  await has(/·\s*1\/3$/, 'en haut (exercice 1 sur 3)');
-  // Liste des exercices pendant la séance (le haut de l'écran) : l'exercice en cours est marqué.
+  for (const t of ['Pompes', 'Exercice 1 sur 3, série 1 sur 4', 'kg de lest', /^Ensuite\s+Gainage$/]) await has(t, 'en série');
+  await number('Répétitions', '15', 'en série');
+  // Liste des exercices pendant la séance (« Ensuite ») : l'exercice en cours est marqué.
   where.current = 'Séance · liste des exercices';
   await page.getByRole('button', { name: 'Voir les exercices de la séance' }).click();
   await page.getByLabel(/^Exercice 1 : Pompes, .*, en cours$/).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'repère absent', 'Pompes n’est pas marqué « en cours » dans la liste'));
@@ -1612,46 +1627,51 @@ async function sessionPass(browser) {
   await page.waitForTimeout(400);
   where.current = 'Séance · série';
   await page.getByRole('button', { name: 'Une répétition de plus' }).click();
-  await has('16', 'après +');
+  await number('Répétitions', '16', 'après +');
   await page.getByRole('button', { name: 'Une répétition de moins' }).click();
   await page.getByRole('button', { name: 'Une répétition de moins' }).click();
-  await has('14', 'après − −');
+  await number('Répétitions', '14', 'après − −');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-serie.png` });
 
-  // Lot 26 : « Annuler la série » pendant le repos retire la série, arrête le repos et ramène la série avec ses
-  // valeurs (14) ; plus rien de noté, la séance redevient « prévue » (« Commencer », plus « Reprendre »).
-  where.current = 'Séance · annuler la série';
-  const seen26 = (text) => page.getByText(text, { exact: true }).filter({ visible: true });
-  const undoLink = page.getByRole('button', { name: 'Annuler la série 1 de Pompes' }).filter({ visible: true });
-  if (await undoLink.count()) report(where.current, 'lien en trop', '« Annuler la série » affiché hors du repos');
+  // Lot 58a : au repos, la série notée se corrige sans arrêter le chrono. « Supprimer » (seule série notée) arrête le
+  // repos et ramène la série avec ses valeurs ; la séance redevient « prévue ».
+  where.current = 'Séance · corriger la série';
+  const noted = page.getByRole('button', { name: /^Corriger la série 1 de Pompes, / }).filter({ visible: true });
+  if (await noted.count()) report(where.current, 'ligne en trop', 'la correction est affichée hors du repos');
   await tap();
-  await page.getByText('REPOS', { exact: true }).waitFor({ timeout: 30_000 });
-  await page.getByText('↶ Annuler la série 1', { exact: true }).filter({ visible: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', '« ↶ Annuler la série 1 » absent pendant le repos'));
+  await btn(page, 'Corriger la série 1 de Pompes, 14 reps').click({ timeout: 30_000 });
+  await page.getByText('Série 1, pompes', { exact: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', '« Série 1, pompes » absent en titre de la correction'));
+  if (await btn(page, 'Corriger').isEnabled()) report(where.current, 'bouton actif', '« Corriger » est jaune sans changement');
+  await page.waitForTimeout(400);
   await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/seance-annuler-serie.png` });
-  await undoLink.click();
-  await validate.waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'série absente', '« Valider la série » ne revient pas après « Annuler la série »'));
-  if (await seen26('REPOS').count()) report(where.current, 'repos resté', 'le repos reste affiché après « Annuler la série »');
-  for (const t of ['Série 1 sur 4', '14']) if (!(await seen26(t).count())) report(where.current, 'texte absent', `« ${t} » absent après « Annuler la série » (série et valeur notée)`);
-  if (await undoLink.count()) report(where.current, 'lien resté', '« Annuler la série » encore affiché hors du repos');
+  await page.screenshot({ path: `${OUT}/feuille-seance-corriger.png` });
+  await btn(page, 'Une répétition de moins').click();
+  await btn(page, 'Corriger').click();
+  await btn(page, 'Corriger la série 1 de Pompes, 13 reps').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'correction perdue', 'la ligne du repos ne montre pas « 13 reps »'));
+  await skip.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'repos arrêté', 'corriger une série arrête le repos'));
+  await noted.click();
+  await btn(page, 'Supprimer cette série').click();
+  await validate.waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'série absente', '« Valider la série » ne revient pas après « Supprimer cette série »'));
+  await has(/série 1 sur 4$/, 'après la suppression');
+  await number('Répétitions', '13', 'après la suppression (valeur notée)');
   await page.getByRole('button', { name: 'Retour' }).click();
-  await openBlock('Séance haut du corps', 'Commencer la séance').catch(() => report(where.current, 'séance commencée', 'après « Annuler la série » de la seule série notée, la séance n’est pas revenue à « Commencer la séance »'));
+  await openBlock('Séance haut du corps', 'Commencer la séance').catch(() => report(where.current, 'séance commencée', 'après la suppression de la seule série notée, la séance n’est pas revenue à « Commencer la séance »'));
   await page.getByRole('button', { name: 'Commencer la séance' }).click();
   await validate.waitFor({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Une répétition de moins' }).click();
-  await has('14', 'après « Commencer » de nouveau');
+  await number('Répétitions', '14', 'après « Commencer » de nouveau');
 
   // b) Repos : chrono qui décompte depuis l'heure de fin, reprise après arrière-plan, +15 s, Passer.
   where.current = 'Séance · repos';
   // « Alarmes et rappels » refusée (simulée sur le web) : le lien qui la demande s'affiche pendant le repos.
   await page.evaluate(() => localStorage.setItem('aube-alarmes-refusees', '1'));
   await tap();
-  await page.getByText('REPOS', { exact: true }).waitFor({ timeout: 30_000 });
-  // « Prochaine série » suit la relecture de la série enregistrée, un peu après l'affichage du repos : on l'attend
+  await page.getByText('Repos', { exact: true }).filter({ visible: true }).waitFor({ timeout: 30_000 });
+  // La prochaine série suit la relecture de la série enregistrée, un peu après l'affichage du repos : on l'attend
   // (alerte instable vue au lot P2b quand le texte était cherché aussitôt).
-  await page.getByText('Prochaine série : 2 sur 4', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).catch(() => {});
-  for (const t of ['1:30', 'Prochaine série : 2 sur 4', '+15 s', 'Passer']) await has(t, 'en repos');
+  await page.getByText('Série 2 sur 4, pompes', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).catch(() => {});
+  for (const t of ['1:30', 'Série 2 sur 4, pompes', '+15 s', 'Passer']) await has(t, 'en repos');
   const alarmLink = page.getByText('Bip à l’heure même en veille : autoriser les alarmes', { exact: true }).filter({ visible: true });
   await alarmLink.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', 'lien « autoriser les alarmes » absent, autorisation refusée'));
   await check(page, where.current);
@@ -1666,15 +1686,15 @@ async function sessionPass(browser) {
   await has('1:02', 'après « +15 s »');
   await skip.click();
   await validate.waitFor({ timeout: 30_000 });
-  await has('Série 2 sur 4', 'après « Passer »');
-  await has('15', 'après « Passer » (objectif pré-rempli)');
+  await has(/série 2 sur 4$/, 'après « Passer »');
+  await number('Répétitions', '15', 'après « Passer » (objectif pré-rempli)');
   // Repos laissé jusqu'au bout sous les yeux (fin vue à la seconde près) : l'écran revient tout seul à la série suivante.
   await tap();
-  await page.getByText('REPOS', { exact: true }).waitFor({ timeout: 30_000 });
+  await page.getByText('Repos', { exact: true }).filter({ visible: true }).waitFor({ timeout: 30_000 });
   await at(43 + 91);
   await page.waitForTimeout(600);
-  if (await page.getByText('REPOS', { exact: true }).count()) report(where.current, 'repos sans fin', 'le repos reste affiché une fois le chrono à 0');
-  await has('Série 3 sur 4', 'après un repos laissé jusqu’au bout');
+  if (await page.getByText('Repos', { exact: true }).filter({ visible: true }).count()) report(where.current, 'repos sans fin', 'le repos reste affiché une fois le chrono à 0');
+  await has(/série 3 sur 4$/, 'après un repos laissé jusqu’au bout');
 
   // c) Reprise : quitter puis revenir reprend à la série suivante (séries déjà notées), repos compris (bug : le
   // chrono disparaissait en quittant l'écran et la série suivante passait toute seule).
@@ -1686,11 +1706,11 @@ async function sessionPass(browser) {
     await page.getByRole('button', { name: 'Reprendre la séance' }).click();
   };
   await tap(); // série 3 validée : repos avant la série 4
-  await page.getByText('REPOS', { exact: true }).waitFor({ timeout: 30_000 });
+  await page.getByText('Repos', { exact: true }).filter({ visible: true }).waitFor({ timeout: 30_000 });
   await at(cur + 20);
   await reopen();
-  await seen('REPOS').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'repos perdu', 'le chrono de repos a disparu au retour sur la séance'));
-  for (const t of ['1:10', 'Prochaine série : 4 sur 4']) if (!(await seen(t).count())) report(where.current, 'texte absent', `« ${t} » absent au retour pendant le repos`);
+  await seen('Repos').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'repos perdu', 'le chrono de repos a disparu au retour sur la séance'));
+  for (const t of ['1:10', 'Série 4 sur 4, pompes']) if (!(await seen(t).count())) report(where.current, 'texte absent', `« ${t} » absent au retour pendant le repos`);
   // Repos fini pendant qu'on était ailleurs : « Repos terminé », sans passer tout seul à la série suivante.
   await page.getByRole('button', { name: 'Retour' }).click();
   await at(343); // repos fini depuis longtemps ; même heure qu'avant ce scénario pour la suite du contrôle
@@ -1699,42 +1719,42 @@ async function sessionPass(browser) {
   where.current = 'Séance · repos terminé';
   await seen('Repos terminé').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Repos terminé » absent au retour après la fin du repos'));
   if (await validate.count()) report(where.current, 'série passée seule', '« Valider la série » affiché alors que le repos fini n’a pas été confirmé');
-  if (!(await seen('Prochaine série : 4 sur 4').count())) report(where.current, 'texte absent', '« Prochaine série : 4 sur 4 » absent après le repos');
+  if (!(await seen('Série 4 sur 4, pompes').count())) report(where.current, 'texte absent', '« Série 4 sur 4, pompes » absent après le repos');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-repos-termine.png` });
   await page.getByRole('button', { name: 'Fin du repos : passer à la série suivante' }).click();
   await validate.waitFor({ timeout: 30_000 });
-  await has('Série 4 sur 4', 'après « Série suivante »');
+  await has(/série 4 sur 4$/, 'après « Série suivante »');
   // Revenir encore : le repos confirmé ne réapparaît pas.
   where.current = 'Séance · reprise';
   await reopen();
   await validate.waitFor({ timeout: 30_000 });
   if (await seen('Repos terminé').count()) report(where.current, 'repos revenu', '« Repos terminé » réaffiché après « Série suivante »');
-  await has('Série 4 sur 4', 'à la reprise');
+  await has(/série 4 sur 4$/, 'à la reprise');
 
-  // d) Exercice en durée : valeur en minutes:secondes, pas de 5 s.
+  // d) Exercice en durée : en secondes, pas de 5 s.
   await tap();
   await skip.click();
   where.current = 'Séance · durée';
   await page.getByText('Gainage', { exact: true }).waitFor({ timeout: 30_000 });
-  for (const t of ['0:45', 'Série 1 sur 3', 'Ensuite : Tractions · 3 × 8']) await has(t, 'sur l’exercice en durée');
-  await has(/^durée · objectif/, 'sur l’exercice en durée');
+  for (const t of ['Exercice 2 sur 3, série 1 sur 3', /^Ensuite\s+Tractions$/]) await has(t, 'sur l’exercice en durée');
+  await number('Secondes', '45', 'sur l’exercice en durée');
   await page.getByRole('button', { name: '5 secondes de plus' }).click();
-  await has('0:50', 'après « 5 secondes de plus »');
+  await number('Secondes', '50', 'après « 5 secondes de plus »');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-duree.png` });
 
-  // e) Jusqu'au bout : « Ensuite : fin de la séance », puis récapitulatif ; le bloc est coché.
+  // e) Jusqu'au bout : « Dernier exercice », puis récapitulatif ; le bloc est coché.
   where.current = 'Séance · fin';
   let lastSeen = false;
   for (let i = 0; i < 12 && (await validate.count()); i++) {
-    if (await page.getByText('Ensuite : fin de la séance', { exact: true }).count()) lastSeen = true;
+    if (await page.getByText('Dernier exercice', { exact: true }).count()) lastSeen = true;
     await tap();
     await page.waitForTimeout(500);
     if (await skip.count()) await skip.click();
     await page.waitForTimeout(300);
   }
-  if (!lastSeen) report(where.current, 'texte absent', '« Ensuite : fin de la séance » jamais affiché');
+  if (!lastSeen) report(where.current, 'texte absent', '« Dernier exercice » jamais affiché');
   await page.getByText('Séance terminée').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Séance terminée » absent'));
   // S2 : durée et nombre de séries (le détail des séries est dans la carte du jour), ressenti, note pour la prochaine fois.
   await has('ϟ CHARGÉ À BLOC', 'en fin de séance');
@@ -1784,37 +1804,34 @@ async function sessionPass(browser) {
   await openBlock('Séance extrême', 'Commencer la séance');
   await page.getByRole('button', { name: 'Commencer la séance' }).click();
   await validate.waitFor({ timeout: 30_000 });
-  await has('Série 1 sur 20', 'sur le programme extrême');
-  await has('9999', 'sur le programme extrême');
+  await has(/série 1 sur 20$/, 'sur le programme extrême');
+  await number('Répétitions', '9999', 'sur le programme extrême');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-extreme.png` });
   await tap();
   await page.waitForTimeout(600);
   if (await skip.count()) report(where.current, 'repos en trop', 'un repos s’affiche alors que le programme n’en a pas');
-  await has('Série 2 sur 20', 'après une série sans repos');
+  await has(/série 2 sur 20$/, 'après une série sans repos');
 
   // g) Modèle « Course et force » : charge et note, saisie au clavier (erreur), distance et allure, intervalles, fin et ressenti.
   where.current = 'Séance · charge';
-  const label = async (name, what) => {
-    if (!(await page.getByLabel(name, { exact: true }).count())) report(where.current, 'repère absent', `« ${name} » absent ${what}`);
-  };
   await openBlock('Séance course et force', 'Commencer la séance');
   await has(/Modèle : Course et force/, 'de la fiche du bloc');
   for (const t of ['Dos droit', '2 × 8 à 60 kg · repos 1 min']) await has(t, 'dans la fiche de la séance (charge, repos, note)');
   await page.getByRole('button', { name: 'Commencer la séance' }).click();
   await validate.waitFor({ timeout: 30_000 });
-  await has('Série 1 sur 2 · Dos droit', 'en série (note de l’exercice)');
-  await label('8 répétitions', 'répétitions pré-remplies');
+  for (const t of ['Exercice 1 sur 3, série 1 sur 2', 'Dos droit']) await has(t, 'en série (note de l’exercice)');
+  await number('Répétitions', '8', 'pré-remplies');
   // Lot 20 : la charge de la même série à la dernière « Course et force » (70 kg, données de test) remplace celle du
   // modèle (60 kg), et la ligne grise rappelle ce qui a été fait.
-  await label('Charge 70 kg', 'charge reprise de la dernière séance du même nom');
-  await has('Dernière fois : 8 rép. · 70 kg', 'en série (dernière séance du même nom)');
+  await number('Kilos', '70', 'charge reprise de la dernière séance du même nom');
+  await has('Dernière fois : 8 à 70 kg', 'en série (dernière séance du même nom)');
   await page.getByRole('button', { name: '2,5 kg de plus' }).click();
-  await label('Charge 72,5 kg', 'après « +2,5 kg »');
+  await number('Kilos', '72,5', 'après « +2,5 kg »');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-charge.png` });
   await tap();
-  await page.getByText('REPOS', { exact: true }).waitFor({ timeout: 30_000 });
+  await page.getByText('Repos', { exact: true }).filter({ visible: true }).waitFor({ timeout: 30_000 });
   await has('1:00', 'en repos (60 s)');
   await page.getByRole('button', { name: 'Retirer 15 secondes de repos' }).click();
   await page.waitForTimeout(400);
@@ -1822,22 +1839,20 @@ async function sessionPass(browser) {
   await skip.click();
   await validate.waitFor({ timeout: 30_000 });
   // Lot 20 : la charge réglée à la série 1 reste à la série 2 (elle repartait à celle du modèle et la série était notée sans).
-  await label('Charge 72,5 kg', 'à la série 2 (charge de la série 1 gardée)');
+  await number('Kilos', '72,5', 'à la série 2 (charge de la série 1 gardée)');
   if (await page.getByText(/^Dernière fois/).filter({ visible: true }).count()) report(where.current, 'texte en trop', '« Dernière fois » pour une série qui n’existait pas la dernière fois');
 
   where.current = 'Séance · saisie au clavier';
-  await page.getByRole('button', { name: 'Saisir le réalisé au clavier' }).click();
-  await page.getByLabel('Répétitions réalisées').fill('7');
-  await page.getByLabel('Charge en kg').fill('abc');
-  await page.getByRole('button', { name: 'OK', exact: true }).click();
-  await has('Charge invalide, en kg (ex. 12,5).', 'pour une charge illisible');
+  await has('Pas fait la dernière fois', 'à une série de plus que la dernière fois');
+  // Sur place : une saisie illisible s'efface en quittant le champ, la valeur d'avant reste.
+  await page.getByLabel('Répétitions', { exact: true }).fill('7');
+  await page.getByLabel('Kilos', { exact: true }).fill('abc');
+  await page.getByLabel('Kilos', { exact: true }).blur();
+  await number('Kilos', '72,5', 'après une charge illisible');
+  await page.getByLabel('Kilos', { exact: true }).fill('62,5');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-saisie-clavier.png` });
-  await page.getByLabel('Charge en kg').fill('65');
-  await page.getByRole('button', { name: 'OK', exact: true }).click();
-  await page.waitForTimeout(400);
-  await label('7 répétitions', 'après la saisie au clavier');
-  await label('Charge 65 kg', 'après la saisie au clavier');
+  await number('Répétitions', '7', 'après la saisie au clavier');
   await tap();
   await page.waitForTimeout(600);
   if (await skip.count()) await skip.click();
@@ -1845,14 +1860,13 @@ async function sessionPass(browser) {
   where.current = 'Séance · distance';
   await validate.waitFor({ timeout: 30_000 });
   await has('Footing', 'au 2e exercice');
-  await label('5 km distance', 'distance pré-remplie');
-  await page.getByRole('button', { name: 'Saisir le réalisé au clavier' }).click();
-  await page.getByLabel('Distance réalisée en km').fill('5,25');
-  await page.getByLabel('Temps de la série').fill('27:18');
-  await page.getByRole('button', { name: 'OK', exact: true }).click();
-  await page.waitForTimeout(400);
-  await label('5,25 km distance', 'après la saisie au clavier');
-  await has(/allure 5:12 \/km/, 'après la saisie du temps');
+  await number('Distance en km', '5', 'pré-remplie');
+  await number('Temps en minutes', '', '(jamais prérempli)');
+  await page.getByLabel('Distance en km', { exact: true }).fill('5,25');
+  await page.getByLabel('Temps en minutes', { exact: true }).fill('27,18'); // le clavier des nombres n'a pas de « : »
+  await page.getByLabel('Temps en minutes', { exact: true }).blur();
+  await number('Temps en minutes', '27:18', 'une fois le champ quitté');
+  await has(/Allure 5:12 \/km/, 'après la saisie du temps');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-distance.png` });
   await tap();
@@ -1930,8 +1944,8 @@ async function sessionPass(browser) {
   await page.screenshot({ path: `${OUT}/modele-depuis-seance.png` });
   await page.getByRole('button', { name: 'Juste aujourd’hui' }).click();
   await validate.waitFor({ timeout: 30_000 });
-  await has('Série 2 sur 20', 'après « Juste aujourd’hui » (séries déjà faites gardées)');
-  await page.getByLabel('12 répétitions', { exact: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'copie non appliquée', 'la série n’est pas pré-remplie à 12 après « Juste aujourd’hui »'));
+  await has(/série 2 sur 20$/, 'après « Juste aujourd’hui » (séries déjà faites gardées)');
+  await number('Répétitions', '12', 'après « Juste aujourd’hui » (copie non appliquée)');
   await page.goto(`${BASE}/modeles`);
   const extremeModel = page.getByRole('button', { name: /^Modifier le modèle Programme / });
   await extremeModel.first().waitFor({ timeout: 60_000 });
@@ -2668,7 +2682,7 @@ async function routineAt(browser, vp) {
   step('séance finie');
   await button('Continuer : Push ups').click();
   if (await button('Passer le repos').waitFor({ timeout: 10_000 }).then(() => true, () => false)) await button('Passer le repos').click();
-  await wait(seen('Série 2 sur 2'), 'série notée gardée après avoir quitté');
+  await wait(seen(/série 2 sur 2$/), 'série notée gardée après avoir quitté');
   await page.clock.setFixedTime(new Date('2026-11-25T06:56:00'));
   await button('Valider la série').click();
   await wait(seen('Séance terminée'), 'fin de séance');
@@ -2948,6 +2962,8 @@ async function journalPass(browser) {
     await button('NFP : ajouter une cause').click();
     await field.fill('FATIGUÉ');
     await field.fill('FATIGUE');
+    // Le panneau « Réglée » qui finit de se fermer reprend le focus (piège propre à la version web) : Entrée partirait dedans.
+    for (let i = 0; i < 40 && !(await field.evaluate((e) => (e.focus(), document.activeElement === e))); i++) await page.waitForTimeout(100);
     await field.press('Enter');
     await expectCauses('NFP', ['écran-tard (22 h) + thé*', 'téléphone*', 'fatigue*', 'flemme', 'mal organisé']);
     if (await page.getByText('Séance du jour', { exact: true }).filter({ visible: true }).count()) report(where.current, 'titre en trop', '« Séance du jour » affiché sans séance');
@@ -3245,6 +3261,14 @@ async function clavierPass(browser) {
       await page.getByRole('button', { name: /^Pull A, Mercredi/ }).filter({ visible: true }).click();
       await page.getByRole('button', { name: /^Gainage, / }).filter({ visible: true }).click();
       return page.getByLabel('Note pour Gainage', { exact: true });
+    }],
+    // Lot 58a : les répétitions sur place ; « Valider la série » reste au-dessus du clavier.
+    ['répétitions de la série en cours', '2026-11-25T09:42:00', null, async (page) => {
+      await page.goto(`${BASE}/?seed=programme-regle`);
+      await waitReady(page);
+      await page.goto(`${BASE}/seances`);
+      await btn(page, 'Commencer Pull A').click({ timeout: 60_000 });
+      return page.getByLabel('Répétitions', { exact: true });
     }],
     // Lot 47 : dernier champ du bilan, dans sa feuille (onglet Semaine).
     ['bilan de la semaine', '2026-11-25T20:10:00', null, async (page) => {
@@ -5365,7 +5389,7 @@ async function rattraperPass(browser) {
     // Commencée vendredi, faite maintenant : la série déjà notée suit.
     await btn(page, 'Faire maintenant').click();
     await btn(page, 'Valider la série').waitFor({ timeout: 20_000 });
-    await has('Série 2 sur 4', 'd’une séance commencée puis rattrapée');
+    await has(/^Série 2 sur 4, |série 2 sur 4$/, 'd’une séance commencée puis rattrapée');
     // Une séance à venir ne se supprime pas d'ici.
     await tab(24, 'après « Faire maintenant »');
     await touch(18, 24);
@@ -6110,7 +6134,7 @@ async function gardesPass(browser) {
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/garde-double.png` });
   await page.getByRole('button', { name: 'Ne pas valider la série' }).click();
-  await expect('Série 2 sur 4', 'après « Annuler » (aucune série en plus)');
+  await expect(/série 2 sur 4$/, 'après « Annuler » (aucune série en plus)');
   await page.clock.setFixedTime(new Date(t0 + 3_000));
   await page.waitForTimeout(300);
   await validate.click();
@@ -6931,7 +6955,7 @@ async function librePass(browser) {
   await shot('p3b-modifier');
   await btn(page, 'Enregistrer la séance').click();
   await validate.waitFor({ timeout: 30_000 });
-  await has('Série 1 sur 1', 'après la modification');
+  await has(/série 1 sur 1$/, 'après la modification');
   await validate.click();
 
   // e) Fin : « + Garder comme modèle », nom vide refusé, champ au-dessus du clavier simulé, modèle créé.
@@ -7787,7 +7811,7 @@ async function retourPass(browser) {
 }
 
 /**
- * Lot 41 : menu « ⋮ » de l'écran Séance. Séries annulées une à une jusqu'à la première, sur deux exercices, pendant et
+ * Lot 41 : menu « ··· » de l'écran Séance. Séries supprimées une à une (correction, lot 58a) jusqu'à la première, sur deux exercices, pendant et
  * hors du repos ; séance annulée après confirmation (« Garder » ne change rien) ; autre séance du jour intacte ;
  * séance commencée puis laissée un jour passé, rouverte depuis Aujourd'hui, annulée, puis « Faire maintenant ».
  */
@@ -7814,7 +7838,7 @@ async function annulerPass(browser) {
   /** Sans série notée : seule « Modifier la séance ». */
   const onlyEdit = async (what) => {
     await menu('Modifier la séance');
-    for (const t of ['Annuler la dernière série', 'Annuler la séance']) if (await btn(page, t).count()) report(where.current, 'ligne en trop', `« ${t} » ${what}`);
+    for (const t of ['Corriger la dernière série', 'Annuler la séance']) if (await btn(page, t).count()) report(where.current, 'ligne en trop', `« ${t} » ${what}`);
     await check(page, `${where.current} · menu sans série`);
     await page.keyboard.press('Escape');
     await closed();
@@ -7842,28 +7866,31 @@ async function annulerPass(browser) {
   await onlyEdit('proposé sans série notée');
   for (const plus of [1, 2, 3, 4]) {
     for (let i = 0; i < plus; i++) await btn(page, 'Une répétition de plus').click();
-    await expect(String(15 + plus), 'après « + »');
+    await numberIs(page, where, 'Répétitions', String(15 + plus), 'après « + »');
     await tap();
     await skip.click();
   }
-  await expect('Série 1 sur 3', 'au début du deuxième exercice');
+  await expect(/série 1 sur 3$/, 'au début du deuxième exercice');
   await btn(page, '5 secondes de plus').click();
   await tap();
-  // Pendant le repos : le menu est là, avec ses trois lignes.
-  await menu('Annuler la dernière série');
-  for (const t of ['Modifier la séance', 'Annuler la séance']) if (!(await btn(page, t).count())) report(where.current, 'ligne absente', `« ${t} » absent du menu pendant le repos`);
+  // Pendant le repos : la série se corrige depuis sa ligne, le menu ne le propose pas en double.
+  await menu('Annuler la séance');
+  if (!(await btn(page, 'Modifier la séance').count())) report(where.current, 'ligne absente', '« Modifier la séance » absent du menu pendant le repos');
+  if (await btn(page, 'Corriger la dernière série').count()) report(where.current, 'ligne en trop', '« Corriger la dernière série » dans le menu pendant le repos');
   await check(page, `${where.current} · menu`);
   await page.screenshot({ path: `${OUT}/feuille-seance-menu.png` });
-  await btn(page, 'Annuler la dernière série').click();
+  await page.keyboard.press('Escape');
   await closed();
-  await validate.waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'repos resté', 'le repos reste affiché après « Annuler la dernière série »'));
-  await expect('Gainage', 'après la première annulation');
-  await expect('0:50', 'après la première annulation (valeur notée)');
+  await btn(page, 'Corriger la série 1 de Gainage, 50 s').click();
+  await btn(page, 'Supprimer cette série').click();
+  await validate.waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'repos resté', 'le repos reste affiché après « Supprimer cette série »'));
+  await expect('Gainage', 'après la première suppression');
+  await numberIs(page, where, 'Secondes', '50', 'après la première suppression (valeur notée)');
   for (const [set, value] of [[4, '19'], [3, '18'], [2, '17'], [1, '16']]) {
-    await (await menu('Annuler la dernière série')).click();
-    await closed();
-    await expect(`Série ${set} sur 4`, 'après « Annuler la dernière série »');
-    await expect(value, `à la série ${set} (valeur notée)`);
+    await (await menu('Corriger la dernière série')).click();
+    await btn(page, 'Supprimer cette série').click();
+    await expect(new RegExp(`série ${set} sur 4$`), 'après « Supprimer cette série »');
+    await numberIs(page, where, 'Répétitions', value, `à la série ${set} (valeur notée)`);
   }
   await expect('Pompes', 'à la première série');
   await onlyEdit('encore proposé une fois tout annulé');
@@ -7876,14 +7903,14 @@ async function annulerPass(browser) {
   await btn(page, 'Garder la séance').click();
   await closed();
   await skip.click();
-  await expect('Série 2 sur 4', 'après « Garder »');
+  await expect(/série 2 sur 4$/, 'après « Garder »');
   await tap();
   await (await menu('Annuler la séance')).click();
   await expect('2 séries notées seront effacées. La séance redevient prévue.', 'de la confirmation');
   await page.waitForTimeout(400);
   await check(page, `${where.current} · confirmation`);
   await page.screenshot({ path: `${OUT}/feuille-seance-annuler.png` });
-  if (((await btn(page, 'Annuler la séance').boundingBox())?.height ?? 99) > 50) report(where.current, 'bouton sur deux lignes', '« Annuler la séance » passe sur deux lignes dans la confirmation');
+  if (((await page.getByText('Annuler la séance', { exact: true }).filter({ visible: true }).last().boundingBox())?.height ?? 99) > 30) report(where.current, 'bouton sur deux lignes', '« Annuler la séance » passe sur deux lignes dans la confirmation');
   await btn(page, 'Annuler la séance').click();
   await btn(page, 'Écrire une note').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'retour absent', '« Annuler la séance » ne revient pas à Aujourd’hui'));
   await openToday('Séance haut du corps', 'Commencer la séance');
@@ -7914,6 +7941,186 @@ async function annulerPass(browser) {
   await btn(page, 'Écrire une note').waitFor({ timeout: 60_000 });
   await page.waitForTimeout(500);
   if (await page.getByRole('button', { name: /Séance du soir.*Ouvrir$/ }).filter({ visible: true }).count()) report(where.current, 'séance non déplacée', 'la séance de mardi est encore à mardi après « Faire maintenant »');
+  await context.close();
+}
+
+/**
+ * Séance en cours (lot 58a), à 360 et 393 px : pose du bonhomme à chaque exercice et au repos, soleil qui monte, kilos et
+ * répétitions visibles avec « Valider la série » clavier ouvert, correction en haut de l'écran clavier ouvert, dernière
+ * série d'un exercice corrigée pendant que la suite est annoncée, « À venir » au complet, repos fini pendant la correction.
+ */
+async function enCoursPass(browser) {
+  await Promise.all([{ width: 360, height: 640 }, VIEWPORTS.telephone].map(async (full) => {
+    const context = await browser.newContext({ viewport: full, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+    const page = await context.newPage();
+    const where = { current: '' };
+    const step = (t) => (where.current = `Séance en cours · ${full.width} px · ${t}`);
+    step('chargement');
+    watchConsole(page, where);
+    let clock = new Date(MORNING).getTime();
+    const later = async (sec) => {
+      clock += sec * 1000;
+      await page.clock.setFixedTime(new Date(clock));
+      await page.waitForTimeout(500);
+    };
+    // Petit téléphone : clavier de 288 et barre d'état de 24 (absente de la version web).
+    const kb = { width: full.width, height: full.height === 640 ? 328 : Math.round(full.height * 0.55) };
+    const shot = (name) => page.screenshot({ path: `${OUT}/encours-${full.width}-${name}.png` });
+    const has = (text, what) => expectText(page, where, text, what);
+    const validate = btn(page, 'Valider la série');
+    const skip = btn(page, 'Passer le repos');
+    const pose = async (want) => {
+      const got = await page.locator('[data-pose]').filter({ visible: true }).last().getAttribute('data-pose');
+      if (got !== want) report(where.current, 'pose', `le bonhomme est en « ${got} » au lieu de « ${want} »`);
+    };
+    /** Entièrement visible, et rien posé dessus. */
+    const reachable = async (loc, what) => {
+      const b = await loc.boundingBox();
+      const h = page.viewportSize().height;
+      if (!b || b.y < 0 || b.y + b.height > h + 1) return report(where.current, 'caché', `${what} hors de l’écran (${b ? `${Math.round(b.y)}→${Math.round(b.y + b.height)}` : 'absent'} pour ${h})`);
+      const free = await loc.evaluate((e) => [0.15, 0.5, 0.85].every((f) => {
+        const r = e.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height * f);
+        return e.contains(hit);
+      }));
+      if (!free) report(where.current, 'caché', `${what} recouvert`);
+    };
+    const field = (name) => page.getByLabel(name, { exact: true }).filter({ visible: true }).last();
+    const discY = () => page.locator('[data-pose]').filter({ visible: true }).last().evaluate((e) => {
+      const disc = [...e.parentElement.children].find((x) => getComputedStyle(x).backgroundColor === 'rgb(255, 210, 63)');
+      return disc?.getBoundingClientRect().top ?? null;
+    });
+    await later(0);
+    await page.goto(`${BASE}/?seed=programme-regle`);
+    await waitReady(page);
+    await page.goto(`${BASE}/seances`);
+    await btn(page, 'Commencer Pull A').click({ timeout: 60_000 });
+    await validate.waitFor({ timeout: 30_000 });
+
+    step('série');
+    await pose('pull');
+    await has('Exercice 1 sur 5, série 1 sur 4', 'en série');
+    await check(page, where.current);
+    await reachable(validate, '« Valider la série »');
+    await shot('serie');
+
+    step('clavier');
+    for (const name of ['Kilos', 'Répétitions']) {
+      await field(name).click();
+      await page.setViewportSize(kb);
+      await page.waitForTimeout(400);
+      for (const n of ['Kilos', 'Répétitions']) await reachable(field(n), `« ${n} », champ « ${name} » ouvert`);
+      await reachable(validate, `« Valider la série », champ « ${name} » ouvert`);
+      await check(page, where.current);
+    }
+    await shot('clavier');
+    await page.keyboard.type('7');
+    // Clavier encore ouvert : un seul toucher suffit, et la valeur tapée est notée.
+    await validate.click();
+    await page.setViewportSize(full);
+
+    step('repos');
+    await skip.waitFor({ timeout: 15_000 });
+    await pose('sit');
+    const fix = (name) => btn(page, name);
+    await fix('Corriger la série 1 de Tractions, 7 reps').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'série absente', 'la série tapée au clavier n’est pas notée à 7'));
+    const low = await discY();
+    await later(30);
+    if (!((await discY()) < low - 5)) report(where.current, 'soleil', 'le soleil ne monte pas pendant le repos');
+    await has('Série 2 sur 4, tractions', 'au repos');
+    await check(page, where.current);
+    await shot('repos');
+    await btn(page, 'Voir tous les exercices à venir').click();
+    await btn(page, 'Réduire les exercices à venir').waitFor({ timeout: 10_000 });
+    const rows = await page.getByText(/^\d+ × \d+/).filter({ visible: true }).count();
+    if (rows !== 4) report(where.current, 'suite', `${rows} exercices à venir au complet (4 attendus)`);
+    await page.waitForTimeout(500);
+    await reachable(page.getByText('Gainage', { exact: true }).filter({ visible: true }).last(), 'le dernier exercice à venir');
+    await check(page, `${where.current} · à venir`);
+    await shot('a-venir');
+
+    step('correction');
+    await fix('Corriger la série 1 de Tractions, 7 reps').click();
+    await page.waitForTimeout(400);
+    await field('Répétitions').click();
+    await page.setViewportSize(kb);
+    await page.waitForTimeout(400);
+    await page.keyboard.type('6');
+    for (const n of ['Kilos', 'Répétitions']) await reachable(field(n), `« ${n} »`);
+    await reachable(btn(page, 'Corriger'), '« Corriger »');
+    await check(page, where.current);
+    await shot('correction');
+    // Repos fini pendant la saisie : elle reste, et se corrige quand même.
+    await later(120);
+    await numberIs(page, where, 'Répétitions', '6', 'une fois le repos fini');
+    await btn(page, 'Corriger').click();
+    await page.setViewportSize(full);
+    await page.waitForTimeout(500);
+    if (await btn(page, 'Fin du repos : passer à la série suivante').count()) await btn(page, 'Fin du repos : passer à la série suivante').click();
+    await validate.waitFor({ timeout: 15_000 });
+
+    step('dernière série d’un exercice');
+    for (let i = 0; i < 3; i++) {
+      await later(5);
+      await validate.click();
+      await skip.waitFor({ timeout: 15_000 });
+      if (i < 2) await skip.click();
+    }
+    await has('Série 1 sur 4, rowing barre', 'au repos (la suite est annoncée)');
+    await fix('Corriger la série 4 de Tractions, 8 reps').click();
+    await btn(page, 'Une répétition de plus').click();
+    await btn(page, 'Corriger').click();
+    await fix('Corriger la série 4 de Tractions, 9 reps').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'correction perdue', 'la 4e série de tractions n’est pas corrigée à 9'));
+    await has('Série 1 sur 4, rowing barre', 'après la correction');
+    await check(page, where.current);
+    await fix('Corriger la série 4 de Tractions, 9 reps').click();
+    await btn(page, 'Supprimer cette série').click();
+    await validate.waitFor({ timeout: 15_000 });
+    await has('Exercice 1 sur 5, série 4 sur 4', 'après la suppression (on revient à cette série)');
+    await numberIs(page, where, 'Répétitions', '9', 'après la suppression (valeur notée)');
+    await pose('pull');
+    await later(5);
+    await validate.click();
+    await skip.click({ timeout: 15_000 });
+    await has('Rowing barre', 'à l’exercice suivant');
+    await pose('row');
+    await check(page, `${where.current} · suivant`);
+    await shot('suivant');
+    await context.close();
+  }));
+
+  // Nom très long, clavier ouvert.
+  const context = await browser.newContext({ viewport: { width: 360, height: 640 }, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+  const page = await context.newPage();
+  const where = { current: 'Séance en cours · nom long' };
+  watchConsole(page, where);
+  await page.clock.setFixedTime(new Date(MORNING));
+  await page.goto(`${BASE}/?seed=extreme`);
+  await waitReady(page);
+  await gotoToday(page);
+  await page.getByRole('button', { name: /^Séance extrême, sans horaire\. Ouvrir$/ }).click();
+  await btn(page, 'Commencer la séance').click();
+  await btn(page, 'Valider la série').waitFor({ timeout: 30_000 });
+  await check(page, where.current);
+  await page.screenshot({ path: `${OUT}/encours-long.png` });
+  await page.getByLabel('Répétitions', { exact: true }).click();
+  await page.setViewportSize({ width: 360, height: 328 });
+  await page.waitForTimeout(400);
+  const words = await page.getByText(/^Exercice 1 sur 2, série 1 sur 20$/).filter({ visible: true }).last().evaluate((e) => {
+    const range = document.createRange();
+    range.selectNodeContents(e);
+    return range.getBoundingClientRect().right;
+  });
+  // L'image a une marge vide de 10 % de chaque côté.
+  const man = await page.locator('[data-pose]').filter({ visible: true }).last().boundingBox();
+  const ground = await page.locator('[data-pose]').filter({ visible: true }).last().evaluate((e) => {
+    const r = e.previousElementSibling.getBoundingClientRect();
+    return [r.left, r.right];
+  });
+  if (ground[0] > 0.5) report(where.current, 'colline coupée', `clavier ouvert, le décor commence à ${Math.round(ground[0])}`);
+  if (man && man.x + man.width * 0.1 < words) report(where.current, 'bonhomme sur le texte', `clavier ouvert, le bonhomme commence à ${Math.round(man.x)}, le texte finit à ${Math.round(words)}`);
+  await check(page, `${where.current} · clavier`);
+  await page.screenshot({ path: `${OUT}/encours-long-clavier.png` });
   await context.close();
 }
 
@@ -8321,7 +8528,7 @@ async function reglagePass(browser) {
     await has('3 séances', 'depuis la séance en cours (celle-ci comprise)');
     await shot('en-cours');
     await btn(page, 'Juste celle-ci').click();
-    await row(/^Annuler la série 1/).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'écran absent', 'la séance en cours ne revient pas'));
+    await row(/^Corriger la série 1/).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'écran absent', 'la séance en cours ne revient pas'));
 
     // Déjà notée : supprimer sa séance demande quoi faire des séries.
     where.current = 'Réglage · supprimer une séance notée';
@@ -8414,7 +8621,7 @@ async function reglagePass(browser) {
     await page.goto(`${BASE}/`);
     await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 60_000 });
     await btn(page, 'Commencer la séance').click();
-    const load = async (kg, what) => page.getByLabel(`Charge ${kg} kg`, { exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'charge', `« ${kg} kg » absent ${what}`));
+    const load = async (kg, what) => numberIs(page, where, 'Kilos', kg, what);
     await load('62,5', 'à la salle (préparée la veille)');
     await has(/^Dernière fois : /, 'sous la charge préparée');
     await shot('salle');
@@ -8488,6 +8695,7 @@ try {
   if (run('seances') || run('rattraper')) await rattraperPass(browser);
   if (run('seances') || run('bilan')) await bilanPass(browser);
   if (run('seances') || run('relief')) await reliefPass(browser);
+  if (run('encours')) await enCoursPass(browser);
   if (run('annuler')) await annulerPass(browser);
   if (run('gardes')) await gardesPass(browser);
   if (run('reglages')) await reglagesPass(browser);

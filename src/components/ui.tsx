@@ -447,6 +447,7 @@ export function Sheet({
   band,
   onFold,
   footer,
+  raised,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -469,6 +470,8 @@ export function Sheet({
   onFold?: () => void;
   /** Toujours visible sous le contenu qui défile (« Enregistrer »), au-dessus du clavier */
   footer?: ReactNode;
+  /** Champ ouvert dans un petit panneau (lot 58a) : il passe en haut de l'écran, loin du clavier */
+  raised?: boolean;
 }) {
   const c = useTheme();
   const kb = useKeyboardHeight();
@@ -513,7 +516,7 @@ export function Sheet({
   return (
     <Modal visible={visible} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={requestClose}>
       {/* Les gestes d'une fenêtre Modal ont besoin de leur propre racine sur Android. */}
-      <GestureHandlerRootView style={styles.sheetRoot}>
+      <GestureHandlerRootView style={[styles.sheetRoot, raised && styles.sheetRootTop]}>
         <Animated.View style={[StyleSheet.absoluteFill, veil]}>
           <Pressable style={styles.backdrop} onPress={requestClose} accessibilityLabel="Fermer" />
         </Animated.View>
@@ -524,6 +527,7 @@ export function Sheet({
             { backgroundColor: c.backgroundElement, backgroundImage: black ? undefined : Gradients.sheet, borderColor: c.line, marginBottom: lift, maxHeight: lift ? Dimensions.get('window').height - lift - 48 : full ? '94%' : '85%' },
             full && { height: lift ? Dimensions.get('window').height - lift - 48 : '94%' },
             black && [styles.sheetBlack, { backgroundColor: c.background }],
+            raised && [styles.sheetTop, { paddingTop: insets.top, marginBottom: 0, maxHeight: Dimensions.get('window').height - lift }],
             moved,
           ]}>
           <GestureDetector gesture={pan}>
@@ -531,7 +535,7 @@ export function Sheet({
               style={[styles.sheetHead, black && { paddingTop: insets.top + Spacing.two }, band ? { height: Math.max(BAND_HEIGHT, insets.top + 100) } : null]}
               accessibilityHint="Glisser vers le bas pour fermer">
               {band}
-              {black ? null : <View style={[styles.grabber, { backgroundColor: c.faint }]} />}
+              {black || raised ? null : <View style={[styles.grabber, { backgroundColor: c.faint }]} />}
               <View style={[styles.sheetTitleRow, black && styles.sheetTitleBlack]}>
                 {onBack ? (
                   <Pressable onPress={onBack} hitSlop={12} accessibilityRole="button" accessibilityLabel="Retour" style={styles.sheetBack}>
@@ -654,6 +658,8 @@ const styles = StyleSheet.create({
   toggleText: { fontSize: 13, fontWeight: '500' },
   input: { minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   sheetRoot: { flex: 1, justifyContent: 'flex-end' },
+  sheetRootTop: { justifyContent: 'flex-start' },
+  sheetTop: { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 26, borderBottomRightRadius: 26, borderTopWidth: 0, borderBottomWidth: 1 },
   askWrap: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: Spacing.four },
   askCard: { borderWidth: 1, borderRadius: Radius.card, padding: Spacing.four, gap: Spacing.three, width: '100%', maxWidth: 420, alignSelf: 'center' },
   askTitle: { fontSize: 17, fontWeight: '500' },

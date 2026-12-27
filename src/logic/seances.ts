@@ -3,6 +3,7 @@ import { addDays, fromKey, mondayOf, plural } from "./dates";
 import { planTotalSec } from "./intervals";
 import { formatDuration } from "./sleep";
 import { exerciseKey } from "./exercises";
+import { setLabel } from "./live-set";
 import { formatClock, formatSeconds } from "./timer";
 import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, opensSession, parseCount, parseDecimal, parseDuration } from "./workout";
 import type { Data, DayKey, Exercise, Measure, Plan, Program, Slot, Workout } from "./types";
@@ -215,12 +216,9 @@ export function startLoad(last: Pick<Measure, "load">[], set: number, todayPrevi
   return (byHand ? null : last[set]?.load) ?? todayPrevious ?? planned ?? 0;
 }
 
-/** Ligne grise d'une série : « Dernière fois : 8 rép. · 70 kg » (la même série la dernière fois) ; '' si elle n'existait pas. */
+/** Ligne grise d'une série : « Dernière fois : 8 à 70 kg » (la même série la dernière fois) ; '' si elle n'existait pas. */
 export function lastSetLabel(e: Pick<Exercise, "kind">, last: (Pick<Measure, "value" | "load"> & { seconds?: number | null })[], set: number): string {
-  const m = last[set];
-  if (!m || e.kind === "intervalles") return "";
-  const value = e.kind === "reps" ? `${m.value} rép.` : setValue(e.kind, m.value) + (e.kind === "distance" && m.seconds ? ` en ${formatClock(m.seconds)}` : "");
-  return `Dernière fois : ${value}${e.kind === "reps" && m.load ? ` · ${formatLoad(m.load)}` : ""}`;
+  return last[set] && e.kind !== "intervalles" ? `Dernière fois : ${setLabel(e, last[set])}` : "";
 }
 
 /** Note laissée à la dernière séance du même modèle ('' si effacée ou jamais écrite). */

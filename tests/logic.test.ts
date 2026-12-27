@@ -690,13 +690,9 @@ t("séance : position, repos, « Ensuite », reprise d'après les séries déjà
   assert.equal(L.positionAfter({ ...p, exercises: [] }, 0), null);
   assert.equal(L.exerciseSummary(p.exercises[0]), "4 × 15");
   assert.equal(L.exerciseSummary(p.exercises[1]), "3 × 45 s");
-  assert.equal(L.upNextLabel(p, { ex: 0, set: 2 }), "Ensuite : Gainage · 3 × 45 s");
-  assert.equal(L.upNextLabel(p, { ex: 2, set: 0 }), "Ensuite : fin de la séance");
   assert.equal(L.restAfter(p, { ex: 0, set: 3 }), 90); // repos propre à l'exercice, même avant le suivant
   assert.equal(L.restAfter(p, { ex: 1, set: 0 }), 45);
   assert.equal(L.restAfter(p, { ex: 2, set: 2 }), 0); // toute dernière série : pas de repos
-  assert.equal(L.valueStep("reps"), 1);
-  assert.equal(L.valueStep("duree"), 5);
   const m = (typeId: string, slotId: string | null) => ({ id: typeId + slotId, date: "2026-12-04", typeId, value: 10, time: "18:00", slotId });
   const measures = [m("tp", "s1"), m("tp", "s1"), m("tp", "s2"), m("autre", "s1"), m("tp", null)];
   assert.equal(L.setsDoneForSlot(p, measures, "s1"), 2); // seulement ce bloc et les exercices du programme
@@ -1458,7 +1454,6 @@ t("lot 4 : modes charge, distance et intervalles dans l'éditeur ; résumés, al
   assert.equal(L.paceSecPerKm(1500, 5000), 300);
   assert.equal(L.paceSecPerKm(null, 5000), null);
   assert.equal(L.formatPace(312), "5:12 /km");
-  assert.equal(L.valueStep("distance"), 100);
   assert.equal(L.parseDecimal("12,5", 0, 999), 12.5);
   assert.equal(L.parseDecimal("1e3", 0, 9999), null);
 });
@@ -2694,13 +2689,70 @@ t("lot 20 : séries de la dernière séance du même nom (Push A), charge prére
   const done = `${last[0].date} ${last[0].time}`;
   assert.deepEqual([byHand(), byHand("seance"), byHand("2000-01-01 00:00"), byHand(done), byHand("2099-01-01 00:00"), byHand("seance", { kind: "duree" })], [false, true, false, false, true, false]);
   assert.equal(L.loadByHand(d, today, { kind: "reps", measureTypeId: "dc", loadSet: "seance" }, last), false); // même liste, déjà faite dans une autre séance
-  assert.equal(L.lastSetLabel({ kind: "reps" }, last, 0), "Dernière fois : 7 rép. · 65 kg");
-  assert.equal(L.lastSetLabel({ kind: "reps" }, last, 1), "Dernière fois : 6 rép.");
+  assert.equal(L.lastSetLabel({ kind: "reps" }, last, 0), "Dernière fois : 7 à 65 kg");
+  assert.equal(L.lastSetLabel({ kind: "reps" }, last, 1), "Dernière fois : 6 reps");
   assert.equal(L.lastSetLabel({ kind: "reps" }, last, 2), "");
-  assert.equal(L.lastSetLabel({ kind: "reps" }, [{ value: 8, load: 72.5 }], 0), "Dernière fois : 8 rép. · 72,5 kg");
+  assert.equal(L.lastSetLabel({ kind: "reps" }, [{ value: 8, load: 72.5 }], 0), "Dernière fois : 8 à 72,5 kg");
   assert.equal(L.lastSetLabel({ kind: "duree" }, [{ value: 45, load: null }], 0), "Dernière fois : 45 s"); // comme la carte de la séance
   assert.equal(L.lastSetLabel({ kind: "distance" }, [{ value: 5250, load: null, seconds: 1638 }], 0), "Dernière fois : 5,25 km en 27:18");
   assert.equal(L.lastSetLabel({ kind: "intervalles" }, [{ value: 600, load: null }], 0), "");
+});
+
+t("Lot 58a : pose du bonhomme d'après le nom, sinon d'après le type", () => {
+  const pose = (name: string, type: Parameters<typeof L.poseOf>[1] = null, kind?: Parameters<typeof L.poseOf>[2]) => L.poseOf(name, type, kind);
+  const expected: Record<string, string> = {
+    "Développé couché": "couche", "DEVELOPPE COUCHE": "couche", "Développé militaire": "press", "Développé incliné avec haltères, prise neutre": "couche", "Bench press": "couche",
+    "Overhead press": "press", "Élévations latérales": "halt", Oiseau: "halt", "Extension triceps": "curl", "Curl incliné": "curl", "Curl marteau": "curl",
+    Tractions: "pull", "Pull-ups": "pull", "Tirage vertical": "pull", "Tirage poitrine": "pull", "Tirage horizontal": "row", "Face pull": "halt",
+    "Ring dips": "ring", Dips: "ring", Squat: "squat", "Leg press": "squat", "Presse à cuisses": "squat", Fentes: "squat", "Leg curl": "squat",
+    "Rowing barre": "row", "Soulevé de terre": "row", Rameur: "course", "Rowing machine": "course", Pompes: "pompe", "Push-ups": "pompe", "Pompes inclinées": "pompe",
+    Planche: "gainage", Gainage: "gainage", "Relevés de jambes": "gainage", "Pallof press": "gainage", Footing: "course", Vélo: "course", Fractionné: "course",
+  };
+  for (const [name, want] of Object.entries(expected)) assert.equal(pose(name), want, name);
+  // Un nom inconnu prend la pose de son type ; sans type, celle de sa façon de se compter.
+  assert.deepEqual(L.EXERCISE_TYPES.map((x) => pose("Zercher", x)), ["press", "pull", "squat", "gainage", "course"]);
+  assert.deepEqual([pose("Zercher"), pose("Zercher", null, "duree"), pose("Zercher", null, "distance"), pose("Zercher", null, "intervalles")], ["press", "gainage", "course", "course"]);
+  // Chaque nom de la bibliothèque a une pose qui va avec son type : jamais debout barre en l'air pour des jambes ou une course.
+  const fits: Record<string, string[]> = {
+    Push: ["press", "couche", "halt", "curl", "ring", "pompe"], Pull: ["pull", "row", "curl", "halt"], Jambes: ["squat", "row"], Gainage: ["gainage"], Cardio: ["course", "pompe"],
+  };
+  for (const [type, names] of L.GUESSES) for (const name of names) assert.ok(fits[type].includes(pose(name, type)), `${name} (${type}) : ${pose(name, type)}`);
+});
+
+t("Lot 58a : nombres d'une série, au toucher et au clavier", () => {
+  const reps = { kind: "reps" as const, target: 8 };
+  const v = { value: 8, load: 60, seconds: null };
+  assert.deepEqual(L.setFields(reps, true).map((f) => [f.key, f.unit]), [["load", "kg"], ["value", "reps"]]);
+  assert.equal(L.setFields(reps, false)[0].unit, "kg de lest"); // ni charge prévue, ni dernière fois
+  assert.equal(L.setFieldText(reps, "load", { ...v, load: 62.5 }), "62,5");
+  assert.equal(L.typeSetField(reps, "load", v, "62,5")?.load, 62.5);
+  for (const bad of ["", "abc", "-2", "1000"]) assert.equal(L.typeSetField(reps, "load", v, bad), null, bad);
+  assert.equal(L.typeSetField(reps, "value", v, "7,5"), null);
+  assert.equal(L.stepSetField(reps, "load", { ...v, load: 1 }, -1).load, 0); // jamais en dessous de 0
+  assert.equal(L.stepSetField(reps, "value", v, 1).value, 9);
+  // Durée : en secondes, ou en minutes quand elle est longue.
+  const plank = { kind: "duree" as const, target: 45 };
+  const long = { kind: "duree" as const, target: 1200 };
+  assert.deepEqual([L.setFields(plank, false)[0].unit, L.setFields(long, false)[0].unit], ["s", "min"]);
+  assert.equal(L.stepSetField(plank, "value", { ...v, value: 45 }, 1).value, 50);
+  assert.equal(L.setFieldText(long, "value", { ...v, value: 1230 }), "20,5");
+  assert.equal(L.typeSetField(long, "value", v, "18")?.value, 1080);
+  assert.equal(L.stepSetField(long, "value", { ...v, value: 1200 }, -1).value, 1140);
+  // Distance et temps : le clavier des nombres n'a pas de « : ».
+  const run = { kind: "distance" as const, target: 5000 };
+  assert.equal(L.typeSetField(run, "value", v, "5,25")?.value, 5250);
+  assert.deepEqual(["27:18", "27,18", "27.18", "27"].map((x) => L.typeSetField(run, "seconds", v, x)?.seconds), [1638, 1638, 1638, 1620]);
+  assert.equal(L.typeSetField(run, "seconds", v, "27,75"), null);
+  assert.equal(L.typeSetField(run, "seconds", { ...v, seconds: 90 }, "")?.seconds, null); // vidé : plus noté
+  assert.equal(L.setFieldText(run, "seconds", v), "");
+  assert.equal(L.stepSetField(run, "seconds", { ...v, value: 5000 }, 1).seconds, 1800); // première fois : 6 min au km
+  assert.equal(L.stepSetField(run, "seconds", v, 1, 1638).seconds, 1638); // sinon la dernière fois
+  assert.equal(L.stepSetField(run, "seconds", { ...v, seconds: 1638 }, 1).seconds, 1653);
+  // Textes du repos.
+  assert.deepEqual(L.nextSetText({ kind: "reps", target: 10 }, 30), { main: "30 kg", times: "10" });
+  assert.deepEqual([L.nextSetText({ kind: "reps", target: 10 }, 0).main, L.nextSetText(plank, 0).main, L.nextSetText(run, 0).main], ["10 reps", "45 s", "5 km"]);
+  assert.deepEqual([L.setLabel(reps, { value: 1, load: null }), L.setLabel(reps, { value: 8, load: 50 })], ["1 rep", "8 à 50 kg"]);
+  assert.deepEqual(["Développé couché", "Élévations latérales", "TRX row", "L-sit"].map(L.inSentence), ["développé couché", "élévations latérales", "TRX row", "l-sit"]);
 });
 
 t("S2 : note « pour la prochaine fois » reprise du même modèle (copie du jour comprise), effacée = rien", () => {
