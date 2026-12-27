@@ -6,7 +6,7 @@ import { exerciseKey, exerciseTypeOf, findExercise, guessExerciseType, type Exer
 import { planUpcoming } from "./plan-times";
 import type { PlanWeek } from "./plan-weeks";
 import { sessionStarted } from "./relief";
-import { doneSummary, isFreeSession, lastSets, modelId, sessionDone, sessionProgram } from "./seances";
+import { doneSummary, isFreeSession, lastSets, modelId, partialLabel, sessionDone, sessionProgram } from "./seances";
 import type { Data, DayKey, ExerciseKind, ExerciseType, Program, Slot } from "./types";
 import {
   checkProgramDraft,
@@ -66,7 +66,8 @@ const setApart = (data: Data, s: Slot) => !!s.programId && modelId(data, s.progr
 function weekLine(data: Data, s: Slot): string {
   const p = sessionProgram(data, s);
   if (!p) return "Sans exercices";
-  return [plural(p.exercises.length, "exercice"), plural(totalSets(p), "série"), sessionStarted(data, s) && !sessionDone(data, s) ? "commencée" : setApart(data, s) ? "modifiée" : ""].filter(Boolean).join(", ");
+  const partial = partialLabel(data, s);
+  return [plural(p.exercises.length, "exercice"), plural(totalSets(p), "série"), partial ? `${partial} faits` : sessionStarted(data, s) && !sessionDone(data, s) ? "commencée" : setApart(data, s) ? "modifiée" : ""].filter(Boolean).join(", ");
 }
 
 // ——— « Tu changes quoi ? » ———

@@ -10,9 +10,13 @@ import {
   restLabel,
   isDeloadSession,
   isFreeSession,
+  lastNotedExercise,
   sessionProgram,
   sessionProgress,
-  setsDoneForSlot,
+  partialLabel,
+  sessionPosition,
+  setsByExercise,
+  sumSets,
   slotNote,
   slotTimeLabel,
   totalSets,
@@ -23,12 +27,11 @@ import {
 
 /**
  * Liste des exercices d'une séance, dans l'ordre : nom, prévu (« 4 × 10 à 40 kg »), repos et note.
- * Avec `done` (séries validées) : exercices faits cochés et grisés, exercice en cours marqué en jaune.
- * Servie par la fiche du bloc Séance et par la liste ouverte pendant la séance.
+ * `counts` : séries validées par exercice ; ceux qui sont faits sont cochés et grisés, `current` (celui en cours) est en jaune.
  */
-export function ExerciseList({ program, done, active }: { program: Program; done: number; active?: boolean }) {
+function ExerciseList({ program, counts, current }: { program: Program; counts: number[]; current: number | null }) {
   const c = useTheme();
-  const progress = sessionProgress(program, done, active);
+  const progress = sessionProgress(program, counts, current);
   return (
     <View style={styles.list}>
       {program.exercises.map((e, i) => {
@@ -97,15 +100,21 @@ export function SessionSheet({
   if (!slot || !program) return null;
 
   const total = totalSets(program);
-  const done = setsDoneForSlot(program, data.measures[slot.date] ?? [], slot.id);
+  const measures = data.measures[slot.date] ?? [];
+  const counts = setsByExercise(program, measures, slot.id);
+  const done = sumSets(counts);
   const workout = data.workouts.find((w) => w.slotId === slot.id);
   const plan = program.planId ? data.imports.find((p) => p.id === program.planId && !p.removed) : undefined;
   const started = done > 0 && !slot.done;
+  // Là où « Reprendre » mènera : l'exercice de la dernière série notée, s'il n'est pas fini.
+  const last = started ? lastNotedExercise(program, measures, slot.id) : null;
+  const current = started ? (sessionPosition(program, counts, last === null ? null : program.exercises[last])?.ex ?? null) : null;
+  const partial = partialLabel(data, slot);
   const note = slotNote(data, slot);
   const label = slot.done ? 'Voir la séance' : started ? 'Reprendre la séance' : 'Commencer la séance';
 
   const status = slot.done
-    ? ['Faite ✓', workout?.durationSec ? formatSeconds(workout.durationSec) : '', workout?.rpe ? `ressenti ${workout.rpe}/10` : ''].filter(Boolean).join(' · ')
+    ? [partial ? `Faite, ${partial}` : 'Faite ✓', workout?.durationSec ? formatSeconds(workout.durationSec) : '', workout?.rpe ? `ressenti ${workout.rpe}/10` : ''].filter(Boolean).join(' · ')
     : started
       ? `En cours · ${done}/${total} séries`
       : `${program.exercises.length} exercice${program.exercises.length > 1 ? 's' : ''} · ${total} série${total > 1 ? 's' : ''}`;
@@ -142,7 +151,7 @@ export function SessionSheet({
       {program.exercises.length ? <Button label={label} onPress={onStart} style={{ minHeight: 52 }} /> : null}
       {onDoNow && program.exercises.length ? <Button label="Faire maintenant" accessibilityLabel={`Faire maintenant ${slot.title}`} variant="ghost" onPress={onDoNow} /> : null}
 
-      {program.exercises.length ? <ExerciseList program={program} done={done} /> : <Muted>Ce modèle n’a pas encore d’exercice.</Muted>}
+      {program.exercises.length ? <ExerciseList program={program} counts={counts} current={current} /> : <Muted>Ce modèle n’a pas encore d’exercice.</Muted>}
       <Row>
         <Button label="Modifier les exercices" variant="ghost" onPress={onEditExercises} style={styles.flex} />
         <Button label="Modifier le bloc" variant="ghost" onPress={onEditBlock} style={styles.flex} />

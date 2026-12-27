@@ -88,6 +88,7 @@ export function ClimbDetail({
   data,
   session,
   onEdit,
+  onResume,
   onView,
   onDoNow,
   onMove,
@@ -97,6 +98,8 @@ export function ClimbDetail({
   session: ClimbSession;
   /** Absent : le bloc a été retiré du planning */
   onEdit?: () => void;
+  /** Finie avant la fin, aujourd'hui (lot 58b) */
+  onResume?: () => void;
   onView: () => void;
   onDoNow: () => void;
   onMove: () => void;
@@ -125,6 +128,7 @@ export function ClimbDetail({
     const next = state === 'faite' ? data.workouts.find((w) => w.slotId === slot.id)?.note : '';
     if (next) lines.push(<ClimbLine key="note" icon="crayon" label="Pour la prochaine fois" value={next} />);
     if (state === 'faite' && opensSession(slot)) {
+      if (onResume) buttons.push(ghost('Reprendre', onResume, `Reprendre ${slot.title}`));
       if (onEdit) buttons.push(ghost('Modifier', onEdit, `Modifier la séance faite ${slot.title}`));
     } else if (opensSession(slot)) buttons.push(ghost('Voir la séance', onView));
     else if (onEdit) buttons.push(ghost('Modifier le bloc', onMove));

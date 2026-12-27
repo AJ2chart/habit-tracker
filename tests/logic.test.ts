@@ -682,45 +682,80 @@ const workout = (): import("../src/logic").Program => ({
 t("séance : position, repos, « Ensuite », reprise d'après les séries déjà notées", () => {
   const p = workout();
   assert.equal(L.totalSets(p), 10);
-  assert.deepEqual(L.positionAfter(p, 0), { ex: 0, set: 0 });
-  assert.deepEqual(L.positionAfter(p, 3), { ex: 0, set: 3 });
-  assert.deepEqual(L.positionAfter(p, 4), { ex: 1, set: 0 });
-  assert.deepEqual(L.positionAfter(p, 9), { ex: 2, set: 2 });
-  assert.equal(L.positionAfter(p, 10), null);
-  assert.equal(L.positionAfter({ ...p, exercises: [] }, 0), null);
+  assert.deepEqual(L.sessionPosition(p, [0, 0, 0], null), { ex: 0, set: 0 });
+  assert.deepEqual(L.sessionPosition(p, [3, 0, 0], null), { ex: 0, set: 3 });
+  assert.deepEqual(L.sessionPosition(p, [4, 0, 0], null), { ex: 1, set: 0 });
+  assert.deepEqual(L.sessionPosition(p, [4, 3, 2], null), { ex: 2, set: 2 });
+  assert.equal(L.sessionPosition(p, [4, 3, 3], null), null);
+  assert.equal(L.sessionPosition({ ...p, exercises: [] }, [], null), null);
   assert.equal(L.exerciseSummary(p.exercises[0]), "4 × 15");
   assert.equal(L.exerciseSummary(p.exercises[1]), "3 × 45 s");
-  assert.equal(L.restAfter(p, { ex: 0, set: 3 }), 90); // repos propre à l'exercice, même avant le suivant
-  assert.equal(L.restAfter(p, { ex: 1, set: 0 }), 45);
-  assert.equal(L.restAfter(p, { ex: 2, set: 2 }), 0); // toute dernière série : pas de repos
+  assert.equal(L.restAfter(p, [3, 0, 0], 0), 90); // repos propre à l'exercice, même avant le suivant
+  assert.equal(L.restAfter(p, [4, 0, 0], 1), 45);
+  assert.equal(L.restAfter(p, [4, 3, 2], 2), 0); // toute dernière série : pas de repos
+  assert.equal(L.restAfter(p, [3, 3, 3], 0), 0); // même faite dans un autre ordre
   const m = (typeId: string, slotId: string | null) => ({ id: typeId + slotId, date: "2026-12-04", typeId, value: 10, time: "18:00", slotId });
   const measures = [m("tp", "s1"), m("tp", "s1"), m("tp", "s2"), m("autre", "s1"), m("tp", null)];
   assert.equal(L.setsDoneForSlot(p, measures, "s1"), 2); // seulement ce bloc et les exercices du programme
-  assert.equal(L.setsDoneForSlot(p, Array.from({ length: 15 }, () => m("tp", "s1")), "s1"), 10); // jamais au-delà de la séance
-  // Lot 41 : exercice de la série à annuler ; rien de noté pour celui d'avant (exercices déplacés) : la dernière série notée.
-  const [first, second] = p.exercises;
-  const a = first.measureTypeId!;
-  const b = second.measureTypeId!;
-  assert.equal(L.undoTypeId(p, [...Array.from({ length: first.sets }, () => m(a, "s1")), m(b, "s1")], "s1", first.sets + 1), b);
-  assert.equal(L.undoTypeId(p, Array.from({ length: first.sets }, () => m(a, "s1")), "s1", first.sets), a);
-  assert.equal(L.undoTypeId(p, [m(b, "s1"), m(a, "s2")], "s1", 1), b);
-  assert.equal(L.undoTypeId(p, [m(a, "s2")], "s1", 0), null);
+  assert.equal(L.setsDoneForSlot(p, Array.from({ length: 15 }, () => m("tp", "s1")), "s1"), 4); // jamais au-delà de l'exercice
+  // Lots 41 et 58b : la série à annuler ou corriger est la dernière notée, quel que soit l'ordre des exercices.
+  assert.equal(L.lastNotedExercise(p, [m("tp", "s1"), m("tg", "s1")], "s1"), 1);
+  assert.equal(L.lastNotedExercise(p, [m("tt", "s1"), m("tp", "s1")], "s1"), 0);
+  assert.equal(L.lastNotedExercise(p, [m("tg", "s1"), m("autre", "s1"), m("tp", "s2")], "s1"), 1);
+  assert.equal(L.lastNotedExercise(p, [m("tp", "s2")], "s1"), null);
+  // À cheval sur minuit : 00:01 vient après 23:58, même rangé avant.
+  const at = (typeId: string, time: string) => ({ ...m(typeId, "s1"), time });
+  assert.equal(L.lastNotedExercise(p, [at("tg", "00:01"), at("tp", "23:40"), at("tp", "23:58")], "s1"), 1);
+  assert.equal(L.lastNotedExercise(p, [at("tp", "07:10"), at("tg", "18:00")], "s1"), 1);
   assert.ok(L.opensSession({ kind: "seance", programId: "p" }));
   assert.ok(!L.opensSession({ kind: "seance", programId: null }));
   // Aperçu de la séance (fiche du bloc, liste pendant la séance).
-  const st = (done: number) => L.sessionProgress(p, done).map((x) => `${x.state}:${x.done}`).join(" ");
-  assert.equal(st(0), "à venir:0 à venir:0 à venir:0"); // pas commencée : aucun « en cours »
-  assert.equal(st(2), "en cours:2 à venir:0 à venir:0");
-  assert.equal(st(4), "fait:4 en cours:0 à venir:0"); // exercice fini : le suivant devient « en cours »
-  assert.equal(st(9), "fait:4 fait:3 en cours:2");
-  assert.equal(st(10), "fait:4 fait:3 fait:3");
-  assert.equal(st(99), "fait:4 fait:3 fait:3");
-  assert.equal(L.sessionProgress(p, 0, true)[0].state, "en cours"); // pendant la séance, dès la première série
-  assert.deepEqual(L.sessionProgress({ ...p, exercises: [] }, 3), []);
+  const st = (counts: number[], current: number | null) => L.sessionProgress(p, counts, current).map((x) => `${x.state}:${x.done}`).join(" ");
+  assert.equal(st([0, 0, 0], null), "à venir:0 à venir:0 à venir:0"); // pas commencée : aucun « en cours »
+  assert.equal(st([1, 0, 0], 2), "à venir:1 à venir:0 en cours:0"); // laissé à 1 sur 4
+  assert.equal(st([4, 3, 2], 2), "fait:4 fait:3 en cours:2");
+  assert.equal(st([4, 3, 3], null), "fait:4 fait:3 fait:3");
+  assert.deepEqual(L.sessionProgress({ ...p, exercises: [] }, [], null), []);
   assert.equal(L.restLabel(p.exercises[0]), "repos 1 min 30");
   assert.equal(L.restLabel({ restSec: 0, sets: 3, kind: "reps" }), "");
   assert.equal(L.restLabel({ restSec: 60, sets: 1, kind: "intervalles" }), "");
   assert.ok(!L.opensSession({ kind: "tache", programId: "p" }));
+});
+
+t("lot 58b : changer d'exercice, revenir au premier pas fini, même exercice deux fois, séance modifiée en route", () => {
+  const p = workout();
+  const [push, core, pull] = p.exercises;
+  // Banc pris après 1 série sur 4 : on passe aux tractions, puis Aube ramène aux pompes.
+  assert.deepEqual(L.sessionPosition(p, [1, 0, 0], pull), { ex: 2, set: 0 });
+  assert.deepEqual(L.openExercisesAfter(p, [1, 0, 0], 2), [0, 1]); // « Ensuite » annonce les pompes
+  assert.deepEqual(L.sessionPosition(p, [1, 0, 3], pull), { ex: 0, set: 1 });
+  assert.deepEqual(L.sessionPosition(p, [1, 0, 1], push), { ex: 0, set: 1 }); // y revenir avant la fin
+  assert.deepEqual(L.openExercisesAfter(p, [4, 3, 1], 2), []);
+  // Appli fermée entre les deux : reprise sur l'exercice de la dernière série notée, s'il n'est pas fini.
+  const m = (typeId: string) => ({ id: typeId, date: "2026-12-27", typeId, value: 8, time: "18:00", slotId: "s" });
+  const reopen = (types: string[]) => {
+    const measures = types.map(m);
+    const last = L.lastNotedExercise(p, measures, "s");
+    return L.sessionPosition(p, L.setsByExercise(p, measures, "s"), last === null ? null : p.exercises[last]);
+  };
+  assert.deepEqual(reopen(["tp", "tt"]), { ex: 2, set: 1 });
+  assert.deepEqual(reopen(["tp", "tt", "tt", "tt"]), { ex: 0, set: 1 });
+  assert.deepEqual(reopen([]), { ex: 0, set: 0 });
+  // Le même exercice deux fois se remplit dans l'ordre, même si le second est touché ; fini, retour au premier pas fini.
+  const twice = { ...p, exercises: [core, push, { ...pull, sets: 2 }, { ...push, id: "e4", sets: 2 }] };
+  const noted = (n: number) => L.setsByExercise(twice, Array.from({ length: n }, () => m("tp")), "s");
+  assert.deepEqual([noted(3), noted(5), noted(9)], [[0, 3, 0, 0], [0, 4, 0, 1], [0, 4, 0, 2]]);
+  assert.deepEqual(L.sessionPosition(twice, noted(3), twice.exercises[3]), { ex: 1, set: 3 });
+  assert.deepEqual(L.sessionPosition(twice, noted(4), push), { ex: 0, set: 0 });
+  assert.deepEqual(L.sessionPosition(twice, noted(5), twice.exercises[3]), { ex: 3, set: 1 });
+  // Séance modifiée en route : nouvelle copie, donc nouveaux identifiants ; l'exercice est retrouvé par son type, sinon le premier pas fini.
+  const copy = { ...p, exercises: [pull, push].map((e) => ({ ...e, id: `n${e.id}` })) };
+  assert.deepEqual(L.sessionPosition(copy, [0, 1], push), { ex: 1, set: 1 });
+  assert.deepEqual(L.sessionPosition(copy, [0, 1], core), { ex: 0, set: 0 }); // retiré
+  assert.equal(L.setsDoneForSlot(copy, [m("tg"), m("tp")], "s"), 1); // ses séries ne comptent plus dans la séance
+  assert.equal(L.shareLabel([4, 3, 3], [4, 0, 1]), "1 sur 3");
+  assert.equal(L.shareLabel([4, 3, 3], [1, 0, 0]), "0 sur 3");
+  assert.equal(L.shareLabel([4, 3, 3], [4, 3, 3]), "");
 });
 
 t("saisie d'un programme : durées tapées, erreurs simples, aller-retour", () => {

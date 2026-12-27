@@ -72,6 +72,7 @@ import {
   undoLastSet,
   correctSet,
   lastNotedSet,
+  extendWorkout,
   addNotepadNote,
   updateNotepadNote,
   setNotepadPinned,
@@ -81,7 +82,7 @@ import {
   attachDoneBlocks,
   setRoutineStepDone,
 } from "../src/db/actions";
-import { CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, undoTypeId, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -1922,8 +1923,8 @@ async function main() {
       data = await loadData(db as never);
       const program = data.programs.find((p) => p.id === pid)!;
       const measures = Object.values(data.measures).flat();
-      const done = setsDoneForSlot(program, measures, sid);
-      return { done, type: undoTypeId(program, measures, sid, done) };
+      const last = lastNotedExercise(program, measures, sid);
+      return { done: setsDoneForSlot(program, measures, sid), type: last === null ? null : program.exercises[last].measureTypeId };
     };
     assert.deepEqual(await read(), { done: 2, type: dc });
     const last = (await lastNotedSet(db as never, sid, dc))!;
@@ -1945,6 +1946,64 @@ async function main() {
     const after = (await lastNotedSet(db as never, sid, run))!;
     assert.deepEqual([after.value, after.load, after.seconds], [5250, null, 1638]);
     assert.equal(await lastNotedSet(db as never, "autre", dc), null);
+  });
+
+  await t("lot 58b : finir avant la fin, « 1 sur 3 » partout, reprendre sans perdre la durée, puis tout finir", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const reps = (name: string) => ({ name, kind: "reps" as const, sets: 2, target: 8, restSec: 90 });
+    const pid = await saveProgram(db as never, { name: "Push A", exercises: [reps("Développé couché"), reps("Dips"), reps("Pompes")] });
+    const day = "2026-12-27";
+    const add = async (title = "Push A") => addSlot(db as never, { date: day, start: "18:00", end: "19:00", title, habitId: null, kind: "seance", programId: pid }, await loadData(db as never));
+    const sid = await add();
+    const other = await add();
+    const empty = await add();
+    let data = await loadData(db as never);
+    const types = data.programs[0].exercises.map((e) => e.measureTypeId!);
+    const t0 = Date.UTC(2026, 11, 27, 17, 0, 0);
+    const note = (slotId: string, typeId: string) => addMeasure(db as never, { date: day, typeId, value: 8, time: "18:10", slotId });
+    const read = async (id: string) => {
+      data = await loadData(db as never);
+      const slot = data.slots[day].find((x) => x.id === id)!;
+      return { slot, label: partialLabel(data, slot), title: doneTitle(data, slot), done: sessionDone(data, slot), resume: canResume(data, slot, day), min: (data.workouts.find((w) => w.slotId === id)?.durationSec ?? 0) / 60 };
+    };
+    // 1 série de développé, puis les dips en entier.
+    await startWorkout(db as never, { id: sid, date: day, programId: pid }, t0);
+    for (const type of [types[0], types[1], types[1]]) await note(sid, type);
+    assert.deepEqual([(await read(sid)).label, (await read(sid)).done], ["", false]); // en cours : ni faite, ni « 1 sur 3 »
+    await finishWorkout(db as never, sid, t0 + 20 * 60_000);
+    await setSlotDone(db as never, (await read(sid)).slot, true);
+    let r = await read(sid);
+    assert.deepEqual([r.label, r.title, r.done, r.resume, r.min], ["1 sur 3", "Push A, 1 sur 3", true, true, 20]);
+    assert.equal(canResume(data, r.slot, "2026-12-28"), false); // le lendemain : « Modifier »
+    assert.equal(history58(data).length, 1);
+    assert.equal(eveningSessions(data, day).find((x) => x.id === sid)!.state, "fait"); // pas un échec
+    // Reprise 2 h plus tard, 5 min pour une série : la séance reste faite, la durée ne prend pas la pause.
+    await startWorkout(db as never, { id: sid, date: day, programId: pid }, t0 + 145 * 60_000);
+    await note(sid, types[0]);
+    await extendWorkout(db as never, sid, t0 + 140 * 60_000, t0 + 145 * 60_000);
+    r = await read(sid);
+    assert.deepEqual([r.label, r.done, r.min], ["2 sur 3", true, 25]);
+    for (const type of [types[2], types[2]]) await note(sid, type);
+    await finishWorkout(db as never, sid, t0 + 150 * 60_000);
+    r = await read(sid);
+    assert.deepEqual([r.label, r.title, r.resume, r.min], ["", "Push A", false, 25]);
+    // Le modèle change après coup : une séance déjà faite garde son compte.
+    await saveProgram(db as never, { id: pid, name: "Push A", exercises: [reps("Développé couché"), reps("Dips"), reps("Pompes"), reps("Oiseau")] });
+    assert.equal((await read(sid)).label, "");
+    // Une seule série : « 0 sur 4 » ; cochée à la main sans rien noter, ou sans durée : inchangée, aucun compte inventé.
+    await startWorkout(db as never, { id: other, date: day, programId: pid }, t0);
+    await note(other, types[0]);
+    await extendWorkout(db as never, other, t0, t0 + 60_000); // pas finie : aucune durée inventée
+    assert.equal(data.workouts.find((w) => w.slotId === other)?.durationSec ?? null, null);
+    await finishWorkout(db as never, other, t0 + 60_000);
+    assert.equal((await read(other)).label, "0 sur 4");
+    await setSlotDone(db as never, (await read(empty)).slot, true);
+    r = await read(empty);
+    assert.deepEqual([r.label, r.done], ["", true]);
+    // Séance d'avant le lot 33, sans prévu gardé : montrée comme avant.
+    await db.runAsync("UPDATE workouts SET planned = NULL WHERE slot_id = ?", other);
+    assert.equal((await read(other)).title, "Push A");
   });
 
   await t("lot 41 : annuler plusieurs séries de suite sur deux exercices, puis toute la séance ; l'autre séance du jour intacte", async () => {
@@ -1978,7 +2037,7 @@ async function main() {
       const program = data.programs.find((p) => p.id === pid)!;
       const measures = Object.values(data.measures).flat();
       assert.equal(setsDoneForSlot(program, measures, sid), done);
-      const back = await undoLastSet(db as never, sid, undoTypeId(program, measures, sid, done)!);
+      const back = await undoLastSet(db as never, sid, program.exercises[lastNotedExercise(program, measures, sid)!].measureTypeId!);
       undone.push([back!.value, back!.load]);
     }
     assert.deepEqual(undone, [[40, null], [7, 7.5], [8, 5]]);

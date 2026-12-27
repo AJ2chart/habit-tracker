@@ -12,32 +12,80 @@ export interface SessionPos {
 
 export const totalSets = (p: Program) => p.exercises.reduce((n, e) => n + e.sets, 0);
 
-/** Position après `done` séries validées ; null quand la séance est finie (ou vide). */
-export function positionAfter(p: Program, done: number): SessionPos | null {
-  let left = Math.max(0, done);
-  for (const [ex, e] of p.exercises.entries()) {
-    if (left < e.sets) return { ex, set: left };
-    left -= e.sets;
-  }
-  return null;
+/**
+ * Séries faites par exercice, d'après ce qui est noté (un type de mesure par série notée). L'ordre des exercices est libre
+ * (lot 58b) : seul compte le type. Un exercice présent deux fois se remplit dans l'ordre ; jamais plus que le prévu.
+ */
+export function fillSets(list: { typeId: string | null; sets: number }[], noted: string[]): number[] {
+  const left = new Map<string, number>();
+  for (const t of noted) left.set(t, (left.get(t) ?? 0) + 1);
+  return list.map(({ typeId, sets }) => {
+    const n = typeId ? Math.min(sets, left.get(typeId) ?? 0) : 0;
+    if (typeId) left.set(typeId, (left.get(typeId) ?? 0) - n);
+    return n;
+  });
 }
 
-/** Séries déjà notées pour ce bloc avec ce programme : la séance reprend là où elle s'était arrêtée. */
-export function setsDoneForSlot(p: Program, measures: Measure[], slotId: string): number {
-  const types = new Set(p.exercises.map((e) => e.measureTypeId).filter(Boolean));
-  return Math.min(totalSets(p), measures.filter((m) => m.slotId === slotId && types.has(m.typeId)).length);
-}
+const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
 /**
- * Exercice dont « Annuler la dernière série » retire une série : celui d'avant dans la séance ; s'il n'a rien de noté
- * (exercices déplacés ou remplacés en cours de séance), celui de la dernière série notée. null : rien à annuler.
+ * Séries notées pour ce bloc, dans l'ordre où elles l'ont été. Toutes portent le jour de la séance : passé minuit, 00:01
+ * vient après 23:58 (plus de 12 h d'écart dans une même séance).
  */
-export function undoTypeId(p: Program, measures: Measure[], slotId: string, done: number): string | null {
-  const types = new Set(p.exercises.map((e) => e.measureTypeId).filter(Boolean));
-  const mine = measures.filter((m) => m.slotId === slotId && types.has(m.typeId));
-  const prev = done > 0 ? positionAfter(p, done - 1) : null;
-  const expected = prev ? p.exercises[prev.ex].measureTypeId : null;
-  return mine.some((m) => m.typeId === expected) ? expected! : (mine[mine.length - 1]?.typeId ?? null);
+export function slotMeasures(measures: Measure[], slotId: string): Measure[] {
+  const mine = measures.filter((m) => m.slotId === slotId);
+  const latest = Math.max(...mine.map((m) => minutes(m.time)));
+  const night = (m: Measure) => latest - minutes(m.time) > 12 * 60;
+  return [...mine.filter((m) => !night(m)), ...mine.filter(night)];
+}
+
+const slotTypes = (measures: Measure[], slotId: string) => slotMeasures(measures, slotId).map((m) => m.typeId);
+
+/** Séries déjà notées pour ce bloc, exercice par exercice : la séance reprend là où elle s'était arrêtée. */
+export const setsByExercise = (p: Program, measures: Measure[], slotId: string): number[] =>
+  fillSets(p.exercises.map((e) => ({ typeId: e.measureTypeId, sets: e.sets })), slotTypes(measures, slotId));
+
+export const sumSets = (counts: number[]) => counts.reduce((n, x) => n + x, 0);
+
+/** Nombre de séries notées pour ce bloc avec ce programme. */
+export const setsDoneForSlot = (p: Program, measures: Measure[], slotId: string): number => sumSets(setsByExercise(p, measures, slotId));
+
+/** Exercice de la dernière série notée dans cette séance (rang) ; null si rien n'est noté. C'est elle qu'on corrige ou supprime. */
+export function lastNotedExercise(p: Program, measures: Measure[], slotId: string): number | null {
+  const counts = setsByExercise(p, measures, slotId);
+  const type = slotTypes(measures, slotId).findLast((t) => p.exercises.some((e) => e.measureTypeId === t));
+  const i = p.exercises.findLastIndex((e, k) => e.measureTypeId === type && counts[k] > 0);
+  return type && i >= 0 ? i : null;
+}
+
+/** Exercice choisi pendant la séance ; retrouvé par son type si la séance a été modifiée entre-temps (nouvelle copie). */
+export type ChosenExercise = Pick<Exercise, "id" | "measureTypeId">;
+
+/**
+ * Où en est la séance (lot 58b) : sur l'exercice choisi s'il n'est pas fini, sinon sur le premier pas fini, dans l'ordre de
+ * la séance. null : tout est fini (ou séance vide). Un exercice présent deux fois se fait dans l'ordre.
+ */
+export function sessionPosition(p: Program, counts: number[], chosen: ChosenExercise | null | undefined): SessionPos | null {
+  const open = (i: number) => counts[i] < p.exercises[i].sets;
+  const first = (typeId?: string | null) => p.exercises.findIndex((e, i) => open(i) && (typeId === undefined || e.measureTypeId === typeId));
+  let ex = -1;
+  if (chosen) {
+    const same = p.exercises.findIndex((e) => e.id === chosen.id);
+    if (same < 0) ex = first(chosen.measureTypeId);
+    else if (open(same)) ex = p.exercises[same].measureTypeId ? first(p.exercises[same].measureTypeId) : same;
+  }
+  if (ex < 0) ex = first();
+  return ex < 0 ? null : { ex, set: counts[ex] };
+}
+
+/** Rangs des exercices pas finis, sans celui en cours : « Ensuite » annonce le premier. */
+export const openExercisesAfter = (p: Program, counts: number[], current: number): number[] =>
+  p.exercises.flatMap((e, i) => (i !== current && counts[i] < e.sets ? [i] : []));
+
+/** Exercices finis sur prévus : « 5 sur 7 » ; '' quand tout est fait. */
+export function shareLabel(sets: number[], counts: number[]): string {
+  const full = sets.filter((n, i) => counts[i] >= n).length;
+  return full < sets.length ? `${full} sur ${sets.length}` : "";
 }
 
 /** « 5 km », « 400 m », « 5,25 km ». */
@@ -67,11 +115,8 @@ export function exerciseSummary(e: Pick<Exercise, "kind" | "sets" | "target"> & 
 /** Pas de la charge (kg). */
 export const LOAD_STEP = 2.5;
 
-/** Repos après la série validée : aucun après la toute dernière série de la séance. */
-export function restAfter(p: Program, pos: SessionPos): number {
-  const isLast = pos.ex === p.exercises.length - 1 && pos.set === p.exercises[pos.ex].sets - 1;
-  return isLast ? 0 : p.exercises[pos.ex].restSec;
-}
+/** Repos après une série de l'exercice `ex` ; `counts` : les séries faites avant elle. Aucun après la toute dernière de la séance. */
+export const restAfter = (p: Program, counts: number[], ex: number): number => (sumSets(counts) + 1 >= totalSets(p) ? 0 : p.exercises[ex].restSec);
 
 /** État d'un exercice dans l'aperçu de la séance : séries faites et place (fait, en cours, à venir). */
 export interface ExerciseProgress {
@@ -79,26 +124,9 @@ export interface ExerciseProgress {
   state: "fait" | "en cours" | "à venir";
 }
 
-/**
- * Aperçu de la séance (fiche du bloc, liste pendant la séance) : pour chaque exercice, les séries déjà
- * faites d'après le total validé. « En cours » : le premier exercice pas fini, seulement si la séance a commencé
- * (ou `active` : pendant la séance, dès la première série).
- */
-export function sessionProgress(p: Program, done: number, active = done > 0): ExerciseProgress[] {
-  let left = Math.max(0, done);
-  let current = false;
-  return p.exercises.map((e) => {
-    const n = Math.min(e.sets, left);
-    left -= n;
-    if (n >= e.sets) return { done: n, state: "fait" };
-    if (!current && active) {
-      current = true;
-      return { done: n, state: "en cours" };
-    }
-    current = true;
-    return { done: n, state: "à venir" };
-  });
-}
+/** Aperçu de la séance (fiche du bloc, « Tu fais quoi ? ») ; `current` : rang de l'exercice en cours, null si aucun. */
+export const sessionProgress = (p: Program, counts: number[], current: number | null): ExerciseProgress[] =>
+  p.exercises.map((e, i) => ({ done: counts[i], state: counts[i] >= e.sets ? "fait" : i === current ? "en cours" : "à venir" }));
 
 /** Repos affiché dans l'aperçu : « repos 1:30 » ; rien sans repos ou sur une seule série sans suite. */
 export const restLabel = (e: Pick<Exercise, "restSec" | "sets" | "kind">) => (e.restSec > 0 && e.kind !== "intervalles" ? `repos ${formatSeconds(e.restSec)}` : "");

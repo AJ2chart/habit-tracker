@@ -1198,6 +1198,19 @@ export async function finishWorkout(db: SQLiteDatabase, slotId: string, nowMs: n
 }
 
 /**
+ * Séance finie avant la fin puis reprise (lot 58b) : elle reste faite, sa durée s'allonge du temps passé depuis `sinceMs`
+ * (la reprise ou la série d'avant), et son prévu est relu. Sans effet tant que la séance n'a pas de durée.
+ */
+export async function extendWorkout(db: SQLiteDatabase, slotId: string, sinceMs: number, nowMs = Date.now()) {
+  await db.runAsync(
+    'UPDATE workouts SET duration_sec = duration_sec + ?, planned = COALESCE(?, planned) WHERE slot_id = ? AND duration_sec IS NOT NULL',
+    Math.max(0, Math.round((finite(nowMs) - finite(sinceMs)) / 1000)),
+    await plannedOf(db, slotId),
+    slotId,
+  );
+}
+
+/**
  * Repos en cours entre deux séries, gardé dans la séance (survit à l'écran quitté et à l'appli fermée) ;
  * null l'efface (repos passé, terminé ou séance finie).
  */
