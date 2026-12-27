@@ -61,7 +61,7 @@ export function ComponentLines({ lines, period }: { lines: AnalysisLines; period
   ];
   return (
     <View>
-      <Line {...common('Habitudes')} icon="habitudes" value={habits.value} bad={habits.bad} all="Toutes les habitudes" href={{ pathname: '/analyse-habitudes', params }}>
+      <Line {...common('Habitudes')} icon="habitudes" value={habits.value} bad={habits.bad} all="Toutes les habitudes" href="/analyse-habitudes">
         {habits.focus ? (
           <>
             <Text style={[styles.focus, { color: c.text }]}>{habits.focus.habit.name}</Text>

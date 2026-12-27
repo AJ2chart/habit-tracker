@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import {
   addHabit,
+  replaceHabit,
   archiveProgram,
   addMeasure,
   addMeasures,
@@ -77,7 +78,7 @@ import {
   attachDoneBlocks,
   setRoutineStepDone,
 } from "../src/db/actions";
-import { CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, ROUTINE_ID, isRoutineHeld, routineStats, isFreeSession, undoTypeId, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, undoTypeId, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -485,6 +486,18 @@ async function main() {
     await assert.rejects(saveSettings(db as never, { x: null as never }));
     await saveSettings(db as never, { y: "ok" });
     assert.equal((await loadSettings(db as never)).y, "ok");
+  });
+
+  await t("lot 56a : arrêter une habitude pour une sixième, son historique reste", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    for (const name of ["A", "B", "C", "D", "E"]) await addHabit(db as never, name, 7);
+    const c = (await loadData(db as never)).habits.find((h) => h.name === "C")!;
+    await setHabitChecked(db as never, "2026-11-25", c.id, true);
+    const id = await replaceHabit(db as never, c.id, "F", 4);
+    const data = await loadData(db as never);
+    assert.deepEqual(data.habits.filter((h) => !h.archived).map((h) => h.name).sort(), ["A", "B", "D", "E", "F"]);
+    assert.deepEqual([data.habits.find((h) => h.id === id)?.perWeek, data.habits.find((h) => h.id === c.id)?.archived, data.checks["2026-11-25"]], [4, true, [c.id]]);
   });
 
   await t("deux habitudes cochées coup sur coup et réglage changé en même temps : tout est gardé", async () => {
@@ -2688,8 +2701,7 @@ async function main() {
     assert.equal(data.slots[day][0].done, true);
     assert.deepEqual(sessionHistory(data).map((h) => h.id), [slotId]);
     assert.equal(isRoutineHeld(data, day), true);
-    const stats = routineStats(data, "all", "2026-12-24")!;
-    assert.deepEqual([stats.stats.habit.id, stats.stats.held, stats.known], [ROUTINE_ID, 1, 1]);
+    assert.deepEqual(routineSkips(data, "2026-12-01", "2026-12-31", "2026-12-24"), { known: 1, held: 1, top: null });
 
     // « Pas fait » puis « Fait » pour chaque genre ; séance pas encore ouverte : son bloc est créé, coché.
     const marks = [

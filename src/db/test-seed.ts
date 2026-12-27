@@ -92,6 +92,7 @@ async function fillForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'etoiles') return seedEtoiles(db);
   if (kind === 'sport') return seedSport(db);
   if (kind === 'habitudes') return seedHabitudes(db);
+  if (kind === 'cinq') return seedCinq(db);
   if (kind === 'sommeil') return seedSommeil(db);
   if (kind === 'semaine') return seedSemaine(db);
   if (kind === 'challenge') return seedChallenge(db);
@@ -496,6 +497,44 @@ async function seedHabitudes(db: SQLiteDatabase) {
   }
   await settleCause(db, 'cause-flemme', addDays(today, -20));
   for (let k = addDays(today, -29); k < addDays(monday, -14); k = addDays(k, 1)) await saveJournal(db, k, { mood: null, energy: null, text: 'Rien à signaler' });
+}
+
+/**
+ * `?seed=cinq` (lot 56a) : la routine du matin et cinq habitudes. Lire : échecs et causes, trois jours récents à
+ * compléter ; NFP visée 4 fois par semaine ; Boire a 65 jours faits (un de moins que le sommet) ; Écrire est toute récente.
+ */
+async function seedCinq(db: SQLiteDatabase) {
+  const today = toKey(new Date());
+  const day = (i: number) => addDays(today, -i);
+  // Nom, objectif, jours depuis le début, jours faits, échecs et leurs causes (en jours avant aujourd'hui).
+  const list: [string, number, number, (i: number) => boolean, Record<number, string[]>][] = [
+    ['Lire 20 pages', 7, 40, (i) => i > 5 && i % 3 === 0, { 4: ['cause-telephone'], 7: ['cause-telephone', 'cause-fatigue'], 10: ['cause-telephone'], 13: [], 16: ['cause-fatigue'] }],
+    ['Morning push ups', 7, 30, (i) => i % 4 !== 1, { 5: ['cause-fatigue'] }],
+    ['NFP', 4, 24, (i) => i % 2 === 0, {}],
+    ['Boire 2 L d’eau', 7, 70, (i) => i > 0 && i <= 65, {}],
+    ['Écrire', 7, 2, (i) => i === 1, {}],
+  ];
+  for (const [name, perWeek] of list) await addHabit(db, name, perWeek);
+  const ids = new Map((await loadData(db)).habits.map((h) => [h.name, h.id]));
+  for (const [name, , since, done, fails] of list) {
+    const id = ids.get(name)!;
+    await db.runAsync('UPDATE habits SET created_at = ? WHERE id = ?', `${day(since)} 12:00:00`, id);
+    for (let i = since; i >= 0; i--) if (done(i) && !fails[i]) await setHabitState(db, day(i), id, 'fait');
+    for (const [i, causes] of Object.entries(fails)) {
+      await setHabitState(db, day(Number(i)), id, 'echec');
+      for (const cause of causes) await setFailCause(db, day(Number(i)), id, cause, true);
+    }
+  }
+  const steps = [CHECKIN_STEP, practiceStep(defaultTiles(), 'stretching:stretching-8')].filter((s): s is RoutineStep => !!s);
+  await saveSettings(db, { morning_steps: serializeRoutine(steps) });
+  // Douze matins finis, les étirements sautés trois fois.
+  const items = morningChecklist(await loadData(db), today, { routine: steps });
+  for (let i = 1; i <= 12; i++) {
+    await saveSleep(db, { date: day(i), bed: '23:00', wake: '06:30', quality: null, awakenings: 0 });
+    await saveMorning(db, day(i), { energy: 2 });
+    await saveRoutineDay(db, day(i), routineSnapshot(items));
+    if (![2, 6, 9].includes(i)) for (const s of items) if (s.kind !== 'checkin') await setRoutineStepDone(db, day(i), s, true);
+  }
 }
 
 /**

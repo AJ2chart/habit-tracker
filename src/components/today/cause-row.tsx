@@ -14,7 +14,7 @@ const PICKED = '#3A211C';
  * Causes d'un échec (lot 45a2), sous la croix : une rangée à toucher, plusieurs possibles, qui défile de côté ; « + »
  * pour écrire la sienne ; appui long → « Réglée ». Une cause réglée n'est plus proposée, sauf là où elle est choisie.
  */
-export function CauseRow({ name, causes, picked, onPick, onAdd, onSettle }: { name: string; causes: Cause[]; picked: string[]; onPick: (id: string, on: boolean) => void; onAdd: (text: string) => void; onSettle: (id: string) => void }) {
+export function CauseRow({ name, causes, picked, flush, onPick, onAdd, onSettle }: { name: string; /** Aligné sur la marge de l'écran, pas sous un nom (calendrier d'une habitude) */ flush?: boolean; causes: Cause[]; picked: string[]; onPick: (id: string, on: boolean) => void; onAdd: (text: string) => void; onSettle: (id: string) => void }) {
   const c = useTheme();
   const [draft, setDraft] = useState<string | null>(null);
   const [menu, setMenu] = useState<Panel | null>(null);
@@ -34,7 +34,7 @@ export function CauseRow({ name, causes, picked, onPick, onAdd, onSettle }: { na
         showsHorizontalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         style={styles.bleed}
-        contentContainerStyle={styles.row}
+        contentContainerStyle={[styles.row, flush && styles.flush]}
         {...({ dataSet: { defile: 'lateral' } } as object)}>
         {causes
           .filter((x) => !x.settledOn || picked.includes(x.id))
@@ -69,7 +69,7 @@ export function CauseRow({ name, causes, picked, onPick, onAdd, onSettle }: { na
         </Pressable>
       </ScrollView>
       {draft !== null ? (
-        <View style={styles.add}>
+        <View style={[styles.add, flush && { paddingLeft: 0 }]}>
           <TextInput
             value={draft}
             onChangeText={setDraft}
@@ -96,6 +96,7 @@ const styles = StyleSheet.create({
   // D'un bord à l'autre de l'écran ; la première cause est sous le nom.
   bleed: { marginHorizontal: -24 },
   row: { paddingLeft: 54, paddingRight: 24, gap: 6 },
+  flush: { paddingLeft: 24 },
   hit: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
   chip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 34, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 10 },
   text: { fontSize: 14, lineHeight: 19 },

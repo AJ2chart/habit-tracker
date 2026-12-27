@@ -34,6 +34,7 @@ import {
   saveMorning,
   saveRoutineDay,
   saveSleep,
+  replaceHabit,
   setFailCause,
   setHabitState,
   setRoutineStepDone,
@@ -752,9 +753,10 @@ export default function TodayScreen() {
             <AddHabitSheet
               visible={addingHabit}
               onClose={() => setAddingHabit(false)}
-              onSubmit={(name, perWeek) =>
+              data={data}
+              onSubmit={(name, perWeek, stopId) =>
                 run(async () => {
-                  await addHabit(db, name, perWeek);
+                  await (stopId ? replaceHabit(db, stopId, name, perWeek) : addHabit(db, name, perWeek));
                   setAddingHabit(false);
                 })
               }
