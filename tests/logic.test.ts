@@ -5016,4 +5016,10 @@ t("lot 52 : « Faire maintenant » pour une séance ratée d'un jour passé seul
   assert.deepEqual([{ done: true }, { date: today }, { date: "2026-11-26" }, { programId: null }, { kind: "tache" }].map((p) => L.canCatchUp(empty(), s(p), today)), [false, false, false, false, false]);
   assert.equal(L.canCatchUp({ ...empty(), workouts: [{ slotId: "s", durationSec: 1800 } as never] }, s(), today), false);
 });
-console.log(`${passed} groupes au total (avec lot 52)`);
+t("lot 55a : jours au choix écrits en clair dans la fiche", () => {
+  assert.deepEqual(
+    [["once", [1]], ["weekdays", []], ["custom", [3, 1]], ["custom", [0]], ["custom", [1, 2, 3, 4, 5, 6]], ["custom", [0, 1, 3, 4, 5]], ["custom", [0, 1, 2, 3, 4, 5, 6]], ["custom", []]].map(([r, d]) => L.repeatRowLabel(r as never, d as number[])),
+    ["Jamais", "Jours de semaine", "Lun, Mer", "Dim", "Sauf Dim", "Sauf Mar, Sam", "Chaque jour", "Jours au choix"],
+  );
+});
+console.log(`${passed} groupes au total (avec lot 55a)`);

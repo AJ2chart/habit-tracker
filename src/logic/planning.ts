@@ -32,6 +32,15 @@ export const REPEAT_CHOICES: { value: RepeatChoice; label: string }[] = [
   { value: "custom", label: "Jours au choix" },
 ];
 
+const WEEK: [number, string][] = [[1, "Lun"], [2, "Mar"], [3, "Mer"], [4, "Jeu"], [5, "Ven"], [6, "Sam"], [0, "Dim"]];
+/** Valeur de la ligne « Répétition » : les jours au choix en clair, « Lun, Mer », « Sauf Dim » (lot 55a). */
+export function repeatRowLabel(repeat: RepeatChoice, days: number[]): string {
+  const names = (keep: boolean) => WEEK.filter(([d]) => days.includes(d) === keep).map(([, n]) => n).join(", ");
+  if (repeat !== "custom" || !days.length) return REPEAT_CHOICES.find((r) => r.value === repeat)?.label ?? "";
+  const n = WEEK.filter(([d]) => days.includes(d)).length;
+  return n === 7 ? "Chaque jour" : n > 4 ? `Sauf ${names(false)}` : names(true);
+}
+
 /** Choix à afficher pour un bloc : celui de sa répétition (un seul jour = « Chaque semaine »), sinon « Jamais ». */
 export function repeatChoiceOf(rule: Pick<RecurringRule, "type" | "days"> | null | undefined): RepeatChoice {
   if (!rule) return "once";

@@ -21,7 +21,7 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BottomTabInset, Gradients, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { BottomTabInset, Display, Gradients, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useKeepFocusedInputVisible, useKeyboardHeight } from '@/hooks/use-keyboard';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
@@ -493,7 +493,7 @@ export function Sheet({
                     <Text style={[styles.sheetBackGlyph, { color: c.text }]}>‹</Text>
                   </Pressable>
                 ) : null}
-                <Text accessibilityRole={black ? 'header' : undefined} style={[styles.sheetTitle, light && styles.sheetTitleLight, !!band && styles.sheetTitleBand, styles.flexShrink, { color: band ? '#D5D1C7' : c.text }]}>
+                <Text accessibilityRole={black ? 'header' : undefined} style={[styles.sheetTitle, light && styles.sheetTitleLight, black && !band && styles.sheetTitlePage, !!band && styles.sheetTitleBand, styles.flexShrink, { color: band ? '#D5D1C7' : c.text }]}>
                   {title}
                 </Text>
                 {right}
@@ -610,6 +610,7 @@ const styles = StyleSheet.create({
   sheet: { borderTopLeftRadius: 26, borderTopRightRadius: 26, borderTopWidth: 1, maxHeight: '85%', overflow: 'hidden' },
   sheetBlack: { flex: 1, maxHeight: '100%', borderTopWidth: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0 },
   sheetTitleBlack: { minHeight: 44 },
+  sheetTitlePage: { fontFamily: Display.medium, fontWeight: undefined },
   sheetTitleBand: { fontSize: 14, fontWeight: '400', letterSpacing: 0 },
   sheetHead: { paddingHorizontal: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.two, gap: Spacing.three },
   sheetContent: { padding: Spacing.four, paddingTop: Spacing.two, paddingBottom: Spacing.five, gap: Spacing.four },

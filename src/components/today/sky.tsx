@@ -112,6 +112,8 @@ export function SkyBand({ state }: { state: SkyState }) {
       {layer(Gradients.skyDay, state.light)}
       {layer(Gradients.skyNight, state.night)}
       <Image source={require('@/assets/images/ciel/collines.png')} resizeMode="stretch" style={styles.bandHills} />
+      {/* Le bas des collines n'est pas tout à fait le noir de l'appli : fondu, sinon une ligne se voit. */}
+      <View style={styles.bandFade} />
     </View>
   );
 }
@@ -136,6 +138,7 @@ const styles = StyleSheet.create({
   sky: { width: '100%' },
   clip: { overflow: 'hidden' },
   bandHills: { position: 'absolute', left: 0, bottom: -22, width: '100%', height: 98 },
+  bandFade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 24, backgroundImage: 'linear-gradient(180deg, rgba(11,11,12,0) 0%, #0B0B0C 80%)' },
   star: { position: 'absolute', backgroundColor: '#F4F2EC' },
   disc: { position: 'absolute', top: 0, width: 0, height: 0 },
   content: { flex: 1, width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 24 },

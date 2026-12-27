@@ -837,6 +837,8 @@ async function visualPass(browser, data) {
     for (const t of ['Cette occurrence', 'Toutes les suivantes'])
       if (!(await page.getByRole('button', { name: t }).count())) report(where.current, 'choix absent', `« ${t} » non proposé à l’enregistrement d’un bloc répété`);
     await check(page, `${where.current} · cette occurrence ou toutes`);
+    await page.keyboard.press('Escape'); // referme le panneau, pas la fiche
+    await page.waitForTimeout(500);
     // Date changée (ligne « Quand ») : l'occurrence quittera la répétition (texte affiché).
     await fiche(page).click();
     await btn(page, 'Jour suivant').click();
@@ -851,7 +853,8 @@ async function visualPass(browser, data) {
     if (!(await page.getByText('« Toutes » arrête la répétition à partir de ce jour ; l’historique reste.', { exact: true }).count()) || !(await page.getByRole('button', { name: 'Toutes les suivantes' }).count()))
       report(where.current, 'suppression d’un bloc répété', '« Toutes les suivantes » ou son explication absents');
     await check(page, `${where.current} · supprimer`);
-    await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
     await btn(page, 'Annuler et fermer la fiche').click(); // description et date changées : le retour poserait la question
     await gotoToday(page);
 
@@ -896,7 +899,9 @@ async function visualPass(browser, data) {
       if (!(await page.getByRole('button', { name: 'Oui, supprimer' }).count())) report(where.current, 'confirmation absente', 'supprimer un bloc ne demande pas de confirmation');
       await check(page, where.current);
       await page.screenshot({ path: `${OUT}/${data}-editeur-tache.png` });
-      await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(500);
+      if (!(await fiche(page).count())) report(where.current, 'fiche fermée', 'le retour sur « Supprimer ce bloc ? » a fermé la fiche en plus du panneau');
       await page.keyboard.press('Escape');
       await gotoToday(page);
     }
@@ -2257,7 +2262,7 @@ async function sessionPass(browser) {
   // Le modèle choisi donne le titre et la catégorie Sport : plus de champ titre ni de ligne Catégorie.
   if (!(await btn(page, 'Modèle : Haut du corps').count())) report(where.current, 'modèle non choisi', 'carte « Modèle : Haut du corps » absente après le choix');
   if (await page.getByLabel('Titre du bloc').count()) report(where.current, 'titre en double', 'le champ titre reste affiché une fois le modèle choisi');
-  await has('Titre, durée et catégorie viennent du modèle. Les séries se notent pendant la séance.', 'dans Nouveau bloc (type Séance)');
+  if ((await page.getByText('Haut du corps', { exact: true }).filter({ visible: true }).count()) > 1) report(where.current, 'nom en double', 'le nom du modèle est écrit deux fois dans la fiche');
   await has(/· Sport$/, 'sur la carte du modèle (catégorie)');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/feuille-nouveau-bloc-seance.png` });
@@ -6086,6 +6091,10 @@ async function fichePass(browser) {
   await yellow('nouvelle tâche sans titre', []);
   await title.fill('Essai');
   await yellow('nouvelle tâche avec un titre', ['Enregistrer']);
+  // Titre long : en entier sur plusieurs lignes (il était coupé net), sans retour à la ligne possible.
+  await title.fill('Appeler le garage pour la révision de la voiture\net demander un devis écrit');
+  const cutBy = await title.evaluate((e) => e.scrollHeight - e.clientHeight);
+  if (cutBy > 2 || (await title.inputValue()).includes('\n')) report(where.current, 'titre long', `titre coupé de ${cutBy} px, ou avec un retour à la ligne`);
   await title.fill('');
   await check(page, where.current);
   await fits('nouvelle tâche');
@@ -6096,6 +6105,10 @@ async function fichePass(browser) {
     await page.getByRole('button', { name: row }).filter({ visible: true }).first().click();
     const m = page.getByRole(marker === 'Sans heure' ? 'switch' : 'button', { name: marker, exact: true }).filter({ visible: true }).first();
     await m.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'choix absent', `« ${marker} » absent de la page de choix`));
+    if (row.source.startsWith('^Quand')) {
+      await btn(page, /^Début : \d\d:\d\d$/).click();
+      if (!(await btn(page, 'Début, minutes 30').count())) report(where.current, 'roues fermées', 'toucher l’heure de début n’ouvre pas les roues');
+    } // roues ouvertes : ni boîte ni jaune
     if (row.source.startsWith('^Répétition')) {
       await m.click(); // jours au choix : les jours s'affichent
       if (!(await btn(page, 'mercredi').count())) report(where.current, 'jours absents', '« Jours au choix » ne montre pas les jours');
@@ -6146,6 +6159,7 @@ async function fichePass(browser) {
 
   // Répétition « Jours au choix » gardée : la ligne « Lié au travail » apparaît.
   where.current = 'Fiche · tâche répétée';
+  if (!(await btn(page, 'Répétition : Mer').count())) report(where.current, 'jours en clair', 'la ligne « Répétition » ne dit pas les jours choisis');
   const work = page.getByRole('checkbox', { name: 'Lié au travail' });
   if ((await work.getAttribute('aria-checked').catch(() => null)) !== 'false') report(where.current, 'lié au travail', '« Lié au travail » absent pour un bloc répété');
   await page.getByLabel('Description', { exact: true }).fill('Une ligne\nDeux\nTrois\nQuatre\nCinq');

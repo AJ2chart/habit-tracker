@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon, type LineIconName } from '@/components/line-icon';
-import { shiftTime, TimeRange } from '@/components/time-field';
+import { shiftTime, TimeField } from '@/components/time-field';
 import { SkyBand } from '@/components/today/sky';
 import { Button, Chip, Muted, Row, Sheet } from '@/components/ui';
 import { Display, Radius, Spacing } from '@/constants/theme';
@@ -29,6 +30,7 @@ import {
   REMINDER_CHOICES,
   reminderRowLabel,
   repeatChoiceOf,
+  repeatRowLabel,
   REPEAT_CHOICES,
   slotNote,
   toKey,
@@ -55,8 +57,8 @@ const DAY_CHIPS: [number, string, string][] = [
   [0, 'D', 'dimanche'],
 ];
 
-/** Icône de chaque type ; la coche plutôt que le rond vide, qui veut dire « pas fait » dans le planning. */
-const KIND_ICONS: Record<BlockKind, LineIconName> = { tache: 'coche', rdv: 'calendrier', seance: 'haltere' };
+/** Icône de chaque type ; ni la coche ni le rond vide, qui veulent dire « fait » et « pas fait » dans le planning. */
+const KIND_ICONS: Record<BlockKind, LineIconName> = { tache: 'presse-papiers', rdv: 'calendrier', seance: 'haltere' };
 
 /** Ce que l'éditeur renvoie. */
 export type BlockDraft = {
@@ -218,7 +220,7 @@ function SettingRow({ icon, label, value, sub, dot, empty, a11y, onPress }: { ic
   );
 }
 
-/** Choix dans une page de réglage : en blanc et coché s'il est en cours, sinon en gris. Lu « Réglage : choix ». */
+/** Choix dans une page de réglage : coché s'il est en cours. Tous en blanc : le gris veut dire « vide » (lot 55a). Lu « Réglage : choix ». */
 function Option({ label, a11y, selected, sub, dot, onPress }: { label: string; a11y: string; selected: boolean; sub?: string; dot?: string; onPress: () => void }) {
   const c = useTheme();
   return (
@@ -231,11 +233,36 @@ function Option({ label, a11y, selected, sub, dot, onPress }: { label: string; a
       style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}>
       {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
       <View style={styles.rowLeft}>
-        <Text style={[styles.rowLabel, { color: selected ? c.text : c.textSecondary }]}>{label}</Text>
+        <Text style={[styles.rowLabel, { color: c.text }]}>{label}</Text>
         {sub ? <Text style={[styles.rowSub, { color: c.textSecondary }]}>{sub}</Text> : null}
       </View>
       {selected ? <LineIcon name="coche" size={20} color={c.text} /> : null}
     </Pressable>
+  );
+}
+
+/** Au-delà, le titre passe en plus petit. */
+const TITLE_LONG = 24;
+/** Titre en grand, sur deux ou trois lignes s'il est long ; pas de retour à la ligne à la main. */
+function TitleField({ value, onChange, placeholder, autoFocus }: { value: string; onChange: (v: string) => void; placeholder: string; autoFocus: boolean }) {
+  const c = useTheme();
+  const long = value.length > TITLE_LONG;
+  const ref = useAutoGrow(value, 46, 96);
+  return (
+    <TextInput
+      ref={ref}
+      value={value}
+      onChangeText={(t) => onChange(t.replace(/\s*\n\s*/g, ' '))}
+      placeholder={placeholder}
+      placeholderTextColor={c.textSecondary}
+      accessibilityLabel="Titre du bloc"
+      autoFocus={autoFocus}
+      maxLength={80}
+      multiline
+      submitBehavior="blurAndSubmit"
+      returnKeyType="done"
+      style={[styles.title, long && styles.titleLong, styles.titleInput, { color: c.text, borderBottomColor: c.faint }]}
+    />
   );
 }
 
@@ -298,7 +325,8 @@ export function BlockEditor({
   const [deloadView, setDeloadView] = useState(false);
   /** Tuile dont on choisit le préréglage (page « Pratique », 2ᵉ niveau) */
   const [practiceTile, setPracticeTile] = useState<TileId>('meditation');
-  const [ask, setAsk] = useState<'save' | 'delete' | null>(null);
+  /** Question posée dans le panneau du bas : occurrence ou répétition, suppression */
+  const [ask, setAsk] = useState<Panel | null>(null);
 
   const key = target ? (target.mode === 'new' ? `new|${target.day}|${JSON.stringify(target.prefill ?? {})}` : `edit|${target.slot.id}|${target.timed ? 1 : 0}`) : null;
   useOnChange(key, () => {
@@ -313,10 +341,7 @@ export function BlockEditor({
   });
 
   if (!target) return null;
-  const set = (p: Partial<BlockDraft>) => {
-    setD((x) => ({ ...x, ...p }));
-    setAsk(null);
-  };
+  const set = (p: Partial<BlockDraft>) => setD((x) => ({ ...x, ...p }));
   const editing = target.mode === 'edit' ? target.slot : null;
   const rule = editing?.ruleId ? data.rules.find((r) => r.id === editing.ruleId && !r.until) : undefined;
   const isNew = !editing;
@@ -334,7 +359,6 @@ export function BlockEditor({
   const habit = data.habits.find((h) => h.id === d.habitId);
   // Ancien délai de rappel (10 min, 1 h) : gardé et affiché tant qu'on n'en choisit pas un autre.
   const reminders = REMINDER_CHOICES.includes(d.reminderMin) ? REMINDER_CHOICES : [...REMINDER_CHOICES, d.reminderMin];
-  const repeatLabel = REPEAT_CHOICES.find((r) => r.value === d.repeat)?.label ?? '';
   // Lot 18 : une tâche avec pratique coche l'habitude de la tuile ; la sienne est masquée (jamais deux habitudes cochées).
   const practice = d.kind === 'tache' ? d.practice : null;
   const linkLabel = practice ? practiceLabel(tiles, practice) : habit ? habit.name : 'Aucune';
@@ -386,12 +410,27 @@ export function BlockEditor({
   const save = () => {
     if (!canSave) return;
     // Occurrence d'un bloc répété, à la même date : demander « cette occurrence » ou « toutes ».
-    if (rule && !moved && ask !== 'save') return setAsk('save');
-    onSave(finalDraft(), 'one');
+    if (!rule || moved) return onSave(finalDraft(), 'one');
+    setAsk({
+      title: 'Bloc répété : modifier…',
+      note: '« Toutes » s’applique à partir de ce jour ; les jours passés restent tels quels.',
+      actions: [
+        { icon: 'calendrier', label: 'Cette occurrence', spoken: 'Cette occurrence', onPress: () => onSave(finalDraft(), 'one') },
+        { icon: 'refaire', label: 'Toutes les suivantes', spoken: 'Toutes les suivantes', onPress: () => onSave(finalDraft(), 'all') },
+      ],
+    });
   };
-  const saveScope = (scope: EditScope) => {
-    setAsk(null);
-    onSave(finalDraft(), scope);
+  const askDelete = () => {
+    const del = (label: string, scope: EditScope) => ({ icon: 'poubelle' as const, label, spoken: label, danger: true, onPress: () => onDelete(scope) });
+    setAsk(
+      editing?.ruleId
+        ? {
+            title: 'Supprimer…',
+            note: rule ? '« Toutes » arrête la répétition à partir de ce jour ; l’historique reste.' : undefined,
+            actions: [del('Cette occurrence', 'one'), ...(rule ? [del('Toutes les suivantes', 'all')] : [])],
+          }
+        : { title: 'Supprimer ce bloc ?', actions: [del('Oui, supprimer', 'one')] },
+    );
   };
 
   const back = () => setPage(page === 'practiceTile' ? 'link' : 'main');
@@ -416,34 +455,36 @@ export function BlockEditor({
   if (page === 'quand') {
     body = (
       <>
-        <View style={styles.dateRow}>
-          <Pressable onPress={() => set({ date: addDays(d.date, -1) })} hitSlop={8} accessibilityRole="button" accessibilityLabel="Jour précédent" style={styles.dateBtn}>
-            <Text style={[styles.dateChevron, { color: c.textSecondary }]}>‹</Text>
-          </Pressable>
-          <Text style={[styles.date, { color: c.text }]} accessibilityLabel={`Date : ${whenDay(d.date)}`}>
-            {whenDay(d.date)}
-          </Text>
-          <Pressable onPress={() => set({ date: addDays(d.date, 1) })} hitSlop={8} accessibilityRole="button" accessibilityLabel="Jour suivant" style={styles.dateBtn}>
-            <Text style={[styles.dateChevron, { color: c.textSecondary }]}>›</Text>
-          </Pressable>
+        <View>
+          <View style={styles.dateRow}>
+            <Text style={[styles.rowLabel, styles.flex, { color: c.text }]} accessibilityLabel={`Date : ${whenDay(d.date)}`}>
+              {whenDay(d.date)}
+            </Text>
+            {([[-1, 'gauche', 'Jour précédent'], [1, 'droite', 'Jour suivant']] as const).map(([n, icon, label]) => (
+              <Pressable key={label} onPress={() => set({ date: addDays(d.date, n) })} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.dateBtn, pressed && { opacity: 0.6 }]}>
+                <LineIcon name={icon} size={20} color={c.text} />
+              </Pressable>
+            ))}
+          </View>
+          {moved && rule ? <Muted>Cette occurrence quitte la répétition et passe à ce jour.</Muted> : null}
+          <Toggle label="Sans heure" value={d.untimed} onChange={(untimed) => set({ untimed })} />
+          {!d.untimed ? (
+            <>
+              <TimeField
+                line
+                label="Début"
+                value={d.start}
+                onChange={(v) => {
+                  // La fin suit le début en gardant la même durée.
+                  const len = Math.max(15, toMin(d.end) - toMin(d.start));
+                  set({ start: v, end: shiftTime(v, len) });
+                }}
+              />
+              <TimeField line label="Fin" value={d.end} onChange={(end) => set({ end })} />
+            </>
+          ) : null}
+          {!timesOk ? <Text style={{ color: c.miss, fontSize: 13 }}>La fin doit être après le début.</Text> : null}
         </View>
-        {moved && rule ? <Muted>Cette occurrence quitte la répétition et passe à ce jour.</Muted> : null}
-        <Toggle label="Sans heure" value={d.untimed} onChange={(untimed) => set({ untimed })} />
-        {!d.untimed ? (
-          <TimeRange
-            startLabel="Début"
-            endLabel="Fin"
-            start={d.start}
-            end={d.end}
-            onStart={(v) => {
-              // La fin suit le début en gardant la même durée.
-              const len = Math.max(15, toMin(d.end) - toMin(d.start));
-              set({ start: v, end: shiftTime(v, len) });
-            }}
-            onEnd={(end) => set({ end })}
-          />
-        ) : null}
-        {!timesOk ? <Text style={{ color: c.warn, fontSize: 13 }}>La fin doit être après le début.</Text> : null}
         <Button label="OK" disabled={!timesOk} onPress={back} />
       </>
     );
@@ -585,7 +626,6 @@ export function BlockEditor({
               <SettingRow
                 key={t}
                 label={TILE_NAMES[t]}
-                empty={!practice?.startsWith(`${t}:`)}
                 value={practice?.startsWith(`${t}:`) ? practiceLabel(tiles, practice).split(' · ').slice(1).join(' · ') : undefined}
                 a11y={`Pratique : ${TILE_NAMES[t]}`}
                 onPress={() => {
@@ -630,27 +670,22 @@ export function BlockEditor({
   } else {
     /** Séance avec modèle : son titre vient du modèle, il ne se modifie pas ici. */
     const fromModel = seance && !!d.programId;
-    const titleStyle = [styles.title, d.title.length > 24 && styles.titleLong, { color: c.text }];
+    /** Bloc nommé comme son modèle : le nom est déjà en titre, la ligne « Modèle » ne le répète pas. */
+    const sameName = !!program && program.name === d.title;
     body = (
       <View>
         {fromModel ? (
-          <Text style={titleStyle} numberOfLines={1}>
+          <Text style={[styles.title, d.title.length > TITLE_LONG && styles.titleLong, styles.titleRead, { color: c.text }]} numberOfLines={2}>
             {d.title}
           </Text>
         ) : (
-          <TextInput
+          <TitleField
             value={d.title}
-            onChangeText={(t) => set({ title: t })}
+            onChange={(title) => set({ title })}
             placeholder={seance ? 'Titre de la séance' : 'Ajouter un titre'}
-            placeholderTextColor={c.textSecondary}
-            accessibilityLabel="Titre du bloc"
             autoFocus={isNew && !d.title && !seance}
-            maxLength={80}
-            returnKeyType="done"
-            style={[titleStyle, styles.titleInput, { borderBottomColor: c.faint }]}
           />
         )}
-        {seance ? <Muted style={styles.hint}>Titre, durée et catégorie viennent du modèle. Les séries se notent pendant la séance.</Muted> : null}
         {/* Une séance n'a de description que si elle en avait déjà une. */}
         {!seance || start.note || d.note ? (
           <NoteField value={d.note} onChange={(note) => set({ note })} placeholder={d.kind === 'rdv' ? 'Ajouter un lieu ou une description' : 'Ajouter une description'} />
@@ -683,7 +718,7 @@ export function BlockEditor({
           <SettingRow
             icon="haltere"
             label="Modèle"
-            value={program ? program.name : 'Aucun'}
+            value={sameName ? undefined : program ? program.name : 'Aucun'}
             sub={program ? [modelSummary(data, program.id), category?.name].filter(Boolean).join(' · ') : undefined}
             empty={!program}
             a11y={`Modèle : ${program ? program.name : 'aucun'}`}
@@ -695,7 +730,7 @@ export function BlockEditor({
         ) : null}
         <SettingRow icon="calendrier" label={whenDay(d.date)} value={d.untimed ? 'Sans heure' : `${d.start} → ${d.end}`} a11y={`Quand : ${whenLabel(d)}`} onPress={() => setPage('quand')} />
         {!timesOk ? <Text style={{ color: c.miss, fontSize: 13 }}>La fin doit être après le début.</Text> : null}
-        <SettingRow icon="refaire" label="Répétition" value={repeatLabel} empty={!repeated} onPress={() => setPage('repeat')} />
+        <SettingRow icon="refaire" label="Répétition" value={repeatRowLabel(d.repeat, d.days)} empty={!repeated} onPress={() => setPage('repeat')} />
         {!d.untimed ? <SettingRow icon="chrono" label="Rappel" value={reminderRowLabel(d.reminderMin)} empty={d.reminderMin === null} onPress={() => setPage('reminder')} /> : null}
         {!seance ? <SettingRow icon="dossier" label="Catégorie" value={category ? category.name : 'Aucune'} dot={category?.color} empty={!category} onPress={() => setPage('category')} /> : null}
         <SettingRow icon="habitudes" label="Habitude ou pratique" value={linkLabel} empty={linkLabel === 'Aucune'} onPress={() => setPage('link')} />
@@ -718,63 +753,37 @@ export function BlockEditor({
         {!isNew ? <SettingRow icon="liste" label="Type" value={KIND_LABELS[d.kind]} onPress={() => setPage('kind')} /> : null}
 
         {/* Actions */}
-        {ask === 'save' ? (
-          <View style={[styles.ask, styles.actions, { borderColor: c.accent }]}>
-            <Text style={[styles.askTitle, { color: c.text }]}>Bloc répété : modifier…</Text>
-            <Row style={{ flexWrap: 'wrap' }}>
-              <Button label="Cette occurrence" variant="small" onPress={() => saveScope('one')} />
-              <Button label="Toutes les suivantes" variant="small" onPress={() => saveScope('all')} />
-            </Row>
-            <Muted>« Toutes » s’applique à partir de ce jour ; les jours passés restent tels quels.</Muted>
-          </View>
-        ) : (
-          <Pressable
-            onPress={save}
-            disabled={!canSave}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !canSave }}
-            accessibilityLabel={isNew ? 'Enregistrer' : 'Enregistrer les modifications'}
-            // Désactivé : fond gris et texte clair, pas de transparence (sur Android, « texte à contraste élevé » détoure un texte sombre sur fond sombre).
-            style={({ pressed }) => [styles.submit, styles.actions, { backgroundColor: canSave ? c.accent : c.backgroundSelected }, pressed && { opacity: 0.7 }]}>
-            <Text style={[styles.submitText, { color: canSave ? c.onAccent : c.textSecondary }]}>Enregistrer</Text>
-          </Pressable>
-        )}
+        <Pressable
+          onPress={save}
+          disabled={!canSave}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !canSave }}
+          accessibilityLabel={isNew ? 'Enregistrer' : 'Enregistrer les modifications'}
+          // Désactivé : fond gris et texte clair, pas de transparence (sur Android, « texte à contraste élevé » détoure un texte sombre sur fond sombre).
+          style={({ pressed }) => [styles.submit, styles.actions, { backgroundColor: canSave ? c.accent : c.backgroundSelected }, pressed && { opacity: 0.7 }]}>
+          <Text style={[styles.submitText, { color: canSave ? c.onAccent : c.textSecondary }]}>Enregistrer</Text>
+        </Pressable>
 
         {editing ? (
-          ask === 'delete' ? (
-            <View style={[styles.ask, styles.askDelete, { borderColor: c.warn }]}>
-              <Text style={[styles.askTitle, { color: c.text }]}>{editing.ruleId ? 'Supprimer…' : 'Supprimer ce bloc ?'}</Text>
-              <Row style={{ flexWrap: 'wrap' }}>
-                {editing.ruleId ? (
-                  <>
-                    <Button label="Cette occurrence" variant="small" onPress={() => onDelete('one')} />
-                    {rule ? <Button label="Toutes les suivantes" variant="small" onPress={() => onDelete('all')} /> : null}
-                  </>
-                ) : (
-                  <Button label="Oui, supprimer" variant="small" onPress={() => onDelete('one')} />
-                )}
-                <Button label="Annuler" variant="small" onPress={() => setAsk(null)} />
-              </Row>
-              {editing.ruleId && rule ? <Muted>« Toutes » arrête la répétition à partir de ce jour ; l’historique reste.</Muted> : null}
-            </View>
-          ) : (
-            <Row style={styles.foot}>
-              {([['Dupliquer', c.textSecondary, onDuplicate], ['Supprimer', c.miss, () => setAsk('delete')]] as const).map(([label, color, onPress]) => (
-                <Pressable key={label} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.footBtn, pressed && { opacity: 0.6 }]}>
-                  <Text style={[styles.footText, { color }]}>{label}</Text>
-                </Pressable>
-              ))}
-            </Row>
-          )
+          <Row style={styles.foot}>
+            {([['Dupliquer', c.textSecondary, onDuplicate], ['Supprimer', c.miss, askDelete]] as const).map(([label, color, onPress]) => (
+              <Pressable key={label} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.footBtn, pressed && { opacity: 0.6 }]}>
+                <Text style={[styles.footText, { color }]}>{label}</Text>
+              </Pressable>
+            ))}
+          </Row>
         ) : null}
       </View>
     );
   }
 
   return (
-    <Sheet visible onClose={onClose} dirty={draftChanged(start, d)} title={title} light black band={page === 'main' && sky ? <SkyBand state={sky} /> : undefined} onBack={page === 'main' ? undefined : back} right={page === 'main' ? cancel : undefined}>
-      {body}
-    </Sheet>
+    <>
+      <Sheet visible onClose={onClose} dirty={draftChanged(start, d)} title={title} light black band={page === 'main' && sky ? <SkyBand state={sky} /> : undefined} onBack={page === 'main' ? undefined : back} right={page === 'main' ? cancel : undefined}>
+        {body}
+      </Sheet>
+      <ActionPanel panel={ask} onClose={() => setAsk(null)} />
+    </>
   );
 }
 
@@ -786,9 +795,9 @@ const styles = StyleSheet.create({
   tileLabel: { fontSize: 13 },
   tileOn: { fontWeight: '600' },
   title: { fontFamily: Display.regular, fontSize: 27, lineHeight: 34, paddingVertical: 4 },
-  titleLong: { fontSize: 21 },
-  titleInput: { height: 46, lineHeight: undefined, borderBottomWidth: 1, paddingHorizontal: 0, textAlignVertical: 'center' },
-  hint: { paddingVertical: 6 },
+  titleLong: { fontSize: 21, lineHeight: 28 },
+  titleInput: { minHeight: 46, maxHeight: 96, borderBottomWidth: 1, paddingHorizontal: 0, paddingTop: 4, paddingBottom: 8, textAlignVertical: 'top' },
+  titleRead: { paddingBottom: Spacing.two },
   note: { minHeight: NOTE_MIN, maxHeight: NOTE_MAX, fontSize: 15, lineHeight: 21, paddingHorizontal: 0, paddingVertical: 11, textAlignVertical: 'top' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48, paddingVertical: 5 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
@@ -797,7 +806,6 @@ const styles = StyleSheet.create({
   rowValueText: { fontFamily: Display.regular, fontSize: 15, flexShrink: 1, textAlign: 'right' },
   section: { fontSize: 16, fontWeight: '500', paddingBottom: 2 },
   actions: { marginTop: Spacing.three },
-  askDelete: { marginTop: Spacing.two },
   submit: { minHeight: 52, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
   foot: { justifyContent: 'space-between', marginTop: Spacing.one },
   footBtn: { minHeight: 48, justifyContent: 'center' },
@@ -811,15 +819,12 @@ const styles = StyleSheet.create({
   segment: { flexDirection: 'row', borderWidth: 1, borderRadius: 10, padding: 2 },
   segmentBtn: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
   segmentText: { fontSize: 13 },
-  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
-  dateBtn: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
-  dateChevron: { fontSize: 24, lineHeight: 28 },
-  date: { flex: 1, textAlign: 'center', fontFamily: Display.medium, fontSize: 17 },
-  toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, gap: Spacing.two },
-  toggleLabel: { fontSize: 15 },
+  /** Le signe, et non sa zone de toucher, s'aligne sur la marge */
+  dateRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48, marginRight: -12 },
+  dateBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, gap: Spacing.two },
+  toggleLabel: { fontSize: 16 },
   track: { width: 48, height: 28, borderRadius: 14, borderWidth: 1, padding: 3, justifyContent: 'center' },
   knob: { width: 20, height: 20, borderRadius: 10 },
-  ask: { borderWidth: 1, borderRadius: Radius.control, padding: 12, gap: Spacing.two },
-  askTitle: { fontSize: 15, fontWeight: '600' },
   submitText: { fontSize: 16, fontFamily: Display.medium },
 });
