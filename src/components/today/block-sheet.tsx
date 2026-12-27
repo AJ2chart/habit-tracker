@@ -5,7 +5,7 @@ import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { shiftTime, TimeField } from '@/components/time-field';
 import { SkyBand } from '@/components/today/sky';
-import { Chip, Muted, Row, Sheet } from '@/components/ui';
+import { Muted, Row, Sheet, Unfold } from '@/components/ui';
 import { Display, Radius, Spacing } from '@/constants/theme';
 import { useAutoGrow } from '@/hooks/use-auto-grow';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -183,12 +183,12 @@ function Toggle({ label, value, onChange }: { label: string; value: boolean; onC
 
 /**
  * Ligne d'un réglage, comme une ligne du planning (lot 55a) : icône, nom, valeur à droite ; ouvre son choix.
- * `open` : ses choix s'ouvrent dessous (vrai s'ils le sont) ; sinon elle mène à une page.
+ * `open` : ses choix s'ouvrent dessous (vrai s'ils le sont : ligne en blanc, chevron pour replier à la place de la valeur, déjà dite dessous) ; sinon elle mène à une page.
  * Réglée : toute en blanc ; vide (`empty`) : toute en gris. Lue « Nom : valeur », ou `a11y`.
  */
 function SettingRow({ icon, label, value, sub, dot, empty, a11y, open, onPress }: { icon?: LineIconName; label: string; value?: string; sub?: string; dot?: string; empty?: boolean; a11y?: string; open?: boolean; onPress: () => void }) {
   const c = useTheme();
-  const color = empty ? c.textSecondary : c.text;
+  const color = empty && !open ? c.textSecondary : c.text;
   return (
     <Pressable
       onPress={onPress}
@@ -201,7 +201,9 @@ function SettingRow({ icon, label, value, sub, dot, empty, a11y, open, onPress }
       <View style={styles.rowLeft}>
         <View style={styles.rowTop}>
           <Text style={[styles.rowLabel, styles.rowLeft, { color }]}>{label}</Text>
-          {value != null ? (
+          {open ? (
+            <LineIcon name="haut" size={20} color={c.textSecondary} />
+          ) : value != null ? (
             <View style={styles.rowValue}>
               {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
               <Text style={[styles.rowValueText, { color }]} numberOfLines={1}>
@@ -244,7 +246,7 @@ function Option({ label, a11y, selected, sub, dot, onPress }: { label: string; a
 /** Au-delà, le titre passe en plus petit. */
 const TITLE_LONG = 24;
 /** Titre en grand, sur deux ou trois lignes s'il est long ; pas de retour à la ligne à la main. */
-function TitleField({ value, onChange, placeholder, autoFocus }: { value: string; onChange: (v: string) => void; placeholder: string; autoFocus: boolean }) {
+function TitleField({ value, onChange, placeholder, autoFocus, onFocus }: { value: string; onChange: (v: string) => void; placeholder: string; autoFocus: boolean; onFocus: () => void }) {
   const c = useTheme();
   const long = value.length > TITLE_LONG;
   const ref = useAutoGrow(value, 46, 96);
@@ -257,6 +259,7 @@ function TitleField({ value, onChange, placeholder, autoFocus }: { value: string
       placeholderTextColor={c.textSecondary}
       accessibilityLabel="Titre du bloc"
       autoFocus={autoFocus}
+      onFocus={onFocus}
       maxLength={80}
       multiline
       submitBehavior="blurAndSubmit"
@@ -267,7 +270,7 @@ function TitleField({ value, onChange, placeholder, autoFocus }: { value: string
 }
 
 /** Description, sans cadre : grandit avec son texte. */
-function NoteField({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+function NoteField({ value, onChange, placeholder, onFocus }: { value: string; onChange: (v: string) => void; placeholder: string; onFocus: () => void }) {
   const c = useTheme();
   const ref = useAutoGrow(value, NOTE_MIN, NOTE_MAX);
   return (
@@ -275,6 +278,7 @@ function NoteField({ value, onChange, placeholder }: { value: string; onChange: 
       ref={ref}
       value={value}
       onChangeText={onChange}
+      onFocus={onFocus}
       multiline
       placeholder={placeholder}
       placeholderTextColor={c.textSecondary}
@@ -435,6 +439,8 @@ export function BlockEditor({
     );
   };
 
+  /** Écrire dans la fiche replie la ligne ouverte : la place va au clavier. */
+  const closeFold = () => setFold(null);
   const toggleFold = (f: Fold) => {
     Keyboard.dismiss(); // sinon le clavier recouvre ce qui s'ouvre
     setFold(fold === f ? null : f);
@@ -590,11 +596,12 @@ export function BlockEditor({
             onChange={(title) => set({ title })}
             placeholder={seance ? 'Titre de la séance' : 'Ajouter un titre'}
             autoFocus={isNew && !d.title && !seance}
+            onFocus={closeFold}
           />
         )}
         {/* Une séance n'a de description que si elle en avait déjà une. */}
         {!seance || start.note || d.note ? (
-          <NoteField value={d.note} onChange={(note) => set({ note })} placeholder={d.kind === 'rdv' ? 'Ajouter un lieu ou une description' : 'Ajouter une description'} />
+          <NoteField value={d.note} onChange={(note) => set({ note })} placeholder={d.kind === 'rdv' ? 'Ajouter un lieu ou une description' : 'Ajouter une description'} onFocus={closeFold} />
         ) : null}
 
         {/* Type : trois choix en haut à la création, une ligne ensuite */}
@@ -636,7 +643,7 @@ export function BlockEditor({
         ) : null}
         <SettingRow icon="calendrier" label={whenDay(d.date)} value={d.untimed ? 'Sans heure' : `${d.start} → ${d.end}`} a11y={`Quand : ${whenLabel(d)}`} open={fold === 'quand'} onPress={() => toggleFold('quand')} />
         {fold === 'quand' ? (
-          <View style={styles.fold}>
+          <Unfold style={styles.fold}>
             <View style={styles.dateRow}>
               <Text style={[styles.rowLabel, styles.flex, { color: c.text }]}>Jour</Text>
               {([[-1, 'gauche', 'Jour précédent'], [1, 'droite', 'Jour suivant']] as const).map(([n, icon, label]) => (
@@ -661,36 +668,41 @@ export function BlockEditor({
                 <TimeField line label="Fin" value={d.end} onChange={(end) => set({ end })} />
               </>
             ) : null}
-          </View>
+          </Unfold>
         ) : null}
         {moved && rule ? <Muted style={styles.under}>Cette occurrence quitte la répétition et passe à ce jour.</Muted> : null}
         {!timesOk ? <Text style={[styles.error, { color: c.miss }]}>La fin doit être après le début.</Text> : null}
         <SettingRow icon="refaire" label="Répétition" value={repeatRowLabel(d.repeat, d.days)} empty={!repeated} open={fold === 'repeat'} onPress={() => toggleFold('repeat')} />
         {fold === 'repeat' ? (
-          <View style={styles.fold}>
+          <Unfold style={styles.fold}>
             {REPEAT_CHOICES.map((r) => (
               <Option key={r.value} label={r.label} a11y={`Répétition : ${r.label}`} selected={d.repeat === r.value} onPress={() => (r.value === 'custom' ? set({ repeat: r.value }) : pick({ repeat: r.value }))} />
             ))}
-          </View>
-        ) : null}
-        {fold === 'repeat' && d.repeat === 'custom' ? (
-          <Row style={styles.days}>
-            {DAY_CHIPS.map(([wd, l, full]) => (
-              <Chip
-                key={wd}
-                label={l}
-                accessibilityLabel={full}
-                selected={d.days.includes(wd)}
-                style={{ ...styles.flex, ...(d.days.includes(wd) ? { borderColor: c.text, backgroundColor: c.backgroundSelected } : {}) }}
-                onPress={() => set({ days: d.days.includes(wd) ? d.days.filter((x) => x !== wd) : [...d.days, wd] })}
-              />
-            ))}
-          </Row>
+            {d.repeat === 'custom' ? (
+              <Row style={styles.days}>
+                {DAY_CHIPS.map(([wd, l, full]) => {
+                  const on = d.days.includes(wd);
+                  return (
+                    <Pressable
+                      key={wd}
+                      onPress={() => set({ days: on ? d.days.filter((x) => x !== wd) : [...d.days, wd] })}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: on }}
+                      aria-selected={on}
+                      accessibilityLabel={full}
+                      style={({ pressed }) => [styles.day, on && { backgroundColor: c.backgroundSelected }, pressed && { opacity: 0.6 }]}>
+                      <Text style={[styles.dayText, { color: on ? c.text : c.textSecondary }]}>{l}</Text>
+                    </Pressable>
+                  );
+                })}
+              </Row>
+            ) : null}
+          </Unfold>
         ) : null}
         {d.repeat === 'custom' && !d.days.length ? <Text style={[styles.error, { color: c.miss }]}>Choisis au moins un jour.</Text> : null}
         {!d.untimed ? <SettingRow icon="chrono" label="Rappel" value={reminderRowLabel(d.reminderMin)} empty={d.reminderMin === null} open={fold === 'reminder'} onPress={() => toggleFold('reminder')} /> : null}
         {!d.untimed && fold === 'reminder' ? (
-          <View style={styles.fold}>
+          <Unfold style={styles.fold}>
             {reminders.map((m) => (
               <Option
                 key={String(m)}
@@ -703,16 +715,16 @@ export function BlockEditor({
                 }}
               />
             ))}
-          </View>
+          </Unfold>
         ) : null}
         {!seance ? <SettingRow icon="dossier" label="Catégorie" value={category ? category.name : 'Aucune'} dot={category?.color} empty={!category} open={fold === 'category'} onPress={() => toggleFold('category')} /> : null}
         {!seance && fold === 'category' ? (
-          <View style={styles.fold}>
+          <Unfold style={styles.fold}>
             <Option label="Aucune" a11y="Catégorie : Aucune" selected={d.categoryId === null} onPress={() => pick({ categoryId: null })} />
             {categories.map((cat) => (
               <Option key={cat.id} label={cat.name} a11y={`Catégorie : ${cat.name}`} dot={cat.color} selected={d.categoryId === cat.id} onPress={() => pick({ categoryId: cat.id })} />
             ))}
-          </View>
+          </Unfold>
         ) : null}
         <SettingRow icon="habitudes" label="Habitude ou pratique" value={linkLabel} empty={linkLabel === 'Aucune'} onPress={() => openPage('link')} />
         {repeated ? (
@@ -733,7 +745,7 @@ export function BlockEditor({
         ) : null}
         {!isNew ? <SettingRow icon="liste" label="Type" value={KIND_LABELS[d.kind]} open={fold === 'kind'} onPress={() => toggleFold('kind')} /> : null}
         {!isNew && fold === 'kind' ? (
-          <View style={styles.fold}>
+          <Unfold style={styles.fold}>
             {BLOCK_KINDS.map((k) => (
               <Option
                 key={k}
@@ -746,20 +758,8 @@ export function BlockEditor({
                 }}
               />
             ))}
-          </View>
+          </Unfold>
         ) : null}
-
-        {/* Actions */}
-        <Pressable
-          onPress={save}
-          disabled={!canSave}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !canSave }}
-          accessibilityLabel={isNew ? 'Enregistrer' : 'Enregistrer les modifications'}
-          // Désactivé : fond gris et texte clair, pas de transparence (sur Android, « texte à contraste élevé » détoure un texte sombre sur fond sombre).
-          style={({ pressed }) => [styles.submit, styles.actions, { backgroundColor: canSave ? c.accent : c.backgroundSelected }, pressed && { opacity: 0.7 }]}>
-          <Text style={[styles.submitText, { color: canSave ? c.onAccent : c.textSecondary }]}>Enregistrer</Text>
-        </Pressable>
 
         {editing ? (
           <Row style={styles.foot}>
@@ -774,9 +774,22 @@ export function BlockEditor({
     );
   }
 
+  /** Toujours à l'écran, quelle que soit la ligne ouverte */
+  const submit = (
+    <Pressable
+      onPress={save}
+      disabled={!canSave}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !canSave }}
+      accessibilityLabel={isNew ? 'Enregistrer' : 'Enregistrer les modifications'}
+      // Désactivé : fond gris et texte clair, pas de transparence (sur Android, « texte à contraste élevé » détoure un texte sombre sur fond sombre).
+      style={({ pressed }) => [styles.submit, { backgroundColor: canSave ? c.accent : c.backgroundSelected }, pressed && { opacity: 0.7 }]}>
+      <Text style={[styles.submitText, { color: canSave ? c.onAccent : c.textSecondary }]}>Enregistrer</Text>
+    </Pressable>
+  );
   return (
     <>
-      <Sheet visible onClose={onClose} dirty={draftChanged(start, d)} title={title} light black band={page === 'main' && sky ? <SkyBand state={sky} /> : undefined} onBack={page === 'main' ? undefined : back} right={page === 'main' ? cancel : undefined}>
+      <Sheet visible onClose={onClose} dirty={draftChanged(start, d)} title={title} light black band={page === 'main' && sky ? <SkyBand state={sky} /> : undefined} onBack={page === 'main' ? undefined : back} onFold={fold ? closeFold : undefined} footer={page === 'main' ? submit : undefined} right={page === 'main' ? cancel : undefined}>
         {body}
       </Sheet>
       <ActionPanel panel={ask} onClose={() => setAsk(null)} />
@@ -800,7 +813,10 @@ const styles = StyleSheet.create({
   option: { minHeight: 44 },
   /** Choix d'une ligne ouverte, alignés sous son nom (icône 22, espace 14) */
   fold: { paddingLeft: 36, paddingBottom: Spacing.two },
-  days: { paddingBottom: Spacing.two },
+  /** Jours sans contour ; ceux choisis sur la même bande grise que les roues de l'heure */
+  days: { gap: 4, marginLeft: -10 },
+  day: { flex: 1, height: 44, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
+  dayText: { fontSize: 15, fontWeight: '500' },
   under: { paddingLeft: 36, paddingBottom: Spacing.two },
   error: { fontSize: 13, paddingLeft: 36, paddingBottom: Spacing.two },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
@@ -808,7 +824,6 @@ const styles = StyleSheet.create({
   rowValue: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, maxWidth: '62%' },
   rowValueText: { fontFamily: Display.regular, fontSize: 15, flexShrink: 1, textAlign: 'right' },
   section: { fontSize: 16, fontWeight: '500', paddingBottom: 2 },
-  actions: { marginTop: Spacing.three },
   submit: { minHeight: 52, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
   foot: { justifyContent: 'space-between', marginTop: Spacing.one },
   footBtn: { minHeight: 48, justifyContent: 'center' },

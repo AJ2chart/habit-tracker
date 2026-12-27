@@ -35,5 +35,12 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
 - **Avant de coder** : lire CLAUDE.md, `docs/decisions.md` et `docs/plan.md`, puis annoncer le temps estimé et les commandes prévues, en une fois.
 - **Un point flou** : poser la question avant de coder, au lieu de supposer.
 
+## Design : la version aboutie du premier coup (demandé par l'utilisateur le 27 déc. 2026)
+- **Avis cash, d'emblée** : si le plan ou la maquette demande quelque chose que tu ne ferais pas, le dire avant de coder, avec ta proposition. Ne pas attendre que l'utilisateur pose la question.
+- **Direction artistique d'Aube en tête** : le modèle est l'écran Aujourd'hui (noir, lignes sans boîtes, un seul jaune, gris = vide, icônes au trait). Relire chaque écran face à lui avant de l'envoyer.
+- **Le fonctionnement compte autant que le style** : nombre de touchers, bouton retour, clavier, bouton qui valide toujours visible.
+- **Un défaut vu se corrige avant l'envoi** ; il ne se présente pas comme « acceptable » et ne fait pas l'objet d'un aller-retour de plus.
+- **Ordre** : captures de la vraie appli, validation de l'utilisateur, puis publication si les contrôles sont sans alerte.
+
 ## Règles Expo, clavier et Contrôle béton détaillées
 @AGENTS.md

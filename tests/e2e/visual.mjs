@@ -876,7 +876,9 @@ async function visualPass(browser, data) {
     await btn(page, 'Catégorie : Aucune').waitFor({ timeout: 10_000 });
     if (await page.getByRole('button', { name: /^Catégorie : Catégorie / }).count()) report(where.current, 'catégorie archivée proposée', 'une catégorie archivée est proposée');
     await check(page, `${where.current} · choix de la catégorie`);
+    await page.keyboard.press('Escape'); // replie la ligne, la fiche reste
     await page.waitForTimeout(300);
+    if (!(await fiche(page).count())) report(where.current, 'fiche fermée', 'le retour avec une ligne ouverte ferme la fiche au lieu de replier la ligne');
     await check(page, where.current);
     await page.keyboard.press('Escape');
     await gotoToday(page);
@@ -6128,6 +6130,18 @@ async function fichePass(browser) {
     if (!(await title.count())) report(where.current, 'fiche quittée', 'ouvrir la ligne fait quitter la fiche');
     const opened = await page.locator('[aria-modal="true"] [aria-expanded="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')).filter((l) => !/^(Début|Fin) : /.test(l)));
     if (opened.length !== 1 || !row.test(opened[0])) report(where.current, 'lignes ouvertes', `une seule ligne ouverte attendue, trouvé « ${opened.join(', ')} »`);
+    // « Enregistrer » reste à l'écran, et la fin des choix est montrée au-dessus de lui sans défiler à la main.
+    await page.waitForTimeout(500);
+    const save = await page.getByRole('button', { name: /^Enregistrer/ }).filter({ visible: true }).first().boundingBox();
+    if (!save || save.y + save.height > VIEWPORTS.petit.height) report(where.current, 'enregistrer caché', '« Enregistrer » sort de l’écran quand la ligne est ouverte');
+    const last = { '^Répétition : ': 'dimanche', '^Rappel : ': 'Rappel : 30 min avant' }[row.source];
+    const end = last && (await btn(page, last).boundingBox());
+    if (save && last && (!end || end.y + end.height > save.y)) report(where.current, 'choix caché', `« ${last} » sous « Enregistrer » : la fiche n’a pas défilé`);
+    if (row.source.startsWith('^Catégorie')) {
+      await title.focus(); // écrire replie la ligne
+      await page.waitForTimeout(200);
+      if (await btn(page, 'Catégorie : Sport').count()) report(where.current, 'ligne restée ouverte', 'toucher le titre ne replie pas la ligne ouverte');
+    }
   }
   // Lots 18 et 55a : une tâche choisit une pratique (tuile, puis préréglage) ou une habitude, jamais les deux.
   where.current = 'Fiche · habitude ou pratique d’une tâche';
@@ -7472,6 +7486,8 @@ async function retourPass(browser) {
   await later.click();
   await later.click();
   await page.waitForTimeout(300);
+  await retour();
+  if (!(await fiche(page).count()) || (await later.count())) report(where.current, 'retour', 'le premier retour ne replie pas « Quand » en gardant la fiche');
   await page.getByRole('button', { name: /^Habitude ou pratique : / }).filter({ visible: true }).last().click();
   await btn(page, 'Retour').waitFor({ timeout: 10_000 });
   await retour();

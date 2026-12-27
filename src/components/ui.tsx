@@ -1,5 +1,5 @@
 import { router, type Href } from 'expo-router';
-import { Children, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Children, createContext, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   Dimensions,
   FlatList,
@@ -387,6 +387,21 @@ const BAND_HEIGHT = 145;
 export const SHEET_CLOSE_DISTANCE = 90;
 export const SHEET_CLOSE_SPEED = 900;
 
+type Measurable = { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void };
+type Reveal = (view: Measurable | null) => void;
+const RevealContext = createContext<Reveal>(() => {});
+
+/** Partie d'une feuille qui s'ouvre au toucher : la feuille défile juste ce qu'il faut pour la montrer en entier (lot 55a). */
+export function Unfold({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+  const reveal = useContext(RevealContext);
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  return (
+    <View ref={ref} onLayout={() => reveal(ref.current)} style={style}>
+      {children}
+    </View>
+  );
+}
+
 /**
  * Feuille qui monte du bas de l'écran. Se ferme par un toucher en dehors, ou en la glissant vers le bas
  * depuis sa poignée ou son titre (le contenu, lui, garde son défilement). `full` : presque tout l'écran
@@ -407,6 +422,8 @@ export function Sheet({
   dirty,
   black,
   band,
+  onFold,
+  footer,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -425,6 +442,10 @@ export function Sheet({
   black?: boolean;
   /** Avec `black` : décor de l'en-tête (`SkyBand`), titre en petit */
   band?: ReactNode;
+  /** Une partie est ouverte dans la feuille (`Unfold`) : retour et glisser la replient au lieu de fermer */
+  onFold?: () => void;
+  /** Toujours visible sous le contenu qui défile (« Enregistrer »), au-dessus du clavier */
+  footer?: ReactNode;
 }) {
   const c = useTheme();
   const kb = useKeyboardHeight();
@@ -434,6 +455,25 @@ export function Sheet({
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const offset = useRef(0);
   useKeepFocusedInputVisible(lift, scrollRef as never, offset);
+  const revealTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(revealTimer.current), []);
+  const reveal: Reveal = (view) => {
+    clearTimeout(revealTimer.current);
+    // Clavier en train de se fermer : attendre que la feuille ait repris sa hauteur.
+    revealTimer.current = setTimeout(
+      () => {
+        const area = scrollRef.current as unknown as Measurable | null;
+        area?.measureInWindow?.((_ax, top, _aw, height) => {
+          view?.measureInWindow?.((_x, y, _w, h) => {
+            // Partie plus haute que la place libre : son début, et la ligne qui l'ouvre, restent à l'écran.
+            const by = Math.min(y + h + Spacing.two - (top + height), y - top - 56);
+            if (by > 0) scrollRef.current?.scrollTo({ y: offset.current + by, animated: true });
+          });
+        });
+      },
+      Keyboard.isVisible() ? 350 : 30,
+    );
+  };
   const drag = useSharedValue(0);
   const [asking, setAsking] = useState(false);
   // Rouverte : repart de sa place, sans question.
@@ -442,11 +482,11 @@ export function Sheet({
   }, [visible, drag]);
   useOnChange(visible, () => setAsking(false));
   const requestClose = () => {
-    const action = sheetCloseAction({ asking, hasBack: !!onBack, dirty: !!dirty });
+    const action = sheetCloseAction({ asking, hasBack: !!(onBack ?? onFold), dirty: !!dirty });
     if (action === 'close') return onClose();
     drag.set(withTiming(0, { duration: 160 }));
     if (action === 'continue') setAsking(false);
-    else if (action === 'back') onBack?.();
+    else if (action === 'back') (onBack ?? onFold)?.();
     else {
       Keyboard.dismiss();
       setAsking(true);
@@ -508,9 +548,16 @@ export function Sheet({
             scrollEventThrottle={32}
             keyboardShouldPersistTaps="handled"
             // Clavier fermé : laisse la place à la barre de navigation du téléphone (ou à la barre d'accueil de l'iPhone).
-            contentContainerStyle={[styles.sheetContent, { paddingBottom: Spacing.five + (lift ? 0 : insets.bottom) }]}>
-            {children}
+            contentContainerStyle={[styles.sheetContent, { paddingBottom: footer ? Spacing.four : Spacing.five + (lift ? 0 : insets.bottom) }]}>
+            <RevealContext.Provider value={reveal}>{children}</RevealContext.Provider>
           </ScrollView>
+          {footer ? (
+            <View style={[styles.sheetFooter, { backgroundColor: black ? c.background : undefined, paddingBottom: Spacing.three + (lift ? 0 : insets.bottom) }]}>
+              {/* Le contenu s'efface dans le noir au lieu d'être coupé net. */}
+              {black ? <View pointerEvents="none" style={styles.sheetFade} /> : null}
+              {footer}
+            </View>
+          ) : null}
         </Animated.View>
         {asking ? (
           <View style={styles.askWrap}>
@@ -613,6 +660,8 @@ const styles = StyleSheet.create({
   sheetTitlePage: { fontFamily: Display.medium, fontWeight: undefined },
   sheetTitleBand: { fontSize: 14, fontWeight: '400', letterSpacing: 0 },
   sheetHead: { paddingHorizontal: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.two, gap: Spacing.three },
+  sheetFooter: { paddingHorizontal: Spacing.four, paddingTop: Spacing.two },
+  sheetFade: { position: 'absolute', left: 0, right: 0, top: -24, height: 24, backgroundImage: 'linear-gradient(180deg, rgba(11,11,12,0) 0%, #0B0B0C 100%)' },
   sheetContent: { padding: Spacing.four, paddingTop: Spacing.two, paddingBottom: Spacing.five, gap: Spacing.four },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   menuRow: { minHeight: 48, justifyContent: 'center', borderBottomWidth: StyleSheet.hairlineWidth },
