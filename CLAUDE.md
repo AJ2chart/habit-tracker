@@ -2,6 +2,8 @@
 
 Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d'emploi du temps, avec objectifs hebdomadaires, mensuels et annuels. Stack, structure et tests : `README.md`. Décisions : `docs/decisions.md` (à lire avant un chantier).
 
+**But :** progresser au quotidien et sur la durée. Aube montre ce qui a été fait, ce qui a raté et pourquoi, pour que l'utilisateur prenne ses responsabilités et corrige. La saisie reste rapide. Tout ajout doit servir une mesure de l'Analyse ou une action du jour ; sinon, on ne le fait pas.
+
 <!-- DÉBUT bloc commun « Façon de travailler » — identique dans Gleamvault, Carnet d'aube et Trad Journal : le modifier partout à la fois -->
 ## Façon de travailler (demandée par l'utilisateur, valable sur tous ses projets)
 - Répondre en français, simplement : l'utilisateur n'est pas développeur. Interface, commentaires et messages de commit en français.
