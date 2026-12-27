@@ -3,7 +3,7 @@ import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 
 import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon, type LineIconName } from '@/components/line-icon';
-import { shiftTime, TimeField } from '@/components/time-field';
+import { shiftTime, TimeWheels } from '@/components/time-field';
 import { SkyBand } from '@/components/today/sky';
 import { Muted, Row, Sheet, Unfold } from '@/components/ui';
 import { Display, Radius, Spacing } from '@/constants/theme';
@@ -46,6 +46,14 @@ import {
   type TileId,
   type TileSettings,
 } from '@/logic';
+
+/** Semaine du jour choisi, du lundi au dimanche */
+const weekOf = (date: string) => Array.from({ length: 7 }, (_, i) => addDays(date, i - ((fromKey(date).getDay() + 6) % 7)));
+/** « Novembre » */
+const monthLabel = (date: string) => {
+  const m = fromKey(date).toLocaleDateString('fr-FR', { month: 'long' });
+  return m[0].toUpperCase() + m.slice(1);
+};
 
 const DAY_CHIPS: [number, string, string][] = [
   [1, 'L', 'lundi'],
@@ -266,6 +274,24 @@ function TitleField({ value, onChange, placeholder, autoFocus, onFocus }: { valu
       returnKeyType="done"
       style={[styles.title, long && styles.titleLong, styles.titleInput, { color: c.text, borderBottomColor: c.faint }]}
     />
+  );
+}
+
+/** Jour sans contour, sur une bande grise s'il est choisi : date du bloc (avec son numéro) ou jours de la répétition. */
+function DayChoice({ letter, number, a11y, selected, onPress }: { letter: string; number?: number; a11y: string; selected: boolean; onPress: () => void }) {
+  const c = useTheme();
+  const color = selected ? c.text : c.textSecondary;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      aria-selected={selected}
+      accessibilityLabel={a11y}
+      style={({ pressed }) => [styles.day, number != null && styles.dayTall, selected && { backgroundColor: c.backgroundSelected }, pressed && { opacity: 0.6 }]}>
+      <Text style={[number != null ? styles.dayLetter : styles.dayText, { color }]}>{letter}</Text>
+      {number != null ? <Text style={[styles.dayNumber, { color }]}>{number}</Text> : null}
+    </Pressable>
   );
 }
 
@@ -645,28 +671,30 @@ export function BlockEditor({
         {fold === 'quand' ? (
           <Unfold style={styles.fold}>
             <View style={styles.dateRow}>
-              <Text style={[styles.rowLabel, styles.flex, { color: c.text }]}>Jour</Text>
-              {([[-1, 'gauche', 'Jour précédent'], [1, 'droite', 'Jour suivant']] as const).map(([n, icon, label]) => (
+              <Text style={[styles.rowLabel, styles.flex, { color: c.textSecondary }]}>{monthLabel(d.date)}</Text>
+              {([[-7, 'gauche', 'Semaine précédente'], [7, 'droite', 'Semaine suivante']] as const).map(([n, icon, label]) => (
                 <Pressable key={label} onPress={() => set({ date: addDays(d.date, n) })} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.dateBtn, pressed && { opacity: 0.6 }]}>
                   <LineIcon name={icon} size={20} color={c.text} />
                 </Pressable>
               ))}
             </View>
+            <Row style={styles.days}>
+              {weekOf(d.date).map((key, i) => (
+                <DayChoice key={key} letter={DAY_CHIPS[i][1]} number={fromKey(key).getDate()} a11y={`Jour : ${whenDay(key)}`} selected={key === d.date} onPress={() => set({ date: key })} />
+              ))}
+            </Row>
             <Toggle label="Sans heure" value={d.untimed} onChange={(untimed) => set({ untimed })} />
             {!d.untimed ? (
-              <>
-                <TimeField
-                  line
-                  label="Début"
-                  value={d.start}
-                  onChange={(v) => {
-                    // La fin suit le début en gardant la même durée.
-                    const len = Math.max(15, toMin(d.end) - toMin(d.start));
-                    set({ start: v, end: shiftTime(v, len) });
-                  }}
-                />
-                <TimeField line label="Fin" value={d.end} onChange={(end) => set({ end })} />
-              </>
+              <TimeWheels
+                start={d.start}
+                end={d.end}
+                onStart={(v) => {
+                  // La fin suit le début en gardant la même durée.
+                  const len = Math.max(15, toMin(d.end) - toMin(d.start));
+                  set({ start: v, end: shiftTime(v, len) });
+                }}
+                onEnd={(end) => set({ end })}
+              />
             ) : null}
           </Unfold>
         ) : null}
@@ -682,18 +710,7 @@ export function BlockEditor({
               <Row style={styles.days}>
                 {DAY_CHIPS.map(([wd, l, full]) => {
                   const on = d.days.includes(wd);
-                  return (
-                    <Pressable
-                      key={wd}
-                      onPress={() => set({ days: on ? d.days.filter((x) => x !== wd) : [...d.days, wd] })}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on }}
-                      aria-selected={on}
-                      accessibilityLabel={full}
-                      style={({ pressed }) => [styles.day, on && { backgroundColor: c.backgroundSelected }, pressed && { opacity: 0.6 }]}>
-                      <Text style={[styles.dayText, { color: on ? c.text : c.textSecondary }]}>{l}</Text>
-                    </Pressable>
-                  );
+                  return <DayChoice key={wd} letter={l} a11y={full} selected={on} onPress={() => set({ days: on ? d.days.filter((x) => x !== wd) : [...d.days, wd] })} />;
                 })}
               </Row>
             ) : null}
@@ -816,6 +833,9 @@ const styles = StyleSheet.create({
   /** Jours sans contour ; ceux choisis sur la même bande grise que les roues de l'heure */
   days: { gap: 4, marginLeft: -10 },
   day: { flex: 1, height: 44, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
+  dayTall: { height: 52 },
+  dayLetter: { fontSize: 12, lineHeight: 16 },
+  dayNumber: { fontFamily: Display.medium, fontVariant: ['tabular-nums'], fontSize: 16, lineHeight: 21 },
   dayText: { fontSize: 15, fontWeight: '500' },
   under: { paddingLeft: 36, paddingBottom: Spacing.two },
   error: { fontSize: 13, paddingLeft: 36, paddingBottom: Spacing.two },

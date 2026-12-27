@@ -7,6 +7,7 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
 <!-- DÉBUT bloc commun « Façon de travailler » — identique dans Gleamvault, Carnet d'aube et Trad Journal : le modifier partout à la fois -->
 ## Façon de travailler (demandée par l'utilisateur, valable sur tous ses projets)
 - Répondre en français, simplement : l'utilisateur n'est pas développeur. Interface, commentaires et messages de commit en français.
+- **Être cash tout le temps**, sans qu'il ait à le demander (27 déc. 2026) : dire franchement ce qui ne va pas et ce qu'on ferait à la place, y compris sur son propre travail.
 - **Au début d'un chantier : temps estimé et liste des commandes prévues expliquées en mots simples, en une fois.** Ensuite, n'expliquer que les commandes imprévues ou qui modifient/publient quelque chose.
 - **Un chantier = un objectif, une session d'une heure au plus** ; proposer de couper en lots si c'est plus long.
 - **Ne jamais publier sans l'accord explicite de l'utilisateur** : pas de `git push` sur la branche principale, de PR fusionnée ni de nouvelle version sans son « oui ».

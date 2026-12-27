@@ -320,6 +320,14 @@ async function setUntimed(page, on) {
   await page.waitForTimeout(250);
 }
 
+/** Fiche d'un bloc, « Quand » ouvert : choisit le jour n jours plus loin dans la semaine affichée, ou les suivantes. */
+async function pickLater(page, n) {
+  const days = page.getByRole('button', { name: /^Jour : / }).filter({ visible: true });
+  let i = (await days.evaluateAll((els) => els.findIndex((e) => e.getAttribute('aria-selected') === 'true'))) + n;
+  for (; i > 6; i -= 7) await btn(page, 'Semaine suivante').click();
+  await days.nth(i).click();
+}
+
 /** Fiche d'un bloc ouverte : sa ligne « Quand » est là. */
 const fiche = (page) => page.getByRole('button', { name: /^Quand : / }).filter({ visible: true }).last();
 
@@ -841,7 +849,7 @@ async function visualPass(browser, data) {
     await page.waitForTimeout(500);
     // Date changée (ligne « Quand ») : l'occurrence quittera la répétition (texte affiché).
     await fiche(page).click();
-    await btn(page, 'Jour suivant').click();
+    await pickLater(page, 1);
     await page.waitForTimeout(300);
     if (!(await page.getByText('Cette occurrence quitte la répétition et passe à ce jour.', { exact: true }).count())) report(where.current, 'texte absent', 'date changée : « Cette occurrence quitte la répétition… » absent');
     await check(page, `${where.current} · Quand`);
@@ -892,7 +900,7 @@ async function visualPass(browser, data) {
       await fiche(page).waitFor({ timeout: 30_000 });
       await page.waitForTimeout(500);
       if (!(await page.getByRole('button', { name: /^Quand : .* · Sans heure$/ }).count())) report(where.current, 'sans heure', '« Quand » ne dit pas « Sans heure » pour une tâche sans heure');
-      if (await page.getByRole('button', { name: /^Début : / }).count()) report(where.current, 'heure affichée', 'une heure est proposée pour une tâche « toute la journée »');
+      if (await page.getByRole('button', { name: /^Début, / }).count()) report(where.current, 'heure affichée', 'une heure est proposée pour une tâche « toute la journée »');
       // Lot 8 : plus d'étoile « priorité du jour » dans l'éditeur.
       if (await page.getByRole('button', { name: 'Épingler comme priorité du jour' }).count()) report(where.current, 'étoile restée', '« Épingler comme priorité du jour » encore dans l’éditeur (retiré au lot 8)');
       await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
@@ -6316,9 +6324,18 @@ async function fichePass(browser) {
     const m = page.getByRole(marker === 'Sans heure' ? 'switch' : 'button', { name: marker, exact: true }).filter({ visible: true }).first();
     await m.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'choix absent', `« ${marker} » absent de la page de choix`));
     if (row.source.startsWith('^Quand')) {
-      await btn(page, /^Début : \d\d:\d\d$/).click();
-      if (!(await btn(page, 'Début, minutes 30').count())) report(where.current, 'roues fermées', 'toucher l’heure de début n’ouvre pas les roues');
-    } // roues ouvertes : ni boîte ni jaune
+      const at = async () => ((await fiche(page).getAttribute('aria-label')).match(/\d\d:\d\d/g) ?? []).map((t) => +t.slice(0, 2) * 60 + +t.slice(3));
+      const [s0, e0] = await at();
+      // On fait glisser la roue des minutes de deux crans : 10 minutes de plus, et la fin suit.
+      await btn(page, 'Début, minutes 00').evaluate((e) => {
+        let p = e.parentElement;
+        while (!['auto', 'scroll'].includes(getComputedStyle(p).overflowY)) p = p.parentElement;
+        p.scrollTop += 72;
+      });
+      await page.waitForTimeout(500);
+      const [s1, e1] = await at();
+      if (s1 !== s0 + 10 || e1 - s1 !== e0 - s0) report(where.current, 'roue sans effet', `début ${s0} → ${s1}, fin ${e0} → ${e1} (minutes) : 10 minutes de plus et la même durée attendues`);
+    } // roues : ni boîte ni jaune
     if (row.source.startsWith('^Répétition')) {
       await m.click(); // jours au choix : les jours s'affichent
       if (!(await btn(page, 'mercredi').count())) report(where.current, 'jours absents', '« Jours au choix » ne montre pas les jours');
@@ -6974,7 +6991,7 @@ async function librePass(browser) {
     await page.waitForTimeout(300);
     if (days) {
       await page.getByRole('button', { name: /^Quand : / }).filter({ visible: true }).last().click();
-      for (let i = 0; i < days; i++) await btn(page, 'Jour suivant').click();
+      await pickLater(page, days);
       await fiche(page).click();
     }
     await btn(page, 'Modèle : aucun').click();
@@ -7690,9 +7707,8 @@ async function retourPass(browser) {
   where.current = 'Retour · Quand, puis sous-page';
   await open();
   await fiche(page).click();
-  const later = btn(page, 'Début : 15 minutes plus tard');
-  await later.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'réglage absent', '« Début : 15 minutes plus tard » absent de « Quand »'));
-  await later.click();
+  const later = btn(page, 'Début, minutes 15');
+  await later.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'réglage absent', '« Début, minutes 15 » absent de « Quand »'));
   await later.click();
   await page.waitForTimeout(300);
   await retour();

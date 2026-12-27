@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Display, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { isValidTime, nearestIndex, stepTime } from '@/logic';
+import { formatDuration, isValidTime, nearestIndex, stepTime, toMin } from '@/logic';
 
 export { shiftTime, splitTime } from '@/logic';
 
@@ -19,7 +19,7 @@ const MAX_REPEAT = 40;
  * Une seule boucle à la fois, arrêtée au relâcher, à l'interruption du geste,
  * au démontage, et dans tous les cas au bout de MAX_REPEAT pas.
  */
-function StepButton({ dir, label, onStep, plain }: { dir: 1 | -1; label: string; onStep: (dir: 1 | -1) => void; plain?: boolean }) {
+function StepButton({ dir, label, onStep }: { dir: 1 | -1; label: string; onStep: (dir: 1 | -1) => void }) {
   const c = useTheme();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Numéro du geste en cours : une boucle d'un ancien geste s'arrête d'elle-même. */
@@ -69,7 +69,7 @@ function StepButton({ dir, label, onStep, plain }: { dir: 1 | -1; label: string;
       hitSlop={6}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => [styles.step, { backgroundColor: pressed ? c.backgroundSelected : plain ? 'transparent' : c.backgroundElement }]}>
+      style={({ pressed }) => [styles.step, { backgroundColor: pressed ? c.backgroundSelected : c.backgroundElement }]}>
       <Text style={[styles.stepText, { color: c.text }]}>{dir > 0 ? '+' : '−'}</Text>
     </Pressable>
   );
@@ -83,7 +83,7 @@ const MINUTES = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '
 /**
  * Roue de sélection : on la fait défiler (elle s'aimante sur une valeur) ou on touche une valeur.
  * Rien ne change tant que la roue n'a pas quitté la valeur affichée au départ : une heure à 07:12
- * reste 07:12 si on ne touche pas aux minutes.
+ * reste 07:12 si on ne touche pas aux minutes. `plain` : sans boîte ni jaune (fiche d'un bloc).
  */
 function Wheel({ values, selected, label, onSelect, plain }: { values: string[]; selected: string; label: string; onSelect: (v: string) => void; plain?: boolean }) {
   const c = useTheme();
@@ -108,8 +108,8 @@ function Wheel({ values, selected, label, onSelect, plain }: { values: string[];
   };
 
   return (
-    <View style={[styles.wheel, plain ? { borderWidth: 0 } : { borderColor: c.line }]}>
-      <View pointerEvents="none" style={[styles.band, { backgroundColor: c.backgroundSelected, borderColor: plain ? 'transparent' : c.accent }]} />
+    <View style={[styles.wheel, plain ? styles.wheelPlain : { borderColor: c.line }]}>
+      {plain ? null : <View pointerEvents="none" style={[styles.band, { backgroundColor: c.backgroundSelected, borderColor: c.accent }]} />}
       <ScrollView
         ref={ref}
         nestedScrollEnabled
@@ -151,9 +151,8 @@ function Wheel({ values, selected, label, onSelect, plain }: { values: string[];
  * Champ d'heure : −/+ par pas de 15 min (garder le doigt pour défiler) pour l'ajustement fin ;
  * toucher l'heure ouvre deux roues juste en dessous (heures, puis minutes par pas de 5).
  * Pas de clavier : rien ne peut être recouvert.
- * `line` : une ligne sans boîte ni jaune, nom à gauche et heure à droite (fiche d'un bloc, lot 55a).
  */
-export function TimeField({ label, value, onChange, line }: { label: string; value: string; onChange: (v: string) => void; line?: boolean }) {
+export function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   const c = useTheme();
   const [open, setOpen] = useState(false);
   const latest = useRef(value);
@@ -176,11 +175,10 @@ export function TimeField({ label, value, onChange, line }: { label: string; val
   const [h, m] = isValidTime(value) ? value.split(':') : ['00', '00'];
 
   return (
-    <View style={line ? undefined : { gap: 4, flex: 1 }}>
-      {line ? null : <Text style={{ color: c.textSecondary, fontSize: 13 }}>{label}</Text>}
-      <View style={line ? styles.line : [styles.field, { backgroundColor: c.background, borderColor: open ? c.accent : c.line, borderWidth: open ? 2 : 1 }]}>
-        {line ? <Text style={[styles.lineLabel, { color: c.text }]}>{label}</Text> : null}
-        <StepButton dir={-1} label={`${label} : 15 minutes plus tôt`} onStep={step} plain={line} />
+    <View style={{ gap: 4, flex: 1 }}>
+      <Text style={{ color: c.textSecondary, fontSize: 13 }}>{label}</Text>
+      <View style={[styles.field, { backgroundColor: c.background, borderColor: open ? c.accent : c.line, borderWidth: open ? 2 : 1 }]}>
+        <StepButton dir={-1} label={`${label} : 15 minutes plus tôt`} onStep={step} />
         <Pressable
           onPress={() => setOpen(!open)}
           // Appui long : ouvre les roues aussi (le relâcher ne les referme pas : onPress n'est pas appelé après un appui long).
@@ -191,18 +189,50 @@ export function TimeField({ label, value, onChange, line }: { label: string; val
           accessibilityState={{ expanded: open }}
           accessibilityLabel={`${label} : ${value}`}
           accessibilityHint={open ? 'Touche pour fermer les roues' : "Touche ou maintiens le doigt pour choisir l'heure avec les roues"}
-          style={line ? styles.lineTime : styles.timeBox}>
+          style={styles.timeBox}>
           <Text style={[styles.time, { color: c.text }]}>{value}</Text>
         </Pressable>
-        <StepButton dir={1} label={`${label} : 15 minutes plus tard`} onStep={step} plain={line} />
+        <StepButton dir={1} label={`${label} : 15 minutes plus tard`} onStep={step} />
       </View>
       {open ? (
         <View style={styles.wheels}>
-          <Wheel values={HOURS} selected={h} label={`${label}, heure`} onSelect={(v) => set(v, latest.current.split(':')[1] ?? '00')} plain={line} />
+          <Wheel values={HOURS} selected={h} label={`${label}, heure`} onSelect={(v) => set(v, latest.current.split(':')[1] ?? '00')} />
           <Text style={[styles.colon, { color: c.textSecondary }]}>:</Text>
-          <Wheel values={MINUTES} selected={m} label={`${label}, minutes`} onSelect={(v) => set(latest.current.split(':')[0] ?? '00', v)} plain={line} />
+          <Wheel values={MINUTES} selected={m} label={`${label}, minutes`} onSelect={(v) => set(latest.current.split(':')[0] ?? '00', v)} />
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * Début et fin d'un bloc sur les mêmes roues, traversées par une seule bande grise (lot 55a) : on fait glisser, il n'y a
+ * rien d'autre à ouvrir. La durée est écrite à côté de « Fin ». Une minute hors des pas de 5 (07:12) garde sa place.
+ */
+export function TimeWheels({ start, end, onStart, onEnd }: { start: string; end: string; onStart: (v: string) => void; onEnd: (v: string) => void }) {
+  const c = useTheme();
+  const length = toMin(end) - toMin(start);
+  const wheels = (label: string, value: string, onChange: (v: string) => void) => {
+    const [h, m] = value.split(':');
+    return (
+      <View style={styles.pair}>
+        <Wheel plain values={HOURS} selected={h} label={`${label}, heure`} onSelect={(v) => onChange(`${v}:${m}`)} />
+        <Text style={[styles.colon, { color: c.textSecondary }]}>:</Text>
+        <Wheel plain values={MINUTES.includes(m) ? MINUTES : [...MINUTES, m].sort()} selected={m} label={`${label}, minutes`} onSelect={(v) => onChange(`${h}:${v}`)} />
+      </View>
+    );
+  };
+  return (
+    <View>
+      <View style={styles.pairs}>
+        <Text style={[styles.pairLabel, { color: c.textSecondary }]}>Début</Text>
+        <Text style={[styles.pairLabel, { color: c.textSecondary }]}>{length > 0 ? `Fin · ${formatDuration(length)}` : 'Fin'}</Text>
+      </View>
+      <View style={styles.pairs}>
+        <View pointerEvents="none" style={[styles.band, styles.bandWide, { backgroundColor: c.backgroundSelected }]} />
+        {wheels('Début', start, onStart)}
+        {wheels('Fin', end, onEnd)}
+      </View>
     </View>
   );
 }
@@ -236,11 +266,13 @@ const styles = StyleSheet.create({
   // 38 px de large (44 de haut) : l'heure tient entière entre − et + même au petit écran (360 px, deux champs côte à côte).
   step: { width: 38, height: 44, borderRadius: Radius.control - 2, alignItems: 'center', justifyContent: 'center' },
   stepText: { fontSize: 22, fontWeight: '500', lineHeight: 26 },
-  line: { flexDirection: 'row', alignItems: 'center', minHeight: 48, marginRight: -12 },
-  lineLabel: { flex: 1, fontSize: 16, lineHeight: 21 },
-  lineTime: { width: 72, height: 44, alignItems: 'center', justifyContent: 'center' },
   timeBox: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 44 },
   time: { fontSize: 18, fontFamily: Display.semibold, fontVariant: ['tabular-nums'], textAlign: 'center' },
+  pairs: { flexDirection: 'row', gap: Spacing.four },
+  pair: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  pairLabel: { flex: 1, fontSize: 13, lineHeight: 18, textAlign: 'center' },
+  wheelPlain: { borderWidth: 0 },
+  bandWide: { left: 0, right: 0, borderWidth: 0, borderRadius: Radius.control },
   wheels: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   colon: { fontSize: 18, fontFamily: Display.semibold },
   wheel: { flex: 1, height: ITEM * 3, borderWidth: 1, borderRadius: Radius.control, overflow: 'hidden' },
