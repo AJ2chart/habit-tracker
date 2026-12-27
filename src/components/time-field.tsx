@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { LineIcon } from '@/components/line-icon';
+import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { Display, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDuration, isValidTime, nearestIndex } from '@/logic';
@@ -139,7 +139,7 @@ export function TimeWheels({
  * sinon faire défiler la page pourrait changer l'heure sans qu'on le voie. `suggested` (lot 57b) : l'heure est facultative,
  * vide se lit « Sans heure » ; toucher la ligne pose celle-ci, et « Sans heure » sous les roues la retire.
  */
-export function TimeRow({ label, value, onChange, suggested }: { label: string; value: string; onChange: (v: string) => void; suggested?: string }) {
+export function TimeRow({ label, value, onChange, suggested, icon }: { label: string; value: string; onChange: (v: string) => void; suggested?: string; icon?: LineIconName }) {
   const c = useTheme();
   const [open, setOpen] = useState(false);
   return (
@@ -154,7 +154,8 @@ export function TimeRow({ label, value, onChange, suggested }: { label: string; 
         aria-expanded={open}
         accessibilityLabel={`${label} : ${value || 'sans heure'}`}
         style={({ pressed }) => [styles.line, pressed && { opacity: 0.6 }]}>
-        <Text style={[styles.lineLabel, { color: c.text }]}>{label}</Text>
+        {icon ? <LineIcon name={icon} size={22} color={open ? c.text : c.textSecondary} /> : null}
+        <Text style={[styles.lineLabel, icon && styles.lineAfterIcon, { color: c.text }]}>{label}</Text>
         {open ? <LineIcon name="haut" size={20} color={c.textSecondary} /> : <Text style={[styles.lineValue, { color: c.text }]}>{value || 'Sans heure'}</Text>}
       </Pressable>
       {open ? (
@@ -191,5 +192,6 @@ const styles = StyleSheet.create({
   clearText: { fontSize: 15 },
   line: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: Spacing.two },
   lineLabel: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 21 },
+  lineAfterIcon: { marginLeft: 6 },
   lineValue: { fontFamily: Display.medium, fontVariant: ['tabular-nums'], fontSize: 16, lineHeight: 21 },
 });

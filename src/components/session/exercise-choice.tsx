@@ -7,11 +7,17 @@ import { TextTabs } from '@/components/session/exercise-settings';
 import { PlanPage } from '@/components/session/plan-page';
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { draftSummary, exerciseKey, exerciseTiles, mergedNameWarning, newExerciseDraft, newExerciseName, plural, searchTiles, TYPE_TABS, typeLabel, type Data, type ExerciseDraft, type ExerciseType } from '@/logic';
+import { draftSummary, exerciseKey, exerciseTiles, mergedNameWarning, newExerciseDraft, newExerciseName, plural, searchTiles, TYPE_TABS, typeLabel, type Data, type ExerciseDraft, type ExerciseTile, type ExerciseType } from '@/logic';
 
 export type Picked = { d: ExerciseDraft; /** Créé à l'instant */ fresh?: boolean };
 
 const pickKey = (d: Pick<ExerciseDraft, 'name' | 'kind'>) => `${exerciseKey(d.name)}|${d.kind}`;
+
+function withCreated(tiles: ExerciseTile[], created: ExerciseDraft[]): ExerciseTile[] {
+  const known = new Set(tiles.map((t) => exerciseKey(t.name)));
+  const extra = new Map(created.filter((d) => !known.has(exerciseKey(d.name))).map((d) => [exerciseKey(d.name), d]));
+  return [...tiles, ...[...extra].map(([id, d]) => ({ id, name: d.name, type: d.type ?? null, summary: draftSummary(d) ?? '', draft: d }))];
+}
 
 /**
  * « Ajouter un exercice » (lot 57a) : les exercices du type de la séance, touchés dans l'ordre et numérotés à la suite de
@@ -23,6 +29,8 @@ export function ExerciseChoice({
   type,
   sure,
   present,
+  created = [],
+  title,
   picks,
   onPicks,
   onBack,
@@ -35,6 +43,10 @@ export function ExerciseChoice({
   /** Le nom de la séance dit son type ; sinon, les autres types sont proposés en onglets */
   sure: boolean;
   present: ExerciseDraft[];
+  /** Exercices créés pour une autre séance du programme qu'on compose, pas encore enregistrés */
+  created?: ExerciseDraft[];
+  /** Titre à la place du type (« Hybride ») */
+  title?: string;
   picks: Picked[];
   onPicks: (p: Picked[]) => void;
   onBack: () => void;
@@ -43,7 +55,7 @@ export function ExerciseChoice({
   const c = useTheme();
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState(type);
-  const tiles = exerciseTiles(data);
+  const tiles = withCreated(exerciseTiles(data), created);
   const searching = !!exerciseKey(query);
   const already = new Set(present.map(pickKey));
 
@@ -72,7 +84,7 @@ export function ExerciseChoice({
     <PlanPage
       label={session}
       onBack={onBack}
-      title={sure ? typeLabel(type) : 'Exercices'}
+      title={title ?? (sure ? typeLabel(type) : 'Exercices')}
       sub="Choisis dans l’ordre, règle ensuite."
       footer={searching ? null : { label: picks.length ? `Ajouter ${plural(picks.length, 'exercice')}` : 'Ajouter', onPress: onAdd, disabled: !picks.length }}>
       <View style={[styles.search, { borderBottomColor: searching ? c.text : c.faint }]}>

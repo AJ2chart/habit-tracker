@@ -95,7 +95,7 @@ export function checkPlanSession(data: Data, d: PlanSessionDraft, slot: Slot | n
 /** Nom sans le mot « deload » : « Pull A – Déload » → « pulla ». */
 const withoutDeload = (name: string) => exerciseKey(name).replace("deload", "");
 /** Nom sans la marque de variante d'un tableau réimporté : « Push A deload · S8 (2) » → « Push A deload ». */
-const withoutVariant = (name: string) => name.replace(/\s*·\s*S\d+(\s*\(\d+\))?\s*$/i, "");
+export const withoutVariant = (name: string) => name.replace(/\s*·\s*S\d+(\s*\(\d+\))?\s*$/i, "");
 
 /**
  * Modèles « deload » en double d'un modèle normal (même nom sans « deload », même programme), avec ce modèle normal.

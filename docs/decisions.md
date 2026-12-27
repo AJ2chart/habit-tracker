@@ -364,3 +364,4 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 27 déc. 2026 — Lot 56b : une habitude se crée, se modifie et s'arrête depuis l'écran Habitudes ; c'était caché dans le journal du soir, derrière un appui long, et l'utilisateur ne le trouvait pas (« capilotracté »). Une seule fiche pour créer et modifier.
 - 27 déc. 2026 — Lot 56b : recréer une habitude arrêtée du même nom la reprend avec son historique ; rien ne permettait de la reprendre, et une liste d'habitudes arrêtées chargerait l'écran.
 - 27 déc. 2026 — Ordre des lots : le 56b passe juste après le 57c, parce que l'utilisateur veut démarrer « Lire » à 5 pages dès maintenant.
+- 27 déc. 2026 — Lot 57c, détails choisis par Claude Code, à confirmer à l'usage : heure réglée jour par jour ; nom du programme donné par Aube, pour ne rien taper ; aucun début dans le passé, qui créerait des séances ratées d'avance ; deux programmes qui se chevauchent sont signalés, pas interdits.

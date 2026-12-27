@@ -13,7 +13,7 @@ import { saveWorkoutEdit, setPlanDeload, updateSlotBlock } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useTheme } from '@/hooks/use-theme';
-import { currentPlanWeek, longDay, partialLabel, plural, planWeeks, sessionStarted, shortDay, weekDays, weekRange, type Data, type Slot, type WeekDay, type WeekSessionState } from '@/logic';
+import { comingPlan, currentPlanWeek, dayWord, longDay, partialLabel, plural, planWeeks, sessionStarted, shortDay, weekDays, weekRange, type Data, type Slot, type WeekDay, type WeekSessionState } from '@/logic';
 
 const leave = () => (router.canGoBack() ? router.back() : router.navigate('/seances'));
 
@@ -86,6 +86,17 @@ export default function PlanWeekScreen() {
     }
   };
 
+  // Déjà créé pour la suite : on y revient d'ici, l'onglet Séances ne montre que celui en cours.
+  const next = comingPlan({ ...data, imports: data.imports.filter((p) => p.id !== plan.id) }, today);
+  const menu: Panel = {
+    title: plan.name,
+    actions: [
+      { icon: 'plus', label: 'Nouveau programme', spoken: 'Nouveau programme', onPress: () => router.push('/nouveau-programme') },
+      ...(next ? [{ icon: 'calendrier' as const, label: 'Prochain programme', spoken: 'Prochain programme', hint: dayWord(next.start, today), onPress: () => router.push({ pathname: '/programme-semaine', params: { plan: next.id } }) }] : []),
+      { icon: 'liste', label: 'Tous les programmes', spoken: 'Tous les programmes', onPress: () => router.push('/programmes') },
+    ],
+  };
+
   return (
     <View style={styles.flex}>
       <PlanPage
@@ -95,7 +106,7 @@ export default function PlanWeekScreen() {
           <>
             <BarButton icon="gauche" label="Semaine précédente" disabled={week.week <= 1} onPress={() => go(week.week - 1)} />
             <BarButton icon="droite" label="Semaine suivante" disabled={week.week >= weeks.length} onPress={() => go(week.week + 1)} />
-            <BarButton icon="menu" label="Tous les programmes" onPress={() => router.push('/programmes')} />
+            <BarButton icon="menu" label="Options du programme" onPress={() => setPanel(menu)} />
           </>
         }
         title={`Semaine ${week.week}`}
@@ -103,7 +114,7 @@ export default function PlanWeekScreen() {
         sub={`${weekRange(week.monday)}, ${week.sessions.length ? plural(week.sessions.length, 'séance') : 'aucune séance'}`}>
         <View style={styles.days}>
           {weekDays(data, week, today).map((d) => (
-            <DayRows key={d.date} data={data} day={d} today={today} minHeight={rowHeight} onPress={press} />
+            <DayRows key={d.date} data={data} day={d} today={today} minHeight={rowHeight} onPress={press} onAdd={() => router.push({ pathname: '/programme-ajout', params: { plan: plan.id, jour: d.date } })} />
           ))}
         </View>
         {week.past ? null : (
@@ -151,7 +162,7 @@ export default function PlanWeekScreen() {
 const SPOKEN: Record<WeekSessionState, string> = { faite: ', faite', ratée: ', pas faite', 'à venir': '' };
 
 /** Un jour : ses séances, ou « Repos ». Le jour et la date ne sont écrits que sur la première ligne. */
-function DayRows({ data, day, today, minHeight, onPress }: { data: Data; day: WeekDay; today: string; minHeight: number; onPress: (s: Slot, state: WeekSessionState) => void }) {
+function DayRows({ data, day, today, minHeight, onPress, onAdd }: { data: Data; day: WeekDay; today: string; minHeight: number; onPress: (s: Slot, state: WeekSessionState) => void; /** « + » d'un jour vide, aujourd'hui ou plus tard (lot 57c) */ onAdd: () => void }) {
   const c = useTheme();
   const now = day.date === today;
   const rest = day.sessions.length === 0;
@@ -161,6 +172,14 @@ function DayRows({ data, day, today, minHeight, onPress }: { data: Data; day: We
       <Text style={[styles.number, { color: now ? c.accent : dim ? c.off : c.text }]}>{Number(day.date.slice(8))}</Text>
     </View>
   );
+  if (rest && day.date >= today)
+    return (
+      <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel={`${longDay(day.date)}, ajouter une séance`} style={({ pressed }) => [styles.row, { minHeight }, pressed && { opacity: 0.6 }]}>
+        {date(true)}
+        <Text style={[styles.name, styles.texts, { color: c.off }]}>Repos</Text>
+        <LineIcon name="plus" size={22} color={c.off} />
+      </Pressable>
+    );
   if (rest)
     return (
       <View style={[styles.row, { minHeight }]}>
