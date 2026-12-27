@@ -294,6 +294,8 @@ export default function SessionScreen() {
           seconds: ex.kind === 'distance' ? val.seconds : null,
         });
       setNoted({ count: done + 1, set: val });
+      // Avec le repos, d'un seul coup : sinon il annonce un instant la série qui vient d'être faite.
+      setDone(done + 1);
       const pause = restAfter(program, pos);
       if (done + 1 < total && pause > 0) {
         const cd = startCountdown(Date.now(), pause);
@@ -302,7 +304,6 @@ export default function SessionScreen() {
         await setWorkoutRest(db, slot.id, cd);
         schedule(cd, positionAfter(program, done + 1));
       }
-      setDone(done + 1);
       await reload();
     } catch {
       setError('La série n’a pas pu être enregistrée. Réessaie.');
