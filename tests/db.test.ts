@@ -77,7 +77,7 @@ import {
   attachDoneBlocks,
   setRoutineStepDone,
 } from "../src/db/actions";
-import { weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, ROUTINE_ID, isRoutineHeld, routineStats, isFreeSession, undoTypeId, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, ROUTINE_ID, isRoutineHeld, routineStats, isFreeSession, undoTypeId, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, planDays, planHoursSummary, planTimeChanges, planUpcoming, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -2954,6 +2954,40 @@ async function main() {
     await setSlotDone(db as never, await find(one), true);
     await back();
     assert.deepEqual([(await find(one)).date, (await find(one)).done], [day, true]);
+  });
+
+  await t("lot 54a : texte de 800 mots et étiquettes, à côté des autres réponses, sauvegardés puis restaurés", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const day = "2026-11-25";
+    const text = `${Array.from({ length: 800 }, (_, i) => `mot${i}`).join(" ")}\nAppeler le garage`;
+    await saveMorning(db as never, day, { energy: 3, answers: { wake: "Groggy" } });
+    await Promise.all([
+      saveMorning(db as never, day, { answers: prepareText(text, "", "07:40") }),
+      saveMorning(db as never, day, { answers: prepareTags(["mal-de-tête", "rêve"]) }),
+    ]);
+    await saveSettings(db as never, { [PREPARE_DONE_KEY]: day });
+    const dump = JSON.parse(JSON.stringify(await dumpDatabase(db as never)));
+    const copy = fakeDb();
+    await migrate(copy as never);
+    await restoreDatabase(copy as never, dump);
+    for (const x of [db, copy]) {
+      const data = await loadData(x as never);
+      assert.deepEqual(preparedOf(data, day), { text, tags: ["mal-de-tête", "rêve"], at: "07:40" });
+      assert.deepEqual([data.morning[day].energy, data.morning[day].answers.wake], [3, "Groggy"]);
+      assert.equal((await loadSettings(x as never))[PREPARE_DONE_KEY], day);
+    }
+    await saveMorning(db as never, day, { answers: { ...prepareText("", "07:40", "08:00"), ...prepareTags([]) } });
+    assert.deepEqual((await loadData(db as never)).morning[day].answers, { wake: "Groggy" });
+  });
+
+  await t("lot 54a : habitude créée depuis la routine, ajoutée d'un coup", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const id = await addHabit(db as never, "Boire de l’eau", 7);
+    await saveSettings(db as never, { morning_steps: serializeRoutine([CHECKIN_STEP, habitStep(id)]) });
+    const steps = morningChecklist(await loadData(db as never), "2026-11-25", { routine: parseRoutine(await loadSettings(db as never)) });
+    assert.deepEqual(steps.map((x) => x.label), ["Check-in", "Boire de l’eau"]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

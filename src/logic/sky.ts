@@ -1,7 +1,7 @@
 // Aujourd'hui, « le lever du jour » (lot 44b) : action du moment, liste des activités et hauteur du soleil.
 import { EVENING_TIME } from "./blocks";
 import { addDays, fromKey } from "./dates";
-import { isMissed, isSessionRunning, momentOf, workBounds, type Activity, type Moment } from "./moments";
+import { isMissed, isMorningOver, isSessionRunning, momentOf, workBounds, type Activity, type Moment } from "./moments";
 import type { MorningItem } from "./routine";
 import type { Data, DayKey } from "./types";
 
@@ -9,6 +9,8 @@ import type { Data, DayKey } from "./types";
 export type Hero =
   | { kind: "step"; sub: string; title: string; step: MorningItem }
   | { kind: "activity"; sub: string; title: string; activity: Activity }
+  /** Écrire et poser ses tâches, après la routine (lot 54a) */
+  | { kind: "prepare"; sub: string; title: string }
   /** Entre deux activités, ou plus rien de prévu : temps libre, ou la plus ancienne activité pas faite (lot 51) ; aucun bouton */
   | { kind: "free"; sub: string; title: string }
   | { kind: "past"; sub: string; title: string }
@@ -28,6 +30,8 @@ export interface HeroInput {
   habits?: { done: number; total: number };
   /** Activités prévues un jour à venir (blocs, et routine s'il y en a une) */
   planned?: number;
+  /** « Prépare ta journée » pas encore fait aujourd'hui (« C'est parti ») */
+  prepare?: boolean;
 }
 
 /** L'activité suivante devient l'action du moment un quart d'heure avant son heure ; avant, c'est du temps libre. */
@@ -57,6 +61,19 @@ export function heroActivity(data: Data, moments: Moment[], day: DayKey, today: 
   const bounds = workBounds(data, day);
   const morning = momentOf(now, bounds) === "matin" && momentOf(next.time, bounds) === "matin";
   return morning || toMin(next.time) - toMin(now) <= SOON_MIN ? next : null;
+}
+
+/**
+ * « Prépare ta journée » (lot 54a) : routine finie, ou laissée en route une fois le matin passé ; sans routine, après le
+ * check-in. Une activité commencée garde le ciel ; plus proposé le soir. Renvoie la ligne au-dessus du titre, sinon null.
+ */
+function prepareSub(data: Data, items: Activity[], activity: Activity | null, input: HeroInput): string | null {
+  const { day, today, now, routine } = input;
+  if (!input.prepare || (activity && (activity.kind === "checkin" || activity.time <= now)) || momentOf(now, workBounds(data, day)) === "soir") return null;
+  if (!routine.length) return items.some((a) => a.kind === "checkin" && a.done) ? "Check-in fait" : null;
+  const done = routine.filter((i) => i.done).length;
+  if (done === routine.length) return "Routine faite";
+  return isMorningOver(data, day, today, now) ? `Routine du matin, ${done} sur ${routine.length}` : null;
 }
 
 /** « Hier », « Demain », sinon le jour : « Mardi ». */
@@ -89,6 +106,8 @@ export function dayHero(data: Data, moments: Moment[], input: HeroInput): Hero {
     return { kind: "step", step, title: step.label, sub: done ? `Routine du matin, ${done} sur ${routine.length}` : "Routine du matin" };
   }
   const activity = heroActivity(data, moments, day, today, now);
+  const prepare = prepareSub(data, items, activity, input);
+  if (prepare) return { kind: "prepare", title: "Prépare ta journée", sub: prepare };
   if (activity) {
     const ready = routine.length > 0 && !step && !items.some((a) => a.done) && momentOf(now, workBounds(data, day)) === "matin";
     const sub =

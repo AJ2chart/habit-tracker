@@ -49,3 +49,4 @@ export * from "./climb";
 export * from "./relief";
 export * from "./move";
 export * from "./bilan";
+export * from "./prepare";

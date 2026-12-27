@@ -612,7 +612,7 @@ async function closeJournal(page) {
 async function yellowButtons(page) {
   return page.locator('[role=button]').evaluateAll((els) => {
     // Check-in ou journal en plein écran (lots 44b et 45a1) : ce qui est derrière sa fenêtre n'est pas à l'écran.
-    const quit = document.querySelector('[aria-label^="Quitter le "], [aria-label^="Passer le "]');
+    const quit = document.querySelector('[aria-label^="Quitter le "], [aria-label^="Passer le "], [aria-label^="Fermer Prépare"], [aria-label^="Fermer Ajouter"]');
     const top = quit && [...document.body.children].find((x) => x.contains(quit));
     return els
       .filter((e) => getComputedStyle(e).backgroundColor === 'rgb(255, 210, 63)' && e.checkVisibility() && (!top || top.contains(e)))
@@ -2381,6 +2381,213 @@ async function matinPass(browser) {
 }
 
 /**
+ * Lot 54a : « Prépare ta journée ». Le ciel le propose une fois la routine finie, le texte s'écrit en plein écran (800 mots,
+ * clavier simulé), une ligne devient une tâche, les étiquettes, « C'est parti », la note qui rouvre l'écran, la recherche,
+ * puis « Nouvelle habitude » dans la routine.
+ */
+async function preparerPass(browser) {
+  await Promise.all(['maquette', 'petit'].map(async (vp) => {
+    const full = VIEWPORTS[vp];
+    const kb = { width: full.width, height: Math.round(full.height * 0.6) };
+    const context = await browser.newContext({ viewport: full, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+    const page = await context.newPage();
+    const where = { current: '' };
+    const step = (name) => (where.current = `préparer · ${name} · ${full.width} px`);
+    step('chargement');
+    watchConsole(page, where);
+    const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true });
+    const seen = (text) => page.getByText(text, { exact: true }).filter({ visible: true });
+    const wait = (loc, what) => loc.first().waitFor({ timeout: 20_000 }).then(() => true, () => (report(where.current, 'élément absent', what), false));
+    const gone = (loc, what) => loc.first().waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => report(where.current, 'élément de trop', what));
+    const shot = async (name) => {
+      await page.waitForTimeout(350); // fondu de la fenêtre
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/preparer-${name}-${full.width}.png` });
+    };
+    const yellow = async (name) => {
+      const y = await settledYellow(page, [name]);
+      if (y.join() !== name) report(where.current, 'bouton jaune', `« ${name} » attendu seul, trouvé ${y.join(', ') || 'aucun'}`);
+    };
+    const field = page.getByLabel('Texte du matin', { exact: true }).filter({ visible: true });
+    const close = button('Fermer Prépare ta journée');
+    const today = async (time, seed) => {
+      await page.clock.setFixedTime(new Date(`2026-11-25T${time}:00+01:00`));
+      await page.goto(`${BASE}/${seed ? `?seed=${seed}` : ''}`);
+      if (seed) await waitReady(page);
+      await button('Écrire une note').first().waitFor({ timeout: 120_000 });
+    };
+    /** Une étape cochée par l'appui long, sans la faire. */
+    const tick = async (name) => {
+      await longPress(page, button(new RegExp(`^${name}(, en cours)?$`)));
+      await button(`Fait : ${name}`).click();
+      await wait(button(`${name}, fait`).or(button('Routine du matin, faite')), `« ${name} » cochée`);
+    };
+
+    step('proposé après la routine');
+    await today('06:40', 'preparer');
+    await tick('Étirements');
+    await tick('Push ups');
+    if (await seen('Prépare ta journée').count()) report(where.current, 'proposé trop tôt', 'le check-in reste à faire');
+    await openTile(page, 'Check-in');
+    await button('Énergie bonne').click();
+    await button('Enregistrer').click();
+    await wait(seen('Routine faite'), 'ligne « Routine faite »');
+    await yellow('Commencer : Prépare ta journée');
+    if (await button(/^Prépare ta journée/).count()) report(where.current, 'ligne de trop', 'ce n’est ni une étape ni une activité');
+    await shot('1-ciel');
+
+    step('avant d’écrire');
+    await button('Commencer : Prépare ta journée').click();
+    await wait(close, 'écran ouvert');
+    await wait(seen('Ton corps, tes rêves, ta journée…'), 'invitation à écrire');
+    await yellow('C’est parti');
+    if (await page.locator('[role=dialog] textarea').count()) report(where.current, 'clavier', 'un champ est ouvert avant de toucher le texte');
+    const [tasks, planning] = [await button('Nouvelle tâche').last().boundingBox(), await button('Nouveau bloc').boundingBox()];
+    if (!tasks || !planning || tasks.y >= planning.y) report(where.current, 'ordre', 'les tâches ne sont pas avant le planning');
+    await shot('2-avant');
+    // Toucher une ligne ouvre sa fiche, sans la cocher ; « + » ouvre « Nouveau bloc ».
+    await button('Tests du scanner, 17:30 à 18:00. Ouvrir').click();
+    await wait(fiche(page), 'fiche du bloc par-dessus l’écran');
+    await shot('fiche');
+    await page.keyboard.press('Escape');
+    await gone(page.getByRole('button', { name: /^Quand : / }).filter({ visible: true }), 'fiche refermée');
+    await wait(close, 'écran toujours là sous la fiche');
+
+    step('écrire');
+    await button('Écrire le texte du matin').click();
+    await field.waitFor({ timeout: 10_000 });
+    if (!(await field.evaluate((e) => e === document.activeElement))) report(where.current, 'curseur', 'texte vide : le curseur n’est pas dans le champ');
+    if (await seen('Planning').count()) report(where.current, 'plein écran', 'le planning reste visible pendant l’écriture');
+    await wait(seen('0 mot'), 'nombre de mots');
+    if (await button(/^Ajouter la tâche/).count()) report(where.current, 'ligne vide', 'une tâche est proposée sans texte');
+    await page.setViewportSize(kb);
+    const long = Array.from({ length: 80 }, (_, i) => `Ligne ${i + 1} du matin, jambes lourdes et tête claire aujourd’hui.`).join('\n');
+    await field.fill(`${long}\nAppeler le garage`);
+    await field.press('End');
+    await field.pressSequentially(' à 14 h');
+    await wait(button('Ajouter la tâche : Appeler le garage à 14 h'), '« + Tâche » avec le texte exact de la ligne');
+    const view = await field.evaluate((e) => ({ under: e.scrollHeight - e.clientHeight - e.scrollTop, scrolls: e.scrollHeight > e.clientHeight, bottom: e.getBoundingClientRect().bottom }));
+    if (!view.scrolls || view.under > 30) report(where.current, 'curseur caché', `la dernière ligne est ${Math.round(view.under)} px sous le champ`);
+    for (const loc of [button(/^Ajouter la tâche/), button(/^Étiquette /).first(), button('Terminé')]) {
+      const b = await loc.boundingBox();
+      if (!b || b.y < 0 || b.y + b.height > kb.height + 1) report(where.current, 'sous le clavier', `« ${await loc.getAttribute('aria-label')} »`);
+      if (b && b.height < 44) report(where.current, 'zone de toucher', `« ${await loc.getAttribute('aria-label')} » : ${b.height} px`);
+      if (b && b.y > 100 && b.y < view.bottom - 1) report(where.current, 'texte recouvert', `« ${await loc.getAttribute('aria-label')} »`);
+    }
+    await button(/^Ajouter la tâche/).dblclick();
+    await gone(button(/^Ajouter la tâche/), 'la ligne déjà ajoutée se propose encore');
+    if (!(await field.inputValue()).endsWith('Appeler le garage à 14 h')) report(where.current, 'texte changé', 'la ligne a quitté le texte');
+    // Curseur remonté sur la première ligne, puis sur une ligne vide.
+    await field.press('Control+Home');
+    await wait(button(/^Ajouter la tâche : Ligne 1 du matin/), 'ligne du curseur remonté au début');
+    await field.press('Control+End');
+    await field.press('Enter');
+    await gone(button(/^Ajouter la tâche/), 'une ligne vide propose une tâche');
+
+    step('étiquettes');
+    const names = () => button(/^Étiquette /).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+    const before = await names();
+    await button('Étiquette fatigue').click();
+    await page.waitForTimeout(600);
+    if ((await button('Étiquette fatigue').getAttribute('aria-selected')) !== 'true') report(where.current, 'étiquette', '« fatigue » pas choisie');
+    if ((await names()).join() !== before.join()) report(where.current, 'étiquettes déplacées', 'l’ordre a changé sous le doigt');
+    if ((await field.inputValue()).includes('#')) report(where.current, 'texte changé', 'l’étiquette s’est écrite dans le texte');
+    await shot('3-ecrire');
+    await button('Ajouter une étiquette').click();
+    const own = page.getByLabel('Nouvelle étiquette', { exact: true }).filter({ visible: true });
+    await own.fill('Mal de tête');
+    await shot('etiquette');
+    await own.press('Enter');
+    await wait(button('Étiquette mal-de-tête'), 'étiquette créée');
+    if (!(await field.evaluate((e) => e === document.activeElement))) report(where.current, 'curseur', 'le texte n’a pas repris le curseur après l’étiquette');
+    await page.setViewportSize(full);
+
+    step('terminé');
+    await page.keyboard.press('Escape'); // retour d'Android : comme « Terminé », l'écran reste
+    await wait(close, 'écran après le retour');
+    if (await field.count()) report(where.current, 'retour', 'le texte est resté en plein écran');
+    const preview = button(/^Texte du matin : /);
+    await wait(preview, 'texte replié');
+    const h = await preview.locator('div').first().evaluate((e) => e.getBoundingClientRect().height);
+    if (Math.abs(h - 104) > 2) report(where.current, 'texte replié', `${h} px au lieu de 4 lignes (104)`);
+    await wait(page.getByText(/^\d+ mots\s+#fatigue #mal-de-tête$/).filter({ visible: true }), 'nombre de mots et étiquettes choisies');
+    if (await button(/^Étiquette /).count()) report(where.current, 'étiquettes', 'la rangée reste affichée une fois le texte terminé');
+    const twins = await page.locator('[role=dialog]').getByRole('button', { name: /^Appeler le garage à 14 h, sans horaire\. Ouvrir$/ }).filter({ visible: true }).count();
+    if (twins !== 1) report(where.current, 'tâche', `« Appeler le garage à 14 h » ${twins} fois (attendu : 1)`);
+    await shot('4-termine');
+    await preview.click();
+    await field.waitFor({ timeout: 10_000 });
+    if (await field.evaluate((e) => e === document.activeElement)) report(where.current, 'clavier', 'relire un texte ouvre le clavier');
+    // Étiquette en cours de frappe : le retour d'Android la garde, comme « Terminé ».
+    await button('Ajouter une étiquette').click();
+    await own.fill('réveil dur');
+    await page.keyboard.press('Escape');
+    await wait(page.getByText(/#mal-de-tête #réveil-dur$/).filter({ visible: true }), 'étiquette en cours de frappe gardée par le retour');
+    // Champ de tâche en bas de l'écran, clavier ouvert.
+    await page.setViewportSize(kb);
+    await button('Nouvelle tâche').last().click();
+    const task = page.getByLabel('Ajouter une tâche', { exact: true }).filter({ visible: true }).last();
+    await task.fill('Acheter du pain');
+    const [tb, gb] = [await task.boundingBox(), await button('C’est parti').boundingBox()];
+    if (!tb || !gb || tb.y < 0 || tb.y + tb.height > gb.y + 1) report(where.current, 'champ sous le clavier', '« Ajouter une tâche » est caché par « C’est parti »');
+    await task.press('Enter');
+    await wait(button('Acheter du pain, sans horaire. Ouvrir'), 'tâche ajoutée par « + »');
+    await page.setViewportSize(full);
+
+    step('fermer puis c’est parti');
+    await close.click();
+    await gone(close, 'écran fermé');
+    await yellow('Continuer : Prépare ta journée');
+    await button('Continuer : Prépare ta journée').click();
+    await button('C’est parti').click();
+    await gone(close, 'écran fermé par « C’est parti »');
+    await wait(seen('Routine faite, à 07:00'), 'l’activité suivante reprend le ciel');
+    const note = button(/^Texte du matin, 06:40 : Ligne 1 du matin/);
+    await wait(note, 'texte dans les notes du jour, avec son heure');
+    await note.scrollIntoViewIfNeeded();
+    await shot('5-notes');
+    await today('06:50');
+    await wait(seen('Routine faite, à 07:00'), 'plus proposé après « C’est parti », appli rouverte');
+    await note.click();
+    await wait(close, 'écran rouvert par la note');
+    await wait(button(/^Texte du matin : .*Ligne 80 du matin/s), 'texte de la base, en entier');
+    // Une séance lancée d'ici s'ouvre devant, pas derrière la fenêtre.
+    step('séance lancée d’ici');
+    await button('Pull A, 07:00 à 08:00. Ouvrir').last().click();
+    await btn(page, 'Commencer la séance').click();
+    await wait(button('Valider la série'), 'séance ouverte');
+    await gone(close, 'l’écran cache la séance');
+
+    step('recherche');
+    for (const q of ['garage à 14 h', '#mal-de-tête']) {
+      await page.goto(`${BASE}/journal?q=${encodeURIComponent(q)}&t=1`);
+      await wait(page.getByText(/25/).filter({ visible: true }), `jour trouvé par « ${q} »`);
+      if (await page.getByText(/Aucun (résultat|jour)/).filter({ visible: true }).count()) report(where.current, 'recherche', `« ${q} » ne trouve rien`);
+      await shot(q.startsWith('#') ? 'recherche-etiquette' : 'recherche-mot');
+    }
+
+    step('nouvelle habitude dans la routine');
+    await page.goto(`${BASE}/reglages/matin`);
+    await button('+ Ajouter une étape').click();
+    await wait(button('Fermer Ajouter une étape'), 'écran « Ajouter une étape »');
+    await button('Nouvelle habitude').click();
+    const name = page.getByLabel('Nom de la nouvelle habitude', { exact: true });
+    await name.waitFor({ timeout: 10_000 });
+    await page.setViewportSize(kb);
+    await name.scrollIntoViewIfNeeded();
+    await name.fill('Boire de l’eau');
+    const [nb, ab] = [await name.boundingBox(), await button('Ajouter à la routine').boundingBox()];
+    if (!nb || !ab || nb.y < 0 || nb.y + nb.height > ab.y + 1 || ab.y + ab.height > kb.height) report(where.current, 'champ sous le clavier', 'nom de l’habitude ou « Ajouter à la routine »');
+    await page.setViewportSize(full);
+    await yellow('Ajouter à la routine');
+    await shot('6-etape');
+    await button('Ajouter à la routine').click();
+    await wait(button('Étape 5, Boire de l’eau. Régler'), 'habitude créée et ajoutée d’un coup');
+    await context.close();
+  }));
+}
+
+/**
  * Lot 44a : la routine du matin. Réglages (ordre, retirer, ajouter, blocs en double), quatre étapes à la suite avec un
  * seul bouton, étape quittée en route qui reste à faire, ligne « 2 sur 4 » une fois au travail, appui long, jour passé,
  * séance absente de l'onglet Séances mais dans l'Historique, Analyse.
@@ -2459,9 +2666,11 @@ async function routineAt(browser, vp) {
   await shot('vide');
   for (const [i, name] of ['Check-in', 'Ajouter Méditation, Carré 4-4-4-4', 'Ajouter la séance Push ups', `Ajouter l’habitude ${Water}`].entries()) {
     await button('+ Ajouter une étape').click();
+    await wait(button('Fermer Ajouter une étape'), 'écran « Ajouter une étape »');
+    if (name.startsWith('Ajouter Méditation')) await button(/^Méditation, \d+ choix$/).click();
     await wait(button(name), `« ${name} » dans « Ajouter une étape »`);
     await page.waitForTimeout(400);
-    if (!i) await shot('ajouter');
+    if (i < 2) await shot(i ? 'ajouter-pratique' : 'ajouter');
     await button(name).click();
     await wait(button(new RegExp(`^Étape ${i + 1}, `)), `étape ${i + 1} ajoutée`);
     await page.waitForTimeout(500); // enregistrée avant de quitter la page
@@ -7783,6 +7992,7 @@ try {
   if (run('aujourdhui') || run('menu')) await menuPass(browser);
   if (run('volt')) await voltPass(browser);
   if (run('matin')) await matinPass(browser);
+  if (run('preparer')) await preparerPass(browser);
   if (run('routine')) await routinePass(browser);
   if (run('session')) await sessionPass(browser);
   if (run('seances')) await seancesPass(browser);

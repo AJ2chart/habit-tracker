@@ -102,6 +102,7 @@ export function DayActivities({
   onOpen,
   onSlotMenu,
   onAdd,
+  opens = false,
 }: {
   data: Data;
   routine: MorningItem[];
@@ -122,6 +123,8 @@ export function DayActivities({
   onOpen: (a: Activity) => void;
   onSlotMenu: (s: Slot) => void;
   onAdd: () => void;
+  /** Toucher une activité l'ouvre toujours, sans la cocher (« Prépare ta journée », lot 54a) */
+  opens?: boolean;
 }) {
   const c = useTheme();
   const [stepsOpen, setStepsOpen] = useState(false);
@@ -169,7 +172,7 @@ export function DayActivities({
         dim={a.done}
         miss={miss}
         lit={lit}
-        label={activityLabel(a, state && `, ${state}`, tapChecks(a, day, today) ? (a.done ? 'Décocher' : 'Cocher') : 'Ouvrir')}
+        label={activityLabel(a, state && `, ${state}`, !opens && tapChecks(a, day, today) ? (a.done ? 'Décocher' : 'Cocher') : 'Ouvrir')}
         hint={a.kind === 'slot' ? 'Appui long : déplacer, modifier, supprimer' : undefined}
         onPress={() => onOpen(a)}
         onLongPress={a.kind === 'slot' ? () => onSlotMenu(a.slot) : undefined}

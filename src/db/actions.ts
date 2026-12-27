@@ -451,7 +451,9 @@ export async function saveJournal(
 }
 
 export async function addHabit(db: SQLiteDatabase, name: string, perWeek: number) {
-  await db.runAsync('INSERT INTO habits (id, name, per_week) VALUES (?, ?, ?)', newId(), name, perWeek);
+  const id = newId();
+  await db.runAsync('INSERT INTO habits (id, name, per_week) VALUES (?, ?, ?)', id, name, perWeek);
+  return id;
 }
 
 // ——— Habitudes ———

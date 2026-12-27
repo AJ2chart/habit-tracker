@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { addDays, CHECKIN_STEP, defaultPlanStart, defaultTiles, fromKey, habitStep, mondayOf, morningChecklist, parseProgram, practiceStep, range, routineSnapshot, serializeRoutine, sessionStep, toKey, type BlockKind, type DayKey, type Mood, type RoutineStep } from '@/logic';
+import { addDays, CHECKIN_STEP, defaultPlanStart, defaultTiles, fromKey, habitStep, mondayOf, morningChecklist, parseProgram, practiceStep, PREPARE_DONE_KEY, range, routineSnapshot, serializeRoutine, sessionStep, toKey, type BlockKind, type DayKey, type Mood, type RoutineStep } from '@/logic';
 
 import {
   addGoal,
@@ -69,10 +69,16 @@ export function failForTests(kind: string) {
  * `?seed=programme` : programme de 4 semaines en 3e semaine, échecs avec et sans cause (lot 48a) ; `?seed=programme-long` : 12 semaines.
  * `?seed=programme-fini` : le même, fini samedi dernier, avec progrès, baisse et exercice fait une fois ; `?seed=programme-dernier` : en dernière semaine (à ouvrir un samedi, la dernière séance est à faire) (lot 48c).
  * `?seed=seances-libres` : 13 séances en 30 jours, sans programme (lot 48b) ; `?seed=seances-prevue` : avec une séance prévue aujourd'hui.
+ * `?seed=preparer` : celles de `matin`, seules où « Prépare ta journée » n'est pas déjà fait aujourd'hui (lot 54a) ; ailleurs, le ciel propose l'activité suivante.
  * Sans paramètre, rien ne se passe.
  * N'est jamais appelé dans l'appli installée sur le téléphone.
  */
 export async function seedForTests(db: SQLiteDatabase, kind: string) {
+  await fillForTests(db, kind === 'preparer' ? 'matin' : kind);
+  if (kind !== 'preparer') await saveSettings(db, { [PREPARE_DONE_KEY]: toKey(new Date()) });
+}
+
+async function fillForTests(db: SQLiteDatabase, kind: string) {
   for (const t of BACKUP_TABLES) {
     const exists = await db.getFirstAsync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", t);
     if (exists) await db.runAsync(`DELETE FROM ${t}`);

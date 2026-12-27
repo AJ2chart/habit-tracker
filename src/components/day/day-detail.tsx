@@ -7,7 +7,7 @@ import { Muted, Sheet, TextButton } from '@/components/ui';
 import { EnergyLabels, MoodColors, MoodLabels, Spacing } from '@/constants/theme';
 import { useSettings } from '@/hooks/use-settings';
 import { useTheme } from '@/hooks/use-theme';
-import { answerLabel, compactDuration, daySummary, formatDuration, fromKey, parseMorningSettings, PARADE, priorityText, RETIRED_QUESTIONS, sleepLevel, toKey, WAKE_QUESTION, type Data, type DayKey } from '@/logic';
+import { answerLabel, compactDuration, daySummary, formatDuration, fromKey, parseMorningSettings, PARADE, PREPARE, PREPARE_LABELS, priorityText, readableAnswers, RETIRED_QUESTIONS, sleepLevel, toKey, WAKE_QUESTION, type Data, type DayKey } from '@/logic';
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const longDay = (k: DayKey) => capitalize(fromKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
@@ -50,7 +50,7 @@ export function DayDetail({ data, day, questions, onTag }: { data: Data; day: Da
   const m = data.morning[day];
   const j = data.journal[day];
   const prio = priorityText(data, day);
-  const answers = Object.entries(m?.answers ?? {}).filter(([, t]) => t.trim());
+  const answers = readableAnswers(m?.answers).filter(([id]) => id !== PREPARE.tags); // ses étiquettes sont plus bas, avec les autres
   const notes = data.notes[day] ?? [];
   const checked = data.habits.filter((h) => (data.checks[day] ?? []).includes(h.id));
   const future = day > toKey(new Date());
@@ -185,7 +185,7 @@ export function useQuestionLabels(db: Parameters<typeof useSettings>[0], data: u
   return useMemo(() => {
     const questions = parseMorningSettings(settings).questions;
     // Mêmes libellés qu'Aujourd'hui : questions actuelles, « Ressenti au réveil », « Ma parade », questions retirées.
-    const ids = [...questions.map((q) => q.id), WAKE_QUESTION.id, PARADE.id, ...Object.keys(RETIRED_QUESTIONS)];
+    const ids = [...questions.map((q) => q.id), WAKE_QUESTION.id, PARADE.id, ...Object.keys(RETIRED_QUESTIONS), ...Object.keys(PREPARE_LABELS)];
     return Object.fromEntries(ids.map((id) => [id, answerLabel(id, questions)])) as Record<string, string>;
   }, [settings]);
 }
