@@ -1,13 +1,20 @@
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { AppState, Keyboard, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, Vibration, View } from 'react-native';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BigButton, FocusScreen, RoundButton, useNow } from '@/components/session/focus';
+import { ActionPanel, type Panel } from '@/components/action-panel';
+import { LineIcon } from '@/components/line-icon';
+import { BigButton, FocusScreen, useNow } from '@/components/session/focus';
+import { LIVE_SKY_MIN, LiveSky, liveSkyHeight } from '@/components/session/live-sky';
 import { openExercises } from '@/components/session/open-exercises';
 import { ExerciseList } from '@/components/session/session-sheet';
-import { Button, Field, IconButton, MenuRow, Muted, Row, Screen, Sheet } from '@/components/ui';
-import { Display, Spacing } from '@/constants/theme';
-import { addMeasure, deleteSessionRecords, finishWorkout, keepFreeSession, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, undoLastSet, WORKOUT_NOTE_MAX } from '@/db/actions';
+import { FixSheet, NUMBER_ROW, SetNumbers, type Fix } from '@/components/session/set-numbers';
+import { Button, Field, Screen, Sheet } from '@/components/ui';
+import { Display, MaxContentWidth, Spacing } from '@/constants/theme';
+import { addMeasure, correctSet, deleteSessionRecords, finishWorkout, keepFreeSession, lastNotedSet, setSlotDone, setWorkoutNote, setWorkoutRest, setWorkoutRpe, startWorkout, undoLastSet, WORKOUT_NOTE_MAX } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on';
 import { useOnChange } from '@/hooks/use-on-change';
@@ -17,75 +24,61 @@ import {
   cancelSessionLabel,
   countdownAlarm,
   countdownProgress,
-  decimalInput,
+  DOUBLE_TAP_MS,
+  exerciseSummary,
+  exerciseTypeOf,
   formatClock,
-  formatClockInput,
-  formatDistance,
-  formatLoad,
   formatPace,
   formatSeconds,
-  DOUBLE_TAP_MS,
+  inSentence,
   isFinished,
   isFreeSession,
   lastSetLabel,
   lastSets,
   loadByHand,
-  SIGNAL_CHANNELS,
-  LOAD_STEP,
-  MAX_DISTANCE_KM,
-  MAX_LOAD_KG,
+  nextSetText,
   notePrefill,
   nowHM,
   paceSecPerKm,
-  parseCount,
-  parseDecimal,
-  parseDuration,
   planSummary,
+  poseOf,
   positionAfter,
   previousNote,
   remainingSec,
-  restEndSeenLive,
   restAfter,
+  restEndSeenLive,
   sessionProgram,
+  setFields,
+  setLabel,
   setsDoneForSlot,
+  SIGNAL_CHANNELS,
   slotRecords,
   startCountdown,
   startLoad,
   totalSets,
   undoTypeId,
-  upNextLabel,
-  valueStep,
   type Countdown,
+  type DoneSet,
   type Exercise,
   type Program,
   type Slot,
-  draftChanged,
 } from '@/logic';
 import { hasExactAlarmPermission, requestExactAlarmPermission } from '@/notifications/reminders';
 import { cancelTimerEnd, hasTimerPermission, requestTimerPermission, scheduleTimerEnd } from '@/notifications/timer';
 
 const REST_STEP = 15;
 
-/** Taille du très gros chiffre selon sa longueur : il tient toujours entre − et + (petit écran compris). */
-const bigSize = (text: string, roomy = false) => {
-  const n = text.length;
-  const size = n <= 2 ? 96 : n === 3 ? 80 : n === 4 ? 64 : n <= 6 ? 52 : 40;
-  return roomy ? Math.min(96, size + 32) : size;
-};
+/** Sous le ciel, clavier ouvert : la ligne « Dernière fois », puis le bouton et ses marges. */
+const LAST_LINE = 34;
+const FOOT = 88;
 
-/** Réalisé d'une série : valeur principale (reps, secondes ou mètres), charge (kg) et temps (distance). */
-interface Done {
-  value: number;
-  load: number;
-  seconds: number | null;
-}
-const planned = (ex: Exercise): Done => ({ value: ex.target, load: ex.load ?? 0, seconds: null });
+const planned = (ex: Exercise): DoneSet => ({ value: ex.target, load: ex.load ?? 0, seconds: null });
 
 /**
- * Écran Séance : un seul geste principal à la fois. En série : le réalisé en très gros (prérempli avec le
- * prévu), − / +, « Saisir » au clavier, « Valider la série ». En repos : le chrono qui décompte, −15 s / +15 s
- * et « Passer ». Un exercice en intervalles se lance dans son écran. Chaque série est notée comme mesure du
- * bloc ; la séance réalisée garde sa durée, et le ressenti (1 à 10) est demandé à la fin.
+ * Séance en cours (lot 58a) : un ciel d'Aube avec un bonhomme qui fait l'exercice, puis se repose. En série : kilos et
+ * répétitions en grand (− / +, ou au clavier en les touchant) et « Valider la série ». En repos : le chrono, le soleil qui
+ * monte, la prochaine série, celle qui vient d'être notée (à corriger d'un toucher) et la suite. Chaque série est notée
+ * comme mesure du bloc ; la séance réalisée garde sa durée, et le ressenti (1 à 10) est demandé à la fin.
  */
 export default function SessionScreen() {
   const { slot: slotId } = useLocalSearchParams<{ slot?: string }>();
@@ -97,7 +90,8 @@ export default function SessionScreen() {
 
   /** Séries validées ; null tant que les données ne sont pas chargées (reprise d'après les mesures déjà notées). */
   const [done, setDone] = useState<number | null>(null);
-  const [val, setVal] = useState<Done>({ value: 0, load: 0, seconds: null });
+  const [val, setVal] = useState<DoneSet>({ value: 0, load: 0, seconds: null });
+  /** Un chiffre est ouvert au clavier : le ciel se réduit, le reste s'efface */
   const [typing, setTyping] = useState(false);
   /** Repos en cours, gardé aussi dans la séance (base) : il survit à l'écran quitté et à l'appli fermée. */
   const [rest, setRest] = useState<Countdown | null>(null);
@@ -109,11 +103,19 @@ export default function SessionScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [listOpen, setListOpen] = useState(false);
-  /** Menu « ⋮ » (lot 41), et sa question avant d'annuler la séance */
   const [menuOpen, setMenuOpen] = useState(false);
-  const [confirmCancel, setConfirmCancel] = useState(false);
+  /** Correction de la dernière série ouverte ; le repos continue derrière */
+  const [fix, setFix] = useState<Fix | null>(null);
+  /** Dernière série validée ou corrigée ici, affichée sans attendre la relecture des données ; `count` : son rang dans la séance */
+  const [noted, setNoted] = useState<{ count: number; set: DoneSet } | null>(null);
+  /** « À venir » au complet, pendant le repos */
+  const [allNext, setAllNext] = useState(false);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const now = useNow(!!rest && !restOver);
   useKeepScreenOn('seance');
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const [room, setRoom] = useState(height);
 
   // Les données arrivent après le premier rendu (et reviennent de l'écran Intervalles) : la reprise est recalculée.
   const measuresKey = data ? Object.values(data.measures).flat().filter((m) => m.slotId === slotId).length : -1;
@@ -130,7 +132,7 @@ export default function SessionScreen() {
   const hand = data && slot && ex && loadByHand(data, slot, ex, last) ? String(ex.load ?? 0) : '';
   const shownHand = useRef({ type: '', hand: '' });
   /** « Annuler la série » (lot 26) : réalisé retiré de la base, remis à l'écran au retour sur cette série. */
-  const restored = useRef<Done | null>(null);
+  const restored = useRef<DoneSet | null>(null);
   useOnChange(pos ? `${program?.id}-${pos.ex}-${pos.set}-${hand}` : '', () => {
     if (!ex || !pos) return;
     // Changée pendant la séance (« Modifier la séance ») : elle passe aussi avant la série d'avant.
@@ -174,6 +176,16 @@ export default function SessionScreen() {
   const [askDouble, setAskDouble] = useState(false);
 
   const resting = !!rest && !restOver && !isFinished(rest, now);
+  const atRest = resting || restOver;
+  // Clavier : le ciel cède juste la place qu'il faut pour que les chiffres et « Valider la série » restent visibles.
+  const keyboard = useReanimatedKeyboardAnimation();
+  const full = liveSkyHeight(room, insets.top);
+  const need = ex && !atRest ? setFields(ex, true).length * NUMBER_ROW + LAST_LINE + FOOT + insets.bottom : 0;
+  const lowest = LIVE_SKY_MIN + insets.top;
+  const still = !!fix; // le clavier de la correction, posée par-dessus, ne fait pas bouger l'écran
+  const skyHeight = useDerivedValue(() => Math.min(full, Math.max(lowest, room - need - (still ? 0 : Math.abs(keyboard.height.get())))));
+  const lifted = useAnimatedStyle(() => ({ paddingBottom: insets.bottom + (still ? 0 : Math.abs(keyboard.height.get())) }));
+
   /** Repos arrivé à 0 : compté une fois par fin vue en direct, pour vibrer et effacer le repos de la séance. */
   const [liveEnds, setLiveEnds] = useState(0);
   const reachedEnd = !!rest && !restOver && isFinished(rest, now);
@@ -233,13 +245,6 @@ export default function SessionScreen() {
     );
 
   const total = totalSets(program);
-  const header = (
-    <Text style={[styles.top, { color: c.textSecondary }]} numberOfLines={1}>
-      {program.name}
-      {pos ? <Text style={styles.num}>{` · ${pos.ex + 1}/${program.exercises.length}`}</Text> : null}
-    </Text>
-  );
-
   if (!pos || !ex)
     return (
       <Finished
@@ -271,6 +276,9 @@ export default function SessionScreen() {
     if (!confirmed && Date.now() - lastValid.current < DOUBLE_TAP_MS) return setAskDouble(true);
     setAskDouble(false);
     lastValid.current = Date.now();
+    Keyboard.dismiss();
+    setTyping(false);
+    setAllNext(false);
     setBusy(true);
     setError('');
     try {
@@ -285,6 +293,7 @@ export default function SessionScreen() {
           load: ex.kind === 'reps' ? val.load : null,
           seconds: ex.kind === 'distance' ? val.seconds : null,
         });
+      setNoted({ count: done + 1, set: val });
       const pause = restAfter(program, pos);
       if (done + 1 < total && pause > 0) {
         const cd = startCountdown(Date.now(), pause);
@@ -318,16 +327,46 @@ export default function SessionScreen() {
     void cancelTimerEnd();
   };
 
-  /** Série qu'« Annuler la série » (repos) et « Annuler la dernière série » (menu) retirent : la dernière validée. */
+  /** Série que la correction change ou supprime : la dernière validée. */
   const prev = done ? positionAfter(program, done - 1) : null;
   const prevEx = prev ? program.exercises[prev.ex] : undefined;
+  const typeId = undoTypeId(program, Object.values(data.measures).flat(), slot.id, done ?? 0);
+  const fixedEx = prevEx?.measureTypeId === typeId ? prevEx : program.exercises.find((e) => e.measureTypeId === typeId);
+  const notedSets = (data.measures[slot.date] ?? []).filter((m) => m.slotId === slot.id && m.typeId === typeId);
+  /** Ce qui a été noté pour cette série ; après une validation, ce qui était à l'écran. */
+  const lastNoted = noted && noted.count === done ? noted.set : notedSets[notedSets.length - 1];
+  const fixedSet = prev && fixedEx === prevEx ? prev.set + 1 : notedSets.length;
+  const openFix = async () => {
+    const m = typeId ? await lastNotedSet(db, slot.id, typeId).catch(() => null) : null;
+    if (!m || !fixedEx) return setError('La série n’a pas pu être ouverte. Réessaie.');
+    setError('');
+    setFix({ id: m.id, exercise: fixedEx, set: fixedSet, weighted: !!(m.load || fixedEx.load), value: { value: m.value, load: m.load ?? 0, seconds: m.seconds } });
+  };
+  /** « Corriger » : la série change, le repos continue. La charge corrigée sert à la suivante, comme si elle avait été validée ainsi. */
+  const saveFix = async (v: DoneSet) => {
+    if (busy || !fix) return;
+    setBusy(true);
+    setError('');
+    try {
+      await correctSet(db, fix.id, v);
+      setNoted({ count: done ?? 0, set: v });
+      if (ex.kind === 'reps' && pos.set > 0 && prevEx === ex) setVal({ ...val, load: startLoad(last, pos.set, v.load || null, ex.load, !!hand) });
+      setFix(null);
+      await reload();
+    } catch {
+      setError('La série n’a pas pu être corrigée. Réessaie.');
+    } finally {
+      setBusy(false);
+    }
+  };
   const undo = async () => {
-    const typeId = undoTypeId(program, Object.values(data.measures).flat(), slot.id, done ?? 0);
     if (busy || !done || !typeId) return;
     setBusy(true);
     setError('');
     try {
       const back = await undoLastSet(db, slot.id, typeId);
+      setFix(null);
+      setNoted(null);
       setRest(null);
       setRestOver(false);
       setAskDouble(false);
@@ -337,7 +376,7 @@ export default function SessionScreen() {
       setDone(done - 1);
       await reload();
     } catch {
-      setError('La série n’a pas pu être annulée. Réessaie.');
+      setError('La série n’a pas pu être supprimée. Réessaie.');
     } finally {
       setBusy(false);
     }
@@ -348,7 +387,6 @@ export default function SessionScreen() {
     if (busy) return;
     setBusy(true);
     setError('');
-    setMenuOpen(false);
     try {
       await deleteSessionRecords(db, slot.id);
       if (slot.done) await setSlotDone(db, slot, false); // l'habitude liée se décoche aussi
@@ -361,155 +399,170 @@ export default function SessionScreen() {
       setBusy(false);
     }
   };
-  const undoLink =
-    (resting || restOver) && prev && prevEx?.measureTypeId ? (
-      <Pressable onPress={() => void undo()} disabled={busy} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Annuler la série ${prev.set + 1} de ${prevEx.name}`} style={styles.undo}>
-        <Text style={[styles.undoText, { color: c.textSecondary }]}>{`↶ Annuler la série ${prev.set + 1}`}</Text>
-      </Pressable>
-    ) : null;
 
-  const step = valueStep(ex.kind);
-  const shown = ex.kind === 'duree' ? formatClock(val.value) : ex.kind === 'distance' ? formatDistance(val.value) : String(val.value);
-  const unit = ex.kind === 'duree' ? 'durée' : ex.kind === 'distance' ? 'distance' : 'répétitions';
-  const goal = ex.kind === 'duree' ? formatClock(ex.target) : ex.kind === 'distance' ? formatDistance(ex.target) : String(ex.target);
   const left = rest ? remainingSec(rest, now) : 0;
   const pace = ex.kind === 'distance' ? paceSecPerKm(val.seconds, val.value) : null;
-  const lastLabel = lastSetLabel(ex, last, pos.set);
+  const lastLabel = lastSetLabel(ex, last, pos.set) || (last.length && ex.kind !== 'intervalles' ? 'Pas fait la dernière fois' : '');
+  const weighted = !!ex.load || last.some((m) => !!m.load);
   /** Note de la dernière fois : à l'ouverture seulement, avant la première série (lot 48a). */
   const lastNote = done === 0 ? previousNote(data, slot) : '';
+  const type = data.measureTypes.find((t) => t.id === ex.measureTypeId);
+  const upcoming = program.exercises.map((e, i) => ({ e, i })).slice(pos.ex + 1);
+  const next = nextSetText(ex, val.load);
+  const setOf = `série ${pos.set + 1} sur ${ex.sets}`;
 
-  // En séance, le haut de l'écran ouvre la liste de tous les exercices (où on en est, ce qui reste).
-  const listButton = (
-    <Pressable onPress={() => setListOpen(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Voir les exercices de la séance" style={({ pressed }) => [styles.listBtn, pressed && { opacity: 0.6 }]}>
-      <View style={styles.listTitle}>{header}</View>
-      <Text style={[styles.listGlyph, { color: c.textSecondary }]}>☰</Text>
-    </Pressable>
+  const menu: Panel = {
+    title: program.name,
+    actions: [
+      ...(sets && !atRest ? [{ icon: 'crayon' as const, label: 'Corriger la dernière série', spoken: 'Corriger la dernière série', opens: true, onPress: () => void openFix() }] : []),
+      { icon: 'liste', label: 'Modifier la séance', spoken: 'Modifier la séance', opens: true, onPress: () => openExercises(data, slot, true) },
+      ...(sets
+        ? [
+            {
+              icon: 'croix' as const,
+              label: 'Annuler la séance',
+              spoken: 'Annuler la séance',
+              danger: true,
+              ask: {
+                note: cancelSessionLabel(sets),
+                actions: [
+                  { label: 'Garder', spoken: 'Garder la séance' },
+                  { label: 'Annuler la séance', spoken: 'Annuler la séance', danger: true, onPress: () => void cancelSession() },
+                ],
+              },
+            },
+          ]
+        : []),
+    ],
+  };
+
+  const upcomingRow = ({ e, i }: { e: Exercise; i: number }) => (
+    <View key={e.id} style={styles.nextRow}>
+      <Text style={[styles.nextNum, { color: c.textSecondary }]}>{i + 1}</Text>
+      <Text style={styles.nextName} numberOfLines={allNext ? 2 : 1}>
+        {e.name}
+      </Text>
+      <Text style={[styles.nextPlan, { color: c.textSecondary }]} numberOfLines={1}>
+        {e.kind === 'intervalles' ? 'intervalles' : exerciseSummary(e)}
+      </Text>
+    </View>
   );
 
   return (
-    <FocusScreen
-      title={listButton}
-      right={
-        <IconButton
-          label="Options de la séance"
-          glyph="⋮"
-          onPress={() => {
-            setConfirmCancel(false);
-            setMenuOpen(true);
-          }}
-        />
-      }>
-      <View style={styles.head}>
-        <Text style={[styles.exercise, { color: c.text }]} numberOfLines={2} adjustsFontSizeToFit accessibilityRole="header">
-          {ex.name}
-        </Text>
-        {ex.kind !== 'intervalles' ? (
-          <View style={styles.dots} accessible accessibilityLabel={`Série ${pos.set + 1} sur ${ex.sets}`}>
-            {Array.from({ length: ex.sets }, (_, i) => (
-              <View key={i} style={[styles.dot, { backgroundColor: i < pos.set ? c.text : i === pos.set ? c.accent : c.faint }]} />
-            ))}
-          </View>
-        ) : null}
-        <Text style={[styles.hint, { color: c.textSecondary }]} numberOfLines={2}>
-          {ex.kind === 'intervalles' ? 'Intervalles' : resting || restOver ? `Prochaine série : ${pos.set + 1} sur ${ex.sets}` : `Série ${pos.set + 1} sur ${ex.sets}`}
-          {ex.note ? ` · ${ex.note}` : ''}
-        </Text>
-        {lastNote ? (
-          <Text style={[styles.hint, styles.lastNote, { color: c.text }]} numberOfLines={4}>
-            <Text style={{ color: c.textSecondary }}>Note de la dernière fois : </Text>
-            {lastNote}
-          </Text>
-        ) : null}
-      </View>
-
-      <View style={styles.center}>
-        {resting && rest ? (
+    <Animated.View onLayout={(e) => setRoom(e.nativeEvent.layout.height)} style={[styles.page, { backgroundColor: c.background }, lifted]}>
+      <LiveSky
+        height={skyHeight}
+        full={full}
+        name={program.name}
+        pose={atRest ? 'sit' : poseOf(ex.name, type ? exerciseTypeOf(type) : null, ex.kind)}
+        share={total ? (done ?? 0) / total : 0}
+        rise={atRest ? (rest && !restOver ? countdownProgress(rest, now) : 1) : null}
+        sub={atRest ? 'Repos' : `Exercice ${pos.ex + 1} sur ${program.exercises.length}, ${ex.kind === 'intervalles' ? 'intervalles' : setOf}`}
+        title={resting ? `Repos : ${left} secondes restantes` : restOver ? 'Repos terminé' : ex.name}
+        clock={resting ? formatClock(left) : undefined}
+        typing={typing}
+        onBack={() => (router.canGoBack() ? router.back() : router.navigate('/'))}
+        onMenu={() => {
+          Keyboard.dismiss();
+          setMenuOpen(true);
+        }}
+      />
+      <ScrollView style={styles.flex} contentContainerStyle={[styles.body, typing && styles.close, allNext && atRest && styles.whole]} onContentSizeChange={() => allNext && atRest && scroll.current?.scrollToEnd()} ref={scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {atRest ? (
           <>
-            <Text style={[styles.kicker, { color: c.accent }]}>REPOS</Text>
-            <Text
-              style={[styles.huge, { color: c.text, fontSize: bigSize(formatClock(left), true), lineHeight: bigSize(formatClock(left), true) + 8 }]}
-              accessibilityLabel={`Repos : ${left} secondes restantes`}>
-              {formatClock(left)}
+            <Text style={[styles.line, styles.soft]}>{`${ex.kind === 'intervalles' ? 'Intervalles' : `Série ${pos.set + 1} sur ${ex.sets}`}, ${inSentence(ex.name)}`}</Text>
+            <Text style={[styles.nextSet, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2}>
+              {next.main}
+              {next.times ? <Text style={[styles.times, { color: c.textSecondary }]}> × </Text> : null}
+              {next.times}
             </Text>
-            <View style={[styles.bar, { backgroundColor: c.line }]}>
-              <View style={[styles.barFill, { width: `${Math.round(countdownProgress(rest, now) * 100)}%`, backgroundColor: c.accent }]} />
-            </View>
-            {inexact ? (
-              <Pressable onPress={() => void requestExactAlarmPermission().then((ok) => setInexact(!ok))} hitSlop={10} accessibilityRole="button" accessibilityLabel="Autoriser les alarmes pour un bip de fin à l’heure">
-                <Text style={[styles.type, styles.alarm, { color: c.goal }]}>Bip à l’heure même en veille : autoriser les alarmes</Text>
+            {lastLabel ? <Text style={[styles.line, { color: c.textSecondary }]}>{lastLabel}</Text> : null}
+            {resting && inexact ? (
+              <Pressable onPress={() => void requestExactAlarmPermission().then((ok) => setInexact(!ok))} accessibilityRole="button" accessibilityLabel="Autoriser les alarmes pour un bip de fin à l’heure" style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+                <LineIcon name="reveil" size={22} color={c.textSecondary} />
+                <Text style={[styles.rowText, styles.soft]}>Bip à l’heure même en veille : autoriser les alarmes</Text>
+              </Pressable>
+            ) : null}
+            {fixedEx && lastNoted ? (
+              <Pressable onPress={() => void openFix()} accessibilityRole="button" accessibilityLabel={`Corriger la série ${fixedSet} de ${fixedEx.name}, ${setLabel(fixedEx, lastNoted)}`} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+                <LineIcon name="coche" size={22} color={c.textSecondary} />
+                <Text style={[styles.rowText, styles.soft]} numberOfLines={2}>
+                  {`Série ${fixedSet}${fixedEx === ex ? '' : `, ${inSentence(fixedEx.name)}`}`}
+                </Text>
+                <Text style={[styles.rowEnd, { color: c.textSecondary }]}>{setLabel(fixedEx, lastNoted)}</Text>
+              </Pressable>
+            ) : null}
+            {upcoming.length ? (
+              <Pressable onPress={() => setAllNext(!allNext)} disabled={upcoming.length < 2} accessibilityRole="button" accessibilityState={{ expanded: allNext }} accessibilityLabel={allNext ? 'Réduire les exercices à venir' : 'Voir tous les exercices à venir'} style={({ pressed }) => pressed && styles.pressed}>
+                <Text style={[styles.line, { color: c.textSecondary }]}>À venir</Text>
+                {(allNext ? upcoming : upcoming.slice(0, 2)).map(upcomingRow)}
+                {/* Le second s'estompe sous un voile noir : son texte, lui, garde sa couleur. */}
+                {!allNext && upcoming.length > 1 ? <View pointerEvents="none" style={styles.veil} /> : null}
               </Pressable>
             ) : null}
           </>
-        ) : restOver ? (
-          <>
-            <Text style={[styles.kicker, { color: c.accent }]}>ϟ RECHARGÉ</Text>
-            <Text style={[styles.over, { color: c.text }]} accessibilityRole="alert">
-              Repos terminé
-            </Text>
-          </>
-        ) : ex.kind === 'intervalles' ? (
-          <>
-            <Text style={[styles.huge, { color: c.text, fontSize: bigSize(formatClock(ex.target)), lineHeight: bigSize(formatClock(ex.target)) + 8 }]}>{formatClock(ex.target)}</Text>
-            <Text style={[styles.hint, { color: c.textSecondary }]} numberOfLines={4}>
-              {ex.intervals ? planSummary(ex.intervals) : ''}
-            </Text>
-          </>
         ) : (
           <>
-            <View style={styles.counter}>
-              <RoundButton
-                glyph="−"
-                label={ex.kind === 'duree' ? `${step} secondes de moins` : ex.kind === 'distance' ? `${step} mètres de moins` : 'Une répétition de moins'}
-                onPress={() => setVal({ ...val, value: Math.max(0, val.value - step) })}
-              />
-              <Text style={[styles.huge, styles.value, { color: c.text, fontSize: bigSize(shown), lineHeight: bigSize(shown) + 8 }]} accessibilityLabel={`${shown} ${unit}`}>
-                {shown}
-              </Text>
-              <RoundButton
-                glyph="+"
-                label={ex.kind === 'duree' ? `${step} secondes de plus` : ex.kind === 'distance' ? `${step} mètres de plus` : 'Une répétition de plus'}
-                onPress={() => setVal({ ...val, value: val.value + step })}
-              />
+            {typing ? null : (
+              <>
+                {ex.note ? (
+                  <View style={styles.row}>
+                    <LineIcon name="crayon" size={22} color={c.textSecondary} />
+                    <Text style={[styles.rowText, { color: c.text }]} numberOfLines={3}>
+                      {ex.note}
+                    </Text>
+                  </View>
+                ) : null}
+                {lastNote ? (
+                  <Text style={[styles.lastNote, { color: c.text }]} numberOfLines={4}>
+                    <Text style={{ color: c.textSecondary }}>Note de la dernière fois : </Text>
+                    {lastNote}
+                  </Text>
+                ) : null}
+              </>
+            )}
+            <View style={typing ? null : styles.middle}>
+              {ex.kind === 'intervalles' ? (
+                <>
+                  <Text style={[styles.interval, { color: c.text }]}>{formatClock(ex.target)}</Text>
+                  <Text style={[styles.under, { color: c.textSecondary }]} numberOfLines={4}>
+                    {ex.intervals ? planSummary(ex.intervals) : ''}
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <SetNumbers exercise={ex} weighted={weighted} value={val} onChange={setVal} time={last[pos.set]?.seconds} onTyping={setTyping} />
+                  <Text style={[styles.under, { color: c.textSecondary }]} numberOfLines={1}>
+                    {[pace ? `Allure ${formatPace(pace)}` : '', lastLabel].filter(Boolean).join('. ')}
+                  </Text>
+                </>
+              )}
             </View>
-            <Text style={[styles.hint, { color: c.textSecondary }]}>
-              {`${unit} · objectif `}
-              <Text style={styles.num}>{goal}</Text>
-            </Text>
-            {lastLabel ? (
-              <Text style={[styles.hint, { color: c.textSecondary }]} numberOfLines={1}>
-                {lastLabel}
-              </Text>
-            ) : null}
-            {ex.kind === 'reps' ? (
-              <View style={styles.small}>
-                <RoundButton glyph="−" label={`${decimalInput(LOAD_STEP)} kg de moins`} onPress={() => setVal({ ...val, load: Math.max(0, val.load - LOAD_STEP) })} />
-                <Text style={[styles.load, { color: c.text }]} accessibilityLabel={val.load ? `Charge ${formatLoad(val.load)}` : 'Sans charge'}>
-                  {val.load ? formatLoad(val.load) : 'sans charge'}
+            {typing ? null : (
+              <Pressable onPress={() => setListOpen(true)} accessibilityRole="button" accessibilityLabel="Voir les exercices de la séance" style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+                <Text style={[styles.rowText, { color: c.text }]} numberOfLines={1}>
+                  <Text style={{ color: c.textSecondary }}>{upcoming.length ? 'Ensuite\u2002' : 'Dernier exercice'}</Text>
+                  {upcoming[0]?.e.name}
                 </Text>
-                <RoundButton glyph="+" label={`${decimalInput(LOAD_STEP)} kg de plus`} onPress={() => setVal({ ...val, load: val.load + LOAD_STEP })} />
-              </View>
-            ) : null}
-            {ex.kind === 'distance' ? (
-              <Text style={[styles.hint, { color: c.textSecondary }]}>
-                {'temps '}
-                <Text style={[styles.num, { color: c.text }]}>{val.seconds ? formatClock(val.seconds) : '—'}</Text>
-                {pace ? ` · allure ${formatPace(pace)}` : ''}
-              </Text>
-            ) : null}
-            <Pressable onPress={() => setTyping(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Saisir le réalisé au clavier">
-              <Text style={[styles.type, { color: c.goal }]}>Saisir au clavier</Text>
-            </Pressable>
+                <LineIcon name="droite" size={20} color={c.textSecondary} />
+              </Pressable>
+            )}
           </>
         )}
-      </View>
+      </ScrollView>
 
-      <View style={styles.bottom}>
-        {error ? <Text style={[styles.hint, { color: c.warn, textAlign: 'center' }]} accessibilityRole="alert">{error}</Text> : null}
+      <View style={[styles.foot, typing && styles.footClose]}>
+        {allNext && atRest ? <View pointerEvents="none" style={styles.footFade} /> : null}
+        {error && !fix ? (
+          <Text style={[styles.under, { color: c.warn }]} accessibilityRole="alert">
+            {error}
+          </Text>
+        ) : null}
         {resting ? (
           <View style={styles.pair}>
-            <BigButton label={`−${REST_STEP} s`} accessibilityLabel={`Retirer ${REST_STEP} secondes de repos`} variant="ghost" onPress={() => changeRest(-REST_STEP)} style={styles.flex} />
-            <BigButton label={`+${REST_STEP} s`} accessibilityLabel={`Ajouter ${REST_STEP} secondes de repos`} variant="ghost" onPress={() => changeRest(REST_STEP)} style={styles.flex} />
-            <BigButton label="Passer" accessibilityLabel="Passer le repos" variant="light" onPress={skip} style={styles.flex} />
+            <RestStep sec={-REST_STEP} onPress={() => changeRest(-REST_STEP)} />
+            <BigButton label="Passer" accessibilityLabel="Passer le repos" variant="quiet" onPress={skip} style={styles.flex} />
+            <RestStep sec={REST_STEP} onPress={() => changeRest(REST_STEP)} />
           </View>
         ) : restOver ? (
           <BigButton label="Série suivante" accessibilityLabel="Fin du repos : passer à la série suivante" onPress={skip} />
@@ -517,123 +570,35 @@ export default function SessionScreen() {
           <BigButton label="Lancer les intervalles" onPress={() => router.push({ pathname: '/intervalles', params: { slot: slot.id, ex: String(pos.ex) } })} />
         ) : askDouble ? (
           <View style={styles.ask}>
-            <Text style={[styles.hint, { color: c.text, textAlign: 'center' }]} accessibilityRole="alert">
+            <Text style={[styles.under, { color: c.text }]} accessibilityRole="alert">
               Une série vient d’être validée. Valider aussi celle-ci ?
             </Text>
             <View style={styles.pair}>
-              <BigButton label="Annuler" accessibilityLabel="Ne pas valider la série" variant="ghost" onPress={() => setAskDouble(false)} style={styles.flex} />
+              <BigButton label="Annuler" accessibilityLabel="Ne pas valider la série" variant="quiet" onPress={() => setAskDouble(false)} style={styles.flex} />
               <BigButton label="Valider" accessibilityLabel="Valider quand même la série" onPress={() => void validate(true)} disabled={busy} style={styles.flex} />
             </View>
           </View>
         ) : (
           <BigButton label="Valider la série" onPress={() => void validate()} disabled={busy} />
         )}
-        {undoLink}
-        <Text style={[styles.next, { color: c.textSecondary }]} numberOfLines={1}>
-          {upNextLabel(program, pos)}
-        </Text>
       </View>
 
-      <DoneSheet visible={typing} exercise={ex} value={val} onClose={() => setTyping(false)} onSave={(v) => setVal(v)} />
+      <FixSheet fix={fix} busy={busy} error={error} onClose={() => setFix(null)} onSave={(v) => void saveFix(v)} onDelete={() => void undo()} />
       <Sheet visible={listOpen} onClose={() => setListOpen(false)} title={program.name}>
         <ExerciseList program={program} done={done ?? 0} active />
         <Button label="Retour à la séance" variant="ghost" onPress={() => setListOpen(false)} />
       </Sheet>
-      <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={program.name}>
-        {confirmCancel ? (
-          <View style={styles.menu}>
-            <Muted>{cancelSessionLabel(sets)}</Muted>
-            <Row>
-              <Button label="Garder" accessibilityLabel="Garder la séance" variant="ghost" onPress={() => setMenuOpen(false)} style={styles.flex} />
-              <Button label="Annuler la séance" onPress={() => void cancelSession()} style={styles.wide} />
-            </Row>
-          </View>
-        ) : (
-          <View style={styles.menu}>
-            {sets ? (
-              <MenuRow
-                label="Annuler la dernière série"
-                onPress={() => {
-                  setMenuOpen(false);
-                  void undo();
-                }}
-              />
-            ) : null}
-            <MenuRow
-              label="Modifier la séance"
-              onPress={() => {
-                setMenuOpen(false);
-                openExercises(data, slot, true);
-              }}
-            />
-            {sets ? <MenuRow label="Annuler la séance" color={c.miss} onPress={() => setConfirmCancel(true)} /> : null}
-          </View>
-        )}
-      </Sheet>
-    </FocusScreen>
+      <ActionPanel panel={menuOpen ? menu : null} onClose={() => setMenuOpen(false)} />
+    </Animated.View>
   );
 }
 
-/** Saisie au clavier du réalisé d'une série (feuille : le clavier ne cache jamais le champ). */
-function DoneSheet({ visible, exercise: ex, value, onClose, onSave }: { visible: boolean; exercise: Exercise; value: Done; onClose: () => void; onSave: (v: Done) => void }) {
-  const c = useTheme();
-  const [main, setMain] = useState('');
-  const [load, setLoad] = useState('');
-  const [time, setTime] = useState('');
-  const [error, setError] = useState('');
-  /** Valeurs à l'ouverture : retour ou voile sur une saisie modifiée demandent confirmation (lot 25). */
-  const [start, setStart] = useState({ main: '', load: '', time: '' });
-  useOnChange(visible, () => {
-    if (!visible) return;
-    const init = {
-      main: ex.kind === 'duree' ? formatClockInput(value.value) : ex.kind === 'distance' ? decimalInput(value.value / 1000) : String(value.value),
-      load: value.load ? decimalInput(value.load) : '',
-      time: value.seconds ? formatClockInput(value.seconds) : '',
-    };
-    setMain(init.main);
-    setLoad(init.load);
-    setTime(init.time);
-    setStart(init);
-    setError('');
-  });
-  const save = () => {
-    let v: number | null;
-    if (ex.kind === 'duree') v = parseDuration(main);
-    else if (ex.kind === 'distance') {
-      const km = parseDecimal(main, 0, MAX_DISTANCE_KM);
-      v = km == null ? null : Math.round(km * 1000);
-    } else v = parseCount(main, 0, 9999);
-    if (v == null) return setError(ex.kind === 'duree' ? 'Durée invalide (ex. 0:45 ou 45).' : ex.kind === 'distance' ? 'Distance invalide, en km (ex. 5 ou 0,4).' : 'Nombre de répétitions invalide.');
-    const kg = load.trim() ? parseDecimal(load, 0, MAX_LOAD_KG) : 0;
-    if (kg == null) return setError('Charge invalide, en kg (ex. 12,5).');
-    const sec = time.trim() ? parseDuration(time) : null;
-    if (time.trim() && sec == null) return setError('Temps invalide (ex. 25:30).');
-    onSave({ value: v, load: kg, seconds: sec || null });
-    onClose();
-  };
+/** « −15 s » et « +15 s », de part et d'autre de « Passer ». */
+function RestStep({ sec, onPress }: { sec: number; onPress: () => void }) {
   return (
-    <Sheet visible={visible} onClose={onClose} dirty={draftChanged(start, { main, load, time })} title="Réalisé">
-      <Field
-        label={ex.kind === 'duree' ? 'DURÉE' : ex.kind === 'distance' ? 'DISTANCE (KM)' : 'RÉPÉTITIONS'}
-        accessibilityLabel={ex.kind === 'duree' ? 'Durée réalisée' : ex.kind === 'distance' ? 'Distance réalisée en km' : 'Répétitions réalisées'}
-        value={main}
-        onChangeText={setMain}
-        keyboardType={ex.kind === 'reps' ? 'number-pad' : ex.kind === 'distance' ? 'decimal-pad' : 'default'}
-        maxLength={8}
-        style={styles.num}
-      />
-      {ex.kind === 'reps' ? (
-        <Field label="CHARGE (KG)" accessibilityLabel="Charge en kg" value={load} onChangeText={setLoad} keyboardType="decimal-pad" placeholder="sans" maxLength={6} style={styles.num} />
-      ) : null}
-      {ex.kind === 'distance' ? (
-        <Field label="TEMPS" accessibilityLabel="Temps de la série" value={time} onChangeText={setTime} placeholder="25:30" maxLength={8} style={styles.num} />
-      ) : null}
-      {error ? <Text style={[styles.hint, { color: c.warn, textAlign: 'left' }]} accessibilityRole="alert">{error}</Text> : null}
-      <Row>
-        <Button label="Annuler" variant="ghost" onPress={onClose} style={styles.flex} />
-        <Button label="OK" onPress={save} style={styles.flex} />
-      </Row>
-    </Sheet>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${sec < 0 ? 'Retirer' : 'Ajouter'} ${Math.abs(sec)} secondes de repos`} style={({ pressed }) => [styles.restStep, sec > 0 && styles.restMore, pressed && styles.pressed]}>
+      <Text style={[styles.restText, styles.soft]}>{`${sec < 0 ? '−' : '+'}${Math.abs(sec)} s`}</Text>
+    </Pressable>
   );
 }
 
@@ -764,22 +729,35 @@ function Finished({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  page: { flex: 1 },
   top: { fontSize: 14 },
-  num: { fontFamily: Display.medium, fontVariant: ['tabular-nums'] },
-  menu: { gap: Spacing.two },
-  // « Annuler la séance » tient sur une ligne à 360 px, à côté de « Garder ».
-  wide: { flex: 1.8 },
-  listBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, maxWidth: '100%' },
-  listTitle: { flexShrink: 1, minWidth: 0 },
-  // La poignée garde sa taille : c'est le titre à côté qui rétrécit (vu écrasée avec un long programme).
-  listGlyph: { fontSize: 16, flexShrink: 0 },
-  head: { alignItems: 'center', gap: 14, marginTop: Spacing.four },
-  exercise: { fontFamily: Display.bold, fontSize: 36, letterSpacing: -0.7, textAlign: 'center' },
-  dots: { flexDirection: 'row', gap: 10, flexWrap: 'wrap', justifyContent: 'center' },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  hint: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
-  lastNote: { marginTop: Spacing.two },
+  body: { flexGrow: 1, width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: Spacing.four, paddingTop: 6 },
+  foot: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', gap: 10, paddingHorizontal: Spacing.four, paddingTop: 10, paddingBottom: 22 },
+  // Clavier ouvert : les chiffres et le bouton se serrent.
+  close: { paddingTop: 0 },
+  // « À venir » au complet : le dernier exercice passe au-dessus du dégradé.
+  whole: { paddingBottom: 36 },
+  footClose: { paddingTop: 4, paddingBottom: 10 },
+  footFade: { position: 'absolute', left: 0, right: 0, top: -36, height: 36, backgroundImage: 'linear-gradient(180deg, rgba(11,11,12,0) 0%, #0B0B0C 100%)' },
+  soft: { color: '#D5D1C7' },
+  pressed: { opacity: 0.6 },
+  line: { fontSize: 15, lineHeight: 20 },
+  nextSet: { fontFamily: Display.medium, fontSize: 42, lineHeight: 52, letterSpacing: -0.8, fontVariant: ['tabular-nums'] },
+  times: { fontFamily: Display.regular, fontSize: 28 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 50 },
+  rowText: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 22 },
+  rowEnd: { flexShrink: 0, fontSize: 16 },
+  lastNote: { fontSize: 15, lineHeight: 21, marginTop: 6 },
+  middle: { marginVertical: 'auto' },
+  under: { fontSize: 15, lineHeight: 20, textAlign: 'center', marginTop: 6 },
+  interval: { fontFamily: Display.medium, fontSize: 80, lineHeight: 90, letterSpacing: -2, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  nextRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 },
+  nextNum: { width: 22, fontFamily: Display.regular, fontSize: 15 },
+  nextName: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 21, color: '#D5D1C7' },
+  nextPlan: { flexShrink: 0, maxWidth: '50%', fontFamily: Display.regular, fontSize: 15 },
+  veil: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 52, backgroundImage: 'linear-gradient(180deg, rgba(11,11,12,0) 0%, rgba(11,11,12,0.85) 85%)' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
+  hint: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
   kicker: { fontSize: 13, letterSpacing: 1.3, fontWeight: '500' },
   doneHead: { alignItems: 'center', gap: 6, marginTop: Spacing.two },
   doneLine: { fontFamily: Display.medium, fontSize: 20, fontVariant: ['tabular-nums'] },
@@ -787,23 +765,13 @@ const styles = StyleSheet.create({
   noteHint: { fontSize: 13, marginTop: -Spacing.one },
   keep: { gap: Spacing.two },
   finish: { marginTop: Spacing.four },
-  huge: { fontFamily: Display.regular, fontSize: 96, lineHeight: 104, letterSpacing: -2.5, fontVariant: ['tabular-nums'] },
-  value: { flex: 1, textAlign: 'center' },
-  bar: { width: 200, height: 3, borderRadius: 2, overflow: 'hidden', marginTop: 10 },
-  barFill: { height: 3 },
-  counter: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', gap: 12 },
-  small: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: Spacing.one },
-  load: { fontFamily: Display.medium, fontSize: 20, minWidth: 110, textAlign: 'center', fontVariant: ['tabular-nums'] },
-  type: { fontSize: 14, fontWeight: '600', marginTop: Spacing.one },
-  alarm: { textAlign: 'center', marginTop: Spacing.two },
-  over: { fontFamily: Display.bold, fontSize: 36, letterSpacing: -0.7, textAlign: 'center' },
-  bottom: { gap: Spacing.three },
-  pair: { flexDirection: 'row', gap: 10 },
+  pair: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  restStep: { minWidth: 72, minHeight: 56, justifyContent: 'center' },
+  restMore: { alignItems: 'flex-end' },
+  restText: { fontSize: 17 },
   ask: { gap: 10 },
-  next: { fontSize: 13, textAlign: 'center' },
   undo: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: Spacing.two },
   undoText: { fontSize: 14 },
-  recap: { gap: 6, marginTop: Spacing.two },
   empty: { fontSize: 18, fontWeight: '600', textAlign: 'center' },
   rpe: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6, maxWidth: 320 },
   rpeDot: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },

@@ -105,7 +105,7 @@ export const asExerciseType = (raw: string | null | undefined): ExerciseType | n
   EXERCISE_TYPES.find((t) => [t, typeLabel(t)].some((n) => exerciseKey(n) === exerciseKey(raw ?? ""))) ?? null;
 
 /** Mots d'un nom, sans accents ni pluriel, séparés par des espaces : « Pull-ups », « pull up » → « pull up ». */
-const singular = (name: string) =>
+export const singular = (name: string) =>
   plain(name)
     .split(/[^a-z0-9]+/)
     .filter(Boolean)
@@ -113,7 +113,7 @@ const singular = (name: string) =>
     .join(" ");
 
 /** Mots-clés de chaque type, essayés dans cet ordre (« Leg curl » : Jambes avant Pull ; « Pallof press » : Gainage avant Push). */
-const GUESSES: [ExerciseType, string[]][] = [
+export const GUESSES: [ExerciseType, string[]][] = [
   ["Gainage", ["gainage", "planche", "plank", "crunch", "abdo", "abdominaux", "hollow", "russian twist", "sit up", "releve de jambe", "leg raise", "knee raise", "dead bug", "bird dog", "ab wheel", "roue abdominale", "pallof", "core", "l sit", "lombaire", "superman"]],
   ["Cardio", ["cardio", "course", "footing", "run", "running", "velo", "bike", "rameur", "rowing machine", "corde a sauter", "jump rope", "hiit", "tabata", "fractionne", "elliptique", "natation", "marche", "sprint", "burpee", "jumping jack", "mountain climber", "tapis", "endurance", "vma", "ski erg"]],
   ["Jambes", ["jambe", "squat", "fente", "lunge", "presse", "leg", "cuisse", "mollet", "calf", "calve", "hip thrust", "pont fessier", "glute", "fessier", "souleve de terre", "deadlift", "rdl", "ischio", "quadriceps", "step up", "adducteur", "abducteur", "good morning", "nordic", "chaise"]],

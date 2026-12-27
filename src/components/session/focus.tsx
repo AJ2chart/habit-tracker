@@ -60,14 +60,14 @@ export function BigButton({
 }: {
   label: string;
   onPress: () => void;
-  variant?: 'accent' | 'light' | 'ghost';
+  variant?: 'accent' | 'light' | 'ghost' | 'quiet';
   accessibilityLabel?: string;
   disabled?: boolean;
   style?: ViewStyle;
 }) {
   const c = useTheme();
-  const bg = variant === 'accent' ? c.accent : variant === 'light' ? c.text : 'transparent';
-  const fg = variant === 'ghost' ? c.text : c.onAccent;
+  const bg = variant === 'accent' ? c.accent : variant === 'light' ? c.text : variant === 'quiet' ? c.backgroundSelected : 'transparent';
+  const fg = variant === 'ghost' || variant === 'quiet' ? c.text : c.onAccent;
   return (
     <Pressable
       onPress={onPress}
@@ -85,21 +85,6 @@ export function BigButton({
   );
 }
 
-/** Bouton rond − / + (56 px). */
-export function RoundButton({ glyph, label, onPress }: { glyph: string; label: string; onPress: () => void }) {
-  const c = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={8}
-      style={({ pressed }) => [styles.round, { borderColor: c.line }, pressed && { backgroundColor: c.backgroundSelected }]}>
-      <Text style={[styles.roundGlyph, { color: c.text }]}>{glyph}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   // Décor (halo du soleil) plus large que l'écran : coupé au bord.
   clip: { overflow: 'hidden' },
@@ -110,6 +95,4 @@ const styles = StyleSheet.create({
   body: { flex: 1, paddingHorizontal: Spacing.four, paddingBottom: Spacing.four },
   big: { minHeight: 56, borderRadius: Radius.big, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.three },
   bigText: { fontSize: 16, fontWeight: '600' },
-  round: { width: 56, height: 56, borderRadius: 28, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  roundGlyph: { fontSize: 26, lineHeight: 30 },
 });

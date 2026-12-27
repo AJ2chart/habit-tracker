@@ -64,15 +64,6 @@ export function exerciseSummary(e: Pick<Exercise, "kind" | "sets" | "target"> & 
   return e.load ? `${base} à ${formatLoad(e.load)}` : base;
 }
 
-/** « Ensuite : … » : l'exercice suivant, ou la fin de la séance. */
-export function upNextLabel(p: Program, pos: SessionPos): string {
-  const next = p.exercises[pos.ex + 1];
-  return next ? `Ensuite : ${next.name} · ${exerciseSummary(next)}` : "Ensuite : fin de la séance";
-}
-
-/** Pas des boutons − / + : une répétition, 5 secondes ou 100 m. */
-export const valueStep = (kind: ExerciseKind) => (kind === "duree" ? 5 : kind === "distance" ? 100 : 1);
-
 /** Pas de la charge (kg). */
 export const LOAD_STEP = 2.5;
 

@@ -1232,6 +1232,16 @@ export async function undoLastSet(db: SQLiteDatabase, slotId: string, typeId: st
   return undone;
 }
 
+/** Dernière série notée de cet exercice dans la séance, celle que `undoLastSet` retirerait (lot 58a) ; null sinon. */
+export async function lastNotedSet(db: SQLiteDatabase, slotId: string, typeId: string): Promise<{ id: string; value: number; load: number | null; seconds: number | null } | null> {
+  return db.getFirstAsync('SELECT id, value, load, seconds FROM measures WHERE slot_id = ? AND type_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', slotId, typeId);
+}
+
+/** Corrige une série déjà notée (lot 58a) : son heure, son rang et le repos en cours ne changent pas. */
+export async function correctSet(db: SQLiteDatabase, id: string, v: { value: number; load: number | null; seconds: number | null }) {
+  await db.runAsync('UPDATE measures SET value = ?, load = ?, seconds = ? WHERE id = ?', Math.max(0, finite(v.value)), optional(v.load) || null, v.seconds == null ? null : Math.round(optional(v.seconds)!) || null, id);
+}
+
 /** Ressenti de l'effort (1 à 10), ou null pour l'effacer. */
 export async function setWorkoutRpe(db: SQLiteDatabase, slotId: string, rpe: number | null) {
   if (rpe != null && (!Number.isInteger(rpe) || rpe < 1 || rpe > 10)) throw new Error('Ressenti invalide (1 à 10).');

@@ -70,6 +70,8 @@ import {
   setWorkoutRpe,
   startWorkout,
   undoLastSet,
+  correctSet,
+  lastNotedSet,
   addNotepadNote,
   updateNotepadNote,
   setNotepadPinned,
@@ -1897,6 +1899,52 @@ async function main() {
     await deleteSlot(db as never, sid);
     data = await loadData(db as never);
     assert.equal(sessionHistory(data).find((x) => x.id === sid)?.removed, true);
+  });
+
+  await t("lot 58a : corriger la dernière série pendant le repos, dont la dernière d'un exercice, puis la supprimer", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const reps = (name: string, load: number | null) => ({ name, kind: "reps" as const, sets: 2, target: 8, restSec: 90, load });
+    const pid = await saveProgram(db as never, { name: "Push A", exercises: [reps("Développé couché", 50), reps("Pompes", null), { name: "Footing", kind: "distance", sets: 1, target: 5000, restSec: 0 }] });
+    let data = await loadData(db as never);
+    const day = "2026-12-27";
+    const sid = await addSlot(db as never, { date: day, start: "18:00", end: "19:00", title: "Push A", habitId: null, kind: "seance", programId: pid }, data);
+    const [dc, , run] = data.programs[0].exercises.map((e) => e.measureTypeId!);
+    const t0 = Date.UTC(2026, 11, 27, 17, 0, 0);
+    await startWorkout(db as never, { id: sid, date: day, programId: pid }, t0);
+    // Séance à cheval sur minuit : la dernière notée est à 00:01, pas celle de l'heure la plus tardive.
+    await addMeasure(db as never, { date: day, typeId: dc, value: 8, time: "23:58", slotId: sid, load: 50 });
+    await addMeasure(db as never, { date: day, typeId: dc, value: 8, time: "00:01", slotId: sid, load: 52.5 });
+    const rest = { endAt: t0 + 90_000, totalMs: 90_000 };
+    await setWorkoutRest(db as never, sid, rest);
+    // Deux séries sur deux : la prochaine est une pompe, la correction reste sur le développé couché.
+    const read = async () => {
+      data = await loadData(db as never);
+      const program = data.programs.find((p) => p.id === pid)!;
+      const measures = Object.values(data.measures).flat();
+      const done = setsDoneForSlot(program, measures, sid);
+      return { done, type: undoTypeId(program, measures, sid, done) };
+    };
+    assert.deepEqual(await read(), { done: 2, type: dc });
+    const last = (await lastNotedSet(db as never, sid, dc))!;
+    assert.deepEqual([last.value, last.load], [8, 52.5]);
+    await correctSet(db as never, last.id, { value: 6, load: 55, seconds: null });
+    assert.deepEqual(await read(), { done: 2, type: dc }); // même rang
+    assert.deepEqual(data.workouts[0].rest, rest); // le repos continue
+    assert.deepEqual(data.measures[day].map((m) => [m.time, m.value, m.load]).sort(), [["00:01", 6, 55], ["23:58", 8, 50]]);
+    await correctSet(db as never, last.id, { value: 6, load: 0, seconds: null });
+    assert.equal((await lastNotedSet(db as never, sid, dc))!.load, null); // 0 kg : sans charge, comme à la validation
+    // Supprimée : la correction suivante porte sur celle d'avant, et le repos est arrêté.
+    assert.deepEqual(await undoLastSet(db as never, sid, dc), { value: 6, load: null, seconds: null });
+    assert.deepEqual(await read(), { done: 1, type: dc });
+    assert.equal(data.workouts[0].rest, null);
+    assert.equal((await lastNotedSet(db as never, sid, dc))!.value, 8);
+    // Distance : le temps se corrige aussi.
+    await addMeasure(db as never, { date: day, typeId: run, value: 5000, time: "00:20", slotId: sid, seconds: null });
+    await correctSet(db as never, (await lastNotedSet(db as never, sid, run))!.id, { value: 5250, load: null, seconds: 1638 });
+    const after = (await lastNotedSet(db as never, sid, run))!;
+    assert.deepEqual([after.value, after.load, after.seconds], [5250, null, 1638]);
+    assert.equal(await lastNotedSet(db as never, "autre", dc), null);
   });
 
   await t("lot 41 : annuler plusieurs séries de suite sur deux exercices, puis toute la séance ; l'autre séance du jour intacte", async () => {
