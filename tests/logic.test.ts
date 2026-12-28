@@ -5655,9 +5655,13 @@ t("contrôle visuel : aucune partie oubliée, aucune machine en panne passée so
   assert.deepEqual(shares.flat().sort(), [...all].sort());
   assert.deepEqual(splitParts(["a", "b", "c", "d"], 2, { a: 90, b: 50, c: 30, d: 20 }), [["a"], ["b", "c", "d"]]);
   assert.deepEqual(splitParts(["a"], 3, {}), [["a"], [], []]);
-  // Toute fonction de partie écrite dans visual.mjs est bien lancée.
+  // Toute fonction de partie écrite dans tests/e2e/parties est bien lancée.
   const visual = readFileSync("tests/e2e/visual.mjs", "utf8");
-  for (const [, name] of visual.matchAll(/^async function (\w+Pass)\(browser/gm)) assert.ok(visual.slice(visual.indexOf("const RUN = {")).includes(name), `${name} jamais lancée`);
+  const run = visual.slice(visual.indexOf("const RUN = {"));
+  const files = readdirSync("tests/e2e/parties").map((f) => readFileSync(`tests/e2e/parties/${f}`, "utf8"));
+  const passes = files.flatMap((x) => [...x.matchAll(/^(?:export )?async function (\w+Pass)\(browser/gm)].map((m) => m[1]));
+  assert.ok(passes.length > 40, "parties introuvables");
+  for (const name of passes) assert.ok(run.includes(name), `${name} jamais lancée`);
   const ran = (machine: string, ...names: string[]) => ({ machine, issues: [], parts: names.map((name) => ({ name, seconds: 1, alerts: 0 })) });
   const kinds = (r: { issues: { kind: string }[] }) => r.issues.map((i) => i.kind);
   assert.deepEqual(kinds(mergeResults(["a", "b"], [ran("1", "a"), ran("2", "b")], { lint: "success" })), []);
