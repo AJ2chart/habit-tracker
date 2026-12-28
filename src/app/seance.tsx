@@ -123,19 +123,13 @@ export default function SessionScreen() {
   const focused = useIsFocused();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  /** Enregistrement en cours : « Finir maintenant » et « Annuler la séance » l'attendent au lieu d'être ignorés (lot 64e). Rend `false` s'il a raté. */
-  const saving = useRef<Promise<boolean>>(Promise.resolve(true));
-  /** Séance en train d'être finie ou annulée : un second toucher ne fait rien. */
-  const closing = useRef(false);
+  /** Enregistrement en cours : le menu « ··· » l'attend pour s'ouvrir (lot 64e). Sinon « Finir » et « Annuler » étaient ignorés, et ses lignes bougeaient sous le doigt. */
+  const saving = useRef<Promise<void>>(Promise.resolve());
   const save = (job: () => Promise<void>, failure: string) => {
     setBusy(true);
     setError('');
     saving.current = job()
-      .then(() => true)
-      .catch(() => {
-        setError(failure);
-        return false;
-      })
+      .catch(() => setError(failure))
       .finally(() => setBusy(false));
     return saving.current;
   };
@@ -479,12 +473,7 @@ export default function SessionScreen() {
   };
   /** « Finir maintenant » (lot 58b) : la séance est faite, avec ce qui est noté. */
   const finishNow = async () => {
-    if (closing.current) return;
-    closing.current = true;
-    if (busy && !(await saving.current)) {
-      closing.current = false; // la série n'a pas été enregistrée : son erreur reste affichée
-      return;
-    }
+    if (busy) return;
     await save(async () => {
       await cancelTimerEnd();
       await finishSession(db, slot);
@@ -495,14 +484,11 @@ export default function SessionScreen() {
       setEnded(true);
       setResumed(false);
     }, 'La séance n’a pas pu être finie. Réessaie.');
-    closing.current = false;
   };
   /** « Annuler la séance » (lot 41) : tout ce qui est noté est effacé, le bloc reste à sa place, non fait. */
   const sets = slotRecords(data, slot.id).sets;
   const cancelSession = async () => {
-    if (closing.current) return;
-    closing.current = true;
-    if (busy) await saving.current;
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
@@ -514,7 +500,6 @@ export default function SessionScreen() {
       else router.navigate('/seances');
     } catch {
       setError('La séance n’a pas pu être annulée. Réessaie.');
-      closing.current = false;
       setBusy(false);
     }
   };
@@ -593,7 +578,7 @@ export default function SessionScreen() {
             ? undefined
             : () => {
                 Keyboard.dismiss();
-                setMenuOpen(true);
+                void saving.current.then(() => setMenuOpen(true));
               }
         }
       />

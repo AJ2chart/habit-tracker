@@ -46,6 +46,33 @@ export async function lenteurPass(browser) {
     await btn(page, 'Options de la séance').click();
   };
 
+  // Première série d'une séance : le menu s'ouvre complet, sans ligne qui s'ajoute et pousse les autres sous le doigt.
+  where.current = 'Base lente · menu de la séance';
+  await page.evaluate(() => { window.__lenteur = 0; });
+  await row.click();
+  await btn(page, 'Commencer la séance').click();
+  await validate.waitFor();
+  await page.evaluate(() => {
+    window.__lenteur = 700;
+    window.__menus = [];
+    const look = () => {
+      const names = [...document.querySelectorAll('[role=button]')].map((e) => e.getAttribute('aria-label')).filter((n) => ['Modifier la séance', 'Finir maintenant', 'Annuler la séance'].includes(n)).join(', ');
+      if (names && window.__menus.at(-1) !== names) window.__menus.push(names);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await validate.click();
+  await btn(page, 'Options de la séance').click();
+  await btn(page, 'Finir maintenant').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'menu absent', '« ··· » touché pendant l’enregistrement n’ouvre pas le menu complet'));
+  const menus = await page.evaluate(() => window.__menus);
+  if (menus.length > 1) report(where.current, 'menu qui bouge', `lignes du menu : ${menus.join(' → ')}`);
+  await btn(page, 'Annuler la séance').click();
+  await btn(page, 'Annuler la séance').last().click();
+  await row.waitFor({ timeout: 30_000 });
+  await databaseIdle(page);
+  await page.clock.setFixedTime(new Date((clock += 60_000)));
+
   where.current = 'Base lente · Annuler la séance';
   await saving();
   await btn(page, 'Annuler la séance').click();
