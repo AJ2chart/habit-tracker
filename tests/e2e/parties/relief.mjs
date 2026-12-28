@@ -1,5 +1,5 @@
 import { together } from '../lanceur.mjs';
-import { BASE, MORNING, OUT, VIEWPORTS, btn, check, report, waitReady, watchConsole, yellowCountOnce } from '../outils.mjs';
+import { BASE, MORNING, OUT, VIEWPORTS, btn, check, longPress, report, waitReady, watchConsole, yellowCountOnce } from '../outils.mjs';
 
 /**
  * Lot 48b : onglet Séances sans programme (`?seed=seances-libres`, mercredi 25 nov. 2026, 13 séances en 30 jours) : relief
@@ -95,21 +95,26 @@ export async function reliefPass(browser) {
     await btn(page, 'Valider la série').click({ timeout: 30_000 });
     await page.waitForTimeout(600);
     await tab();
-    for (const t of ['Pull B', 'Reprendre', 'Séance libre']) await has(t, 'une fois la séance refaite commencée');
+    for (const t of ['Pull B', 'Reprendre', 'Composer une séance']) await has(t, 'une fois la séance refaite commencée');
     await check(page, `${where.current} · commencée`);
     await context.close();
   };
   const planned = async () => {
     const { context, page, has, none, tab, where } = await open(VIEWPORTS.telephone, 'seances-prevue', 'Sans programme · séance prévue');
-    for (const t of ['Push A', '18:00, 40 min, 2 exercices', 'Commencer', 'Séance libre', 'Course', 'échec', 'Refaire la dernière']) await has(t, 'd’un jour avec une séance prévue');
+    for (const t of ['Push A', '18:00, 40 min, 2 exercices', 'Commencer', 'Composer une séance', 'Course', 'échec', 'Refaire la dernière']) await has(t, 'd’un jour avec une séance prévue');
     await none('Composer', 'alors qu’une séance est prévue');
     if ((await yellowCountOnce(page, 1)) !== 1) report(where.current, 'boutons jaunes', 'un seul bouton jaune attendu');
     const end = await btn(page, /^Historique, /, false).boundingBox();
     if (end.y + end.height > 713) report(where.current, 'écran trop long', `« Historique » finit à ${Math.round(end.y + end.height)} px (713 au plus)`);
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/relief-prevue.png` });
-    await btn(page, 'Séance libre').click();
-    await has('Touche les exercices à faire : ils s’ajoutent ici avec leurs derniers réglages.', 'après « Séance libre »');
+    // Appui long sur une séance du jour, sans programme non plus (lot 61).
+    await longPress(page, page.getByRole('button', { name: 'Commencer Course' }).or(page.getByRole('button', { name: 'Modifier le bloc Course' })).filter({ visible: true }));
+    await btn(page, 'Supprimer : Course').click();
+    await btn(page, 'Annuler : Supprimé').click();
+    await has('Course', 'après « Annuler »');
+    await btn(page, 'Composer une séance').click();
+    await has('Touche les exercices à faire : ils s’ajoutent ici avec leurs derniers réglages.', 'après « Composer une séance »');
     // Faite : le titre redevient « Séance libre », un point de plus, sa ligne dit « faite ».
     where.current = 'Sans programme · séance prévue faite';
     await tab();

@@ -4892,6 +4892,30 @@ t("montagne : titre du jour, d'un jour de repos et au drapeau (lot 48a)", () => 
   assert.equal(L.climbSub(c.sessions[1]), "Mardi 10 novembre, échec");
 });
 
+t("montagne : jour de repos, la séance du soleil s'ouvre et ses exercices sont annoncés (lot 61)", () => {
+  const d = climbData(12);
+  const rest = (day: string) => L.climbRest(L.climbOf(d, day)!, day);
+  assert.equal(rest("2026-11-15"), true); // repos, prochaine séance demain
+  assert.equal(rest("2026-11-10"), false); // séance à faire
+  slotOf(d, "s1").done = true;
+  assert.equal(rest("2026-11-10"), false); // séance faite : le soleil reste sur elle
+  slotOf(d, "s1").done = false;
+  d.sessionFails = { "2026-11-10": ["s1"] };
+  assert.equal(rest("2026-11-10"), false); // séance en échec
+  d.sessionFails = {};
+  assert.equal(rest("2026-11-22"), false); // programme fini
+  // Jamais fait : le nombre seul ; déjà fait : ce qui est visé, allègement compris ; sans exercice : pas de ligne.
+  const next = slotOf(d, "s6");
+  assert.deepEqual(L.plannedExercises(d, next), { count: 1, hint: undefined });
+  const first = slotOf(d, "s0");
+  d.workouts = [{ id: "w", slotId: "s0", date: first.date, programId: "a", planId: "p", durationSec: 1800, rpe: null }];
+  d.measures = { [first.date]: [{ id: "m", date: first.date, typeId: "t", value: 7, time: "07:10", slotId: "s0", load: null, seconds: null }] } as Data["measures"];
+  assert.deepEqual(L.plannedExercises(d, next), { count: 1, hint: "Tractions, vise 4 × 8" });
+  next.deload = true;
+  assert.deepEqual(L.plannedExercises(d, next), { count: 1, hint: "Tractions, deload\u00a0: 3 × 8" });
+  assert.equal(L.plannedExercises(d, { ...next, programId: null }), null);
+});
+
 t("montagne : points sur le sentier, doigt et semaines (lot 48a)", () => {
   for (const n of [1, 2, 24, 72]) {
     const xs = Array.from({ length: n }, (_, i) => L.climbPoint(i, n));

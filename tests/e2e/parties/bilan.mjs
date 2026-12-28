@@ -38,12 +38,12 @@ export async function bilanPass(browser) {
   const done = async (vp) => {
     const { context, page, has, none, tab, where } = await open(vp, 'programme-fini', '2026-11-25', `Bilan · ${vp.width}`);
     await tab('20 sur 24');
-    for (const t of ['4 semaines', 'Programme fini, séances tenues', 'Choisir la suite', 'S1', 'S4', 'Stretching', '4 échecs', 'Tractions', 'Plus gros progrès', '4 × 7 → 4 × 11', 'Sans progrès', '1 en baisse', 'Tous les exercices', /^\d en progrès sur \d+$/, 'Séance libre']) await has(t, 'du bilan');
+    for (const t of ['4 semaines', 'Programme fini, séances tenues', 'Choisir la suite', 'S1', 'S4', 'Stretching', '4 échecs', 'Tractions', 'Plus gros progrès', '4 × 7 → 4 × 11', 'Sans progrès', '1 en baisse', 'Tous les exercices', /^\d en progrès sur \d+$/, 'Composer une séance']) await has(t, 'du bilan');
     for (const t of ['Historique', 'Programme']) await none(t, 'dans le bilan');
     if ((await yellowCountOnce(page, 1)) !== 1) report(where.current, 'boutons jaunes', `${(await yellowButtons(page)).length} bouton(s) jaune(s) (attendu : 1)`);
     if ((await bigSun(page)) !== 1) report(where.current, 'soleil', `grand soleil à ${await bigSun(page)} au bilan (attendu : 1)`);
-    const free = await btn(page, 'Séance libre').boundingBox();
-    if (vp === VIEWPORTS.telephone && free.y + free.height > 713) report(where.current, 'écran trop long', `« Séance libre » finit à ${Math.round(free.y + free.height)} px (713 au plus)`);
+    const free = await btn(page, 'Composer une séance').boundingBox();
+    if (vp === VIEWPORTS.telephone && free.y + free.height > 713) report(where.current, 'écran trop long', `« Composer une séance » finit à ${Math.round(free.y + free.height)} px (713 au plus)`);
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/bilan-${vp.width}.png` });
 

@@ -148,6 +148,7 @@ export function ClimbSky({
   spots,
   home,
   current,
+  rest,
   finished,
   back,
   name = 'Séances',
@@ -172,6 +173,8 @@ export function ClimbSky({
   /** Place du soleil quand rien n'est choisi, et son rang */
   home: Point;
   current: number;
+  /** Jour de repos (lot 61) : la séance où est posé le soleil se choisit comme les autres */
+  rest: boolean;
   /** Programme fini (lot 48c) : ciel de jour ; à sa place, le petit soleil laisse le grand derrière le sommet */
   finished: boolean;
   /** Écran ouvert par-dessus les onglets : bouton retour, et le nom de ce qu'il montre */
@@ -205,7 +208,7 @@ export function ClimbSky({
   const shown = index ?? current;
   const at = index == null ? home : spots[index];
   const go = (i: number) => {
-    if (i !== shown) onPick(i === current ? null : i);
+    if (i !== index && (rest || i !== shown)) onPick(i === current && !rest ? null : i);
   };
   // Une vibration par cran affiché, pas par mouvement du doigt : plusieurs arrivent avant que l'écran soit redessiné.
   // « Revenir à aujourd'hui » (soleil remis à sa place sans le doigt) ne vibre pas.

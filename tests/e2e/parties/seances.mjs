@@ -27,7 +27,7 @@ export async function seancesPass(browser) {
   // a) Aujourd'hui (mercredi) : la première séance à faire, les autres du jour dessous, le programme à venir, tuiles.
   where.current = 'Séances · aujourd’hui';
   await btn(page, /^Commencer Séance /, false).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'bouton absent', '« Commencer » absent alors qu’une séance est prévue aujourd’hui'));
-  for (const t of ['Stretching', 'Méditation', 'Fractionné', 'Séance libre', 'Programme', 'commence lundi']) await expect(t, 'de l’onglet Séances');
+  for (const t of ['Stretching', 'Méditation', 'Fractionné', 'Composer une séance', 'Programme', 'commence lundi']) await expect(t, 'de l’onglet Séances');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seances-aujourdhui.png`, fullPage: true });
 

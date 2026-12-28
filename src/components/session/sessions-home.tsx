@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { ActionPanel, type Panel } from '@/components/action-panel';
 import { PlanReviewLines, type ReviewList } from '@/components/session/plan-review';
 import { ClimbDetail, ClimbLine, LaunchIcons } from '@/components/session/climb-lines';
 import { openExercises, openPlanned } from '@/components/session/open-exercises';
@@ -10,7 +11,7 @@ import { EditSessionSheet } from '@/components/session/edit-session-sheet';
 import { SessionSheet } from '@/components/session/session-sheet';
 import { TilePanel } from '@/components/session/tile-panel';
 import { Muted, Screen } from '@/components/ui';
-import { ensureOccurrences, saveWorkoutEdit, updateSlotBlock } from '@/db/actions';
+import { ensureOccurrences, saveWorkoutEdit, setSlotDone, updateSlotBlock } from '@/db/actions';
 import { saveSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
@@ -22,6 +23,7 @@ import {
   climbHead,
   climbOf,
   climbPoint,
+  climbRest,
   climbSpots,
   climbSub,
   comingPlan,
@@ -29,7 +31,6 @@ import {
   dayWord,
   defaultPreset,
   doneTitle,
-  FREE_SESSION,
   freeHead,
   lastToRedo,
   nextAim,
@@ -37,6 +38,7 @@ import {
   parseTiles,
   partialLabel,
   planClimb,
+  plannedExercises,
   planReview,
   plural,
   presetScreen,
@@ -67,7 +69,7 @@ const REST_MS = 200;
 export function SessionsHome({ planId }: { planId?: string }) {
   const { width } = useWindowDimensions();
   const { db, data, today, reload } = useAppData();
-  const { setEditor, remove, sheet: blockSheet, undoBar } = useBlockEditor();
+  const { setEditor, slotPanel, remove, sheet: blockSheet, undoBar } = useBlockEditor();
   /** Fiche « Voir la séance » ouverte */
   const [sheetId, setSheetId] = useState<string | null>(null);
   /** Séance faite en cours de correction (« Modifier », S2b) */
@@ -77,6 +79,8 @@ export function SessionsHome({ planId }: { planId?: string }) {
   const [tilesEdit, setTilesEdit] = useState<Record<TileId, TileSettings> | null>(null);
   /** Panneau d'une tuile ouvert (appui long) */
   const [panel, setPanel] = useState<TileId | null>(null);
+  /** Menu d'une séance du jour hors programme (appui long, lot 61) : celui d'Aujourd'hui */
+  const [menu, setMenu] = useState<Panel | null>(null);
   /** Séance choisie sous le sentier ; null : le soleil est à sa place */
   const [chosen, setChosen] = useState<string | null>(null);
   /** Même chose, une fois le doigt arrêté : c'est elle que montre le détail */
@@ -141,9 +145,14 @@ export function SessionsHome({ planId }: { planId?: string }) {
     if (!openPlanned(data, { ...s, id: await realId(s) }, today)) setSheetId(s.id);
   };
   const move = async (s: Slot) => setEditor({ mode: 'edit', slot: { ...s, id: await realId(s) } });
+  const slotMenu = async (slot: Slot) => {
+    const s = { ...slot, id: await realId(slot) };
+    setMenu(slotPanel(s, () => void setSlotDone(db, s, !s.done).then(reload), () => void doNow(s)));
+  };
   const sheets = (
     <>
       {blockSheet}
+      <ActionPanel panel={menu} onClose={() => setMenu(null)} />
       {panel ? (
         <TilePanel
           tile={panel}
@@ -197,9 +206,11 @@ export function SessionsHome({ planId }: { planId?: string }) {
 
   const current = climb?.current ?? sessions.length;
   const spots = relief?.spots ?? climbSpots(sessions.length, !!review);
+  /** Jour de repos : la séance où est posé le soleil s'ouvre aussi (lot 61) */
+  const rest = !!climb && climbRest(climb, today);
   const find = (id: string | null) => {
     const i = sessions.findIndex((s) => s.slot.id === id);
-    return i < 0 || i === current ? null : i;
+    return i < 0 || (i === current && !rest) ? null : i;
   };
   const index = find(chosen);
   const detail = index == null ? null : find(settled);
@@ -219,7 +230,8 @@ export function SessionsHome({ planId }: { planId?: string }) {
   const next = climb?.next;
   /** Séance du jour faite ou notée ✕ : son détail s'affiche sans toucher le sentier, puis la prochaine (lot 48d). */
   const over = climb && !review && sessions[current].state !== 'avenir' ? sessions[current] : null;
-  const aim = next && !over ? nextAim(data, next) : null;
+  const planned = rest && next ? plannedExercises(data, next) : null;
+  const aim = next && !over && !rest ? nextAim(data, next) : null;
   // Une séance de la routine du matin reste dans l'Historique, mais n'est pas nommée ici (lot 44a).
   const history = sessionHistory(data);
   const last = history.find((s) => !s.routineStep);
@@ -228,7 +240,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
   const coming = comingPlan(data, today);
   // Séances du jour que le titre ne montre pas : hors programme, ou une autre que la première à faire.
   const beside = climb ? besideClimb(todays, climb) : todays.filter((s) => s.id !== head.slot?.id);
-  const freeLine = <ClimbLine icon="plus" label={FREE_SESSION} onPress={compose} />;
+  const freeLine = <ClimbLine icon="plus" label="Composer une séance" onPress={compose} />;
 
   const details = (s: (typeof sessions)[number]) => (
     <ClimbDetail
@@ -252,6 +264,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
           spots={spots}
           home={climb ? climbPoint(current, sessions.length) : spots[current]}
           current={current}
+          rest={rest}
           finished={!!review}
           back={planId != null ? '/programmes' : undefined}
           name={planId != null ? climb?.plan.name : undefined}
@@ -291,6 +304,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
         ) : (
           <>
             {over ? details(over) : null}
+            {planned ? <ClimbLine icon="liste" label="Exercices prévus" hint={planned.hint} value={`${planned.count}`} onPress={() => choose(current)} /> : null}
             {beside.map((s) => {
               const done = sessionDone(data, s);
               const failed = !done && !!data.sessionFails[today]?.includes(s.id);
@@ -302,6 +316,8 @@ export function SessionsHome({ planId }: { planId?: string }) {
                   label={s.title}
                   value={done ? partialLabel(data, s) || 'faite' : failed ? 'échec' : s.untimed || !s.start ? 'aujourd’hui' : s.start}
                   onPress={() => (!opensSession(s) ? void move(s) : done && !canResume(data, s, today) ? setEditId(s.id) : void start(s))}
+                  onLongPress={'removed' in s ? undefined : () => void slotMenu(s)}
+                  accessibilityHint={'removed' in s ? undefined : 'Appui long : déplacer, modifier, supprimer'}
                   accessibilityLabel={`${!opensSession(s) ? 'Modifier le bloc' : done ? (canResume(data, s, today) ? 'Voir la séance' : 'Modifier la séance faite') : 'Commencer'} ${s.title}`}
                 />
               );

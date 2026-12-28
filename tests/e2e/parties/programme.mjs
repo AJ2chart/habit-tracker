@@ -1,5 +1,5 @@
 import { together } from '../lanceur.mjs';
-import { BASE, OUT, VIEWPORTS, btn, check, report, trailXs, waitReady, watchConsole, yellowButtons, yellowCountOnce } from '../outils.mjs';
+import { BASE, OUT, VIEWPORTS, btn, check, longPress, report, trailXs, waitReady, watchConsole, yellowButtons, yellowCountOnce } from '../outils.mjs';
 
 /**
  * Lot 48a : onglet Séances avec programme (`?seed=programme`, mercredi 25 nov. 2026, séance 15 sur 24) : montagne parcourue
@@ -29,14 +29,21 @@ export async function programmePass(browser) {
   const trail = (page) => page.getByRole('slider', { name: /^Ton programme/ }).filter({ visible: true });
   const today = async (vp) => {
     const { context, page, has, none, tab, where } = await open(vp, 'programme', '2026-11-25', `Programme · aujourd’hui · ${vp.width}`);
-    for (const t of ['séance 15 sur 24', 'Pull A', '07:00, 35 min, 5 exercices', 'Commencer', 'S1', 'S4', 'Stretching', 'Méditation', 'Fractionné', 'Séance libre du soir', '18:20', 'Tractions', 'Dernière fois 4 × 7', 'vise 4 × 8', 'semaine 3 sur 4', 'Push A, lundi', 'Séance libre']) await has(t, 'de l’onglet Séances');
+    for (const t of ['séance 15 sur 24', 'Pull A', '07:00, 35 min, 5 exercices', 'Commencer', 'S1', 'S4', 'Stretching', 'Méditation', 'Fractionné', 'Séance libre du soir', '18:20', 'Tractions', 'Dernière fois 4 × 7', 'vise 4 × 8', 'semaine 3 sur 4', 'Push A, lundi', 'Composer une séance']) await has(t, 'de l’onglet Séances');
     await none('Modèles', '(rangé dans Programmes)');
     await none('Revenir à aujourd’hui', 'alors que le soleil est à sa place');
     if ((await yellowCountOnce(page, 1)) !== 1) report(where.current, 'boutons jaunes', `${(await yellowButtons(page)).length} bouton(s) jaune(s) (attendu : 1)`);
-    const free = await btn(page, 'Séance libre').boundingBox();
-    if (vp === VIEWPORTS.telephone && free.y + free.height > 713) report(where.current, 'écran trop long', `« Séance libre » finit à ${Math.round(free.y + free.height)} px (713 au plus)`);
+    const free = await btn(page, 'Composer une séance').boundingBox();
+    if (vp === VIEWPORTS.telephone && free.y + free.height > 713) report(where.current, 'écran trop long', `« Composer une séance » finit à ${Math.round(free.y + free.height)} px (713 au plus)`);
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/programme-${vp.width}.png` });
+
+    // Lot 61 : le jour d'une séance, toucher le soleil ne change rien.
+    await page.mouse.click(trailXs(24, vp.width)[14], (await trail(page).boundingBox()).y + 185);
+    await page.waitForTimeout(500);
+    await has('Commencer', 'après un toucher sur le soleil');
+    await none('Revenir à aujourd’hui', 'après un toucher sur le soleil, un jour de séance');
+    await none('Exercices prévus', 'un jour de séance');
 
     // Glisser de la séance 14 à la 4 : titre et soleil suivent, le détail attend l'arrêt, rien ne s'ouvre au relâcher.
     where.current = `Programme · glisser · ${vp.width}`;
@@ -171,14 +178,87 @@ export async function programmePass(browser) {
     await context.close();
   };
 
-  // Jour de repos : la prochaine séance, sans bouton jaune.
-  const restDay = async () => {
-    const rest = await open(VIEWPORTS.petit, 'programme', '2026-11-29', 'Programme · repos');
-    for (const t of ['Push A', 'Repos aujourd’hui. Demain 07:00', 'séance 19 sur 24', 'Développé couché', 'Dernière fois 4 × 7 à 50 kg', 'deload\u00a0: 3 × 8', 'Historique']) await rest.has(t, 'un jour de repos');
-    if ((await yellowButtons(rest.page)).length) report(rest.where.current, 'boutons jaunes', 'un bouton jaune un jour de repos');
-    await check(rest.page, rest.where.current);
-    await rest.page.screenshot({ path: `${OUT}/programme-repos.png` });
-    await rest.context.close();
+  // Jour de repos (lot 61) : pas de bouton jaune ; la prochaine séance s'ouvre par le soleil, au doigt ou par sa ligne.
+  const restDay = async (vp, seed, count, hint) => {
+    const { context, page, has, none, where } = await open(vp, seed, '2026-11-29', `Programme · repos · ${seed} · ${vp.width}`);
+    const home = async (after) => {
+      for (const t of ['Push A', 'Repos aujourd’hui. Demain 07:00', 'séance 19 sur 24', 'Exercices prévus', count, hint, 'Séance libre du soir', 'Historique', 'Composer une séance']) await has(t, after);
+      for (const t of [/^Dernière fois/, 'Revenir à aujourd’hui']) await none(t, after);
+    };
+    const opened = async (after) => {
+      for (const t of ['Lundi 30 novembre, à venir', 'Pompes', 'Voir la séance', 'Revenir à aujourd’hui', 'séance 19 sur 24']) await has(t, after);
+      await none('Exercices prévus', after);
+    };
+    const back = async (after) => {
+      await btn(page, 'Revenir à aujourd’hui').click();
+      await home(after);
+    };
+    await home('un jour de repos');
+    if ((await yellowButtons(page)).length) report(where.current, 'boutons jaunes', 'un bouton jaune un jour de repos');
+    const last = await btn(page, 'Composer une séance').boundingBox();
+    if (vp === VIEWPORTS.telephone && last.y + last.height > 713) report(where.current, 'écran trop long', `« Composer une séance » finit à ${Math.round(last.y + last.height)} px (713 au plus)`);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/${seed}-repos-${vp.width}.png` });
+
+    const x = trailXs(24, vp.width);
+    await page.mouse.click(x[18], (await trail(page).boundingBox()).y + 165);
+    await opened('après un toucher sur le soleil');
+    await page.waitForTimeout(1100);
+    await check(page, `${where.current} · détail`);
+    await page.screenshot({ path: `${OUT}/${seed}-repos-detail-${vp.width}.png` });
+    await btn(page, 'Voir la séance').click();
+    await has('Faire maintenant', 'dans la séance du lendemain');
+    await btn(page, 'Retour').click();
+    await opened('en revenant de la séance');
+    await back('après « Revenir à aujourd’hui »');
+    // Au doigt, depuis une autre séance jusqu'au soleil.
+    // Avec sept exercices, « Voir la séance » a fait défiler la page : la montagne revient à l'écran, sa place est relue.
+    await trail(page).scrollIntoViewIfNeeded();
+    const y = (await trail(page).boundingBox()).y + 165;
+    await page.mouse.move(x[15], y);
+    await page.mouse.down();
+    for (const i of [16, 17]) await page.mouse.move(x[i], y);
+    await has('séance 18 sur 24', 'pendant le geste');
+    await page.mouse.move(x[18], y);
+    await page.mouse.up();
+    await opened('en glissant jusqu’au soleil');
+    await back('après le glisser');
+    await btn(page, /^Exercices prévus, /, false).click();
+    await opened('après « Exercices prévus »');
+    await back('après la ligne');
+
+    // Appui long sur la séance hors programme : le menu d'Aujourd'hui, « Supprimer » et son « Annuler ».
+    where.current = `Programme · supprimer une séance du jour · ${seed} · ${vp.width}`;
+    const evening = btn(page, 'Commencer Séance libre du soir');
+    const gone = async (after) => evening.waitFor({ state: 'detached', timeout: 10_000 }).catch(() => report(where.current, 'séance en trop', `la séance est encore là ${after}`));
+    const del = btn(page, 'Supprimer : Séance libre du soir');
+    await longPress(page, evening);
+    await del.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'menu absent', 'l’appui long n’ouvre pas le menu'));
+    for (const t of ['Fait', 'Choisir un moment', 'Modifier', 'Supprimer']) await has(t, 'du menu');
+    if (!page.url().includes('/seances')) report(where.current, 'toucher au relâcher', `relâcher l’appui long a ouvert ${page.url()}`);
+    await page.waitForTimeout(400);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/${seed}-repos-menu-${vp.width}.png` });
+    await del.click();
+    await btn(page, 'Annuler : Supprimé').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'bandeau absent', 'pas de « Annuler » après « Supprimer »'));
+    await gone('après « Supprimer »');
+    await check(page, `${where.current} · bandeau`);
+    await btn(page, 'Annuler : Supprimé').click();
+    await evening.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance absente', '« Annuler » ne la remet pas'));
+    // L'appui simple ouvre toujours la séance. Une série notée : la question avant de supprimer.
+    await evening.click();
+    await btn(page, 'Valider la série').click({ timeout: 30_000 });
+    await btn(page, 'Passer le repos').waitFor({ timeout: 20_000 });
+    await page.goto(`${BASE}/seances`);
+    await evening.waitFor({ timeout: 60_000 });
+    await longPress(page, evening);
+    await del.click();
+    await has('Séance déjà notée', 'avant de supprimer une séance commencée');
+    await page.waitForTimeout(400);
+    await check(page, `${where.current} · question`);
+    await btn(page, 'Supprimer aussi les séries').click();
+    await gone('après « Supprimer aussi les séries »');
+    await context.close();
   };
 
   // Programme de 72 séances : un point par semaine, mais le doigt passe toujours de séance en séance ; nom long.
@@ -196,7 +276,7 @@ export async function programmePass(browser) {
   const doneToday = async (vp) => {
     const { context, page, has, none, where } = await open(vp, 'programme-fait', '2026-11-25', `Programme · séance faite · ${vp.width}`);
     const home = async (after) => {
-      for (const t of ['séance 15 sur 24', 'Pull A', '35 min', 'Tractions', '3 × 11 à 12 kg', 'Prochaine\u00a0: Push B', 'demain 07:00', 'Programme', 'Historique', 'Séance libre']) await has(t, after);
+      for (const t of ['séance 15 sur 24', 'Pull A', '35 min', 'Tractions', '3 × 11 à 12 kg', 'Prochaine\u00a0: Push B', 'demain 07:00', 'Programme', 'Historique', 'Composer une séance']) await has(t, after);
       await none('Revenir à aujourd’hui', after);
       await none('Commencer', after);
     };
@@ -205,6 +285,9 @@ export async function programmePass(browser) {
     if ((await yellowButtons(page)).length) report(where.current, 'boutons jaunes', 'un bouton jaune une fois la séance faite');
     const sky = async () => (await btn(page, /^Lancer Stretching/, false).boundingBox()).y;
     const before = await sky();
+    await page.mouse.click(trailXs(24, vp.width)[14], (await trail(page).boundingBox()).y + 165);
+    await page.waitForTimeout(500);
+    await home('après un toucher sur le soleil, séance faite');
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/programme-fait-${vp.width}.png` });
     await page.mouse.click(trailXs(24, vp.width)[3], (await trail(page).boundingBox()).y + 165);
@@ -223,7 +306,7 @@ export async function programmePass(browser) {
     await has('séance 16 sur 24', 'après avoir touché « Prochaine »');
     await context.close();
   };
-  // Quatre appareils séparés, en même temps : le contrôle reste court.
-  await together([today(VIEWPORTS.telephone), today(VIEWPORTS.petit), restDay(), longPlan()]);
-  await together([doneToday(VIEWPORTS.telephone), doneToday(VIEWPORTS.petit)]);
+  // Appareils séparés, en même temps : le contrôle reste court.
+  await together([today(VIEWPORTS.telephone), today(VIEWPORTS.petit), longPlan()]);
+  await together([restDay(VIEWPORTS.telephone, 'programme', '3', 'Développé couché, deload\u00a0: 3 × 8'), restDay(VIEWPORTS.petit, 'programme-sept', '7', 'Développé couché aux haltères sur banc incliné, deload\u00a0: 3 × 8'), doneToday(VIEWPORTS.telephone), doneToday(VIEWPORTS.petit)]);
 }

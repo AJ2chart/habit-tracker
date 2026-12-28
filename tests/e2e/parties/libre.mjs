@@ -72,11 +72,11 @@ export async function librePass(browser) {
   // c) Séance libre depuis l'onglet Séances.
   where.current = 'P3b · séance libre';
   await page.goto(`${BASE}/seances`);
-  await btn(page, /^(Séance libre|Composer une séance libre)$/, false).waitFor({ timeout: 60_000 });
+  await btn(page, /^Composer une séance( libre)?$/, false).waitFor({ timeout: 60_000 });
   await check(page, `${where.current} · onglet`);
-  await btn(page, /^(Séance libre|Composer une séance libre)$/, false).scrollIntoViewIfNeeded();
+  await btn(page, /^Composer une séance( libre)?$/, false).scrollIntoViewIfNeeded();
   await shot('p3b-onglet');
-  await btn(page, /^(Séance libre|Composer une séance libre)$/, false).click();
+  await btn(page, /^Composer une séance( libre)?$/, false).click();
   await has('Touche les exercices à faire : ils s’ajoutent ici avec leurs derniers réglages.', 'sur une séance libre vide');
   if ((await btn(page, 'Commencer').getAttribute('aria-disabled')) !== 'true') report(where.current, 'bouton actif', '« Commencer » n’est pas grisé sans exercice');
   await atBottom('Commencer');
@@ -92,7 +92,7 @@ export async function librePass(browser) {
   await page.waitForTimeout(1500);
   if (await text('Séance libre').count()) report(where.current, 'bloc de trop', 'une séance libre quittée sans commencer est dans l’Historique');
   await page.goto(`${BASE}/seances`);
-  await btn(page, /^(Séance libre|Composer une séance libre)$/, false).click();
+  await btn(page, /^Composer une séance( libre)?$/, false).click();
   await tile('Tractions').waitFor({ timeout: 30_000 });
   await tile('Tractions').click();
   await btn(page, 'Commencer · 1 exercice').click();

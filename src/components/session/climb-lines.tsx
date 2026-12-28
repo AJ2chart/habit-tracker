@@ -15,7 +15,9 @@ export function ClimbLine({
   value,
   bad,
   onPress,
+  onLongPress,
   accessibilityLabel,
+  accessibilityHint,
 }: {
   icon: LineIconName;
   label: string;
@@ -24,18 +26,20 @@ export function ClimbLine({
   /** Icône en rouge clair */
   bad?: boolean;
   onPress?: () => void;
+  onLongPress?: () => void;
   accessibilityLabel?: string;
+  accessibilityHint?: string;
 }) {
   const c = useTheme();
   const content = (
     <>
       <LineIcon name={icon} size={20} color={bad ? c.miss : c.textSecondary} />
       <View style={styles.texts}>
-        <Text style={[styles.label, { color: c.text }]} numberOfLines={2}>
+        <Text style={[styles.label, { color: c.text }]} numberOfLines={3}>
           {label}
         </Text>
         {hint ? (
-          <Text style={[styles.hint, { color: c.textSecondary }]} numberOfLines={1}>
+          <Text style={[styles.hint, { color: c.textSecondary }]} numberOfLines={2}>
             {hint}
           </Text>
         ) : null}
@@ -48,7 +52,7 @@ export function ClimbLine({
     </>
   );
   return onPress ? (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? [label, hint, value].filter(Boolean).join(', ')} style={({ pressed }) => [styles.line, pressed && styles.pressed]}>
+    <Pressable onPress={onPress} onLongPress={onLongPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? [label, hint, value].filter(Boolean).join(', ')} accessibilityHint={accessibilityHint} style={({ pressed }) => [styles.line, pressed && styles.pressed]}>
       {content}
     </Pressable>
   ) : (

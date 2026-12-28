@@ -70,6 +70,9 @@ export function planClimb(data: Data, plan: Plan, today: DayKey, slots = planSlo
 /** Plus aucune séance à venir : le soleil est au drapeau (lot 48c). */
 export const climbFinished = (c: Climb): boolean => c.current >= c.sessions.length;
 
+/** Jour de repos : la séance du soleil est à venir un autre jour. Elle s'ouvre alors comme les suivantes (lot 61). */
+export const climbRest = (c: Climb, today: DayKey): boolean => !climbFinished(c) && c.sessions[c.current].slot.date > today;
+
 /** Séances tenues d'un programme : « 21 sur 24 ». */
 export const heldLabel = (c: Climb): string => `${c.sessions.filter((s) => s.state === "faite").length} sur ${c.sessions.length}`;
 
@@ -283,6 +286,13 @@ export function nextAim(data: Data, s: Slot): { typeId: string; name: string; la
     return { typeId: e.measureTypeId, name: e.name, last, aim: isDeloadSession(s, program) && !e.setsByHand ? `deload\u00a0: ${aim}` : `vise ${aim}` };
   }
   return null;
+}
+
+/** Jour de repos, « Exercices prévus » (lot 61) : leur nombre, et « Tractions, vise 4 × 8 » si l'un d'eux a déjà été fait ; null sans exercice. */
+export function plannedExercises(data: Data, s: Slot): { count: number; hint?: string } | null {
+  const count = sessionProgram(data, s)?.exercises.length ?? 0;
+  const aim = nextAim(data, s);
+  return count ? { count, hint: aim ? `${aim.name}, ${aim.aim}` : undefined } : null;
 }
 
 /** Séances du jour hors programme (séance libre, autre séance planifiée), hors routine du matin. */
