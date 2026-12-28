@@ -6,7 +6,7 @@ import { IntervalEditor } from '@/components/session/exercise-sheet';
 import { Unfold } from '@/components/ui';
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { fieldText, NOTE_MAX, setDraftKind, stepField, typeField, type DraftField, type ExerciseDraft, type ExerciseKind } from '@/logic';
+import { fieldText, NOTE_MAX, plural, setDraftKind, stepField, typeField, type DraftField, type ExerciseDraft, type ExerciseKind } from '@/logic';
 
 const KINDS: { kind: ExerciseKind; label: string }[] = [
   { kind: 'reps', label: 'Reps' },
@@ -23,6 +23,7 @@ export function ExerciseSettings({ draft: d, last, fresh, onChange, onRemove }: 
     <Unfold style={styles.box}>
       {fresh ? <TextTabs label="Se compte en" items={KINDS.map((k) => ({ key: k.kind, label: k.label }))} value={d.kind} onPick={(k) => onChange(setDraftKind(d, k))} /> : null}
       {last ? <Text style={[styles.last, { color: c.textSecondary }]}>{`Dernière fois : ${last}`}</Text> : null}
+      {d.week?.light ? <Text style={[styles.last, { color: c.textSecondary }]}>{`Semaine normale : ${plural(d.week.normal, 'série')}`}</Text> : null}
       {d.kind === 'intervalles' ? (
         <IntervalEditor of={`de ${d.name}`} value={d.intervals} onChange={(intervals) => onChange({ ...d, intervals })} onPreset={(_, intervals) => onChange({ ...d, intervals })} />
       ) : (

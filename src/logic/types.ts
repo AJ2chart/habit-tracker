@@ -274,6 +274,11 @@ export interface Exercise {
   kind: ExerciseKind;
   /** Nombre de séries (au moins 1 ; toujours 1 en intervalles) */
   sets: number;
+  /**
+   * Nombre exact réglé à la main pour cette séance seulement, en semaine allégée (lot 57f) : il passe avant `sets`, qui
+   * reste le nombre d'une semaine normale. Absent = pas réglé.
+   */
+  setsByHand?: number;
   /** Objectif par série : répétitions, secondes (durée et intervalles) ou mètres (distance) */
   target: number;
   /** Repos après chaque série, en secondes */

@@ -9,7 +9,7 @@ import { useAppData } from '@/hooks/use-app-data';
 import { useExerciseComposer } from '@/hooks/use-exercise-composer';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
-import { checkProgramDraft, FREE_SESSION, isDeloadSession, isFreeSession, programToDraft, type Program } from '@/logic';
+import { checkProgramDraft, FREE_SESSION, isDeloadSession, isFreeSession, keepSetsByHand, programToDraft, type Program } from '@/logic';
 
 /**
  * Éditeur de modèle de séance (plein écran) : exercices réordonnables, puis « Ajouter un exercice » en tuiles
@@ -54,7 +54,7 @@ export default function ModelScreen() {
     setBusy(true);
     setError('');
     try {
-      if (mode === 'today' && slot) await saveProgramForSlot(db, slot.id, r.value);
+      if (mode === 'today' && slot) await saveProgramForSlot(db, slot.id, { name: r.value.name, exercises: current ? keepSetsByHand(current, r.value.exercises) : r.value.exercises });
       else {
         const saved = await saveProgram(db, { id: model?.id, ...r.value });
         // Le bloc avait une copie du jour : il repart sur le modèle modifié.
@@ -124,7 +124,7 @@ export default function ModelScreen() {
         {free ? null : <Field label="NOM DU MODÈLE" accessibilityLabel="Nom du modèle" value={name} onChangeText={setName} placeholder="Haut du corps" maxLength={60} />}
 
         {slot && isDeloadSession(slot, current) ? (
-          <Muted>Semaine deload : garde ici les séries normales, la séance en retire une par exercice.</Muted>
+          <Muted>Semaine deload : garde ici les séries normales, la séance en retire une par exercice{current?.exercises.some((e) => e.setsByHand) ? ', sauf ceux que tu as réglés' : ''}.</Muted>
         ) : null}
         <Muted>Touche un exercice pour le modifier. Appui long sur ≡ puis glisse pour changer l’ordre.</Muted>
         {composer.list}

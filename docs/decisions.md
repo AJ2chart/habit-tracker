@@ -303,3 +303,5 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code. Les
 - 28 déc. 2026 — Ordre des lots, choisi par le Claude du chat, à confirmer : 57f juste avant le 57d ; la semaine allégée en cours sera finie avant, il n'est utile qu'au prochain programme.
 - 28 déc. 2026 — Lot 64e : les deux défauts de l'appli trouvés au 64b sont corrigés dans un lot à part, une fois les lots 64a à 64d finis (choix de l'utilisateur).
 - 28 déc. 2026 — Lot 64e : un troisième défaut (menu « ··· » de la séance dont les lignes bougent pendant un enregistrement) est corrigé dans le même lot avant publication, avec l'accord de l'utilisateur.
+- 28 déc. 2026 — Lot 57f développé avant les lots 61, 53 et 54b, à la demande de l'utilisateur.
+- 28 déc. 2026 — Lot 57f, détails choisis par Claude Code, à confirmer à l'usage : « Toutes » depuis une semaine allégée laisse au modèle ses séries, même si cette séance avait été gonflée avant ce lot (5 réglées pour en faire 4) ; un exercice ajouté en semaine allégée perd aussi une série (3 × 10 devient 2 × 10) ; une séance remise exactement comme son modèle n'est plus « réglée à part » et suit de nouveau « Toutes ».

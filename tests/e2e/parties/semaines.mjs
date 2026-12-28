@@ -90,7 +90,7 @@ export async function semainesPass(browser) {
   await page.clock.setFixedTime(new Date('2026-12-12T09:00:00'));
   await gotoToday(page);
   await page.getByRole('button', { name: /^Séance A importée, .*Ouvrir$/ }).filter({ visible: true }).first().click();
-  await expect('Semaine allégée : une série de moins par exercice aujourd’hui.', 'de l’écran de la séance');
+  await expect('Semaine allégée : une série de moins, déjà comptée.', 'de l’écran de la séance');
   await page.waitForTimeout(500);
   await check(page, where.current);
 

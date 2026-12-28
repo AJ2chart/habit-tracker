@@ -38,11 +38,14 @@ export function doneSummary(e: Pick<Exercise, "kind">, sets: (Pick<Measure, "val
   return load ? `${base} à ${formatLoad(load)}` : base;
 }
 
-/** Deload (P3a) : une série de moins par exercice (au moins 1), mêmes répétitions et mêmes charges. */
-export const deloadProgram = (p: Program): Program => ({ ...p, exercises: p.exercises.map((e) => ({ ...e, sets: Math.max(1, e.sets - 1) })) });
+/** Séries à faire ce jour-là : le nombre réglé à la main (lot 57f), sinon une de moins en semaine allégée (au moins 1). */
+export const daySets = (e: { sets: number; setsByHand?: number | null }, light: boolean) => e.setsByHand ?? (light ? Math.max(1, e.sets - 1) : e.sets);
 
 /** La séance est allégée par sa semaine deload ; un modèle déjà « deload » (sans version normale) ne l'est pas deux fois. */
 export const isDeloadSession = (s: Pick<Slot, "deload">, p: Pick<Program, "id" | "name" | "sourceId"> | undefined) => !!s.deload && !!p && !isDeload(p.name) && !isFreeSession(p);
+
+/** Phrase d'une séance allégée ; `byHand` : des séries y ont été réglées à la main (lot 57f). */
+export const lightLabel = (byHand: boolean) => (byHand ? "Semaine allégée, sauf les séries que tu as réglées." : "Semaine allégée : une série de moins, déjà comptée.");
 
 /** Nom d'une séance libre (lot P3b), tant qu'elle n'est pas gardée comme modèle. */
 export const FREE_SESSION = "Séance libre";
@@ -50,10 +53,11 @@ export const FREE_SESSION = "Séance libre";
 /** Séance libre : composée avec les tuiles, sans modèle. Elle est sa propre origine (`sourceId`), donc absente des listes. */
 export const isFreeSession = (p: Pick<Program, "id" | "sourceId"> | undefined) => !!p && p.sourceId === p.id;
 
-/** Programme d'un bloc Séance tel qu'il se fait ce jour-là (copie « juste aujourd'hui » comprise, séries réduites en semaine deload). */
+/** Programme d'un bloc Séance tel qu'il se fait ce jour-là (copie « juste aujourd'hui » comprise, séries réduites en semaine deload ou réglées à la main). */
 export const sessionProgram = (data: Data, s: Slot): Program | undefined => {
   const p = s.programId ? data.programs.find((x) => x.id === s.programId) : undefined;
-  return p && isDeloadSession(s, p) ? deloadProgram(p) : p;
+  const light = isDeloadSession(s, p);
+  return p && (light || p.exercises.some((e) => e.setsByHand)) ? { ...p, exercises: p.exercises.map((e) => ({ ...e, sets: daySets(e, light) })) } : p;
 };
 
 /** Séries notées pour ce bloc, groupées par exercice du modèle (dans l'ordre du modèle). */

@@ -1,4 +1,5 @@
 import { flattenPlan, MAX_FLAT, MAX_INTERVAL_SEC, MAX_REPEAT, MAX_STEPS, planSummary, planTotalSec } from "./intervals";
+import { daySets } from "./seances";
 import { formatSeconds } from "./timer";
 import type { Exercise, ExerciseKind, ExerciseType, IntervalPlan, Measure, Program, Slot } from "./types";
 
@@ -234,6 +235,11 @@ export interface ExerciseDraft {
   name: string;
   kind: ExerciseKind;
   sets: string;
+  /**
+   * Lot 57f : séance allégée (`light`), ou dont les séries ont été réglées à la main quand elle l'était. `sets` est alors le
+   * nombre de ce jour-là, `normal` celui d'une semaine normale.
+   */
+  week?: { normal: number; light: boolean };
   /** Répétitions, durée (« 0:45 ») ou distance en km (« 5 », « 0,4 ») selon le mode */
   target: string;
   rest: string;
@@ -276,6 +282,23 @@ export const programToDraft = (p: Program): ProgramDraft => ({
   })),
 });
 
+/** Exercice d'une séance allégée : une série de moins affichée, le nombre normal gardé à côté (lot 57f). */
+export const lightDraft = (d: ExerciseDraft): ExerciseDraft => {
+  const normal = Number(d.sets);
+  return d.kind === "intervalles" ? d : { ...d, sets: String(daySets({ sets: normal }, true)), week: { normal, light: true } };
+};
+
+/** Brouillon d'une séance : les séries qu'elle fera faire ce jour-là (lot 57f), pas celles du modèle. */
+export const sessionDrafts = (p: Program, light: boolean): ExerciseDraft[] =>
+  programToDraft(p).exercises.map((d, i) => {
+    const { sets, setsByHand } = p.exercises[i];
+    if (!setsByHand) return light ? lightDraft(d) : d;
+    return { ...d, sets: String(setsByHand), week: { normal: sets, light } };
+  });
+
+/** Séries réglées à la main : en semaine allégée, un autre nombre que l'allégé ; après, tant qu'on n'y retouche pas. */
+export const byHand = (d: ExerciseDraft) => !!d.week && (!d.week.light || d.sets !== lightDraft({ ...d, sets: String(d.week.normal) }).sets);
+
 /** « 90 » → « 1:30 », « 45 » → « 0:45 » : la forme proposée dans les champs de durée. */
 export const formatClockInput = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 
@@ -284,6 +307,7 @@ export interface ExerciseValue {
   name: string;
   kind: ExerciseKind;
   sets: number;
+  setsByHand?: number;
   target: number;
   restSec: number;
   load: number | null;
@@ -339,7 +363,7 @@ export function checkProgramDraft(d: ProgramDraft): ProgramCheck {
     }
     const restSec = parseDuration(e.rest || "0");
     if (restSec == null) return { ok: false, error: `${n} : temps de repos invalide (ex. 1:30 ou 90).` };
-    exercises.push({ name: e.name.trim(), kind: e.kind, sets, target, restSec, load, ...(e.kind === "reps" && e.loadSet ? { loadSet: e.loadSet } : {}), note, intervals: null, ...type });
+    exercises.push({ name: e.name.trim(), kind: e.kind, sets: e.week?.normal ?? sets, ...(byHand(e) ? { setsByHand: sets } : {}), target, restSec, load, ...(e.kind === "reps" && e.loadSet ? { loadSet: e.loadSet } : {}), note, intervals: null, ...type });
   }
   return { ok: true, value: { name, exercises } };
 }

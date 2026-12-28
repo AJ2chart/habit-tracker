@@ -160,8 +160,8 @@ async function copyModel(db: SQLiteDatabase, modelId: string): Promise<{ copy: s
     const id = newId();
     twins.push([e.id, id]);
     await db.runAsync(
-      `INSERT INTO program_exercises (id, program_id, position, name, kind, sets, target, rest_sec, measure_type_id, load, load_set, note, intervals)
-       SELECT ?, ?, position, name, kind, sets, target, rest_sec, measure_type_id, load, load_set, note, intervals FROM program_exercises WHERE id = ?`,
+      `INSERT INTO program_exercises (id, program_id, position, name, kind, sets, sets_by_hand, target, rest_sec, measure_type_id, load, load_set, note, intervals)
+       SELECT ?, ?, position, name, kind, sets, sets_by_hand, target, rest_sec, measure_type_id, load, load_set, note, intervals FROM program_exercises WHERE id = ?`,
       id,
       copy,
       e.id,

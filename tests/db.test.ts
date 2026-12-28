@@ -85,7 +85,7 @@ import {
   attachDoneBlocks,
   setRoutineStepDone,
 } from "../src/db/actions";
-import { habitDraft, habitPlan, NEW_HABIT, type HabitDraft, buildNewPlan, EMPTY_WEEK, newTimes, placeSession, typicalWeek, NEW_EXERCISE, canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { checkProgramDraft, sessionDrafts, stepField, type ExerciseDraft, habitDraft, habitPlan, NEW_HABIT, type HabitDraft, buildNewPlan, EMPTY_WEEK, newTimes, placeSession, typicalWeek, NEW_EXERCISE, canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -2182,6 +2182,96 @@ async function main() {
     assert.deepEqual(await read(), [["Rowing", 60, "Coudes serrés", undefined]]);
     await restoreDatabase(db as never, old);
     assert.deepEqual(await read(), [["Rowing", 60, "Coudes serrés", undefined]]);
+  });
+
+  await t("lot 57f : séries réglées en semaine allégée — exactes, à cette séance seulement, le normal ne change jamais", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const today = "2026-12-09"; // mercredi, semaine 1 ; la semaine 2 est allégée
+    const file = parseProgram(JSON.stringify({
+      version: 1, nom: "Force", semaines: 3,
+      modeles: [{ id: "a", nom: "Push A", exercices: [{ nom: "Ring dips", mode: "reps", series: 4, reps: 8 }, { nom: "Pompes", mode: "reps", series: 3, reps: 10 }, { nom: "Planche", mode: "duree", series: 1, duree: 45 }] }],
+      seances: [[1, "vendredi"], [2, "lundi"], [2, "jeudi"], [3, "lundi"]].map(([semaine, jour]) => ({ semaine, jour, modele: "a" })),
+    }));
+    if (!file.ok) throw new Error(file.errors.join());
+    const planId = await importPlan(db as never, file.program, "2026-12-07");
+    await setPlanDeload(db as never, planId, 2, true);
+    const [normal1, light, light2, normal3] = ["2026-12-11", "2026-12-14", "2026-12-17", "2026-12-21"];
+    const load = () => loadData(db as never);
+    const at = async (date: string) => {
+      const data = await load();
+      const s = data.slots[date][0];
+      return { data, s, own: data.programs.find((p) => p.id === s.programId)! };
+    };
+    const read = async (...dates: string[]) => Promise.all(dates.map(async (d) => { const { data, s } = await at(d); return sessionProgram(data, s)!.exercises.map((e) => e.sets).join(" "); }));
+    /** « Enregistrer » de l'écran de la séance : brouillon affiché, changé par `edit`. */
+    const save = async (date: string, edit: (d: ExerciseDraft[]) => ExerciseDraft[], all = false) => {
+      const { s, own } = await at(date);
+      const r = checkProgramDraft({ name: own.name, exercises: edit(sessionDrafts(own, !!s.deload)) });
+      if (!r.ok) throw new Error(r.error);
+      await savePlanSessionEdit(db as never, s.id, today, { exercises: { name: own.name, list: r.value.exercises, all } });
+    };
+    const first = (f: (d: ExerciseDraft) => ExerciseDraft) => (l: ExerciseDraft[]) => l.map((d, i) => (i ? d : f(d)));
+    const model = (await at(normal1)).own.id;
+    assert.deepEqual(await read(normal1, light, light2, normal3), ["4 3 1", "3 2 1", "3 2 1", "4 3 1"]);
+
+    // 3 → 4 : exact pour cet exercice et cette séance ; le reste de la semaine reste allégé, le modèle ne change pas.
+    await save(light, first((d) => stepField(d, "sets", 1)));
+    assert.deepEqual(await read(normal1, light, light2, normal3), ["4 3 1", "4 2 1", "3 2 1", "4 3 1"]);
+    // Interrupteur coupé puis remis ; sauvegarde restaurée.
+    await setPlanDeload(db as never, planId, 2, false);
+    assert.deepEqual(await read(light, light2), ["4 3 1", "4 3 1"]);
+    await setPlanDeload(db as never, planId, 2, true);
+    await restoreDatabase(db as never, JSON.parse(JSON.stringify(await dumpDatabase(db as never))));
+    assert.deepEqual(await read(light, light2), ["4 2 1", "3 2 1"]);
+    // Retour au nombre allégé : le réglage est annulé, la séance suit de nouveau son modèle.
+    await save(light, first((d) => stepField(d, "sets", -1)));
+    assert.deepEqual([await read(light), (await at(light)).own.id], [["3 2 1"], model]);
+
+    // Kilos seuls, pour toutes : aucune série ne bouge nulle part.
+    await save(light, first((d) => stepField(d, "load", 1)), true);
+    assert.deepEqual([await read(normal1, light, light2, normal3), (await at(normal3)).own.exercises[0].load, (await at(light)).own.id], [["4 3 1", "3 2 1", "3 2 1", "4 3 1"], 2.5, model]);
+    // Séries, kilos, ordre et retrait, pour toutes : les séries restent à celle-ci, le reste passe à toutes.
+    await save(light, (l) => [stepField(l[2], "sets", 1), stepField(stepField(l[0], "sets", 1), "load", 1)], true);
+    assert.deepEqual(await read(normal1, light, light2, normal3), ["1 4", "2 4", "1 3", "1 4"]);
+    assert.deepEqual([(await at(light)).own.exercises[1].load, (await at(normal3)).own.exercises[1].load, (await at(light)).own.sourceId], [5, 5, model]);
+
+    // Séries gonflées avant ce lot (5 réglées pour en faire 4) : montrées 4, et « Toutes » ne les donne pas aux autres.
+    const old = await at(light2);
+    await saveProgramForSlot(db as never, old.s.id, { name: "Push A", exercises: old.own.exercises.map((e, i) => ({ ...e, loadSet: undefined, sets: i ? 5 : 1 })) });
+    assert.deepEqual(await read(light2), ["1 4"]);
+    await save(light2, (l) => l.map((d) => (d.kind === "reps" ? stepField(d, "load", 1) : d)), true);
+    assert.deepEqual(await read(normal1, light2, normal3), ["1 4", "1 4", "1 4"]);
+    assert.equal((await at(light2)).own.exercises[1].setsByHand, 4);
+
+    // Commencée : le prévu gardé est celui affiché, et l'interrupteur ne la change plus.
+    const s = (await at(light)).s;
+    await startWorkout(db as never, { id: s.id, date: s.date, programId: s.programId }, Date.now());
+    const planned = async () => (await load()).workouts.find((w) => w.slotId === s.id)!.planned!.map((e) => e.sets);
+    assert.deepEqual(await planned(), [2, 4]);
+    await setPlanDeload(db as never, planId, 2, false);
+    assert.deepEqual(await read(light), ["2 4"]);
+    // Changée pendant l'entraînement : le prévu suit à la fin.
+    await save(light, first((d) => stepField(d, "sets", -1)));
+    await finishWorkout(db as never, s.id, Date.now() + 60_000);
+    assert.deepEqual([await read(light), await planned()], [["1 4"], [1, 4]]);
+    // Un modèle ne garde jamais de nombre réglé à la main.
+    assert.ok((await load()).programs.every((p) => p.sourceId || p.exercises.every((e) => !e.setsByHand)));
+  });
+
+  await t("lot 57f : migration v28 → v29, les réglages d'avant restent allégés, une sauvegarde d'avant se restaure", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    await saveProgram(db as never, { name: "Push A", exercises: [{ name: "Dips", kind: "reps", sets: 4, target: 8, restSec: 90 }] });
+    db.raw.exec("ALTER TABLE program_exercises DROP COLUMN sets_by_hand; PRAGMA user_version = 28;");
+    const old = JSON.parse(JSON.stringify(await dumpDatabase(db as never)));
+    await migrate(db as never);
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    const read = async () => (await loadData(db as never)).programs.flatMap((p) => p.exercises.map((e) => [e.name, e.sets, e.setsByHand]));
+    assert.deepEqual(await read(), [["Dips", 4, undefined]]);
+    await restoreDatabase(db as never, old);
+    assert.deepEqual(await read(), [["Dips", 4, undefined]]);
   });
 
   await t("lot 57b : une charge réglée en préparant passe avant la dernière fois, une seule fois", async () => {

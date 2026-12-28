@@ -9,6 +9,7 @@ import {
   formatSeconds,
   restLabel,
   isDeloadSession,
+  lightLabel,
   isFreeSession,
   lastNotedExercise,
   sessionProgram,
@@ -130,7 +131,7 @@ export function SessionSheet({
           {slot.untimed && !slot.done && onPlan ? <Button label="Choisir l’heure" variant="small" onPress={onPlan} /> : null}
         </Row>
         <Muted>{isFreeSession(program) ? 'Séance libre, sans modèle' : plan ? `Modèle : ${program.name} · programme ${plan.name}` : `Modèle : ${program.name}`}</Muted>
-        {isDeloadSession(slot, program) ? <Muted>Semaine deload : une série de moins par exercice.</Muted> : null}
+        {isDeloadSession(slot, program) ? <Muted>{lightLabel(program.exercises.some((e) => e.setsByHand))}</Muted> : null}
         {note ? (
           <Text style={[styles.blockNote, { color: c.text }]} numberOfLines={4}>
             {note}

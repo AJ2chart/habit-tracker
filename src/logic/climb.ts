@@ -268,7 +268,7 @@ export function failNotes(data: Data, s: Slot): { causes: string | null; decisio
 
 /**
  * « Tractions, dernière fois 4 × 7, vise 4 × 8 » : premier exercice de la séance déjà fait ; « vise » = le prévu du modèle.
- * Séance deload : « deload : 3 × 8 », sinon l'allègement se lit comme un recul (lot 48d).
+ * Séance deload : « deload : 3 × 8 », sinon l'allègement se lit comme un recul (lot 48d) ; séries réglées à la main : « vise » (lot 57f).
  */
 export function nextAim(data: Data, s: Slot): { typeId: string; name: string; last: string; aim: string } | null {
   const program = sessionProgram(data, s);
@@ -280,7 +280,7 @@ export function nextAim(data: Data, s: Slot): { typeId: string; name: string; la
     const load = e.load ? ` à ${formatLoad(e.load)}` : "";
     // Même charge des deux côtés : la dire une fois suffit, la ligne reste courte.
     const aim = load && last.endsWith(load) ? exerciseSummary(e).replace(load, "") : exerciseSummary(e);
-    return { typeId: e.measureTypeId, name: e.name, last, aim: isDeloadSession(s, program) ? `deload\u00a0: ${aim}` : `vise ${aim}` };
+    return { typeId: e.measureTypeId, name: e.name, last, aim: isDeloadSession(s, program) && !e.setsByHand ? `deload\u00a0: ${aim}` : `vise ${aim}` };
   }
   return null;
 }

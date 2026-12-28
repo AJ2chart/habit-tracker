@@ -9,7 +9,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 28;
+export const DB_VERSION = 29;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -597,6 +597,16 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       await add('anchored', 'INTEGER NOT NULL DEFAULT 0');
       await add('pauses', "TEXT NOT NULL DEFAULT ''");
       await db.execAsync(`${STOPPED_SINCE} PRAGMA user_version = 28;`);
+    });
+  }
+
+  if (version < 29) {
+    // Lot 57f : nombre exact de séries réglé à la main pour une séance allégée. NULL = pas réglé : les réglages d'avant
+    // restent allégés, comme ils l'étaient.
+    await inTransaction(db, async () => {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(program_exercises)');
+      if (!cols.some((c) => c.name === 'sets_by_hand')) await db.execAsync('ALTER TABLE program_exercises ADD COLUMN sets_by_hand INTEGER;');
+      await db.execAsync('PRAGMA user_version = 29;');
     });
   }
 

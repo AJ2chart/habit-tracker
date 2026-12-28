@@ -5473,6 +5473,45 @@ t("lot 57a : réglages d'un exercice (− et +, clavier, façon de compter)", ()
     assert.ok(L.draftSummary(x), `${kind} ${f} ${dir}`);
   }
 });
+t("lot 57f : semaine allégée, les séries affichées sont celles à faire, et un nombre réglé reste exact", () => {
+  const e = (name: string, sets: number, x = {}) => ({ id: name, name, kind: "reps" as const, sets, target: 8, restSec: 90, load: null, measureTypeId: name, ...x });
+  const plan = { warmupSec: 0, groups: [{ repeat: 2, steps: [{ name: "Vite", sec: 30 }] }], cooldownSec: 0, sound: true };
+  const p: L.Program = { id: "p", name: "Push A", exercises: [e("Mal-de-tête", 4), e("Dips", 1), e("Pompes", 3, { setsByHand: 5 }), e("Vélo", 1, { kind: "intervalles", intervals: plan, target: 60 })] };
+  const day = (deload: boolean) => L.sessionProgram({ programs: [p] } as unknown as Data, { programId: "p", deload } as Slot)!.exercises.map((x) => x.sets);
+  assert.deepEqual([day(true), day(false)], [[3, 1, 5, 1], [4, 1, 5, 1]]); // interrupteur coupé : le nombre réglé reste
+
+  // Rien touché : le brouillon affiche les mêmes nombres et rend exactement ce qui était enregistré.
+  const saved = (list: L.ExerciseDraft[]) => {
+    const r = L.checkProgramDraft({ name: "x", exercises: list });
+    return r.ok ? r.value.exercises.map((x) => [x.sets, x.setsByHand]) : r.error;
+  };
+  for (const light of [true, false]) {
+    assert.deepEqual(L.sessionDrafts(p, light).map((d) => Number(d.sets)), day(light));
+    assert.deepEqual(saved(L.sessionDrafts(p, light)), [[4, undefined], [1, undefined], [3, 5], [1, undefined]]);
+  }
+  const start = L.sessionDrafts(p, true);
+  assert.equal(L.draftSummary(start[0]), "3 × 8");
+  assert.deepEqual(start.map(L.byHand), [false, false, true, false]);
+
+  // Un exercice réglé, les autres non ; revenir au nombre allégé annule ; exercice à 1 série.
+  const up = L.stepField(start[0], "sets", 1);
+  assert.deepEqual([saved([up, start[1]]), saved([L.stepField(up, "sets", -1)]), saved([L.stepField(start[1], "sets", 1)]), saved([L.typeField(start[2], "sets", "2")!])], [[[4, 4], [1, undefined]], [[4, undefined]], [[1, 2]], [[3, undefined]]]);
+  assert.equal(L.draftSummary(up), "4 × 8");
+  // Semaine redevenue normale : y toucher est un réglage ordinaire.
+  assert.deepEqual(saved([L.stepField(L.sessionDrafts(p, false)[2], "sets", 1)]), [[6, undefined]]);
+
+  // Séries seules, ou avec autre chose.
+  const heavier = L.stepField(start[0], "load", 1);
+  const changed = (d: L.ExerciseDraft) => [L.changedBeyondSets(start, [d, ...start.slice(1)]), L.setsChanged(start, [d, ...start.slice(1)])];
+  assert.deepEqual([changed(start[0]), changed(up), changed(heavier), changed(L.stepField(up, "load", 1))], [[false, false], [false, true], [true, false], [true, true]]);
+  // Exercice ajouté : une série de moins aussi, et réglé seulement si on y touche.
+  const added = L.lightDraft(L.newExerciseDraft("Écarté", "Push"));
+  assert.deepEqual([added.sets, added.week, L.setsChanged(start, [...start, added]), L.setsChanged(start, [...start, L.stepField(added, "sets", 1)])], ["2", { normal: 3, light: true }, false, true]);
+  assert.deepEqual([L.setDraftKind(added, "duree").sets, L.setDraftKind(added, "distance").sets], ["2", "1"]);
+  // Ancien écran « Séance du bloc » : le nombre réglé reste si les séries n'ont pas changé.
+  assert.deepEqual(L.keepSetsByHand(p, [e("pompes", 3), e("Pompes", 4), e("Dips", 1)]).map((x) => x.setsByHand), [5, undefined, undefined]);
+  assert.deepEqual([L.lightLabel(false), L.lightLabel(true)], ["Semaine allégée : une série de moins, déjà comptée.", "Semaine allégée, sauf les séries que tu as réglées."]);
+});
 t("lot 57a : « Ajouter un exercice » (type de la séance, recherche, création, dernière fois, Legs)", () => {
   assert.deepEqual([L.typeLabel("Jambes"), L.typeLabel("Pull"), L.asExerciseType("legs"), L.asExerciseType("JAMBES"), L.asExerciseType("autre")], ["Legs", "Pull", "Jambes", "Jambes", null]);
   const type = (id: string, name: string, exerciseType: string | null = null) => ({ id, name, unit: "reps", kind: "nombre", archived: false, exerciseType });

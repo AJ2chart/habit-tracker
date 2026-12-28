@@ -17,21 +17,26 @@ import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
 import {
   apartLabel,
+  byHand,
+  changedBeyondSets,
   checkProgramDraft,
   comingSessions,
   draftChanged,
   formatDayShort,
   isDeloadSession,
   lastTime,
+  lightDraft,
+  lightLabel,
   moveDays,
   moveItem,
   otherHourLabel,
   planProgram,
   plural,
-  programToDraft,
   sameHour,
+  sessionDrafts,
   sessionExerciseType,
   sessionStarted,
+  setsChanged,
   slotHour,
   slotNote,
   timeAt,
@@ -65,7 +70,9 @@ export default function PlanSessionScreen() {
 function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slot; program: Program; running: boolean }) {
   const { db, today, reload } = useAppData();
   const c = useTheme();
-  const [start, setStart] = useState(() => programToDraft(program).exercises);
+  /** Semaine allégée (lot 57f) : les séries affichées sont celles à faire, et ne se règlent que pour cette séance. */
+  const light = isDeloadSession(slot, program);
+  const [start, setStart] = useState(() => sessionDrafts(program, isDeloadSession(slot, program)));
   const [rows, setRows] = useState<RowDraft[]>(() => start.map((d) => ({ key: newId(), d })));
   /** Jour et heure (lot 57b), dépliés sous le titre */
   const [date, setDate] = useState(slot.date);
@@ -87,7 +94,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
   const [saves, setSaves] = useState(0);
   useOnChange(saves, () => {
     if (!saves) return;
-    const list = programToDraft(program).exercises;
+    const list = sessionDrafts(program, light);
     setStart(list);
     setJustSaved(true);
     setRows((old) => old.map((x, i) => ({ ...x, d: list[i] ?? x.d })));
@@ -101,6 +108,8 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
 
   const drafts = rows.map((r) => r.d);
   const listChanged = draftChanged(start, drafts);
+  /** Ce que « Toutes » peut changer dans la liste */
+  const sharedChanged = light ? changedBeyondSets(start, drafts) : listChanged;
   const hourChanged = hour !== slotHour(slot);
   const moved = date !== slot.date;
   const dirty = listChanged || hourChanged || moved;
@@ -149,7 +158,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
   const concerned = () => {
     const coming = comingSessions(data, slot, today);
     const hours = sameHour(coming.all, slot);
-    return { ...coming, hours, all: listChanged ? coming.all : hours };
+    return { ...coming, hours, all: sharedChanged ? coming.all : hours };
   };
 
   const write = async (all: boolean) => {
@@ -159,7 +168,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
     setBusy(true);
     try {
       await savePlanSessionEdit(db, slot.id, today, {
-        exercises: listChanged ? { name: program.name, list: r.value.exercises, all } : undefined,
+        exercises: listChanged ? { name: program.name, list: r.value.exercises, all: all && sharedChanged } : undefined,
         times: hourChanged ? (all ? concerned().hours : [slot]).map((s) => timeAt(s, hour)) : undefined,
         date: moved ? date : undefined,
       });
@@ -178,12 +187,12 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
     if (!r.ok) return setError(r.error);
     const coming = concerned();
     const n = coming.all.length;
-    // Seul le jour change, ou une seule séance concernée : rien à demander.
-    if ((!listChanged && !hourChanged) || n < 2) return void write(false);
+    // Seul le jour change, ou les séries d'une séance allégée, ou une seule séance concernée : rien à demander.
+    if ((!sharedChanged && !hourChanged) || n < 2) return void write(false);
     const others = hourChanged ? comingSessions(data, slot, today).all.length - coming.hours.length : 0;
     setPanel({
       title: 'Tu changes quoi ?',
-      note: [coming.apart ? apartLabel(coming.apart) : '', others ? otherHourLabel(others) : '', moved ? 'Le jour ne change que pour celle-ci.' : ''].filter(Boolean).join(' ') || undefined,
+      note: [light && setsChanged(start, drafts) ? 'Semaine allégée : le nombre de séries ne change que pour celle-ci.' : '', coming.apart ? apartLabel(coming.apart) : '', others ? otherHourLabel(others) : '', moved ? 'Le jour ne change que pour celle-ci.' : ''].filter(Boolean).join(' ') || undefined,
       actions: [
         { label: 'Juste celle-ci', spoken: 'Juste celle-ci', hint: formatDayShort(date, true), onPress: () => void write(false) },
         { label: `Toutes les ${coming.name} à venir`, spoken: `Toutes les ${coming.name} à venir, ${plural(n, 'séance')}`, hint: plural(n, 'séance'), onPress: () => void write(true) },
@@ -239,7 +248,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
           onPicks={setPicks}
           onBack={back}
           onAdd={() => {
-            const fresh = picks.map((p) => ({ ...p, key: newId() }));
+            const fresh = picks.map((p) => ({ ...p, d: light ? lightDraft(p.d) : p.d, key: newId() }));
             change([...rows, ...fresh]);
             // Un seul exercice, ou un exercice créé : ses réglages s'ouvrent tout de suite.
             setOpen((fresh.length === 1 ? fresh[0] : fresh.find((r) => r.fresh))?.key ?? null);
@@ -286,7 +295,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
             setHour(h);
           }}
         />
-        {isDeloadSession(slot, program) ? <Text style={[styles.light, { color: c.textSecondary }]}>{`Semaine allégée : une série de moins par exercice ${slot.date === today ? 'aujourd’hui' : 'le jour venu'}.`}</Text> : null}
+        {light ? <Text style={[styles.light, { color: c.textSecondary }]}>{lightLabel(drafts.some(byHand))}</Text> : null}
         {note ? <Text style={[styles.light, { color: c.text }]}>{note}</Text> : null}
         <ExerciseList
           rows={rows}

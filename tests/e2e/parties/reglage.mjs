@@ -67,27 +67,28 @@ export async function reglagePass(browser) {
 
     where.current = `Réglage · séance · ${vp.width}`;
     await row(/^Pull A, Mercredi 2 décembre/).click();
-    for (const t of ['Mercredi 2 décembre', '07:00', 'Tractions', '4 × 10 à 40 kg', 'Ajouter un exercice', 'Supprimer la séance', /^Semaine allégée : une série/]) await has(t, 'de la séance');
+    for (const t of ['Mercredi 2 décembre', '07:00', 'Tractions', '3 × 10 à 40 kg', 'Ajouter un exercice', 'Supprimer la séance', 'Semaine allégée : une série de moins, déjà comptée.']) await has(t, 'de la séance');
     await yellow(0);
     await shot('seance');
     await row(/^Rowing barre, /).click();
-    for (const t of [/^Dernière fois : /, 'Séries', 'Répétitions', 'Charge (kg)', 'Repos', 'Retirer l’exercice']) await has(t, 'de l’exercice déplié');
+    for (const t of [/^Dernière fois : /, 'Semaine normale : 4 séries', 'Séries', 'Répétitions', 'Charge (kg)', 'Repos', 'Retirer l’exercice']) await has(t, 'de l’exercice déplié');
     await btn(page, 'Charge (kg) plus').click();
-    await has('4 × 10 à 42,5 kg', 'après « + »');
+    await has('3 × 10 à 42,5 kg', 'après « + »');
     await yellow(1);
     // Clavier : valeur tapée, valeur impossible remise en quittant le champ.
     await value(page, 'Répétitions').fill('12');
-    await has('4 × 12 à 42,5 kg', 'après une valeur tapée');
+    await has('3 × 12 à 42,5 kg', 'après une valeur tapée');
     await value(page, 'Séries').fill('0');
     await value(page, 'Repos').click();
-    if ((await value(page, 'Séries').inputValue()) !== '4') report(where.current, 'saisie impossible', `« ${await value(page, 'Séries').inputValue()} » séries gardées`);
+    if ((await value(page, 'Séries').inputValue()) !== '3') report(where.current, 'saisie impossible', `« ${await value(page, 'Séries').inputValue()} » séries gardées`);
     await value(page, 'Note pour Rowing barre').fill('Coudes serrés');
     await shot('exercice');
     await btn(page, 'Enregistrer').click();
     for (const t of ['Tu changes quoi ?', '3 séances', 'mer. 2 déc.', '2 séances réglées à part ne changent pas.']) await has(t, 'de la question');
+    await none(/^Semaine allégée : le nombre de séries/, 'alors que les séries n’ont pas changé');
     await shot('question');
     await btn(page, 'Toutes les Pull A à venir, 3 séances').click();
-    await has('4 × 12 à 42,5 kg', 'une fois enregistrée');
+    await has('3 × 12 à 42,5 kg', 'une fois enregistrée');
     await btn(page, 'Enregistré').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'écran quitté', 'enregistrer ne laisse pas sur la séance'));
     await yellow(0);
     await btn(page, 'Retour').click();
@@ -102,7 +103,7 @@ export async function reglagePass(browser) {
     await btn(page, 'Semaine suivante').click();
     for (const day of ['Dimanche 6 décembre', 'Vendredi 4 décembre']) {
       await row(new RegExp(`^Pull A.*${day} à 18:00`)).click();
-      await has('4 × 10 à 40 kg', `de la séance à part du ${day}`);
+      await has('3 × 10 à 40 kg', `de la séance à part du ${day}`);
       await btn(page, 'Retour').click();
       await has('Semaine 4 sur 4', 'au retour');
     }
@@ -124,9 +125,9 @@ export async function reglagePass(browser) {
     await has('8', 'devant l’exercice créé');
     await shot('ajouter');
     await btn(page, 'Ajouter 3 exercices').click();
-    for (const t of ['Reps', 'Durée', 'Distance', '3 × 10']) await has(t, 'de l’exercice créé, déplié');
+    for (const t of ['Reps', 'Durée', 'Distance', '2 × 10', 'Semaine normale : 3 séries']) await has(t, 'de l’exercice créé, déplié (une série de moins)');
     await page.getByRole('tab', { name: 'Durée' }).filter({ visible: true }).click();
-    await has('3 × 45 s', 'une fois compté en durée');
+    await has('2 × 45 s', 'une fois compté en durée');
     await shot('cree');
     await btn(page, 'Retirer l’exercice').click();
     await none('Écarté-poulie', 'après « Retirer l’exercice »');
@@ -366,5 +367,77 @@ export async function reglagePass(browser) {
     await context.close();
   });
 
-  await together([...sizes, links, ...moves]);
+  // Lot 57f : semaine 4, allégée. Des séries réglées sont faites telles quelles, sans toucher à une semaine normale.
+  const lights = [VIEWPORTS.telephone, VIEWPORTS.petit].map(async (vp) => {
+    const { context, page, where, has, none, row, shot, week, yellow } = await open(vp, `Réglage · séries allégées · ${vp.width}`);
+    const saved = () => btn(page, 'Enregistré').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'enregistré absent', '« Enregistré » ne s’affiche pas'));
+    const pullA = () => row(/^Pull A, Mercredi 2 décembre/).click();
+    const back = async (n) => {
+      await btn(page, 'Retour').click();
+      await has(`Semaine ${n} sur 4`, 'au retour');
+    };
+    await week();
+    await btn(page, 'Semaine suivante').click();
+    await pullA();
+    for (const t of ['3 × 8', 'Semaine allégée : une série de moins, déjà comptée.']) await has(t, 'd’une séance pas encore réglée');
+    await row(/^Tractions, /).click();
+    await btn(page, 'Séries plus').click();
+    for (const t of ['4 × 8', 'Semaine normale : 4 séries', 'Semaine allégée, sauf les séries que tu as réglées.']) await has(t, 'après « + » sur les séries');
+    await yellow(1);
+    await shot('allegee-series');
+    await btn(page, 'Enregistrer').click();
+    await saved();
+    await none('Tu changes quoi ?', 'pour des séries seules');
+    await yellow(0);
+    await back(4);
+    await has('5 exercices, 13 séries, modifiée', 'de la séance réglée');
+    const toggle = page.getByRole('switch', { name: 'Semaine allégée' }).filter({ visible: true });
+    await toggle.click();
+    await has('5 exercices, 17 séries, modifiée', 'une fois la semaine normale');
+    await toggle.click();
+    await has('5 exercices, 13 séries, modifiée', 'une fois la semaine de nouveau allégée');
+
+    // Remises au nombre allégé : le réglage disparaît.
+    where.current = `Réglage · séries allégées remises · ${vp.width}`;
+    await pullA();
+    await row(/^Tractions, /).click();
+    await btn(page, 'Séries moins').click();
+    await has('Semaine allégée : une série de moins, déjà comptée.', 'une fois le nombre allégé remis');
+    await btn(page, 'Enregistrer').click();
+    await saved();
+    await back(4);
+    await row(/^Pull A, Mercredi 2 décembre à 07:00$/).waitFor({ timeout: 10_000 });
+    await has('5 exercices, 12 séries', 'du nombre allégé remis');
+
+    // Séries et kilos, pour toutes : les kilos seulement passent aux autres.
+    where.current = `Réglage · séries et kilos · ${vp.width}`;
+    await pullA();
+    await row(/^Tractions, /).click();
+    await btn(page, 'Séries plus').click();
+    await btn(page, 'Charge (kg) plus').click();
+    await btn(page, 'Enregistrer').click();
+    for (const t of ['Tu changes quoi ?', /^Semaine allégée : le nombre de séries ne change que pour celle-ci\./]) await has(t, 'de la question');
+    await shot('allegee-question');
+    await btn(page, 'Toutes les Pull A à venir, 3 séances').click();
+    await saved();
+    await has('4 × 8 à 2,5 kg', 'de la séance réglée');
+    await back(4);
+    await btn(page, 'Semaine précédente').click();
+    await row(/^Pull A, Samedi 28 novembre/).click();
+    await has('4 × 8 à 2,5 kg', 'd’une semaine normale (ses 4 séries, les nouveaux kilos)');
+    await none(/^Semaine allégée/, 'dans une semaine normale');
+
+    // Le jour venu, à la salle : le même nombre.
+    where.current = `Réglage · séries allégées à la salle · ${vp.width}`;
+    await page.clock.setFixedTime(new Date('2026-12-02T08:00:00'));
+    await page.goto(`${BASE}/`);
+    await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 60_000 });
+    await btn(page, 'Commencer la séance').click({ timeout: 15_000 });
+    await btn(page, 'Valider la série').waitFor({ timeout: 15_000 });
+    await has(/série 1 sur 4$/, 'à la salle');
+    await shot('allegee-salle');
+    await context.close();
+  });
+
+  await together([...sizes, links, ...moves, ...lights]);
 }

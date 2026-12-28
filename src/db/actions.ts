@@ -18,6 +18,7 @@ import {
   parsePlan,
   planTotalSec,
   isChecked,
+  daySets,
   isDeloadSession,
   plannedOccurrences,
   parseAnswers,
@@ -888,7 +889,7 @@ export async function deleteMeasure(db: SQLiteDatabase, id: string) {
 
 // ——— Modèles de séance ———
 
-export type ExerciseInput = Pick<ExerciseValue, 'name' | 'kind' | 'sets' | 'target' | 'restSec'> & Partial<Pick<ExerciseValue, 'load' | 'loadSet' | 'note' | 'intervals' | 'type'>>;
+export type ExerciseInput = Pick<ExerciseValue, 'name' | 'kind' | 'sets' | 'target' | 'restSec'> & Partial<Pick<ExerciseValue, 'setsByHand' | 'load' | 'loadSet' | 'note' | 'intervals' | 'type'>>;
 
 const whole = (v: number, min: number, what: string) => {
   if (!Number.isInteger(v) || v < min) throw new Error(`${what} invalide.`);
@@ -908,6 +909,7 @@ function checkExercises(list: ExerciseInput[]) {
       name: e.name.trim(),
       kind: e.kind,
       sets: e.kind === 'intervalles' ? 1 : whole(e.sets, 1, 'Nombre de séries'),
+      setsByHand: e.kind === 'intervalles' || e.setsByHand == null ? null : whole(e.setsByHand, 1, 'Nombre de séries'),
       target: intervals ? planTotalSec(intervals) : whole(e.target, 1, 'Objectif'),
       restSec: e.kind === 'intervalles' ? 0 : whole(e.restSec, 0, 'Temps de repos'),
       load: e.kind === 'reps' && e.load ? optional(e.load) : null,
@@ -954,6 +956,7 @@ function findExerciseType(types: TypeRow[], name: string, m: { kind: MeasureKind
  * groupé d'une séance à l'autre, copies « juste aujourd'hui » et programmes importés compris.
  * Un exercice déjà dans le modèle garde son identifiant : une fusion annulée plus tard le retrouve (lot 31b).
  * `forSlot` : la liste d'une seule séance ; une charge réglée à la main l'est pour elle, sinon pour la prochaine (lot 57b).
+ * Un nombre de séries réglé en semaine allégée n'existe que là (lot 57f).
  */
 async function writeProgram(
   db: SQLiteDatabase,
@@ -991,13 +994,14 @@ async function writeProgram(
     }
   for (const [i, { e, typeId, id }] of list.entries())
     await db.runAsync(
-      'INSERT INTO program_exercises (id, program_id, position, name, kind, sets, target, rest_sec, measure_type_id, load, load_set, note, intervals) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO program_exercises (id, program_id, position, name, kind, sets, sets_by_hand, target, rest_sec, measure_type_id, load, load_set, note, intervals) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       id ?? newId(),
       p.id,
       i,
       e.name,
       e.kind,
       e.sets,
+      p.forSlot ? e.setsByHand : null,
       e.target,
       e.restSec,
       typeId,
@@ -1065,16 +1069,40 @@ export async function saveProgramForComing(db: SQLiteDatabase, slotId: string, t
   await inTransaction(db, () => writeForComing(db, slotId, today, exercises));
 }
 
-/** Dans une transaction : la liste de toutes les séances à venir du même modèle (`saveProgramForComing`). */
+/**
+ * Dans une transaction : la liste de toutes les séances à venir du même modèle (`saveProgramForComing`). Depuis une
+ * semaine allégée (lot 57f), le nombre de séries du modèle ne change jamais ; celles que cette séance a en propre restent
+ * à elle, dans sa copie.
+ */
 async function writeForComing(db: SQLiteDatabase, slotId: string, today: DayKey, exercises: ReturnType<typeof checkExercises>) {
-  const model = await db.getFirstAsync<{ id: string; name: string }>(
-    'SELECT m.id, m.name FROM slots s JOIN programs p ON p.id = s.program_id JOIN programs m ON m.id = COALESCE(p.source_id, p.id) WHERE s.id = ?',
+  const model = await db.getFirstAsync<{ id: string; name: string; sourceId: string | null; deload: number }>(
+    'SELECT m.id, m.name, m.source_id AS sourceId, s.deload FROM slots s JOIN programs p ON p.id = s.program_id JOIN programs m ON m.id = COALESCE(p.source_id, p.id) WHERE s.id = ?',
     slotId,
   );
   if (!model) throw new Error('Bloc sans modèle de séance.');
   await freezePastSessions(db, model.id, today, slotId);
-  await writeProgram(db, { id: model.id, isNew: false, name: model.name, exercises });
+  let own = exercises;
+  if (isDeloadSession({ deload: model.deload === 1 }, model)) {
+    const before = await db.getAllAsync<{ name: string; kind: string; sets: number }>('SELECT name, kind, sets FROM program_exercises WHERE program_id = ? ORDER BY position, rowid', model.id);
+    own = exercises.map((e) => {
+      const i = before.findIndex((x) => x.kind === e.kind && exerciseKey(x.name) === exerciseKey(e.name));
+      const sets = i < 0 ? e.sets : before.splice(i, 1)[0].sets;
+      const day = daySets(e, true);
+      return { ...e, sets, setsByHand: day === daySets({ sets }, true) ? null : day };
+    });
+  }
+  await writeProgram(db, { id: model.id, isNew: false, name: model.name, exercises: own });
+  if (own.some((e) => e.setsByHand)) return void (await writeForSlot(db, slotId, model.name, own));
   await db.runAsync("UPDATE slots SET program_id = ?, updated_at = datetime('now') WHERE id = ?", model.id, slotId);
+}
+
+/** Séance allégée remise exactement comme son modèle : elle le suit de nouveau, « Toutes » compris (lot 57f). */
+async function rejoinModel(db: SQLiteDatabase, slotId: string, copyId: string) {
+  const cols = 'position, name, kind, sets, sets_by_hand, target, rest_sec, measure_type_id, load, load_set, note, intervals';
+  const list = (id: string) => db.getAllAsync(`SELECT ${cols} FROM program_exercises WHERE program_id = ? ORDER BY position, rowid`, id);
+  const slot = await db.getFirstAsync<{ source: string }>('SELECT p.source_id AS source FROM slots s JOIN programs p ON p.id = s.program_id WHERE s.id = ? AND s.deload = 1 AND p.source_id <> p.id', slotId);
+  if (slot && JSON.stringify(await list(copyId)) === JSON.stringify(await list(slot.source)))
+    await db.runAsync("UPDATE slots SET program_id = ?, updated_at = datetime('now') WHERE id = ?", slot.source, slotId);
 }
 
 /** Réglages d'une séance du programme (lot 57b) ; rien d'autre que ce qui est donné ne change. */
@@ -1123,7 +1151,7 @@ export async function savePlanSessionEdit(db: SQLiteDatabase, slotId: string, to
     }
     if (e.exercises && exercises) {
       if (e.exercises.all) await writeForComing(db, slotId, today, exercises);
-      else await writeForSlot(db, slotId, e.exercises.name.trim(), exercises);
+      else await rejoinModel(db, slotId, await writeForSlot(db, slotId, e.exercises.name.trim(), exercises));
     }
   });
 }
@@ -1181,12 +1209,12 @@ async function plannedOf(db: SQLiteDatabase, slotId: string, asOf?: DayKey): Pro
     slotId,
   );
   if (!p || (asOf && p.changed > asOf)) return null;
-  const less = isDeloadSession({ deload: p.deload === 1 }, p) ? 1 : 0;
-  const list = await db.getAllAsync<PlannedExercise>(
-    'SELECT measure_type_id AS typeId, kind, sets, target, load FROM program_exercises WHERE program_id = ? AND measure_type_id IS NOT NULL ORDER BY position, rowid',
+  const light = isDeloadSession({ deload: p.deload === 1 }, p);
+  const list = await db.getAllAsync<PlannedExercise & { setsByHand: number | null }>(
+    'SELECT measure_type_id AS typeId, kind, sets, sets_by_hand AS setsByHand, target, load FROM program_exercises WHERE program_id = ? AND measure_type_id IS NOT NULL ORDER BY position, rowid',
     p.id,
   );
-  return JSON.stringify(list.map((e): PlannedExercise => ({ ...e, sets: Math.max(1, e.sets - less) })));
+  return JSON.stringify(list.map(({ setsByHand, ...e }): PlannedExercise => ({ ...e, sets: daySets({ sets: e.sets, setsByHand }, light) })));
 }
 
 /** Note le début de la séance d'un bloc (première série validée) ; sans effet si elle est déjà commencée. */

@@ -6,14 +6,17 @@ import { exerciseKey, exerciseTypeOf, findExercise, guessExerciseType, type Exer
 import { planUpcoming } from "./plan-times";
 import type { PlanWeek } from "./plan-weeks";
 import { sessionStarted } from "./relief";
+import { draftChanged } from "./sheet-close";
 import { doneSummary, isFreeSession, lastSets, modelId, partialLabel, sessionDone, sessionProgram } from "./seances";
 import type { Data, DayKey, ExerciseKind, ExerciseType, Measure, Program, Slot } from "./types";
 import {
+  byHand,
   checkProgramDraft,
   decimalInput,
   DEFAULT_TARGET,
   exerciseSummary,
   formatClockInput,
+  lightDraft,
   LOAD_STEP,
   LOAD_TOUCHED,
   MAX_DISTANCE_KM,
@@ -25,6 +28,7 @@ import {
   parseDuration,
   totalSets,
   type ExerciseDraft,
+  type ExerciseValue,
 } from "./workout";
 
 // ——— La semaine ———
@@ -151,7 +155,7 @@ export type DraftField = "sets" | "target" | "load" | "rest";
 
 /** « 4 × 8 à 60 kg » d'un exercice en cours de réglage ; null s'il est incomplet. */
 export function draftSummary(d: ExerciseDraft): string | null {
-  const r = checkProgramDraft({ name: "x", exercises: [d] });
+  const r = checkProgramDraft({ name: "x", exercises: [{ ...d, week: undefined }] });
   return r.ok ? exerciseSummary(r.value.exercises[0]) : null;
 }
 
@@ -172,6 +176,8 @@ const withNumber = (d: ExerciseDraft, f: DraftField, n: number): ExerciseDraft =
   ...d,
   [f]: f === "load" && !n ? "" : f === "rest" || (f === "target" && d.kind === "duree") ? formatClockInput(n) : decimalInput(n),
   ...(f === "load" ? { loadSet: LOAD_TOUCHED } : {}),
+  // Séries réglées en semaine allégée, puis de nouveau une fois la semaine redevenue normale : un réglage comme un autre.
+  ...(f === "sets" && d.week && !d.week.light ? { week: undefined } : {}),
 });
 
 /** Texte tapé au clavier : le brouillon changé, ou null tant que la valeur n'est pas permise (l'ancienne reste). */
@@ -192,8 +198,32 @@ export function stepField(d: ExerciseDraft, f: DraftField, dir: 1 | -1): Exercis
 }
 
 /** Un exercice créé se compte en répétitions, en durée ou en distance. */
-export const setDraftKind = (d: ExerciseDraft, kind: ExerciseKind): ExerciseDraft =>
-  d.kind === kind ? d : { ...d, kind, target: DEFAULT_TARGET[kind], sets: kind === "distance" ? "1" : "3", load: "", loadSet: undefined };
+export function setDraftKind(d: ExerciseDraft, kind: ExerciseKind): ExerciseDraft {
+  if (d.kind === kind) return d;
+  const next = { ...d, kind, target: DEFAULT_TARGET[kind], sets: kind === "distance" ? "1" : "3", load: "", loadSet: undefined };
+  return d.week?.light ? lightDraft(next) : next;
+}
+
+// ——— Séries d'une séance allégée (lot 57f) ———
+
+const sameExercise = (a: Pick<ExerciseDraft, "name" | "kind">) => (b: Pick<ExerciseDraft, "name" | "kind">) => a.kind === b.kind && exerciseKey(a.name) === exerciseKey(b.name);
+
+/** Autre chose que le nombre de séries a changé : en semaine allégée, lui seul ne concerne que cette séance. */
+export const changedBeyondSets = (start: ExerciseDraft[], now: ExerciseDraft[]) => {
+  const rest = (list: ExerciseDraft[]) => list.map((d) => ({ ...d, sets: "" }));
+  return draftChanged(rest(start), rest(now));
+};
+
+/** Le nombre de séries d'un exercice vient de changer ; un exercice ajouté compte s'il a été réglé. */
+export const setsChanged = (start: ExerciseDraft[], now: ExerciseDraft[]) =>
+  now.some((d) => {
+    const before = start.filter(sameExercise(d));
+    return before.length ? !before.some((x) => x.sets === d.sets) : byHand(d);
+  });
+
+/** Ancien écran, qui ne montre que les séries normales : un nombre réglé à la main reste si on n'a pas touché aux séries. */
+export const keepSetsByHand = <T extends Pick<ExerciseValue, "name" | "kind" | "sets">>(p: Program, list: T[]): (T & { setsByHand?: number })[] =>
+  list.map((e) => ({ ...e, setsByHand: p.exercises.find((x) => sameExercise(e)(x) && x.sets === e.sets)?.setsByHand }));
 
 /** Séries de cet exercice faites la dernière fois : à la même séance, sinon où que ce soit ; [] si jamais fait. */
 export function lastDoneSets(data: Data, s: Pick<Slot, "id" | "date" | "programId">, typeId: string | null | undefined): Measure[] {
