@@ -9003,6 +9003,8 @@ async function reglagePass(browser) {
     await page.goto(`${BASE}/`);
     await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 60_000 });
     // Sans fiche : son écran s'ouvre directement, « Commencer » en bas le jour même.
+    // Attendre l'adresse : « Mercredi 25 novembre » est déjà écrit dans Aujourd'hui, et l'adresse lue trop tôt était vide.
+    await page.waitForURL(/programme-seance\?.*slot=/, { timeout: 15_000 });
     await has('Mercredi 25 novembre', 'depuis Aujourd’hui');
     const sessionUrl = page.url();
     // Touchée dans le widget : le même écran, et le retour ramène à Aujourd'hui.
