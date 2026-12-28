@@ -6,6 +6,8 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 const VISIBLE_MS = 6000;
+/** Place prise sous la page, trait compris : un champ s'arrête au-dessus, clavier ouvert. */
+export const UNDO_BAR = 49;
 
 export type Undo = { text: string; undo: () => Promise<void> };
 

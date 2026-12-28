@@ -205,8 +205,14 @@ export async function preparerPass(browser) {
     await page.setViewportSize(kb);
     await name.scrollIntoViewIfNeeded();
     await name.fill('Boire de l’eau');
-    const [nb, ab] = [await name.boundingBox(), await button('Commencer').boundingBox()];
-    if (!nb || !ab || nb.y < 0 || nb.y + nb.height > ab.y + 1 || ab.y + ab.height > kb.height) report(where.current, 'champ sous le clavier', 'nom de l’habitude ou « Commencer »');
+    // La fiche monte encore quand le champ apparaît : sa place finale est attendue (3 s au plus), un champ vraiment caché reste signalé.
+    let hidden = true;
+    for (let i = 0; i < 20 && hidden; i++) {
+      if (i) await page.waitForTimeout(150);
+      const [nb, ab] = [await name.boundingBox(), await button('Commencer').boundingBox()];
+      hidden = !nb || !ab || nb.y < 0 || nb.y + nb.height > ab.y + 1 || ab.y + ab.height > kb.height;
+    }
+    if (hidden) report(where.current, 'champ sous le clavier', 'nom de l’habitude ou « Commencer »');
     await page.setViewportSize(full);
     await yellow('Commencer');
     await shot('6-etape');

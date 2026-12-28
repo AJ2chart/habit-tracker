@@ -125,6 +125,18 @@ export async function enRetardPass(browser) {
     await button('Demain : Vider la cave').click();
     await undoIs('Déplacé à demain');
     await listsAre([ASSURANCE, CANTINE], [GARAGE, ...LOOSE], 'repoussée à demain');
+    // Une tâche ajoutée pendant que le bandeau est là, clavier ouvert : le champ reste au-dessus du bandeau.
+    await page.setViewportSize({ ...VIEWPORTS[vp], height: Math.round(VIEWPORTS[vp].height * 0.6) });
+    await dialog.getByRole('button', { name: 'Nouvelle tâche' }).filter({ visible: true }).click();
+    const field = dialog.getByLabel('Ajouter une tâche', { exact: true }).filter({ visible: true });
+    await field.waitFor({ timeout: 10_000 });
+    await field.pressSequentially('Pain');
+    const [fb, ub] = [await field.boundingBox(), await dialog.getByRole('alert').filter({ hasText: 'Déplacé à demain' }).boundingBox({ timeout: 2000 }).catch(() => null)];
+    if (ub && (fb.y < 0 || fb.y + fb.height > ub.y + 1)) report(where.current, 'champ sous le bandeau', `champ jusqu’à ${fb.y + fb.height}, bandeau à ${ub.y}`);
+    await field.fill('');
+    await field.evaluate((e) => e.blur());
+    await gone(field, 'champ vide quitté');
+    await page.setViewportSize(VIEWPORTS[vp]);
     await lateRow(ASSURANCE).click();
     await button('Supprimer : Appeler l’assurance habitation pour le dégât des eaux').click();
     await listsAre([CANTINE], [GARAGE, ...LOOSE], 'supprimée');

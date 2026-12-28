@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LineIcon } from '@/components/line-icon';
 import { rowStyles } from '@/components/today/activity-parts';
 import { Button } from '@/components/ui';
+import { UNDO_BAR } from '@/components/undo-bar';
 import { Display, Gradients, MaxContentWidth, Radius } from '@/constants/theme';
 import { useAutosaveText } from '@/hooks/use-autosave-text';
 import { useKeepFocusedInputVisible, useKeyboardHeight } from '@/hooks/use-keyboard';
@@ -69,7 +70,7 @@ export function PrepareScreen({
   const lift = kb ? kb + (Platform.OS === 'android' ? insets.bottom : 0) : 0;
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const offset = useRef(0);
-  useKeepFocusedInputVisible(lift && onGo ? lift + FOOTER : lift, scrollRef as never, offset);
+  useKeepFocusedInputVisible(lift && lift + (onGo ? FOOTER : 0) + (undoBar ? UNDO_BAR : 0), scrollRef as never, offset);
   const [writing, setWriting] = useState(false);
   const note = useAutosaveText('', saved.text, (t) => onSave(prepareText(t, saved.at, nowHM())), SAVE_DELAY);
   // Appli quittée au milieu d'une phrase : ce qui est tapé est gardé.
