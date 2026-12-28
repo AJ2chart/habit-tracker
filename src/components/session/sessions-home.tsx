@@ -275,6 +275,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
           onPick={choose}
           follow={follow}
           onFollow={setFollow}
+          onMenu={!climb && !pick && head.slot ? () => void slotMenu(head.slot!) : undefined}
           title={pick ? doneTitle(data, pick.slot) : head.title}
           sub={pick ? climbSub(pick) : head.sub}
           same={type}

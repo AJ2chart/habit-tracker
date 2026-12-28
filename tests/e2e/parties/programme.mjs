@@ -203,6 +203,9 @@ export async function programmePass(browser) {
     const x = trailXs(24, vp.width);
     await page.mouse.click(x[18], (await trail(page).boundingBox()).y + 165);
     await opened('après un toucher sur le soleil');
+    // Même avec sept exercices, « Voir la séance » se touche sans défiler.
+    const see = await btn(page, 'Voir la séance').boundingBox();
+    if (see.y + see.height > vp.height - 80) report(where.current, 'bouton hors de l’écran', `« Voir la séance » finit à ${Math.round(see.y + see.height)} px`);
     await page.waitForTimeout(1100);
     await check(page, `${where.current} · détail`);
     await page.screenshot({ path: `${OUT}/${seed}-repos-detail-${vp.width}.png` });

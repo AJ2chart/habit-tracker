@@ -160,6 +160,7 @@ export function ClimbSky({
   follow,
   onFollow,
   title,
+  onMenu,
   sub,
   same,
   onSame,
@@ -192,6 +193,8 @@ export function ClimbSky({
   follow: boolean;
   onFollow: (on: boolean) => void;
   title: string;
+  /** Appui long sur le titre : menu de la séance du jour, sans programme (lot 61) */
+  onMenu?: () => void;
   sub: string;
   /** Type de séance mis en avant (« les autres Pull A ») */
   same: string | null;
@@ -239,6 +242,11 @@ export function ClimbSky({
   const step = (by: number) => go(Math.min(spots.length - 1, Math.max(0, shown + by)));
   const long = title.length > 13;
   const cut = low ? CUT_LOW : CUT;
+  const heading = (
+    <Text style={[styles.title, long && styles.titleLong, title.length > 24 && styles.titleLonger, { color: c.text }]} numberOfLines={long ? 2 : 1} accessibilityRole="header">
+      {title}
+    </Text>
+  );
 
   return (
     <View style={{ height: CLIMB_H + top - cut, overflow: 'hidden', backgroundColor: c.background, backgroundImage: Gradients.skyClimb }}>
@@ -275,9 +283,13 @@ export function ClimbSky({
           {sub}
         </Text>
         <View style={styles.titleRow} pointerEvents="box-none">
-          <Text style={[styles.title, long && styles.titleLong, title.length > 24 && styles.titleLonger, { color: c.text }]} numberOfLines={long ? 2 : 1} accessibilityRole="header">
-            {title}
-          </Text>
+          {onMenu ? (
+            <Pressable onLongPress={onMenu} accessibilityRole="button" accessibilityLabel={title} accessibilityHint="Appui long : déplacer, modifier, supprimer" style={({ pressed }) => [styles.titlePress, pressed && styles.pressed]}>
+              {heading}
+            </Pressable>
+          ) : (
+            heading
+          )}
           {onSame ? (
             <Pressable onPress={onSame} accessibilityRole="button" accessibilityState={{ selected: !!same }} accessibilityLabel={`Montrer les autres ${title}`} style={({ pressed }) => [styles.same, pressed && styles.pressed]}>
               <LineIcon name="points" size={21} color={same ? c.accent : '#D5D1C7'} />
@@ -328,6 +340,7 @@ const styles = StyleSheet.create({
   sub: { fontSize: 15, lineHeight: 20, color: '#D5D1C7', marginTop: 4 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '82%' },
   title: { flexShrink: 1, fontFamily: Display.medium, fontSize: 40, lineHeight: 52, marginTop: -3, letterSpacing: -0.8 },
+  titlePress: { flexShrink: 1, minHeight: 44, justifyContent: 'center' },
   titleLong: { fontSize: 26, lineHeight: 34, marginTop: 0, letterSpacing: -0.3 },
   titleLonger: { fontSize: 22, lineHeight: 29 },
   same: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

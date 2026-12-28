@@ -140,8 +140,10 @@ export function ClimbDetail({
   if (note) lines.push(<ClimbLine key="bloc" icon="crayon" label={note} />);
   return (
     <>
+      {/* À venir : le bouton d'abord, sinon une longue liste d'exercices le pousse hors de l'écran (lot 61). */}
+      {state === 'avenir' ? <View style={styles.buttonsFirst}>{buttons}</View> : null}
       {lines}
-      <View style={styles.buttons}>{buttons}</View>
+      {state === 'avenir' ? null : <View style={styles.buttons}>{buttons}</View>}
       {state === 'echec' && onRemove ? (
         <Pressable onPress={onRemove} accessibilityRole="button" accessibilityLabel={`Supprimer ${slot.title}`} style={({ pressed }) => [styles.remove, pressed && styles.pressed]}>
           <Text style={[styles.label, { color: c.miss }]}>Supprimer</Text>
@@ -161,6 +163,7 @@ const styles = StyleSheet.create({
   launchItem: { flex: 1, minWidth: 0, minHeight: 62, alignItems: 'center', justifyContent: 'center', gap: 6 },
   launchText: { fontSize: 14, lineHeight: 18 },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 8 },
+  buttonsFirst: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 4, paddingBottom: 8 },
   half: { flexGrow: 1 },
   remove: { minHeight: 44, alignSelf: 'center', paddingHorizontal: 16, justifyContent: 'center' },
   pressed: { opacity: 0.6 },

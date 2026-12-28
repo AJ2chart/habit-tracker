@@ -113,6 +113,17 @@ export async function reliefPass(browser) {
     await btn(page, 'Supprimer : Course').click();
     await btn(page, 'Annuler : Supprimé').click();
     await has('Course', 'après « Annuler »');
+    // La séance du grand titre aussi : supprimée, le titre redevient « Séance libre », puis « Annuler » la remet.
+    await longPress(page, btn(page, 'Push A'));
+    await btn(page, 'Supprimer : Push A').waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(400);
+    await check(page, `${where.current} · menu du titre`);
+    await page.screenshot({ path: `${OUT}/relief-titre-menu.png` });
+    await btn(page, 'Supprimer : Push A').click();
+    await btn(page, 'Commencer Push A').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => report(where.current, 'séance en trop', 'Push A est encore là après « Supprimer »'));
+    await has('Séance libre', 'une fois la séance du titre supprimée');
+    await btn(page, 'Annuler : Supprimé').click();
+    await btn(page, 'Commencer Push A').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance absente', '« Annuler » ne remet pas Push A'));
     await btn(page, 'Composer une séance').click();
     await has('Touche les exercices à faire : ils s’ajoutent ici avec leurs derniers réglages.', 'après « Composer une séance »');
     // Faite : le titre redevient « Séance libre », un point de plus, sa ligne dit « faite ».
