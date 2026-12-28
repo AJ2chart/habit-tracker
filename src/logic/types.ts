@@ -105,6 +105,18 @@ export interface Slot extends BlockFields {
   skipped?: boolean;
   /** Tâche sans heure reportée : nombre de jours de report (absent ou 0 = jamais reportée) */
   carried?: number;
+  /** Lot 53 : premier de ces jours de report (absent = juste avant la date du bloc) */
+  carriedFrom?: DayKey | null;
+  /** Tâche prévue exprès pour un jour : créée pour un jour à venir, ou déplacée ; en retard dès le lendemain */
+  placed?: boolean;
+  /** Jour prévu au départ, gardé quand la tâche est déplacée (`originOf`) */
+  origin?: DayKey | null;
+  /** Nombre de reports à un autre jour */
+  postponed?: number;
+  /** Copie d'une tâche à heure fixe ratée : la première de la lignée */
+  copyOf?: string | null;
+  /** Ratée et déjà copiée : l'appli n'en refait pas d'autre, même si la copie a été supprimée */
+  copied?: boolean;
   /** Séance en semaine deload : une série de moins par exercice (P3a) */
   deload?: boolean;
   /** Programme importé qui a créé ce bloc Séance ; null ou absent = aucun */

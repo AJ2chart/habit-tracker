@@ -3601,8 +3601,8 @@ t("lot 16a : Aujourd'hui en trois temps (bornes, jour sans travail, bloc à chev
   assert.equal(L.remainingLabel("08:15", "18:00", "10:42"), "reste 7 h 18");
   assert.equal(L.remainingLabel("08:15", "18:00", "17:35"), "reste 25 min");
   assert.equal(L.remainingLabel("08:15", "18:00", "07:00"), "");
-  assert.deepEqual([undefined, 0, 1, 7].map(L.taskAgeLabel), ["", "", "1 j", "7 j"]); // lot 51b
-  assert.deepEqual([0, 1, 7].map(L.taskAgeSpoken), ["", "depuis 1 jour", "depuis 7 jours"]);
+  assert.deepEqual([0, 1, 9].map(L.lateLabel), ["", "(1\u00a0j)", "(9\u00a0j)"]); // lot 53
+  assert.deepEqual([0, 1, 9].map(L.lateSpoken), ["", "1 jour de retard", "9 jours de retard"]);
   assert.ok(Math.abs(L.slotProgress("08:15", "18:00", "10:42") - 147 / 585) < 1e-9);
 });
 t("lot 17 : signaux des chronos, une catégorie Android par cas", () => {
@@ -4390,7 +4390,7 @@ const heroAt = (d: Data, now: string, o: Partial<L.HeroInput> & { checkInDone?: 
   const routine = o.routine ?? [];
   const moments = L.dayMoments(d, { day, today: skyDay, now, wake: "06:00", checkInDone: !!o.checkInDone, checkInInRoutine: routine.length > 0, journalDone: !!o.journalDone });
   const current = L.isRoutineCurrent(d, { day, today: skyDay, now, items: routine, journalDone: !!o.journalDone });
-  const h = L.dayHero(d, moments, { day, today: skyDay, now, routine, routineCurrent: current, moodLabel: o.moodLabel, habits: o.habits, planned: o.planned });
+  const h = L.dayHero(d, moments, { day, today: skyDay, now, routine, routineCurrent: current, moodLabel: o.moodLabel, habits: o.habits, planned: o.planned, late: o.late });
   return [h.kind, h.sub, h.title];
 };
 const skyData = () => {
@@ -4445,6 +4445,51 @@ t("lot 51 : une activité pas faite passe avant « Temps libre », la plus ancie
   work.done = false;
   assert.deepEqual(at("07:40", { routine: steps44b(1) })[0], "step");
   assert.equal(at("10:00", { day: "2026-12-24" })[2], "Hier");
+});
+
+t("lot 53 : la tâche la plus en retard passe après une activité ratée du jour, avant « Temps libre »", () => {
+  const d = skyData();
+  const routine = steps44b(4);
+  const late = { title: "Ranger le garage", days: 9 };
+  const [pull, work, tssr] = d.slots[skyDay];
+  assert.deepEqual(heroAt(d, "07:40", { routine, late }), ["free", "Pas fait. Travail à 08:30", "Pull A"]);
+  pull.done = true;
+  assert.deepEqual(heroAt(d, "07:40", { routine, late }), ["free", "9\u00a0j de retard. Travail à 08:30", "Ranger le garage"]);
+  assert.deepEqual(heroAt(d, "08:15", { routine, late })[0], "activity"); // l'activité du moment garde la place
+  work.done = tssr.done = true;
+  assert.deepEqual(heroAt(d, "20:10", { routine, late, journalDone: true }), ["free", "9\u00a0j de retard.", "Ranger le garage"]);
+  assert.equal(heroAt(d, "21:10", { routine, late, journalDone: true })[2], "Bonne nuit");
+});
+
+t("lot 53 : à partir de quand une tâche est en retard, et depuis quand", () => {
+  const today = "2027-01-02"; // l'année a changé entre-temps
+  const s = (extra: Partial<L.Slot>): L.Slot => ({ id: "x", date: today, start: "", end: "", title: "x", habitId: null, ruleId: null, done: false, untimed: true, ...extra });
+  const late = (extra: Partial<L.Slot>) => L.lateDays(s(extra), today);
+  // Notée à la volée (toutes celles d'avant le lot) : 3 jours ; prévue exprès : dès le lendemain.
+  assert.deepEqual([0, 1, 2, 3, 9].map((carried) => late({ carried })), [0, 0, 0, 3, 9]);
+  assert.deepEqual([0, 1, 2].map((carried) => late({ carried, placed: true })), [0, 1, 2]);
+  assert.equal(late({ origin: "2026-12-24", carried: 1, placed: true }), 9); // compté depuis le départ
+  // Reportée à un jour à venir : plus en retard d'ici là.
+  assert.equal(late({ date: "2027-01-03", origin: "2026-12-24", placed: true }), 0);
+  // Jamais ce qui est fait, à une heure, répété, une habitude, une séance ou un rendez-vous.
+  for (const x of [{ done: true }, { untimed: false }, { ruleId: "r" }, { habitId: "h" }, { kind: "seance" as const }, { kind: "rdv" as const }, { routineStep: "e" }]) assert.equal(late({ carried: 9, ...x }), 0, JSON.stringify(x));
+  // Les retards d'abord, le plus ancien en haut ; le reste garde son ordre ; un autre jour, aucun retard.
+  const list = [s({ id: "a" }), s({ id: "b", carried: 4 }), s({ id: "c", carried: 1 }), s({ id: "d", carried: 9 })];
+  assert.deepEqual(L.withLate(list, today, today).map((t) => [t.slot.id, t.late]), [["d", 9], ["b", 4], ["a", 0], ["c", 0]]);
+  assert.deepEqual(L.withLate(list, "2027-01-01", today).map((t) => t.late), [0, 0, 0, 0]);
+  assert.deepEqual([1, 2, 3, 6, 7, 40].map(L.lateTone), [0, 0, 1, 1, 2, 2]);
+});
+
+t("lot 53 : reporter ne remet pas le compteur à zéro ; placer une tâche pas encore due n'est pas un report", () => {
+  const today = "2026-12-28";
+  const r = (x: Partial<L.Slot>, to: string) => Object.values(L.rescheduled({ date: today, ...x }, to, today));
+  assert.deepEqual(r({ carried: 4 }, "2026-12-30"), ["2026-12-24", 1]);
+  assert.deepEqual(r({ origin: "2026-12-20", postponed: 2, placed: true }, "2026-12-29"), ["2026-12-20", 3]);
+  assert.deepEqual(r({}, "2026-12-29"), ["2026-12-29", 0]); // notée aujourd'hui à la volée, placée demain
+  assert.deepEqual(r({ placed: true }, "2026-12-29"), [today, 1]); // prévue aujourd'hui, repoussée
+  assert.deepEqual(r({ date: "2026-12-31", placed: true }, "2027-01-02"), ["2027-01-02", 0]); // pas encore due
+  assert.deepEqual(r({ date: "2026-12-31", origin: "2026-12-20", postponed: 1, placed: true }, today), ["2026-12-20", 1]); // ramenée à aujourd'hui
+  assert.deepEqual(r({ date: "2026-12-27", placed: true }, today), ["2026-12-27", 0]); // ratée hier, refaite aujourd'hui
 });
 
 t("lot 51 : l'appui simple coche une activité ordinaire ; séance, pratique, check-in et journal s'ouvrent, un jour à venir aussi", () => {
@@ -4733,6 +4778,10 @@ t("lot 47 : une tâche reportée est non tenue chaque jour manqué", () => {
   assert.equal(L.weekPlan(d, mon, "2026-12-25").pct, 25);
   // Le jour même, elle ne compte qu'une fois.
   assert.equal(totals(d, mon, "2026-12-24")[3], "1/1");
+  // Lot 53 : reportée ensuite à plus tard, ses jours manqués restent où ils étaient.
+  const moved = empty();
+  moved.slots["2026-12-26"] = [{ ...task("2026-12-26", 2, true), carriedFrom: mon }];
+  assert.deepEqual(totals(moved, mon, "2026-12-27").slice(0, 6), ["0/1", "0/1", "0/0", "0/0", "0/0", "1/1"]);
   // Report à cheval sur deux semaines (et sur le changement d'année) : chaque semaine garde ses jours.
   const y = empty();
   y.slots["2027-01-05"] = [task("2027-01-05", 3, false)];

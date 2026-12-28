@@ -260,6 +260,15 @@ export async function closePanel(page, action) {
   await page.getByRole('button', { name: action, exact: true }).waitFor({ state: 'detached', timeout: 10_000 });
 }
 
+/** Fiche d'une tâche (lot 53) : toucher sa ligne la coche, « Modifier » est dans l'appui long. */
+export async function editTask(page, row) {
+  await longPress(page, row);
+  const edit = page.getByRole('button', { name: /^Modifier : / }).filter({ visible: true }).last();
+  await edit.waitFor({ timeout: 15_000 });
+  await edit.click();
+  await fiche(page).waitFor({ timeout: 30_000 });
+}
+
 /** Texte attendu à l'écran (texte exact, ou expression régulière). */
 export async function expectText(page, where, text, what) {
   const loc = typeof text === 'string' ? page.getByText(text, { exact: true }) : page.getByText(text);

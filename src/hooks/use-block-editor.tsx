@@ -17,6 +17,7 @@ import {
   duplicateSlot,
   ensureOccurrences,
   endRuleAfter,
+  linkCopy,
   makeSlotRepeat,
   markDeload,
   moveSlot,
@@ -43,6 +44,7 @@ import {
   nowHM,
   opensSession,
   parseTiles,
+  pendingCopy,
   recordsLabel,
   sessionType,
   ruleShape,
@@ -81,19 +83,19 @@ export async function writeBlock(db: SQLiteDatabase, data: Data, today: DayKey, 
   };
   const shape = ruleShape(b.repeat, b.days, b.date);
   if (!s) {
-    if (!shape) return addSlot(db, { date: b.date, ...fields, note: b.note }, data);
+    if (!shape) return addSlot(db, { date: b.date, ...fields, note: b.note }, data, today);
     const ruleId = await addRule(db, { ...fields, ...shape, from: b.date, work: b.work, note: b.note });
     await ensureOccurrences(db, await loadData(db), b.date);
     return (await db.getFirstAsync<{ id: string }>('SELECT id FROM slots WHERE rule_id = ? AND date = ?', ruleId, b.date))?.id ?? null;
   }
   const rule = s.ruleId ? data.rules.find((r) => r.id === s.ruleId && !r.until) : undefined;
   if (!rule) {
-    await updateSlotBlock(db, s.id, { ...fields, date: b.date, note: b.note });
+    await updateSlotBlock(db, s.id, { ...fields, date: b.date, note: b.note }, today);
     if (shape) await makeSlotRepeat(db, s.id, { ...fields, ...shape, from: b.date, work: b.work, note: b.note });
     return s.id;
   }
   if (scope === 'one') {
-    await updateSlotBlock(db, s.id, { ...fields, date: b.date, note: b.note });
+    await updateSlotBlock(db, s.id, { ...fields, date: b.date, note: b.note }, today);
     return s.id;
   }
   // « Toutes » : la description va sur la répétition ; une description propre à ce jour est gardée si elle existait.
@@ -183,7 +185,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
       const now = nowHM();
       const target = moveTarget(s, to, today, now);
       if (!target) return;
-      const back = await undoable(db, s, () => moveSlot(db, s, target, movesAsCopy(data, s, today, now), data));
+      const back = await undoable(db, s, () => moveSlot(db, s, target, movesAsCopy(data, s, today, now), data, today));
       setUndo({ text: to === 'demain' ? 'Déplacé à demain' : `Déplacé à ce soir, ${target.start}`, undo: back });
     });
 
@@ -191,6 +193,9 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
   const pickMoment = (s: Slot) => {
     const now = nowHM();
     if (!movesAsCopy(data, s, today, now)) return setEditor({ mode: 'edit', slot: s, timed: true });
+    // Lot 53 : ratée et déjà copiée, c'est sa copie qu'on place.
+    const twin = pendingCopy(data.slots, s);
+    if (twin) return setEditor({ mode: 'edit', slot: twin, timed: true });
     const prefill = {
       ...copyMoment(s, today, now),
       title: s.title,
@@ -203,7 +208,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
       programId: s.programId ?? null,
       practice: s.practice ?? null,
     };
-    setEditor({ mode: 'new', day: today, prefill, deload: s.deload });
+    setEditor({ mode: 'new', day: today, prefill, deload: s.deload, copyOf: s });
   };
 
   /** Appui long sur un bloc ou une tâche (lot 52). « Fait » seulement pour ce que l'appui simple ouvre (séance, pratique). */
@@ -250,6 +255,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
       // Un rappel demandé : l'autorisation d'envoyer des notifications est demandée si besoin (une seule fois).
       if (b.reminderMin != null && !b.untimed) await requestReminderPermission();
       const s = editingSlot;
+      const missedTask = editor?.mode === 'new' ? editor.copyOf : undefined;
       const deload = asDeload || (editor?.mode === 'new' && !!editor.deload && editor.prefill?.programId === b.programId);
       setEditor(null);
       if (!s && !ruleShape(b.repeat, b.days, b.date) && !force && b.kind === 'seance') {
@@ -264,6 +270,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
       }
       const id = await writeBlock(db, data, today, b, scope, s);
       if (id && deload) await markDeload(db, id);
+      if (id && missedTask && b.kind === 'tache' && b.repeat === 'once') await linkCopy(db, id, missedTask, b.date, today);
     });
 
   /** « Séance libre » choisie dans la fiche (lot P3b) : les tuiles s'ouvrent, le bloc est écrit à « Commencer ». */

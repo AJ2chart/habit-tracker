@@ -41,14 +41,17 @@ function withPlanned(data: Data, day: DayKey): Data {
  * « Planning tenu » : `planBalance` de chaque jour, plus deux choses qu'il ne voit pas dans un jour passé :
  * - une tâche reportée a changé de date ; elle compte comme non tenue chacun des `carried` jours qui précèdent ;
  * - un bloc répété n'est créé qu'en ouvrant le jour ; prévu un jour où l'appli est restée fermée, il compte aussi.
- * Limite : une tâche reportée puis déplacée à la main garde `carried`, ses jours manqués sont alors comptés
- * juste avant sa nouvelle date.
+ * Déplacée ensuite à la main, elle garde ses jours manqués là où ils étaient (`carriedFrom`, lot 53). Une tâche à heure
+ * fixe ratée compte ce jour-là ; sa copie, seulement à partir du lendemain.
  */
 export function weekPlan(data: Data, monday: DayKey, today: DayKey): WeekPlan {
   const carried = Object.values(data.slots)
     .flat()
     .filter((s) => s.carried && !s.skipped && !s.routineStep)
-    .map((s) => ({ from: addDays(s.date, -s.carried!), to: s.date }));
+    .map((s) => {
+      const from = s.carriedFrom ?? addDays(s.date, -s.carried!);
+      return { from, to: addDays(from, s.carried!) };
+    });
   const days = range(monday, addDays(monday, 6)).map((day): WeekPlanDay => {
     const { done, total: kept } = planBalance(withPlanned(data, day), day);
     if (day > today) return { day, state: "avenir", done, total: kept, pct: null, low: false };

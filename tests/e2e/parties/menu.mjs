@@ -34,7 +34,7 @@ export async function menuPass(browser) {
       await name.waitFor({ state: 'detached', timeout: 15_000 });
     };
     const timed = (title, start) => page.getByRole('button', { name: new RegExp(`^${title}, ${start} à `) }).filter({ visible: true });
-    const task = (title) => button(`${title}, sans horaire. Ouvrir`);
+    const task = (title) => page.getByRole('button', { name: new RegExp(`^${title}, sans horaire\\. (Cocher|Ouvrir)$`) }).filter({ visible: true }); // demain : « Ouvrir »
     /** Actions du menu, dans l'ordre ; le menu reste ouvert. */
     const menuIs = async (row, title, wanted) => {
       await longPress(page, row);

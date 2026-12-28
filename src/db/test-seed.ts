@@ -41,6 +41,7 @@ import {
   type MeasureInput,
   savePlanSession,
   saveProgramForSlot,
+  updateSlotBlock,
 } from './actions';
 import { BACKUP_TABLES } from './backup';
 import { DEFAULT_CAUSES } from './schema';
@@ -76,6 +77,7 @@ export function failForTests(kind: string) {
  * `?seed=programme-fini` : le même, fini samedi dernier, avec progrès, baisse et exercice fait une fois ; `?seed=programme-dernier` : en dernière semaine (à ouvrir un samedi, la dernière séance est à faire) (lot 48c).
  * `?seed=seances-libres` : 13 séances en 30 jours, sans programme (lot 48b) ; `?seed=seances-prevue` : avec une séance prévue aujourd'hui.
  * `?seed=preparer` : celles de `matin`, seules où « Prépare ta journée » n'est pas déjà fait aujourd'hui (lot 54a) ; ailleurs, le ciel propose l'activité suivante.
+ * `?seed=retards` : trois tâches en retard, trois qui ne le sont pas, et « Payer la cantine » ratée hier à 18:00, que l'appli copie en s'ouvrant (lot 53).
  * Sans paramètre, rien ne se passe.
  * N'est jamais appelé dans l'appli installée sur le téléphone.
  */
@@ -104,6 +106,7 @@ async function fillForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'semaine') return seedSemaine(db);
   if (kind === 'challenge') return seedChallenge(db);
   if (kind === 'matin') return seedMatin(db);
+  if (kind === 'retards') return seedRetards(db);
   if (kind === 'seances-libres' || kind === 'seances-prevue') return seedFreeSessions(db, kind === 'seances-prevue');
   if (kind === 'programme-regle') return seedReglages(db);
   if (kind === 'programme-fait') return seedProgramme(db, 4, 2, false, true);
@@ -161,8 +164,8 @@ async function fillForTests(db: SQLiteDatabase, kind: string) {
     const id = await addSlot(db, { date: today, start: '', end: '', habitId: null, untimed: true, kind: kinds[i], reminderMin: i % 2 ? 30 : null, title: i === 0 ? word : `Sans heure ${kinds[i]} ${i % 2 ? long : ''}` }, data);
     // Description cherchée par le contrôle visuel (libellé « Journée » dans la recherche).
     if (kinds[i] === 'rdv') await saveSlotNote(db, id, 'Clé à refaire chez le serrurier');
-    // Tâche reportée deux fois : « reportée ×2 » dans « À faire aujourd'hui ».
-    if (i === 4) await db.runAsync('UPDATE slots SET carried = 2 WHERE id = ?', id);
+    // Tâches en retard (lot 53) : 12 jours sur un titre d'un seul mot très long, 4 jours sur une autre.
+    if (i === 0 || i === 4) await db.runAsync('UPDATE slots SET carried = ? WHERE id = ?', i ? 4 : 12, id);
   }
   // Règles liées au travail (dont une sans heure) ; jours off passés, vacances à venir.
   await addRule(db, { title: 'Travail au bureau', start: '09:00', end: '17:00', habitId: null, type: 'weekdays', days: [], from: addDays(today, -60), work: true, kind: 'tache', reminderMin: 15 });
@@ -855,6 +858,33 @@ async function seedMatin(db: SQLiteDatabase) {
   await stopRule(db, breath, today);
   const steps = [CHECKIN_STEP, practiceStep(defaultTiles(), 'meditation:breath-carre'), practiceStep(defaultTiles(), 'stretching:stretching-8'), sessionStep(push)];
   await saveSettings(db, { morning_steps: serializeRoutine(steps.filter((s): s is RoutineStep => !!s)) });
+}
+
+/** `?seed=retards` (lot 53) : les tâches des trois niveaux de retard, une reportée à demain, et une activité ratée hier. */
+async function seedRetards(db: SQLiteDatabase) {
+  const today = toKey(new Date());
+  const day = (n: number) => addDays(today, n);
+  await saveSettings(db, { carry_from: day(-20), missed_from: day(-5) });
+  // Check-in fait : rien d'autre de raté aujourd'hui, le ciel peut annoncer le retard.
+  await saveSleep(db, { date: today, bed: '23:00', wake: '07:00', quality: 3, awakenings: 0 });
+  await saveMorning(db, today, { energy: 3 });
+  const data = await loadData(db);
+  const untimed = { start: '', end: '', untimed: true, habitId: null };
+  const carried = async (title: string, n: number) => {
+    const id = await addSlot(db, { date: today, title, ...untimed }, data, today);
+    await db.runAsync('UPDATE slots SET carried = ? WHERE id = ?', n, id);
+    return id;
+  };
+  await carried('Acheter des piles', 0);
+  await carried('Appeler l’assurance habitation pour le dégât des eaux', 4);
+  await carried('Ranger le garage', 9);
+  await carried('Répondre à Paul', 2); // notée à la volée : pas encore en retard
+  await carried('Prendre rendez-vous chez le garagiste', 0);
+  await updateSlotBlock(db, await carried('Trier les photos', 6), { date: day(1) }, today);
+  await addSlot(db, { date: day(-1), start: '18:00', end: '18:15', title: 'Payer la cantine', habitId: null, note: 'Avant midi' }, data, day(-1));
+  await addSlot(db, { date: day(-1), start: '14:00', end: '15:00', title: 'Dentiste', habitId: null, kind: 'rdv' }, data, day(-1));
+  await addRule(db, { title: 'Travail', start: '08:30', end: '17:00', habitId: null, type: 'daily', days: [], from: day(-3), work: true, kind: 'tache' });
+  await addSlot(db, { date: today, start: '18:30', end: '19:30', title: 'TSSR', habitId: null }, data, today);
 }
 
 function seeded(start: number) {

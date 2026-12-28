@@ -11,7 +11,7 @@ export type Hero =
   | { kind: "activity"; sub: string; title: string; activity: Activity }
   /** Écrire et poser ses tâches, après la routine (lot 54a) */
   | { kind: "prepare"; sub: string; title: string }
-  /** Entre deux activités, ou plus rien de prévu : temps libre, ou la plus ancienne activité pas faite (lot 51) ; aucun bouton */
+  /** Entre deux activités, ou plus rien de prévu : temps libre, la plus ancienne activité pas faite (lot 51) ou la tâche la plus en retard (lot 53) ; aucun bouton */
   | { kind: "free"; sub: string; title: string }
   | { kind: "past"; sub: string; title: string }
   | { kind: "future"; sub: string; title: string };
@@ -32,6 +32,8 @@ export interface HeroInput {
   planned?: number;
   /** « Prépare ta journée » pas encore fait aujourd'hui (« C'est parti ») */
   prepare?: boolean;
+  /** Tâche la plus en retard (lot 53) */
+  late?: { title: string; days: number } | null;
 }
 
 /** L'activité suivante devient l'action du moment un quart d'heure avant son heure ; avant, c'est du temps libre. */
@@ -133,6 +135,11 @@ export function dayHero(data: Data, moments: Moment[], input: HeroInput): Hero {
   const missed = items.filter((a) => isMissed(a, day, today, now) && !isSessionRunning(data, a));
   if (night) return { kind: "free", title: "Bonne nuit", sub: nightLine(items, missed, input.habits) };
   if (missed.length) return { kind: "free", title: missed[0].title, sub: next ? `Pas fait. ${next.title} à ${next.time}` : "Pas fait." };
+  // Lot 53 : puis la tâche la plus en retard, avant le temps libre.
+  if (input.late) {
+    const sub = `${input.late.days}\u00a0j de retard.`;
+    return { kind: "free", title: input.late.title, sub: next ? `${sub} ${next.title} à ${next.time}` : sub };
+  }
   if (next) return { kind: "free", title: "Temps libre", sub: `${next.title} à ${next.time}` };
   return { kind: "free", title: "Temps libre", sub: "Rien d’autre de prévu" };
 }

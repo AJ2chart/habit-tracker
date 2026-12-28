@@ -1,4 +1,4 @@
-import { BASE, MORNING, NIGHT, OUT, VIEWPORTS, btn, check, closeCheckIn, closeJournal, closePanel, gotoToday, longPress, openCheckInEdit, openTile, report, setUntimed, taskField, waitReady, watchConsole, yellowButtons } from '../outils.mjs';
+import { BASE, MORNING, NIGHT, OUT, VIEWPORTS, btn, check, editTask, closeCheckIn, closeJournal, closePanel, gotoToday, longPress, openCheckInEdit, openTile, report, setUntimed, taskField, waitReady, watchConsole, yellowButtons } from '../outils.mjs';
 
 /** Fiche d'un bloc (lot 15) : ouvre la ligne d'un réglage puis choisit une valeur (« Répétition » › « Chaque jour »). */
 async function pickSetting(page, row, value) {
@@ -211,7 +211,7 @@ export async function timedPass(browser, slow) {
   await linkIs('Aucune');
   await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await page.waitForTimeout(1200);
-  const task = page.getByRole('button', { name: /^Tâche éclair, sans horaire\. Ouvrir$/ });
+  const task = page.getByRole('button', { name: /^Tâche éclair, sans horaire\. Cocher$/ });
   if (!(await task.count())) report(where.current, 'bloc absent', '« Tâche éclair » absent des tâches');
 
   // Bloc répété : type RDV (rappel 30 min par défaut), lié au travail.
@@ -330,7 +330,7 @@ export async function timedPass(browser, slow) {
     await setUntimed(page, true);
     await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await blockName.waitFor({ state: 'detached', timeout: 30_000 });
-    await page.getByRole('button', { name: `${title}, sans horaire. Ouvrir` }).first().waitFor({ timeout: 30_000 }).catch(async (e) => {
+    await page.getByRole('button', { name: `${title}, sans horaire. Cocher` }).first().waitFor({ timeout: 30_000 }).catch(async (e) => {
       await page.screenshot({ path: `${OUT}/echec-${title}.png`, fullPage: true }); // pour comprendre une alerte rare
       throw e;
     });
@@ -338,16 +338,16 @@ export async function timedPass(browser, slow) {
   const quick = await taskField(page);
   await quick.fill('Tâche rapide 1');
   await quick.press('Enter');
-  await page.getByRole('button', { name: 'Tâche rapide 1, sans horaire. Ouvrir' }).waitFor({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Tâche rapide 1, sans horaire. Cocher' }).waitFor({ timeout: 30_000 });
   if ((await quick.inputValue()) !== '') report(where.current, 'ajout rapide', 'le champ ne se vide pas après Entrée');
   if (!(await quick.evaluate((e) => e === document.activeElement))) report(where.current, 'ajout rapide', 'le clavier quitte le champ après Entrée (on ne peut pas enchaîner)');
   await quick.fill('Tâche rapide 2');
   await page.getByRole('button', { name: 'Valider la tâche', exact: true }).click();
-  await page.getByRole('button', { name: 'Tâche rapide 2, sans horaire. Ouvrir' }).waitFor({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Tâche rapide 2, sans horaire. Cocher' }).waitFor({ timeout: 30_000 });
   await quick.fill('   ');
   await quick.press('Enter');
   await page.waitForTimeout(600);
-  if (await page.getByRole('button', { name: /^\s*, sans horaire\. Ouvrir$/ }).count()) report(where.current, 'ajout rapide', 'un titre vide crée une tâche');
+  if (await page.getByRole('button', { name: /^\s*, sans horaire\. Cocher$/ }).count()) report(where.current, 'ajout rapide', 'un titre vide crée une tâche');
   await quick.fill('');
   await quick.focus();
   {
@@ -369,7 +369,7 @@ export async function timedPass(browser, slow) {
   await quick.blur();
   await quick.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => report(where.current, 'champ resté', '« Ajouter une tâche » vide et quitté reste affiché'));
   // Appui long : « Choisir un moment » apparaît, et le relâcher n'ouvre pas l'éditeur.
-  const t1 = page.getByRole('button', { name: 'Tâche rapide 1, sans horaire. Ouvrir' });
+  const t1 = page.getByRole('button', { name: 'Tâche rapide 1, sans horaire. Cocher' });
   await longPress(page, t1);
   if (await blockName.count()) report(where.current, 'éditeur ouvert au relâcher', 'l’appui long a aussi ouvert l’éditeur');
   const plan = page.getByRole('button', { name: 'Choisir un moment : Tâche rapide 1', exact: true });
@@ -385,21 +385,21 @@ export async function timedPass(browser, slow) {
     if (!(await page.getByRole('button', { name: /^Tâche rapide 1, \d\d:\d\d/ }).count())) report(where.current, 'tâche non planifiée', '« Tâche rapide 1 » n’est pas passée dans un temps, à une heure');
   }
   // Dupliquer : la copie s'ouvre dans l'éditeur, puis existe en double.
-  await page.getByRole('button', { name: 'Tâche rapide 2, sans horaire. Ouvrir' }).click();
+  await editTask(page, page.getByRole('button', { name: 'Tâche rapide 2, sans horaire. Cocher' }));
   await blockName.waitFor({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Dupliquer', exact: true }).click();
   await page.waitForTimeout(1500);
   if ((await blockName.count()) && (await blockName.inputValue()) !== 'Tâche rapide 2') report(where.current, 'copie non ouverte', 'la copie ne s’ouvre pas dans l’éditeur');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(800);
-  if ((await page.getByRole('button', { name: 'Tâche rapide 2, sans horaire. Ouvrir' }).count()) !== 2) report(where.current, 'copie absente', '« Dupliquer » n’a pas créé de copie');
+  if ((await page.getByRole('button', { name: 'Tâche rapide 2, sans horaire. Cocher' }).count()) !== 2) report(where.current, 'copie absente', '« Dupliquer » n’a pas créé de copie');
   // Une tâche faite se replie dans « N faite(s) » ; elle revient en la dépliant.
   await page.getByRole('checkbox', { name: 'Marquer Tâche rapide 2 comme fait' }).first().click();
   await page.waitForTimeout(1000);
-  if ((await page.getByRole('button', { name: 'Tâche rapide 2, sans horaire. Ouvrir' }).count()) !== 1) report(where.current, 'tâche faite visible', 'une tâche faite reste dans la liste au lieu d’être repliée');
+  if ((await page.getByRole('button', { name: 'Tâche rapide 2, sans horaire. Cocher' }).count()) !== 1) report(where.current, 'tâche faite visible', 'une tâche faite reste dans la liste au lieu d’être repliée');
   await page.getByRole('button', { name: '1 faite', exact: true }).click();
   await page.waitForTimeout(400);
-  if ((await page.getByRole('button', { name: 'Tâche rapide 2, sans horaire. Ouvrir' }).count()) !== 2) report(where.current, 'tâches faites', '« 1 faite » déplié ne montre pas la tâche faite');
+  if ((await page.getByRole('button', { name: /^Tâche rapide 2, sans horaire\. (Cocher|Décocher)$/ }).count()) !== 2) report(where.current, 'tâches faites', '« 1 faite » déplié ne montre pas la tâche faite');
   // Sur un autre jour, le champ ajoute la tâche au jour affiché (pas à aujourd'hui).
   await page.getByRole('button', { name: 'Jour suivant' }).click();
   await page.waitForTimeout(1200);
@@ -408,10 +408,10 @@ export async function timedPass(browser, slow) {
   await page.getByRole('button', { name: 'Tâche de demain, sans horaire. Ouvrir' }).waitFor({ timeout: 30_000 });
   await page.getByRole('button', { name: "Revenir à aujourd'hui" }).click();
   await page.waitForTimeout(1200);
-  if (await page.getByRole('button', { name: 'Tâche de demain, sans horaire. Ouvrir' }).count()) report(where.current, 'mauvais jour', '« Tâche de demain » ajoutée sur un autre jour apparaît aujourd’hui');
+  if (await page.getByRole('button', { name: 'Tâche de demain, sans horaire. Cocher' }).count()) report(where.current, 'mauvais jour', '« Tâche de demain » ajoutée sur un autre jour apparaît aujourd’hui');
   // Beaucoup de tâches : toutes restent visibles, l'écran défile (jamais un compteur à la place).
   for (let n = 3; n <= 14; n++) await addUntimed(`Tâche rapide ${n}`);
-  if ((await page.getByRole('button', { name: /^Tâche rapide \d+, sans horaire\. Ouvrir$/ }).count()) < 13) report(where.current, 'tâches cachées', `${await page.getByRole('button', { name: /^Tâche rapide \d+, sans horaire\. Ouvrir$/ }).count()} tâche(s) affichée(s) sur 13 pas faites`);
+  if ((await page.getByRole('button', { name: /^Tâche rapide \d+, sans horaire\. Cocher$/ }).count()) < 13) report(where.current, 'tâches cachées', `${await page.getByRole('button', { name: /^Tâche rapide \d+, sans horaire\. Cocher$/ }).count()} tâche(s) affichée(s) sur 13 pas faites`);
 
   // f) À 21:30, journal pas écrit : il est l'activité en cours du Soir ; « Écrire » le déplie sous son rond.
   where.current = `interactions ${tag} · journal du soir à 21:30`;

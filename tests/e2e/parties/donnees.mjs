@@ -1,4 +1,4 @@
-import { BASE, EVENING, JOURNAL_SEARCH, MORNING, OUT, VIEWPORTS, btn, check, closeCheckIn, closeJournal, fiche, gotoToday, longPress, openCheckInEdit, openJournalSearch, openTile, pickLater, report, waitReady, watchConsole, yellowButtons } from '../outils.mjs';
+import { BASE, EVENING, JOURNAL_SEARCH, MORNING, OUT, VIEWPORTS, btn, check, editTask, closeCheckIn, closeJournal, fiche, gotoToday, longPress, openCheckInEdit, openJournalSearch, openTile, pickLater, report, waitReady, watchConsole, yellowButtons } from '../outils.mjs';
 
 const SCHEMES = ['light', 'dark'];
 
@@ -23,12 +23,12 @@ async function alignedRows(page, where) {
     const mid = (e) => box(e).left + box(e).width / 2;
     const font = (e) => `${getComputedStyle(e).fontSize} ${getComputedStyle(e).lineHeight} ${getComputedStyle(e).color}`;
     const acts = shown('[role=button]').filter((e) => / à \d\d:\d\d(, |\. )/.test(e.getAttribute('aria-label') ?? '') && e.children.length >= 2);
-    const tasks = shown('[role=button]').filter((e) => /, sans horaire\. Ouvrir$/.test(e.getAttribute('aria-label') ?? ''));
+    const tasks = shown('[role=button]').filter((e) => /, sans horaire\. (Cocher|Ouvrir)$/.test(e.getAttribute('aria-label') ?? ''));
     const head = (name) => shown('div').find((e) => !e.children.length && e.textContent === name);
     const plus = (name) => box(shown('[role=button]').find((e) => e.getAttribute('aria-label') === name).querySelector('img')).right - 3.75; // marge du dessin
     return {
       acts: acts.map((e) => ({ icon: mid(e.children[0]), title: box(e.children[1]).left, right: e.children[2] && box(e.children[2]).right, size: getComputedStyle(e.children[1].firstElementChild).fontSize })),
-      tasks: tasks.map((e) => ({ icon: mid(e.previousElementSibling), title: box(e.children[0]).left, right: e.children[1] && box(e.children[1]).right, size: getComputedStyle(e.children[0]).fontSize, tall: box(e.parentElement).height, age: e.children[1]?.textContent, label: e.getAttribute('aria-label') })),
+      tasks: tasks.map((e) => ({ icon: mid(e.previousElementSibling), title: box(e.children[0]).left, size: getComputedStyle(e.children[0]).fontSize, tall: box(e.parentElement).height, age: e.children[0].children[0]?.textContent, label: e.getAttribute('aria-label') })),
       heads: ['Tâches', 'Notes'].map((n) => ({ font: font(head(n)), left: box(head(n)).left })),
       plus: [plus('Nouvelle tâche'), plus('Écrire une note')],
     };
@@ -38,13 +38,13 @@ async function alignedRows(page, where) {
     if (!xs.length || Math.max(...xs) - Math.min(...xs) > 1) report(where.current, 'colonnes pas alignées', `${what} : ${[...new Set(xs.map((x) => Math.round(x)))].join(', ') || 'rien à mesurer'}`);
   };
   const rows = [...m.acts, ...m.tasks];
-  if (!m.acts.length || !m.tasks.some((x) => x.age)) report(where.current, 'colonnes pas vérifiées', `${m.acts.length} activités, ${m.tasks.filter((x) => x.age).length} tâches avec ancienneté`);
+  if (!m.acts.length || !m.tasks.some((x) => x.age)) report(where.current, 'colonnes pas vérifiées', `${m.acts.length} activités, ${m.tasks.filter((x) => x.age).length} tâches en retard`);
   spread('icônes et cases', rows.map((x) => x.icon));
   spread('titres', rows.map((x) => x.title));
   spread('valeurs et « + »', [...rows.map((x) => x.right), ...m.plus]);
   if (new Set(rows.map((x) => x.size)).size > 1) report(where.current, 'tailles différentes', [...new Set(rows.map((x) => x.size))].join(', '));
   for (const x of m.tasks) if (x.tall < 44) report(where.current, 'ligne trop basse', `${x.label} : ${x.tall} px`);
-  for (const x of m.tasks) if (x.age && (!/^\d+ j$/.test(x.age) || !/, depuis \d+ jours?, sans horaire/.test(x.label))) report(where.current, 'ancienneté', `« ${x.age} », lu « ${x.label} »`);
+  for (const x of m.tasks) if (x.age && (!/^\u00a0\(\d+\u00a0j\)$/.test(x.age) || !/, \d+ jours? de retard, sans horaire/.test(x.label))) report(where.current, 'retard', `« ${x.age} », lu « ${x.label} »`);
   if (m.heads[0].font !== m.heads[1].font || m.heads[0].left !== m.heads[1].left) report(where.current, 'titres différents', JSON.stringify(m.heads));
 }
 
@@ -249,10 +249,10 @@ export async function visualPass(browser, data) {
 
     // Tâche « à faire » (sans heure) : l'éditeur l'ouvre en « Toute la journée », sans heure vide.
     where.current = `${data} · petit · dark · éditeur « tâche sans heure »`;
-    const untimed = page.getByRole('button', { name: /, sans horaire\. Ouvrir$/ });
+    const untimed = page.getByRole('button', { name: /, sans horaire\. (Cocher|Ouvrir)$/ });
     if ((await untimed.count()) < 5) report(where.current, 'tâches absentes', `${await untimed.count()} tâche(s) dans « À faire » (au moins 5 attendues)`);
     if (await untimed.count()) {
-      await untimed.first().click();
+      await editTask(page, untimed.first());
       await fiche(page).waitFor({ timeout: 30_000 });
       await page.waitForTimeout(500);
       if (!(await page.getByRole('button', { name: /^Quand : .* · Sans heure$/ }).count())) report(where.current, 'sans heure', '« Quand » ne dit pas « Sans heure » pour une tâche sans heure');

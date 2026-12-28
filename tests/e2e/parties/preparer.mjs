@@ -141,7 +141,7 @@ export async function preparerPass(browser) {
     if (Math.abs(h - 104) > 2) report(where.current, 'texte replié', `${h} px au lieu de 4 lignes (104)`);
     await wait(page.getByText(/^\d+ mots\s+#fatigue #mal-de-tête$/).filter({ visible: true }), 'nombre de mots et étiquettes choisies');
     if (await button(/^Étiquette /).count()) report(where.current, 'étiquettes', 'la rangée reste affichée une fois le texte terminé');
-    const twins = await page.locator('[role=dialog]').getByRole('button', { name: /^Appeler le garage à 14 h, sans horaire\. Ouvrir$/ }).filter({ visible: true }).count();
+    const twins = await page.locator('[role=dialog]').getByRole('button', { name: /^Appeler le garage à 14 h, sans horaire\. Cocher$/ }).filter({ visible: true }).count();
     if (twins !== 1) report(where.current, 'tâche', `« Appeler le garage à 14 h » ${twins} fois (attendu : 1)`);
     await shot('4-termine');
     await preview.click();
@@ -160,7 +160,7 @@ export async function preparerPass(browser) {
     const [tb, gb] = [await task.boundingBox(), await button('C’est parti').boundingBox()];
     if (!tb || !gb || tb.y < 0 || tb.y + tb.height > gb.y + 1) report(where.current, 'champ sous le clavier', '« Ajouter une tâche » est caché par « C’est parti »');
     await task.press('Enter');
-    await wait(button('Acheter du pain, sans horaire. Ouvrir'), 'tâche ajoutée par « + »');
+    await wait(button('Acheter du pain, sans horaire. Cocher'), 'tâche ajoutée par « + »');
     await page.setViewportSize(full);
 
     step('fermer puis c’est parti');

@@ -26,6 +26,7 @@ export const PARTS = [
   ['journal', 'aujourdhui'],
   ['lendemain', 'aujourdhui'],
   ['menu', 'aujourdhui'],
+  ['taches', 'aujourdhui'],
   ['volt'],
   ['matin'],
   ['preparer'],

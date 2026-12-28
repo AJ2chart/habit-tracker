@@ -16,6 +16,7 @@ export * from "./challenge";
 export * from "./tags";
 export * from "./questions";
 export * from "./blocks";
+export * from "./late";
 export * from "./timer";
 export * from "./workout";
 export * from "./planning";

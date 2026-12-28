@@ -59,6 +59,7 @@ import { sessionPass } from './parties/session.mjs';
 import { sommeilPass } from './parties/sommeil.mjs';
 import { sportPass } from './parties/sport.mjs';
 import { suiviPass } from './parties/suivi.mjs';
+import { tachesPass } from './parties/taches.mjs';
 import { voltPass } from './parties/volt.mjs';
 import { widgetPass } from './parties/widget.mjs';
 
@@ -91,6 +92,7 @@ const RUN = {
   journal: journalPass,
   lendemain: lendemainPass,
   menu: menuPass,
+  taches: tachesPass,
   volt: voltPass,
   matin: matinPass,
   preparer: preparerPass,

@@ -93,6 +93,12 @@ type SlotRow = {
   category_id: string | null;
   practice: string | null;
   carried: number;
+  carried_from: string | null;
+  placed: number;
+  origin: string | null;
+  postponed: number;
+  copy_of: string | null;
+  copied: number;
   plan_id: string | null;
   deload: number;
   routine_step: string | null;
@@ -296,6 +302,12 @@ const PARTS: Part[] = [
           categoryId: s.category_id,
           practice: s.practice ?? null,
           carried: s.carried,
+          ...(s.carried_from ? { carriedFrom: s.carried_from } : {}),
+          ...(s.placed === 1 ? { placed: true } : {}),
+          ...(s.origin ? { origin: s.origin } : {}),
+          ...(s.postponed ? { postponed: s.postponed } : {}),
+          ...(s.copy_of ? { copyOf: s.copy_of } : {}),
+          ...(s.copied === 1 ? { copied: true } : {}),
           ...(s.plan_id ? { planId: s.plan_id } : {}),
           ...(s.deload === 1 ? { deload: true } : {}),
           ...(s.routine_step ? { routineStep: s.routine_step } : {}),

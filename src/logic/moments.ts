@@ -159,8 +159,10 @@ export function isMissed(a: Activity, day: DayKey, today: DayKey, now: string): 
  * Appui simple sur une activité (lot 51) : vrai, il la coche (ou la décoche) ; faux, il l'ouvre. Séances, pratiques,
  * check-in et journal s'ouvrent toujours ; un jour à venir, rien ne se coche d'un appui.
  */
-export const tapChecks = (a: Activity, day: DayKey, today: DayKey): boolean =>
-  a.kind === "slot" && a.slot.kind !== "seance" && !a.slot.practice && day <= today;
+export const tapChecks = (a: Activity, day: DayKey, today: DayKey): boolean => a.kind === "slot" && slotChecks(a.slot, day, today);
+
+/** Le même pour un bloc ou une tâche sans heure (lot 53). */
+export const slotChecks = (s: Pick<Slot, "kind" | "practice">, day: DayKey, today: DayKey): boolean => s.kind !== "seance" && !s.practice && day <= today;
 
 /** Séance en cours (lot 44e) : une série au moins est validée, et elle n'est pas finie. */
 export const isSessionRunning = (data: Pick<Data, "workouts">, a: Activity): boolean =>

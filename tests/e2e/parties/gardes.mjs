@@ -87,7 +87,7 @@ export async function gardesPass(browser) {
     await page.getByRole('button', { name: 'Type : Séance', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Enregistrer', exact: true }).click();
   };
-  const untimedRows = () => page.getByRole('button', { name: /, sans horaire\. Ouvrir$/ }).count();
+  const untimedRows = () => page.getByRole('button', { name: /, sans horaire\. (Cocher|Ouvrir)$/ }).count();
   const untimedBefore = await untimedRows();
   await addSession('Séance en double');
   await expect('Séance déjà prévue', 'du titre de la question');

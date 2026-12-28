@@ -117,10 +117,10 @@ export function planBalance(data: Data, day: DayKey): { done: number; total: num
 export const planBalanceLabel = ({ done, total }: { done: number; total: number }) =>
   total ? `${done} ${done > 1 ? "faites" : "faite"} sur ${total}` : "Aucun bloc au planning";
 
-/** Âge d'une tâche reportée, à droite de son titre (lot 51b) : « 7 j ». */
-export const taskAgeLabel = (n: number | undefined) => (n && n > 0 ? `${n} j` : "");
-/** Le même, dit par le lecteur d'écran : « depuis 7 jours ». */
-export const taskAgeSpoken = (n: number | undefined) => (n && n > 0 ? `depuis ${n} jour${n > 1 ? "s" : ""}` : "");
+/** Retard d'une tâche, juste après son titre (lot 53) : « (9 j) ». */
+export const lateLabel = (n: number) => (n > 0 ? `(${n}\u00a0j)` : "");
+/** Le même, dit par le lecteur d'écran : « 9 jours de retard ». */
+export const lateSpoken = (n: number) => (n > 0 ? `${n} jour${n > 1 ? "s" : ""} de retard` : "");
 /** Indicateur discret d'une tâche reportée : « reportée ×2 », ou "" si jamais reportée. */
 export const carriedLabel = (n: number | undefined) => (n && n > 0 ? `reportée ×${n}` : "");
 

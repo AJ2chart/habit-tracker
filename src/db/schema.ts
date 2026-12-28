@@ -9,7 +9,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 29;
+export const DB_VERSION = 30;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -607,6 +607,24 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(program_exercises)');
       if (!cols.some((c) => c.name === 'sets_by_hand')) await db.execAsync('ALTER TABLE program_exercises ADD COLUMN sets_by_hand INTEGER;');
       await db.execAsync('PRAGMA user_version = 29;');
+    });
+  }
+
+  if (version < 30) {
+    // Lot 53, tâches en retard : prévue exprès pour un jour (0 pour celles d'avant, comptées comme notées à la volée), jour
+    // prévu au départ, nombre de reports, premier jour manqué ; copie d'une tâche à heure fixe ratée, et ratée déjà copiée.
+    await inTransaction(db, async () => {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(slots)');
+      const add = async (name: string, type: string) => {
+        if (!cols.some((c) => c.name === name)) await db.execAsync(`ALTER TABLE slots ADD COLUMN ${name} ${type};`);
+      };
+      await add('placed', 'INTEGER NOT NULL DEFAULT 0');
+      await add('origin', 'TEXT');
+      await add('postponed', 'INTEGER NOT NULL DEFAULT 0');
+      await add('carried_from', 'TEXT');
+      await add('copy_of', 'TEXT');
+      await add('copied', 'INTEGER NOT NULL DEFAULT 0');
+      await db.execAsync('PRAGMA user_version = 30;');
     });
   }
 

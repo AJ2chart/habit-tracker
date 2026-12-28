@@ -18,6 +18,10 @@ import {
   parsePlan,
   planTotalSec,
   isChecked,
+  isTask,
+  originOf,
+  pendingCopy,
+  rescheduled,
   daySets,
   isDeloadSession,
   plannedOccurrences,
@@ -132,6 +136,14 @@ export async function setSlotDone(
 ) {
   if (slot.habitId) return setHabitChecked(db, slot.date, slot.habitId, done);
   await db.runAsync("UPDATE slots SET done = ?, updated_at = datetime('now') WHERE id = ?", done ? 1 : 0, slot.id);
+  // Lot 53 : une tâche ratée cochée après coup était faite, sa copie n'a plus lieu d'être (décochée, `carryOverTasks` la refait).
+  if (!done) return;
+  await db.runAsync(
+    'DELETE FROM slots WHERE id != ? AND done = 0 AND copied = 0 AND copy_of = (SELECT COALESCE(copy_of, id) FROM slots WHERE id = ?)',
+    slot.id,
+    slot.id,
+  );
+  await db.runAsync('UPDATE slots SET copied = 0 WHERE id = ? AND copied = 1', slot.id);
 }
 
 /** Heures enregistrées : vides pour un bloc sans heure. */
@@ -148,11 +160,12 @@ export async function addSlot(
   db: SQLiteDatabase,
   s: { date: DayKey; start: string; end: string; title: string; habitId: string | null; note?: string } & BlockFields,
   data: Data,
+  today: DayKey = toKey(new Date()),
 ) {
   const done = s.habitId ? isChecked(data, s.date, s.habitId) : false;
   const id = newId();
   await db.runAsync(
-    'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids, program_id, category_id, practice, note) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids, program_id, category_id, practice, note, placed) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     s.date,
     ...times(s),
@@ -167,6 +180,7 @@ export async function addSlot(
     s.categoryId ?? null,
     s.practice ?? null,
     s.note ?? '',
+    s.date > today ? 1 : 0, // créée pour un autre jour : prévue exprès (lot 53)
   );
   return id;
 }
@@ -243,6 +257,7 @@ export async function updateSlotBlock(
   db: SQLiteDatabase,
   id: string,
   patch: BlockFields & { start?: string; end?: string; title?: string; date?: DayKey; habitId?: string | null; note?: string },
+  today: DayKey = toKey(new Date()),
 ) {
   const has = (k: keyof typeof patch) => Object.prototype.hasOwnProperty.call(patch, k);
   if (patch.untimed === false && (!patch.start || !patch.end)) throw new Error('Heure de début et de fin attendues.');
@@ -251,7 +266,10 @@ export async function updateSlotBlock(
   const rem = has('reminderMin') ? reminder(patch.reminderMin) : null;
   await inTransaction(db, async () => {
     if (patch.date) {
-      const cur = await db.getFirstAsync<{ date: string; rule_id: string | null; title: string }>('SELECT date, rule_id, title FROM slots WHERE id = ?', id);
+      const cur = await db.getFirstAsync<{ date: string; rule_id: string | null; title: string; carried: number; origin: string | null; placed: number; postponed: number }>(
+        'SELECT date, rule_id, title, carried, origin, placed, postponed FROM slots WHERE id = ?',
+        id,
+      );
       if (cur && cur.date !== patch.date && cur.rule_id) {
         await db.runAsync(
           "INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, skipped) VALUES (?, ?, '', '', ?, NULL, ?, 0, 1)",
@@ -263,6 +281,9 @@ export async function updateSlotBlock(
         await db.runAsync('UPDATE slots SET rule_id = NULL WHERE id = ?', id);
       }
       if (cur && cur.date !== patch.date) {
+        // Lot 53 : déplacée, donc prévue exprès pour ce jour ; son retard compte toujours depuis le départ.
+        const r = rescheduled({ ...cur, placed: cur.placed === 1 }, patch.date, today);
+        await db.runAsync('UPDATE slots SET placed = 1, origin = ?, postponed = ? WHERE id = ?', r.origin, r.postponed, id);
         // Ce qui est déjà noté suit le bloc (lot 48d), sinon une séance commencée puis rattrapée perd ses séries. Pas finie :
         // son début ne compte plus, la durée irait d'un jour à l'autre.
         await db.runAsync('UPDATE measures SET date = ? WHERE slot_id = ?', patch.date, id);
@@ -339,16 +360,34 @@ export async function duplicateSlot(db: SQLiteDatabase, slot: Slot, data: Data, 
 /**
  * Envoie un bloc à une autre place (appui long, lot 52). `copy` : il reste où il est et c'est une copie ponctuelle qui
  * part, hors programme mais avec la même semaine deload ; renvoie alors son identifiant. Sinon il est déplacé, et une
- * occurrence d'un bloc répété garde la description de sa répétition en la quittant.
+ * occurrence d'un bloc répété garde la description de sa répétition en la quittant. Une tâche ratée déjà copiée : c'est
+ * sa copie qui est déplacée (lot 53).
  */
-export async function moveSlot(db: SQLiteDatabase, slot: Slot, to: MoveTarget, copy: boolean, data: Data): Promise<string | null> {
+export async function moveSlot(db: SQLiteDatabase, slot: Slot, to: MoveTarget, copy: boolean, data: Data, today: DayKey = toKey(new Date())): Promise<string | null> {
   if (!copy) {
-    await updateSlotBlock(db, slot.id, { ...to, ...(slot.ruleId && to.date !== slot.date ? { note: slotNote(data, slot) } : {}) });
+    await updateSlotBlock(db, slot.id, { ...to, ...(slot.ruleId && to.date !== slot.date ? { note: slotNote(data, slot) } : {}) }, today);
+    return null;
+  }
+  const twin = pendingCopy(data.slots, slot);
+  if (twin) {
+    await updateSlotBlock(db, twin.id, { ...to }, today);
     return null;
   }
   const id = await duplicateSlot(db, { ...slot, ...to }, data, slotNote(data, slot));
+  await linkCopy(db, id, slot, to.date, today);
   if (slot.deload) await markDeload(db, id);
   return id;
+}
+
+/** Lot 53 : la copie `id` d'une tâche ratée prend sa suite (retard, reports), et l'appli n'en fera pas d'autre. */
+export async function linkCopy(db: SQLiteDatabase, id: string, slot: Slot, date: DayKey, today: DayKey) {
+  if (!isTask(slot)) return;
+  // Ratée, elle était prévue ce jour-là : une tâche à une heure l'est toujours.
+  const r = rescheduled({ ...slot, placed: true }, date, today);
+  await inTransaction(db, async () => {
+    await db.runAsync('UPDATE slots SET placed = 1, origin = ?, postponed = ?, copy_of = ? WHERE id = ?', r.origin, r.postponed, slot.copyOf ?? slot.id, id);
+    await db.runAsync('UPDATE slots SET copied = 1 WHERE id = ?', slot.id);
+  });
 }
 
 /** Copie d'une séance en semaine deload : elle garde sa série de moins. */
@@ -375,24 +414,51 @@ export async function endRuleAfter(db: SQLiteDatabase, ruleId: string, day: DayK
 /**
  * Report des tâches : chaque tâche sans heure, ponctuelle, non cochée d'un jour passé passe à `today`,
  * avec le nombre de jours de report. Seules les tâches datées d'après la mise à jour (réglage carry_from)
- * sont concernées. Renvoie le nombre de tâches reportées.
+ * sont concernées. Lot 53 : une tâche à heure fixe ratée reste à sa place, et une copie sans heure arrive à `today` (une
+ * seule, et seulement pour les jours à partir du réglage missed_from, posé au premier passage).
+ * Renvoie le nombre de tâches reportées ou copiées.
  */
 export async function carryOverTasks(db: SQLiteDatabase, today: DayKey): Promise<number> {
   return serial(async () => {
-    const row = await db.getFirstAsync<{ value: string }>("SELECT value FROM settings WHERE key = 'carry_from'");
-    if (!row) {
-      await db.runAsync("INSERT OR IGNORE INTO settings (key, value) VALUES ('carry_from', ?)", today);
-      return 0;
-    }
+    const since = async (key: string) => {
+      const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM settings WHERE key = ?', key);
+      if (!row) await db.runAsync('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)', key, today);
+      return row?.value ?? today;
+    };
+    const [carryFrom, missedFrom] = [await since('carry_from'), await since('missed_from')];
     const r = await db.runAsync(
-      `UPDATE slots SET carried = carried + CAST(julianday(?) - julianday(date) AS INTEGER), date = ?, updated_at = datetime('now')
+      `UPDATE slots SET carried_from = CASE WHEN carried = 0 THEN date ELSE COALESCE(carried_from, date(date, '-' || carried || ' days')) END,
+         carried = carried + CAST(julianday(?) - julianday(date) AS INTEGER), date = ?, updated_at = datetime('now')
        WHERE date < ? AND date >= ? AND untimed = 1 AND rule_id IS NULL AND habit_id IS NULL AND done = 0 AND skipped = 0 AND kind = 'tache'`,
       today,
       today,
       today,
-      row.value,
+      carryFrom,
     );
-    return r.changes;
+    const missed = await db.getAllAsync<{ id: string; date: string; carried: number; origin: string | null }>(
+      `SELECT id, date, carried, origin FROM slots
+       WHERE date < ? AND date >= ? AND untimed = 0 AND rule_id IS NULL AND habit_id IS NULL AND routine_step IS NULL AND done = 0 AND skipped = 0 AND copied = 0 AND kind = 'tache'`,
+      today,
+      missedFrom,
+    );
+    for (const m of missed) {
+      const next = addDays(m.date, 1);
+      // La copie d'abord : interrompu entre les deux, le passage suivant la retrouve et n'en refait pas.
+      await db.runAsync(
+        `INSERT INTO slots (id, date, start_time, end_time, title, kind, untimed, measure_ids, category_id, practice, note, placed, origin, postponed, copy_of, carried, carried_from)
+         SELECT ?, ?, '', '', title, kind, 1, measure_ids, category_id, practice, note, 1, ?, postponed, COALESCE(copy_of, id), CAST(julianday(?) - julianday(?) AS INTEGER), ? FROM slots AS s
+         WHERE id = ? AND NOT EXISTS (SELECT 1 FROM slots AS c WHERE c.copy_of = COALESCE(s.copy_of, s.id) AND c.id != s.id AND c.copied = 0 AND c.done = 0)`,
+        newId(),
+        today,
+        originOf(m),
+        today,
+        next,
+        next,
+        m.id,
+      );
+      await db.runAsync('UPDATE slots SET copied = 1 WHERE id = ?', m.id);
+    }
+    return r.changes + missed.length;
   });
 }
 

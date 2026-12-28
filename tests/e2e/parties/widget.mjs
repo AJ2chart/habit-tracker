@@ -86,7 +86,7 @@ export async function widgetPass(browser) {
   if (/[?&](task|w)=/.test(page.url())) report(where.current, 'lien non effacé', `paramètres du widget encore dans l’adresse : ${page.url()}`);
   await page.keyboard.type('Tâche du widget');
   await page.keyboard.press('Enter');
-  const added = page.getByRole('button', { name: 'Tâche du widget, sans horaire. Ouvrir' }).filter({ visible: true });
+  const added = page.getByRole('button', { name: 'Tâche du widget, sans horaire. Cocher' }).filter({ visible: true });
   try {
     await added.first().waitFor({ timeout: 10_000 });
   } catch {

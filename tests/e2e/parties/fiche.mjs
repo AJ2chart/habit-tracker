@@ -1,4 +1,4 @@
-import { BASE, MORNING, NIGHT, OUT, VIEWPORTS, btn, check, fiche, gotoToday, report, waitReady, watchConsole } from '../outils.mjs';
+import { BASE, MORNING, NIGHT, OUT, VIEWPORTS, btn, check, editTask, fiche, gotoToday, report, waitReady, watchConsole } from '../outils.mjs';
 
 /**
  * Lot 15 : fiche « Nouveau bloc » refaite. Elle tient sur un écran de téléphone sans défiler (tâche, séance
@@ -234,7 +234,7 @@ export async function fichePass(browser) {
   // Tâche existante modifiée : Dupliquer et Supprimer en plus, toujours sans défiler.
   where.current = 'Fiche · modifier une tâche';
   await gotoToday(page);
-  await page.getByRole('button', { name: /^Sans heure tache ?(, depuis \d+ jours?)?, sans horaire\. Ouvrir$/ }).first().click();
+  await editTask(page, page.getByRole('button', { name: /^Sans heure tache ?(, \d+ jours? de retard)?, sans horaire\. Cocher$/ }).first());
   await fiche(page).waitFor({ timeout: 30_000 });
   await check(page, where.current);
   await fits('tâche modifiée');

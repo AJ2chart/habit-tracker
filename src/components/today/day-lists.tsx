@@ -2,9 +2,9 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Display, Radius } from '@/constants/theme';
+import { Display, LateColors, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { noteTitle, taskAgeLabel, taskAgeSpoken, type DayNote, type NotepadNote, type Slot } from '@/logic';
+import { lateLabel, lateSpoken, lateTone, noteTitle, type DayNote, type NotepadNote, type Slot } from '@/logic';
 
 import { LineIcon } from '@/components/line-icon';
 import { NoteSymbol } from '@/components/notepad/note-icon';
@@ -43,10 +43,12 @@ export function Head({ title, addLabel, onAdd, fold }: { title: string; addLabel
 /**
  * Tâches sans heure (lot 16b), en lignes comme celles du planning (lot 51b) ; toutes les tâches pas faites toujours
  * visibles en entier (l'écran défile plutôt que d'en cacher une) ; « + » ouvre le champ « Ajouter une tâche » sur place,
- * qui disparaît quitté vide ; tâches faites repliées (« 2 faites ⌄ »). Toucher le titre = fiche ; appui long → menu (lot 52).
+ * qui disparaît quitté vide ; tâches faites repliées (« 2 faites ⌄ »). Appui long → menu (lot 52). Lot 53 : les retards
+ * en haut, « (9 j) » en rouge après le titre ; toucher la ligne coche la tâche (`checks`), une séance ou une pratique s'ouvre.
  */
 export function TasksSection({
-  slots,
+  tasks,
+  checks,
   onToggle,
   onOpen,
   onAdd,
@@ -54,7 +56,9 @@ export function TasksSection({
   focus = false,
   onFocused,
 }: {
-  slots: Slot[];
+  /** Dans l'ordre d'affichage, avec les jours de retard (0 : aucun) */
+  tasks: { slot: Slot; late: number }[];
+  checks: (s: Slot) => boolean;
   onToggle: (s: Slot) => void;
   onOpen: (s: Slot) => void;
   onAdd: (title: string) => void;
@@ -95,20 +99,28 @@ export function TasksSection({
     input.current?.focus();
   };
   const [doneOpen, setDoneOpen] = useState(false);
-  const todo = slots.filter((s) => !s.done);
-  const done = slots.filter((s) => s.done);
+  const todo = tasks.filter((t) => !t.slot.done);
+  const done = tasks.filter((t) => t.slot.done);
+  // Cochée, une tâche se replie et la suivante prend sa place : un second appui trop rapide ne doit pas la cocher aussi.
+  const ticked = useRef<{ id: string; timer: ReturnType<typeof setTimeout> }>(undefined);
+  const toggle = (s: Slot) => {
+    if (ticked.current && ticked.current.id !== s.id) return;
+    clearTimeout(ticked.current?.timer);
+    ticked.current = { id: s.id, timer: setTimeout(() => (ticked.current = undefined), 400) };
+    onToggle(s);
+  };
   const add = () => {
     const t = draft.trim();
     if (!t) return;
     onAdd(t);
     setDraft('');
   };
-  const row = (s: Slot) => {
-    const age = taskAgeLabel(s.carried);
+  const row = ({ slot: s, late }: { slot: Slot; late: number }) => {
+    const tap = checks(s);
     return (
         <View key={s.id} style={rowStyles.line}>
           <Pressable
-            onPress={() => onToggle(s)}
+            onPress={() => toggle(s)}
             accessibilityRole="checkbox"
             accessibilityState={{ checked: s.done }}
             aria-checked={s.done}
@@ -118,14 +130,16 @@ export function TasksSection({
             <Box state={s.done ? 'fait' : null} />
           </Pressable>
           <Pressable
-            onPress={() => onOpen(s)}
+            onPress={() => (tap ? toggle(s) : onOpen(s))}
             onLongPress={() => onMenu(s)}
             accessibilityRole="button"
-            accessibilityLabel={`${[s.title, taskAgeSpoken(s.carried), 'sans horaire'].filter(Boolean).join(', ')}. Ouvrir`}
+            accessibilityLabel={`${[s.title, lateSpoken(late), 'sans horaire'].filter(Boolean).join(', ')}. ${!tap ? 'Ouvrir' : s.done ? 'Décocher' : 'Cocher'}`}
             accessibilityHint="Appui long : déplacer, modifier, supprimer"
             style={({ pressed }) => [styles.taskMain, pressed && { opacity: 0.6 }]}>
-            <Text style={[rowStyles.title, styles.taskTitle, { color: s.done ? c.textSecondary : c.text, textDecorationLine: s.done ? 'line-through' : 'none' }]}>{s.title}</Text>
-            {age ? <Text style={[rowStyles.value, NUM, { color: c.textSecondary }]}>{age}</Text> : null}
+            <Text style={[rowStyles.title, styles.taskTitle, { color: s.done ? c.textSecondary : c.text, textDecorationLine: s.done ? 'line-through' : 'none' }]}>
+              {s.title}
+              {late ? <Text style={[rowStyles.value, { color: LateColors[lateTone(late)] }]}>{`\u00a0${lateLabel(late)}`}</Text> : null}
+            </Text>
           </Pressable>
         </View>
     );

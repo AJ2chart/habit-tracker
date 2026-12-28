@@ -85,14 +85,15 @@ import {
   eveningHabits,
   eveningSessions,
   routineSnapshot,
+  slotChecks,
   stepOpens,
   tapChecks,
   sameDayLastYear,
   skyState,
   sleepMinutes,
   sortSlots,
-  todoItems,
   topTags,
+  withLate,
   type Activity,
   type Habit,
   type MorningItem,
@@ -268,15 +269,18 @@ export default function TodayScreen() {
   const toggleSlot = (s: Slot) => {
     const on = !(asked.current.get(s.id) ?? s.done);
     asked.current.set(s.id, on);
-    void run(() => setSlotDone(db, s, on)).finally(() => {
+    void run(async () => {
+      await setSlotDone(db, s, on);
+      // Ratée, cochée puis décochée un jour passé : sa copie revient dans les tâches (lot 53).
+      if (!on && s.date < today) await carryOverTasks(db, today);
+    }).finally(() => {
       if (asked.current.get(s.id) === on) asked.current.delete(s.id);
     });
   };
 
   const slots = sortSlots(data.slots[day] ?? []);
-  const todo = todoItems(data, day);
-  /** Blocs sans heure : liste des tâches (refaite au lot 16b) */
-  const untimed = todo.flatMap((i) => (i.kind === 'slot' ? [i.slot] : []));
+  /** Blocs sans heure : liste des tâches (lot 16b), les retards en haut (lot 53) */
+  const untimed = withLate(slots.filter((s) => s.untimed && !s.skipped && !s.routineStep), day, today);
   /** Donner une heure à un bloc (ou la changer) : l'éditeur s'ouvre avec une heure. */
   const planSlot = (s: Slot) => setEditor({ mode: 'edit', slot: s, timed: true });
   const sessionSlot = sessionId ? (slots.find((s) => s.id === sessionId) ?? null) : null;
@@ -337,6 +341,7 @@ export default function TodayScreen() {
     moodLabel: evening?.mood != null ? MoodLabels[evening.mood] : null,
     habits: { done: evenHabits.filter((h) => h.state === 'fait').length, total: evenHabits.length },
     planned: activities.length + (plannedSteps ? 1 : 0),
+    late: untimed[0]?.late ? { title: untimed[0].slot.title, days: untimed[0].late } : null,
     prepare: settingsRead && settings[PREPARE_DONE_KEY] !== today,
   });
   const prepared = preparedOf(data, day);
@@ -512,8 +517,8 @@ export default function TodayScreen() {
     </Sky>
   );
 
-  const addTask = (title: string) => run(() => addSlot(db, { date: day, start: '', end: '', title, habitId: null, untimed: true }, data));
-  const tasks = { slots: untimed, onToggle: toggleSlot, onOpen: openSlot, onAdd: addTask, onMenu: slotMenu };
+  const addTask = (title: string) => run(() => addSlot(db, { date: day, start: '', end: '', title, habitId: null, untimed: true }, data, today));
+  const tasks = { tasks: untimed, checks: (s: Slot) => slotChecks(s, day, today), onToggle: toggleSlot, onOpen: openSlot, onAdd: addTask, onMenu: slotMenu };
 
   /** Fiches et menus ouverts depuis une activité ou une tâche : dans la fenêtre de « Prépare ta journée » si elle est ouverte. */
   const sheets = (

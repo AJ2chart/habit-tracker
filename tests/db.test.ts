@@ -85,7 +85,7 @@ import {
   attachDoneBlocks,
   setRoutineStepDone,
 } from "../src/db/actions";
-import { checkProgramDraft, sessionDrafts, stepField, type ExerciseDraft, habitDraft, habitPlan, NEW_HABIT, type HabitDraft, buildNewPlan, EMPTY_WEEK, newTimes, placeSession, typicalWeek, NEW_EXERCISE, canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { checkProgramDraft, sessionDrafts, stepField, type ExerciseDraft, habitDraft, habitPlan, NEW_HABIT, type HabitDraft, buildNewPlan, EMPTY_WEEK, newTimes, placeSession, typicalWeek, NEW_EXERCISE, canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, lateDays, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -1480,6 +1480,114 @@ async function main() {
     fresh.raw.exec("DELETE FROM settings WHERE key = 'carry_from'");
     assert.equal(await carryOverTasks(fresh as never, "2026-12-06"), 0);
     assert.equal((await loadSettings(fresh as never)).carry_from, "2026-12-06");
+  });
+
+  await t("lot 53 : une tâche à heure fixe ratée revient en une seule copie, le jour raté garde la sienne", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const load = () => loadData(db as never);
+    let data = await load();
+    const add = (date: string, title: string, extra: Record<string, unknown> = {}, today = date) => addSlot(db as never, { date, start: "10:00", end: "11:00", title, habitId: null, ...extra }, data, today);
+    await add("2026-12-26", "Avant la mise à jour");
+    assert.equal(await carryOverTasks(db as never, "2026-12-27"), 0); // premier passage : le passé ne remonte pas
+    const tv = await add("2026-12-27", "Vidange", { note: "Huile 5W30", categoryId: "cat-perso", reminderMin: 15 });
+    await add("2026-12-27", "Dentiste", { kind: "rdv" });
+    await add("2026-12-27", "Séance", { kind: "seance" });
+    const ok = await add("2026-12-27", "Faite");
+    await setSlotDone(db as never, { id: ok, date: "2026-12-27", habitId: null }, true);
+    await addRule(db as never, { title: "Répétée", start: "08:00", end: "09:00", habitId: null, type: "daily", days: [], from: "2026-12-27" });
+    await ensureOccurrences(db as never, await load(), "2026-12-27");
+    // Appli rouverte 2 jours plus tard, plusieurs fois.
+    assert.equal(await carryOverTasks(db as never, "2026-12-29"), 1);
+    assert.equal(await carryOverTasks(db as never, "2026-12-29"), 0);
+    data = await load();
+    const [copy, ...rest] = data.slots["2026-12-29"];
+    assert.equal(rest.length, 0);
+    assert.deepEqual([copy.title, copy.untimed, copy.start, copy.note, copy.categoryId, copy.reminderMin, copy.done, lateDays(copy, "2026-12-29")], ["Vidange", true, "", "Huile 5W30", "cat-perso", null, false, 2]);
+    assert.deepEqual([data.slots["2026-12-27"].find((s) => s.id === tv)!.start, data.slots["2026-12-27"].find((s) => s.id === tv)!.done], ["10:00", false]);
+    // « Planning tenu » : ratée une fois le 27, une fois le 28 (la copie attend), jamais deux fois le même jour.
+    const week = weekPlan(data, "2026-12-28", "2026-12-29").days;
+    assert.equal(week[0].total, 2); // la copie en attente et « Répétée »
+    assert.equal(weekPlan(data, "2026-12-21", "2026-12-29").days[6].total, 5);
+    // Les jours suivants, la même copie avance.
+    await carryOverTasks(db as never, "2026-12-30");
+    data = await load();
+    assert.deepEqual(data.slots["2026-12-30"].map((s) => [s.id, lateDays(s, "2026-12-30")]), [[copy.id, 3]]);
+    // Reportée, puis à nouveau ratée : le retard compte depuis le 27.
+    await updateSlotBlock(db as never, copy.id, { date: "2027-01-02" }, "2026-12-30");
+    await carryOverTasks(db as never, "2027-01-01");
+    data = await load();
+    assert.equal(lateDays(data.slots["2027-01-02"][0], "2027-01-01"), 0);
+    assert.deepEqual([lateDays(data.slots["2027-01-02"][0], "2027-01-02"), data.slots["2027-01-02"][0].postponed], [6, 1]);
+    // Déplacée depuis le jour raté : c'est la même copie qui bouge ; à une heure et ratée encore, une seule tâche en attente.
+    const origin = data.slots["2026-12-27"].find((s) => s.id === tv)!;
+    const back = await undoable(db as never, origin, () => moveSlot(db as never, origin, { date: "2027-01-01", start: "19:00", end: "20:00", untimed: false }, true, data, "2027-01-01"));
+    data = await load();
+    assert.deepEqual([data.slots["2027-01-01"].map((s) => s.id), data.slots["2027-01-02"]], [[copy.id], undefined]);
+    await back();
+    assert.deepEqual((await load()).slots["2027-01-02"].map((s) => s.id), [copy.id]);
+    await moveSlot(db as never, origin, { date: "2027-01-01", start: "19:00", end: "20:00", untimed: false }, true, await load(), "2027-01-01");
+    assert.equal(await carryOverTasks(db as never, "2027-01-02"), 1);
+    data = await load();
+    const second = data.slots["2027-01-02"];
+    assert.deepEqual([second.length, lateDays(second[0], "2027-01-02")], [1, 6]);
+    // Sauvegarde et restauration : retard, reports et lien gardés.
+    const other = fakeDb();
+    await migrate(other as never);
+    await restoreDatabase(other as never, await dumpDatabase(db as never));
+    assert.deepEqual((await loadData(other as never)).slots, data.slots);
+    assert.equal(await carryOverTasks(other as never, "2027-01-02"), 0);
+    // Cochée après coup le jour raté : la copie disparaît ; décochée, elle revient ; supprimée à la main, elle ne revient plus.
+    await setSlotDone(db as never, origin, true);
+    assert.equal((await load()).slots["2027-01-02"], undefined);
+    await setSlotDone(db as never, origin, false);
+    assert.equal(await carryOverTasks(db as never, "2027-01-02"), 1);
+    const again = (await load()).slots["2027-01-02"][0];
+    await skipSlot(db as never, again);
+    await carryOverTasks(db as never, "2027-01-03");
+    assert.equal((await load()).slots["2027-01-03"], undefined);
+  });
+
+  await t("lot 53 : copie faite à la main d'une tâche ratée, l'appli n'en ajoute pas ; prévue exprès ou à la volée", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    await saveSettings(db as never, { missed_from: "2026-12-20", carry_from: "2026-12-20" });
+    const data = await loadData(db as never);
+    const id = await addSlot(db as never, { date: "2026-12-28", start: "10:00", end: "11:00", title: "Courrier", habitId: null }, data, "2026-12-28");
+    let now = await loadData(db as never);
+    const courrier = now.slots["2026-12-28"].find((s) => s.id === id)!;
+    const undo = await undoable(db as never, courrier, () => moveSlot(db as never, courrier, { date: "2026-12-29", start: "10:00", end: "11:00", untimed: false }, true, now, "2026-12-28"));
+    now = await loadData(db as never);
+    assert.deepEqual([now.slots["2026-12-28"][0].copied, now.slots["2026-12-29"][0].copyOf, now.slots["2026-12-29"][0].postponed], [true, id, 1]);
+    assert.equal(await carryOverTasks(db as never, "2026-12-29"), 0);
+    await undo(); // annulée : elle redevient une tâche ratée comme une autre
+    assert.equal(await carryOverTasks(db as never, "2026-12-29"), 1);
+    // Créée pour un autre jour : prévue exprès. Notée le jour même : à la volée.
+    const untimed = { start: "", end: "", habitId: null, untimed: true };
+    await addSlot(db as never, { date: "2026-12-30", title: "Exprès", ...untimed }, data, "2026-12-29");
+    await addSlot(db as never, { date: "2026-12-30", title: "Volée", ...untimed }, data, "2026-12-30");
+    await carryOverTasks(db as never, "2026-12-31");
+    const lates = async (day: string) => Object.fromEntries((await loadData(db as never)).slots[day].map((s) => [s.title, lateDays(s, day)]));
+    assert.deepEqual(await lates("2026-12-31"), { Courrier: 3, Exprès: 1, Volée: 0 });
+    await carryOverTasks(db as never, "2027-01-02");
+    assert.deepEqual(await lates("2027-01-02"), { Courrier: 5, Exprès: 3, Volée: 3 });
+  });
+
+  await t("lot 53 : base d'avant (v29), les tâches existantes comptent comme notées à la volée", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    db.raw.exec(`${["placed", "origin", "postponed", "carried_from", "copy_of", "copied"].map((c) => `ALTER TABLE slots DROP COLUMN ${c};`).join(" ")}
+      INSERT INTO slots (id, date, start_time, end_time, title, kind, untimed, carried) VALUES ('a', '2026-12-28', '', '', 'Deux jours', 'tache', 1, 2), ('b', '2026-12-28', '', '', 'Neuf jours', 'tache', 1, 9);
+      PRAGMA user_version = 29;`);
+    await migrate(db as never);
+    await migrate(db as never); // relancée : rien ne bouge
+    assert.equal(version(db), DB_VERSION);
+    const slots = (await loadData(db as never)).slots["2026-12-28"];
+    assert.deepEqual(slots.map((s) => [s.title, lateDays(s, "2026-12-28")]), [["Deux jours", 0], ["Neuf jours", 9]]);
+    await saveSettings(db as never, { carry_from: "2026-12-01" });
+    await carryOverTasks(db as never, "2026-12-29");
+    const nine = (await loadData(db as never)).slots["2026-12-29"].find((s) => s.id === "b")!;
+    assert.deepEqual([nine.carriedFrom, nine.carried], ["2026-12-19", 10]);
   });
 
   await t("lot 3 : éditeur de bloc (tout modifier, déplacer une occurrence, dupliquer, répéter, arrêter)", async () => {

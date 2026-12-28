@@ -34,12 +34,12 @@ export async function aujourdhuiPass(browser) {
       if (['journée', 'soir'].includes(name) && until.length !== 1) report(where.current, 'heure de fin absente', '« Jusqu’à 11:00 » absent du ciel');
       for (const x of until) if (x.cut || !/^Jusqu’à \d\d:\d\d$/.test(x.text)) report(where.current, 'heure de fin coupée', `« ${x.text} »`);
       // Aucune tâche pas faite masquée : chacune visible en entier (pas de texte coupé, pas de « +N »).
-      const hidden = await page.getByRole('button', { name: /, sans horaire\. Ouvrir$/ }).evaluateAll((els) =>
+      const hidden = await page.getByRole('button', { name: /, sans horaire\. (Cocher|Ouvrir)$/ }).evaluateAll((els) =>
         els.filter((e) => !e.checkVisibility() || [...e.querySelectorAll('div')].some((t) => t.scrollHeight > t.clientHeight + 1 || t.scrollWidth > t.clientWidth + 1)).map((e) => e.getAttribute('aria-label')),
       );
       for (const h of hidden) report(where.current, 'tâche masquée', h);
       const unchecked = await page.getByRole('checkbox', { name: /^Marquer .* comme fait$/, checked: false }).count();
-      const shown = await page.getByRole('button', { name: /, sans horaire\. Ouvrir$/ }).count();
+      const shown = await page.getByRole('button', { name: /, sans horaire\. (Cocher|Ouvrir)$/ }).count();
       if (shown < unchecked) report(where.current, 'tâche masquée', `${unchecked} tâches pas faites, ${shown} affichées`);
       // Tailles de texte : 11 à 16 px (titre du ciel excepté ; signes seuls et icônes au trait aussi : + ‹ ›).
       const sizes = await page.evaluate(() => {
