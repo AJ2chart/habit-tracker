@@ -266,7 +266,8 @@ export async function editTask(page, row) {
   const edit = page.getByRole('button', { name: /^Modifier : / }).filter({ visible: true }).last();
   await edit.waitFor({ timeout: 15_000 });
   await edit.click();
-  await fiche(page).waitFor({ timeout: 30_000 });
+  // Version web : une feuille n'écoute le bouton retour qu'une fois ouverte pour de bon (rôle « dialog »), sinon il part dans le menu qui se ferme.
+  await page.getByRole('dialog').filter({ has: page.getByRole('button', { name: /^Quand : / }) }).waitFor({ timeout: 30_000 });
 }
 
 /** Texte attendu à l'écran (texte exact, ou expression régulière). */
