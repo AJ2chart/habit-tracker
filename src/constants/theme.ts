@@ -82,7 +82,7 @@ export const MoodColors = ['#E5484D', '#F2884B', '#D9C25B', '#8FCB5A', '#3DBE6E'
 /** Mêmes couleurs pour un texte : le rouge est plus clair (`miss`), l'autre se lit mal sur une carte (contraste 4,2 pour 4,5 visés, lot 40). */
 export const MoodTextColors = [Electric.miss, ...MoodColors.slice(1)] as const;
 /** Retard d'une tâche (lot 53, `lateTone`) : du plus pâle, 1 ou 2 jours, au plus vif, une semaine. */
-export const LateColors = ['#E9B9AC', Electric.miss, '#FF6B52'] as const;
+export const LateColors = ['#E9B9AC', Electric.miss, '#FF5238'] as const;
 export const MoodLabels = ['Difficile', 'Bof', 'Correct', 'Bien', 'Super'] as const;
 export const EnergyLabels = ['Vide', 'Basse', 'Moyenne', 'Bonne', 'Pleine'] as const;
 
