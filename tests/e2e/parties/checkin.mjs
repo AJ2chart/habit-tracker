@@ -17,13 +17,14 @@ export async function checkInOubliePass(browser) {
       if (m.icon !== 'pas-fait' || m.color.toUpperCase() !== '#FF8A75') report(where.current, 'check-in oublié', `« ! » cerclé rouge clair attendu à la place de l’icône, lu ${JSON.stringify(m)}`);
       if (!/^\d\d:\d\d$/.test(m.right)) report(where.current, 'check-in oublié', `heure seule attendue à droite, lu « ${m.right} »`);
     };
-    /** Aucun « ! » écrit ni texte rouge clair dans l'écran (lot 43), sauf la ligne « Pas fait : … » de la routine, qui doit l'être (lot 45c). */
+    /** Aucun « ! » écrit ni texte rouge clair dans l'écran (lot 43), sauf la ligne « Pas fait : … » de la routine, qui doit l'être (lot 45c), et le retard d'une tâche, « (4 j) » (lot 53). */
     const calm = async () => {
       const loud = await page.locator('div, span').evaluateAll((els) =>
         els
           .filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && e.checkVisibility())
           .filter((e) => e.textContent.trim() === '!' || getComputedStyle(e).color === 'rgb(255, 138, 117)')
-          .map((e) => e.textContent.trim().slice(0, 40)),
+          .map((e) => e.textContent.trim().slice(0, 40))
+          .filter((x) => !/^\(\d+\sj\)$/.test(x)),
       );
       const missed = loud.findIndex((x) => /^Pas fait\s:/.test(x));
       const wanted = await page.getByText(/^Pas fait\s:/).filter({ visible: true }).count();

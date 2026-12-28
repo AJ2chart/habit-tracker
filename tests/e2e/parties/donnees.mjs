@@ -109,7 +109,7 @@ export async function visualPass(browser, data) {
     // Écran Aujourd'hui : chaque partie et chaque texte qui n'apparaît que dans certains cas.
     where.current = `${data} · petit · dark · Aujourd'hui`;
     // Lot 44b : activités du jour, tâches, notes (dépliées par openFolds).
-    for (const text of ['Tâches', 'Notes', 'Routine du matin', '2 j', 'Check-in', 'Journal'])
+    for (const text of ['Tâches', 'Notes', 'Routine du matin', '(12\u00a0j)', '(4\u00a0j)', 'Check-in', 'Journal'])
       if (!(await page.getByText(text, { exact: true }).count()) && !(await page.getByPlaceholder(text, { exact: true }).count())) report(where.current, 'texte absent', `« ${text} » absent d'Aujourd'hui`);
     await alignedRows(page, where);
     if (!(await page.getByText(/^IL Y A UN AN · /).count())) report(where.current, 'texte absent', '« Il y a un an » absent des notes dépliées');
