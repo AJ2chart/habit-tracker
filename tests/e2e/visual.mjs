@@ -7987,7 +7987,7 @@ async function retourPass(browser) {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(700);
   };
-  const question = () => page.getByText('Abandonner les modifications ?', { exact: true }).filter({ visible: true });
+  const question = () => page.getByText(/^Abandonner les modifications\s\?$/).filter({ visible: true });
   const open = async () => {
     await page.getByRole('button', { name: 'Ajouter un bloc', exact: true }).click();
     await fiche(page).waitFor({ timeout: 30_000 });
@@ -8028,6 +8028,10 @@ async function retourPass(browser) {
   await retour();
   await question().waitFor({ timeout: 5000 }).catch(() => report(where.current, 'question absente', 'fiche modifiée : le retour ne demande pas « Abandonner les modifications ? »'));
   for (const b of ['Abandonner', 'Continuer']) if (!(await btn(page, b).count())) report(where.current, 'bouton absent', `« ${b} » absent de la question`);
+  await page.waitForTimeout(400); // montée du panneau
+  // Même panneau du bas que les menus (lot 56b), plus une carte grise au milieu.
+  const asked = await page.getByRole('alert').filter({ visible: true }).evaluate((e) => ({ color: getComputedStyle(e).backgroundColor, gap: Math.round(innerHeight - e.getBoundingClientRect().bottom) }));
+  if (asked.color !== 'rgb(20, 20, 22)' || asked.gap) report(where.current, 'ancien style', `question : ${JSON.stringify(asked)}`);
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/retour-question.png` });
   await btn(page, 'Continuer').click();

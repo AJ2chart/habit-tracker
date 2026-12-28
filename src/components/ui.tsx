@@ -18,7 +18,7 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { SlideInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomTabInset, Display, Gradients, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
@@ -570,14 +570,16 @@ export function Sheet({
         {asking ? (
           <View style={styles.askWrap}>
             <Pressable style={StyleSheet.absoluteFill} onPress={() => setAsking(false)} accessibilityLabel="Continuer la saisie" />
-            <View accessibilityRole="alert" style={[styles.askCard, { backgroundColor: c.backgroundElement, borderColor: c.line }]}>
-              <Text style={[styles.askTitle, { color: c.text }]}>Abandonner les modifications ?</Text>
+            {/* Même panneau que les menus (`ActionPanel`), posé dans cette fenêtre : deux fenêtres l'une sur l'autre gênent le retour d'Android. */}
+            <Animated.View entering={SlideInDown.duration(220)} accessibilityRole="alert" style={[styles.askPanel, { backgroundColor: c.panel, borderColor: c.panelLine, marginBottom: lift, paddingBottom: Spacing.five + (lift ? 0 : insets.bottom) }]}>
+              <Text style={[styles.sheetTitle, styles.sheetTitleLight, styles.askTitle, { color: c.text }]}>{'Abandonner les modifications\u00a0?'}</Text>
               <Muted>Ce qui a été saisi ne sera pas enregistré.</Muted>
-              <View style={styles.askButtons}>
-                <Button label="Abandonner" variant="ghost" onPress={onClose} style={styles.flex} />
-                <Button label="Continuer" onPress={() => setAsking(false)} style={styles.flex} />
-              </View>
-            </View>
+              {[{ label: 'Abandonner', onPress: onClose }, { label: 'Continuer', onPress: () => setAsking(false) }].map((x) => (
+                <Pressable key={x.label} onPress={x.onPress} accessibilityRole="button" accessibilityLabel={x.label} style={({ pressed }) => [styles.askRow, pressed && { opacity: 0.6 }]}>
+                  <Text style={[styles.menuText, { color: c.text }]}>{x.label}</Text>
+                </Pressable>
+              ))}
+            </Animated.View>
           </View>
         ) : null}
       </GestureHandlerRootView>
@@ -658,10 +660,10 @@ const styles = StyleSheet.create({
   sheetRoot: { flex: 1, justifyContent: 'flex-end' },
   sheetRootTop: { justifyContent: 'flex-start' },
   sheetTop: { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 22, borderBottomRightRadius: 22, borderTopWidth: 0, borderBottomWidth: 1 },
-  askWrap: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: Spacing.four },
-  askCard: { borderWidth: 1, borderRadius: Radius.card, padding: Spacing.four, gap: Spacing.three, width: '100%', maxWidth: 420, alignSelf: 'center' },
-  askTitle: { fontSize: 17, fontWeight: '500' },
-  askButtons: { flexDirection: 'row', gap: Spacing.two },
+  askWrap: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+  askPanel: { borderTopLeftRadius: 22, borderTopRightRadius: 22, borderTopWidth: 1, paddingHorizontal: Spacing.four, paddingTop: 20 },
+  askTitle: { marginBottom: Spacing.three },
+  askRow: { minHeight: 52, justifyContent: 'center' },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
   sheet: { borderTopLeftRadius: 22, borderTopRightRadius: 22, borderTopWidth: 1, maxHeight: '85%', overflow: 'hidden' },
   sheetBlack: { flex: 1, maxHeight: '100%', borderTopWidth: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0 },

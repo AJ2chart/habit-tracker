@@ -372,3 +372,4 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 28 déc. 2026 — Lot 54b : le bandeau « Annuler » du lot 52 perd sa boîte grise (« vieille DA »).
 - 28 déc. 2026 — Ordre des lots, choisi par le Claude du chat, à confirmer : 63a après le 62b, 63b juste après le 62c, dont il a besoin.
 - 28 déc. 2026 — Lot 56b : le panneau du bas passe au style des maquettes 57 et 58 dans toute l'appli dès ce lot, sans attendre le 54b, parce que l'utilisateur y a reconnu « l'ancienne DA ».
+- 28 déc. 2026 — Lot 56b : « Abandonner les modifications ? » passe dans le panneau du bas dans toute l'appli, comme dans Séance et Programme, au lieu d'une carte grise au milieu (accord de l'utilisateur).
