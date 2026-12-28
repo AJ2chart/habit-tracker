@@ -4616,7 +4616,7 @@ async function rampePass(browser) {
     await submit('Commencer', false);
     await shot('fiche-vide');
     await name.fill('COURIR');
-    await wait(seen('Tu l’as déjà suivie : tu la reprends avec tes 11 jours faits.'), 'reprise annoncée');
+    await wait(seen('Tu la reprends avec tes 11 jours faits.'), 'reprise annoncée');
     await shot('reprise');
     await submit('Commencer', true);
     await button('Commencer').click();

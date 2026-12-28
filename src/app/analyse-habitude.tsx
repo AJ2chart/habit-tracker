@@ -72,7 +72,7 @@ export default function AnalyseHabitudeScreen() {
                   note: 'Elle quitte tes habitudes. Son historique reste.',
                   actions: [
                     { icon: 'arret', label: 'Arrêter', spoken: `Oui, arrêter ${habit.name}`, danger: true, onPress: stop },
-                    { icon: 'refaire', label: 'Garder', onPress: () => {} },
+                    { icon: 'coche', label: 'Garder', onPress: () => {} },
                   ],
                 },
               },
@@ -140,7 +140,7 @@ export default function AnalyseHabitudeScreen() {
 }
 
 const styles = StyleSheet.create({
-  lately: { fontSize: 15, lineHeight: 21, marginBottom: 12 },
+  lately: { fontSize: 15, lineHeight: 21, marginBottom: 22 },
   lighter: { minHeight: 48, marginTop: 14, justifyContent: 'center', alignSelf: 'flex-start' },
   lighterText: { fontSize: 16, lineHeight: 22 },
 });

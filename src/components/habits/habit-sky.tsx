@@ -244,6 +244,8 @@ function PathPicture({ done, anchored, steps, width, bare, style }: { done: numb
         <PathScene share={pathShare(done)} anchored={anchored} width={width} bare={bare} />
         {steps?.map((_, i) => {
           const p = pathPoint(i / 3);
+          // Aperçu : le point du moment remplace le repère qu'il touche, sinon les deux font une tache.
+          if (bare && Math.abs(i / 3 - pathShare(done)) < 0.05) return null;
           return <View key={i} style={[styles.stage, { left: (p.x * width) / PATH_W - 4, top: PATH_UP + p.y - 4, backgroundColor: i <= stage ? c.accent : '#B0ADA6' }]} />;
         })}
       </Muet>

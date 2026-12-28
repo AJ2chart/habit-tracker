@@ -2103,8 +2103,8 @@ t("lot 56b : la fiche — chemin remis à zéro, départ trop grand, nom déjà 
   const old: L.Habit = { id: "old", name: "Écrire-mal-de-tête", perWeek: 7, createdOn: "2026-11-01", archived: true, pauses: [{ from: "2026-12-01", to: null }] };
   const d3 = { ...d, habits: [lire, old], checks: { ...d.checks, "2026-11-20": ["old"], "2026-11-21": ["old"] } };
   const back = plan(neuf("ecrire-MAL-de-tete"), null, d3);
-  assert.deepEqual([back.base?.id, back.canSave, back.path.done, back.say], ["old", true, 2, "Tu l’as déjà suivie : tu la reprends avec tes 2 jours faits."]);
-  assert.equal(plan(neuf("ecrire-MAL-de-tete", { small: true, from: "1", to: "4", unit: "lignes" }), null, d3).say, "Tu l’as déjà suivie : tu la reprends. Le chemin repart à 0. Tes 2 jours faits restent au calendrier.");
+  assert.deepEqual([back.base?.id, back.canSave, back.path.done, back.say], ["old", true, 2, "Tu la reprends avec tes 2 jours faits."]);
+  assert.equal(plan(neuf("ecrire-MAL-de-tete", { small: true, from: "1", to: "4", unit: "lignes" }), null, d3).say, "Tu la reprends. Le chemin repart à 0. Tes 2 jours faits restent au calendrier.");
   assert.equal(plan(neuf("Marcher"), null, d3).base, null);
 
   // La 6e, nouvelle ou reprise, demande d'en arrêter une ; modifier l'une des cinq, non.

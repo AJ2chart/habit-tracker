@@ -98,7 +98,7 @@ export function habitPlan(data: Data, d: HabitDraft, editing: Habit | null, star
   if (twin) say = `Tu suis déjà « ${twin.name} ».`;
   else if (d.small && !ramp) say = d.from && d.to && Number(d.from) >= Number(d.to) ? "Le départ doit être plus petit que l’allure de croisière." : "Il faut un départ, une allure et une unité (pages, min).";
   else {
-    const back = base && !editing ? "Tu l’as déjà suivie : tu la reprends" : "";
+    const back = base && !editing ? "Tu la reprends" : "";
     if (back && !restart) say = total ? `${back} avec ${total > 1 ? `tes ${total} jours faits` : "ton jour fait"}.` : `${back}.`;
     else if (restart && total) say = [back && `${back}.`, "Le chemin repart à 0.", kept].filter(Boolean).join(" ");
     else say = [back && `${back}.`, ramp && "Un palier de plus tous les 22 jours faits."].filter(Boolean).join(" ");
