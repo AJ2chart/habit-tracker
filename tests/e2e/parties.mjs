@@ -37,6 +37,7 @@ export const PARTS = [
   ['programme', 'seances'],
   ['reglage', 'seances'],
   ['nouveau', 'seances'],
+  ['importer', 'seances'],
   ['rattraper', 'seances'],
   ['bilan', 'seances'],
   ['relief', 'seances'],

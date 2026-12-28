@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { LineIcon, type LineIconName } from '@/components/line-icon';
+import { Unfold } from '@/components/ui';
 import { Display, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDuration, isValidTime, nearestIndex } from '@/logic';
@@ -33,8 +34,14 @@ function Wheel({ values, selected, label, onSelect }: { values: string[]; select
   useEffect(() => {
     ref.current?.scrollTo({ y: current * ITEM, animated: false });
   }, [current]);
-  useEffect(() => () => {
-    if (settle.current) clearTimeout(settle.current);
+  // Roue repliée : un dernier défilement reçu après coup ne doit plus rien choisir (« Sans heure » redevenait 00:00).
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+      if (settle.current) clearTimeout(settle.current);
+    };
   }, []);
 
   const pick = (i: number) => {
@@ -55,6 +62,7 @@ function Wheel({ values, selected, label, onSelect }: { values: string[]; select
         onScroll={(e) => {
           const y = e.nativeEvent.contentOffset.y;
           if (settle.current) clearTimeout(settle.current);
+          if (!shown.current) return;
           // La roue est arrêtée depuis un instant : la valeur du milieu est choisie.
           settle.current = setTimeout(() => pick(Math.round(y / ITEM)), 140);
         }}>
@@ -138,8 +146,29 @@ export function TimeWheels({
  * Heure d'un réglage enregistré tout de suite (rappels) : une ligne, et les roues dessous seulement quand on la touche,
  * sinon faire défiler la page pourrait changer l'heure sans qu'on le voie. `suggested` (lot 57b) : l'heure est facultative,
  * vide se lit « Sans heure » ; toucher la ligne pose celle-ci, et « Sans heure » sous les roues la retire.
+ * `day` et `sub` (lot 57d1) : le jour dans sa colonne à gauche, une précision sous le nom.
  */
-export function TimeRow({ label, value, onChange, suggested, icon }: { label: string; value: string; onChange: (v: string) => void; suggested?: string; icon?: LineIconName }) {
+export function TimeRow({
+  label,
+  value,
+  onChange,
+  suggested,
+  icon,
+  day,
+  sub,
+  spoken = label,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  suggested?: string;
+  icon?: LineIconName;
+  /** « Lun. » ; '' : même jour que la ligne d'au-dessus */
+  day?: string;
+  sub?: string;
+  /** Nom lu à la place de `label` (« Lundi, Pull A ») */
+  spoken?: string;
+}) {
   const c = useTheme();
   const [open, setOpen] = useState(false);
   return (
@@ -152,16 +181,20 @@ export function TimeRow({ label, value, onChange, suggested, icon }: { label: st
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         aria-expanded={open}
-        accessibilityLabel={`${label} : ${value || 'sans heure'}`}
-        style={({ pressed }) => [styles.line, pressed && { opacity: 0.6 }]}>
+        accessibilityLabel={`${spoken} : ${value || 'sans heure'}`}
+        style={({ pressed }) => [styles.line, day !== undefined && styles.dayLine, pressed && { opacity: 0.6 }]}>
+        {day !== undefined ? <Text style={[styles.day, { color: c.textSecondary }]}>{day}</Text> : null}
         {icon ? <LineIcon name={icon} size={22} color={open ? c.text : c.textSecondary} /> : null}
-        <Text style={[styles.lineLabel, icon && styles.lineAfterIcon, { color: c.text }]}>{label}</Text>
-        {open ? <LineIcon name="haut" size={20} color={c.textSecondary} /> : <Text style={[styles.lineValue, { color: c.text }]}>{value || 'Sans heure'}</Text>}
+        <View style={[styles.lineTexts, icon && styles.lineAfterIcon]}>
+          <Text style={[styles.lineLabel, { color: c.text }]}>{label}</Text>
+          {sub ? <Text style={[styles.lineSub, { color: c.textSecondary }]}>{sub}</Text> : null}
+        </View>
+        {open ? <LineIcon name="haut" size={20} color={c.textSecondary} /> : <Text style={[styles.lineValue, { color: value ? c.text : c.textSecondary }]}>{value || 'Sans heure'}</Text>}
       </Pressable>
       {open ? (
-        <View style={styles.pairs}>
-          <TimePair label={label} value={value} onChange={onChange} />
-        </View>
+        <Unfold style={styles.pairs}>
+          <TimePair label={spoken} value={value} onChange={onChange} />
+        </Unfold>
       ) : null}
       {open && suggested ? (
         <Pressable
@@ -191,7 +224,11 @@ const styles = StyleSheet.create({
   clear: { minHeight: 44, justifyContent: 'center', alignSelf: 'center', paddingHorizontal: Spacing.three },
   clearText: { fontSize: 15 },
   line: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: Spacing.two },
-  lineLabel: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 21 },
+  dayLine: { minHeight: 64, gap: 12 },
+  day: { width: 40, textAlign: 'center', fontSize: 14, lineHeight: 18 },
+  lineTexts: { flex: 1, minWidth: 0 },
+  lineLabel: { fontSize: 16, lineHeight: 21 },
+  lineSub: { fontSize: 14, lineHeight: 19, marginTop: 1 },
   lineAfterIcon: { marginLeft: 6 },
   lineValue: { fontFamily: Display.medium, fontVariant: ['tabular-nums'], fontSize: 16, lineHeight: 21 },
 });

@@ -200,6 +200,9 @@ const planEnd = (data: Data, plan: Plan): DayKey => {
 const openPlans = (data: Data, today: DayKey) =>
   data.imports.filter((p) => !p.removed && planSessions(data, p).length).map((plan) => ({ plan, end: planEnd(data, plan) })).filter((x) => x.end >= today);
 
+/** Le programme en cours, dont un tableau peut remplacer les séances à venir ; null s'il est fini ou pas commencé. */
+export const runningPlan = (data: Data, today: DayKey): Plan | null => openPlans(data, today).find((x) => x.plan.start <= today)?.plan ?? null;
+
 /** Lundi proposé : celui qui suit la fin du programme en cours, sinon le prochain. `min` : un lundi passé créerait des séances déjà ratées. */
 export function newPlanStart(data: Data, today: DayKey): { min: DayKey; start: DayKey } {
   const min = defaultPlanStart(today);

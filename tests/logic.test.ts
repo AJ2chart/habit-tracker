@@ -1611,6 +1611,67 @@ t("lot 4 : glisser-déposer — place d'arrivée et déplacement dans la liste",
   assert.deepEqual(L.moveItem(["a", "b"], 5, 0), ["a", "b"]);
 });
 
+t("lot 57d1 : le programme est trouvé dans la réponse de Claude, et un texte incomplet est dit comme tel", () => {
+  const json = `{\n  "version": 1,\n  "nom": "Force {été}",\n  "semaines": 1,\n  "modeles": [{ "id": "a", "nom": "Pull A", "exercices": [{ "nom": "Tractions", "mode": "reps", "reps": 8 }] }],\n  "seances": [{ "semaine": 1, "jour": "lundi", "modele": "a" }]\n}`;
+  assert.deepEqual(L.readPaste("  \n"), { state: "vide" });
+  for (const text of [json, `Voici {ton} programme :\n\n\`\`\`json\n${json}\n\`\`\`\n\nDis-moi si {ça} va }`]) {
+    const r = L.readPaste(text);
+    assert.ok(r.state === "ok" && r.program.name === "Force {été}", JSON.stringify(r));
+  }
+  assert.deepEqual(L.readPaste("Bonjour, quel est ton objectif ?"), { state: "faux", cut: "rien", errors: [] });
+  const cut = L.readPaste(json.slice(0, 150));
+  assert.ok(cut.state === "faux" && cut.cut === "bout" && cut.errors.length === 1);
+  // Une virgule oubliée et une accolade en moins : l'erreur garde sa ligne.
+  const hole = L.readPaste(json.replace('"version": 1,', '"version": 1').slice(0, -1));
+  assert.ok(hole.state === "faux" && !hole.cut && hole.errors[0].startsWith("Ligne 3 : "), JSON.stringify(hole));
+  // La ligne se compte depuis la première accolade, avec ou sans phrase avant.
+  const bad = L.readPaste(`Voici :\n\n${json.replace("lundi", "jeudis")}`);
+  assert.ok(bad.state === "faux" && !bad.cut && bad.errors[0].startsWith("Ligne 6 : "), JSON.stringify(bad));
+  assert.match(L.fixForClaude(["Ligne 6 : faux."]), /première accolade[^]*- Ligne 6 : faux\./);
+});
+
+t("lot 57d1 : une heure par séance de la semaine, et ce qui change d'une semaine à l'autre", () => {
+  const ex = (reps: number) => [{ nom: "Tractions", mode: "reps", series: 3, reps }];
+  const read = (modeles: [string, string, number][], seances: [number, string, string, string?][], semaines: number) => {
+    const r = L.parseProgram(JSON.stringify({ version: 1, nom: "P", semaines, modeles: modeles.map(([id, nom, reps]) => ({ id, nom, exercices: ex(reps) })), seances: seances.map(([semaine, jour, modele, heure]) => ({ semaine, jour, modele, ...(heure ? { heure } : {}) })) }));
+    assert.ok(r.ok, JSON.stringify(r));
+    return r.ok ? r.program : (undefined as never);
+  };
+  // Sans aucun programme : 18:00 partout, posé sur toutes les semaines.
+  const same = read([["a", "Pull A", 8]], [[1, "lundi", "a"], [2, "lundi", "a"]], 2);
+  const rows = L.planRows(same, empty(), null);
+  assert.deepEqual(rows.map((r) => [r.weekday, r.name, r.exercises, r.hour]), [[0, "Pull A", 1, "18:00"]]);
+  assert.deepEqual(L.weekChanges(same, rows), []);
+  assert.deepEqual(L.withHours(same, [{ ...rows[0], hour: "07:15" }]).sessions.map((s) => s.time), ["07:15", "07:15"]);
+  assert.deepEqual(L.withHours(same, [{ ...rows[0], hour: "" }]).sessions.map((s) => s.time), [null, null]);
+  assert.equal(L.lateRow({ ...rows[0], hour: "23:00" }), "");
+  assert.notEqual(L.lateRow({ ...rows[0], hour: "23:05" }), "");
+  // Progression, semaine allégée, séances qui alternent.
+  const p = read(
+    [["a", "Push A", 8], ["a3", "Push A · S3", 5], ["d", "Push A deload", 8], ["b", "Pull A", 8], ["c", "Pull B", 9]],
+    [[1, "lundi", "a"], [2, "lundi", "a"], [3, "lundi", "a3"], [4, "lundi", "d"], [1, "mercredi", "b"], [2, "mercredi", "c"], [3, "mercredi", "b"], [4, "mercredi", "c"]],
+    4,
+  );
+  const r = L.planRows(p, empty(), null);
+  assert.deepEqual(r.map((x) => x.name), ["Push A", "Pull A, Pull B"]);
+  assert.deepEqual(L.weekChanges(p, r), ["Semaine 4 allégée.", "Push A change en semaine 3.", "Mercredi\u00a0: Pull A semaines 1 et 3, Pull B semaines 2 et 4."]);
+  // Deux séances un même jour : une ligne chacune, jamais proposées à la même heure.
+  const two = read([["a", "Pull A", 8], ["c", "Course", 9]], [[1, "samedi", "a"], [1, "samedi", "c", "10:00"], [1, "dimanche", "a"], [1, "dimanche", "c"]], 1);
+  assert.deepEqual(L.planRows(two, empty(), null).map((x) => [x.weekday, x.name, x.hour]), [[5, "Course", "10:00"], [5, "Pull A", "18:00"], [6, "Pull A", "18:00"], [6, "Course", ""]]);
+  // La même séance deux fois le même jour garde deux lignes.
+  const twice = read([["a", "Pull A", 8]], [[1, "samedi", "a", "09:00"], [1, "samedi", "a", "17:00"]], 1);
+  assert.deepEqual(L.planRows(twice, empty(), null).map((x) => x.hour), ["09:00", "17:00"]);
+});
+
+t("lot 57d1 : le mode d'emploi envoyé à Claude est celui de docs/format-programme.md, sans rien du journal", () => {
+  const doc = readFileSync(new URL("../docs/format-programme.md", import.meta.url), "utf8").trim();
+  assert.equal(L.PROGRAM_FORMAT, doc, "lancer node scripts/format-programme.mjs");
+  const data = empty();
+  data.journal = { "2026-12-01": { mood: 1, energy: 1, text: "SECRET" } } as never;
+  const text = L.askClaude(data, "2026-12-07", null);
+  assert.ok(text.includes(doc) && !text.includes("Mes exercices") && !text.includes("SECRET"));
+});
+
 t("lot 4 : l'exemple de docs/format-programme.md est accepté tel quel (4 modèles, 8 séances)", () => {
   const doc = readFileSync(new URL("../docs/format-programme.md", import.meta.url), "utf8");
   const json = /```json\n([\s\S]*?)\n```/.exec(doc)?.[1];

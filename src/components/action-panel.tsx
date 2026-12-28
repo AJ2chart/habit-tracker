@@ -12,6 +12,8 @@ export type PanelAction = {
   label: string;
   /** Précision à droite (« 19:00 ») */
   hint?: string;
+  /** Explication sous l'action (« Tu le colles, Aube le lit ») */
+  detail?: string;
   /** Nom lu à la place de « Action : élément » */
   spoken?: string;
   /** Supprimer, retirer : à part en bas, en rouge clair */
@@ -64,9 +66,12 @@ function ActionRow({ action, title, apart, onPress }: { action: PanelAction; tit
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={action.spoken ?? `${action.label} : ${title}`}
-      style={({ pressed }) => [styles.row, apart && [styles.apart, { borderTopColor: c.line }], pressed && { opacity: 0.6 }]}>
+      style={({ pressed }) => [styles.row, action.detail ? styles.tall : null, apart && [styles.apart, { borderTopColor: c.line }], pressed && { opacity: 0.6 }]}>
       {action.icon ? <LineIcon name={action.icon} color={action.danger ? c.miss : c.textSecondary} /> : null}
-      <Text style={[styles.label, { color: action.danger ? c.miss : c.text }]}>{action.label}</Text>
+      <View style={styles.texts}>
+        <Text style={[styles.label, { color: action.danger ? c.miss : c.text }]}>{action.label}</Text>
+        {action.detail ? <Text style={[styles.detail, { color: c.textSecondary }]}>{action.detail}</Text> : null}
+      </View>
       {action.hint ? <Text style={[styles.hint, { color: c.textSecondary }]}>{action.hint}</Text> : null}
     </Pressable>
   );
@@ -75,6 +80,9 @@ function ActionRow({ action, title, apart, onPress }: { action: PanelAction; tit
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 52 },
   apart: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 6, paddingTop: 6, minHeight: 58 },
-  label: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 21 },
+  tall: { minHeight: 64 },
+  texts: { flex: 1, minWidth: 0 },
+  label: { fontSize: 16, lineHeight: 21 },
+  detail: { fontSize: 14, lineHeight: 19, marginTop: 1 },
   hint: { fontFamily: Display.regular, fontVariant: ['tabular-nums'], fontSize: 15 },
 });

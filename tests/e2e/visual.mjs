@@ -38,6 +38,7 @@ import { menuPass } from './parties/menu.mjs';
 import { lenteurPass } from './parties/lenteur.mjs';
 import { modelesPass } from './parties/modeles.mjs';
 import { notesDuJourChecks } from './parties/notesdujour.mjs';
+import { importerPass } from './parties/importer.mjs';
 import { nouveauPass } from './parties/nouveau.mjs';
 import { partagePass } from './parties/partage.mjs';
 import { pratiquePass } from './parties/pratique.mjs';
@@ -104,6 +105,7 @@ const RUN = {
   programme: programmePass,
   reglage: reglagePass,
   nouveau: nouveauPass,
+  importer: importerPass,
   rattraper: rattraperPass,
   bilan: bilanPass,
   relief: reliefPass,

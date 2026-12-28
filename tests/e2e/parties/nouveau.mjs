@@ -181,16 +181,6 @@ export async function nouveauPass(browser) {
     // Un seul onglet Séances : celui en cours reste devant.
     await page.goto(`${BASE}/seances`);
     await row(week).first().waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'programme en cours', 'le programme en cours n’est plus dans l’onglet Séances'));
-    step('importer');
-    await tab(week);
-    await tap('Options du programme');
-    await tap('Nouveau programme');
-    await tap('Importer un programme');
-    const json = { version: 1, nom: 'Collé', semaines: 1, modeles: [{ id: 'a', nom: 'Push Z', exercices: [{ nom: 'Dips', mode: 'reps', series: 3, reps: 8 }] }], seances: [{ semaine: 1, jour: 'lundi', modele: 'a' }] };
-    await page.getByLabel('Texte du programme').filter({ visible: true }).fill(JSON.stringify(json));
-    await tap('Vérifier');
-    await tap(/^Importer .*séance/);
-    await has('Semaine 1 sur 1', 'une fois importé (la semaine du programme s’ouvre)');
     await context.close();
   };
 

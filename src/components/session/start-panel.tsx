@@ -40,8 +40,8 @@ export function StartPanel({
   return (
     <Sheet visible={visible} onClose={onClose} title="Tu commences quand ?" light>
       <View>
-        <Line label="Début" value={formatDayShort(start, true)} less={start > min ? () => onStart(addDays(start, -7)) : undefined} more={() => onStart(addDays(start, 7))} />
-        <Line label="Pendant" value={plural(weeks, 'semaine')} less={weeks > 1 ? () => onWeeks(clampWeeks(weeks - 1)) : undefined} more={weeks < MAX_PLAN_WEEKS ? () => onWeeks(clampWeeks(weeks + 1)) : undefined} />
+        <StepLine label="Début" value={formatDayShort(start, true)} less={start > min ? () => onStart(addDays(start, -7)) : undefined} more={() => onStart(addDays(start, 7))} />
+        <StepLine label="Pendant" value={plural(weeks, 'semaine')} less={weeks > 1 ? () => onWeeks(clampWeeks(weeks - 1)) : undefined} more={weeks < MAX_PLAN_WEEKS ? () => onWeeks(clampWeeks(weeks + 1)) : undefined} />
         <Text style={[styles.note, { color: c.textSecondary }]}>{planSpan(start, weeks)}</Text>
         {note ? <Text style={[styles.note, { color: c.text }]}>{note}</Text> : null}
         {error ? (
@@ -55,7 +55,8 @@ export function StartPanel({
   );
 }
 
-function Line({ label, value, less, more }: { label: string; value: string; less?: () => void; more?: () => void }) {
+/** Un réglage et ses − et + (« Début », « Pendant »). */
+export function StepLine({ label, value, less, more }: { label: string; value: string; less?: () => void; more?: () => void }) {
   const c = useTheme();
   const button = (name: 'moins' | 'plus', onPress?: () => void) => (
     <Pressable
@@ -81,7 +82,8 @@ function Line({ label, value, less, more }: { label: string; value: string; less
 }
 
 const styles = StyleSheet.create({
-  line: { flexDirection: 'row', alignItems: 'center', minHeight: 62 },
+  // Le + finit au bord droit du texte, malgré ses 44 px de toucher.
+  line: { flexDirection: 'row', alignItems: 'center', minHeight: 62, marginRight: -12 },
   label: { flex: 1, minWidth: 0, fontSize: 16 },
   step: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   value: { width: 124, textAlign: 'center', fontFamily: Display.medium, fontSize: 17 },

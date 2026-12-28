@@ -6,6 +6,7 @@ import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { AddSession } from '@/components/session/add-session';
 import { abandonPanel, DraftSession } from '@/components/session/draft-session';
+import { ImportRecap, PastePlan } from '@/components/session/import-plan';
 import { BarButton, PlanPage } from '@/components/session/plan-page';
 import { StartPanel } from '@/components/session/start-panel';
 import { UndoBar, type Undo } from '@/components/undo-bar';
@@ -24,6 +25,9 @@ import {
   newPlanStart,
   overlapNote,
   placeSession,
+  planRows,
+  runningPlan,
+  withHours,
   plural,
   removeEntry,
   sameEntries,
@@ -31,8 +35,11 @@ import {
   usualHour,
   weekdayLabel,
   type Data,
+  type DayKey,
+  type ImportedProgram,
   type NewEntry,
   type NewWeek,
+  type PlanRow,
 } from '@/logic';
 import { requestReminderPermission } from '@/notifications/reminders';
 
@@ -46,7 +53,7 @@ export default function NewPlanScreen() {
   return <NewPlan data={data} />;
 }
 
-type Step = { at: 'depart' } | { at: 'semaine' } | { at: 'ajout'; weekday: number } | { at: 'seance'; entry: NewEntry };
+type Step = { at: 'depart' } | { at: 'semaine' } | { at: 'ajout'; weekday: number } | { at: 'seance'; entry: NewEntry } | { at: 'coller' } | { at: 'recap'; program: ImportedProgram; rows: PlanRow[]; start: DayKey };
 
 function NewPlan({ data }: { data: Data }) {
   const { db, today, reload } = useAppData();
@@ -65,8 +72,8 @@ function NewPlan({ data }: { data: Data }) {
   const [undo, setUndo] = useState<Undo | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  /** Programmes connus en partant importer : au retour, le nouveau s'ouvre */
-  const [known, setKnown] = useState<string[] | null>(null);
+  /** Texte lu (lot 57d1) : heures et début modifiés dans le récapitulatif */
+  const [rows, setRows] = useState<PlanRow[]>([]);
 
   const last = lastPlan(data, today);
   const hour = usualHour(data, last);
@@ -87,6 +94,12 @@ function NewPlan({ data }: { data: Data }) {
   };
   const back = () => {
     if (step.at === 'depart') return leave();
+    if (step.at === 'coller') return setStep({ at: 'depart' });
+    if (step.at === 'recap') {
+      const again = () => setStep({ at: 'coller' });
+      if (rows === step.rows && first.start === step.start) return again();
+      return setPanel(abandonPanel('Abandonner les modifications\u00a0?', 'Les heures et le début que tu as réglés ne seront pas gardés.', again));
+    }
     if (step.at !== 'semaine') return setStep({ at: 'semaine' });
     const quit = () => {
       setUndo(null);
@@ -97,7 +110,7 @@ function NewPlan({ data }: { data: Data }) {
   };
 
   const focused = useIsFocused();
-  const own = step.at === 'depart' || step.at === 'semaine';
+  const own = step.at !== 'ajout' && step.at !== 'seance';
   useEffect(() => {
     // Les autres étapes gèrent elles-mêmes le retour d'Android.
     if (!focused || !own) return;
@@ -107,21 +120,20 @@ function NewPlan({ data }: { data: Data }) {
     });
     return () => sub.remove();
   });
-  const imported = focused && known ? data.imports.find((p) => !p.removed && !known.includes(p.id))?.id : undefined;
-  useEffect(() => {
-    if (imported) router.replace({ pathname: '/programme-semaine', params: { plan: imported } });
-  }, [imported]);
   const clearUndo = useCallback(() => setUndo(null), []);
 
   const create = async () => {
-    if (busy) return;
     const r = buildNewPlan(week, weeks, name ?? newPlanName(first.start));
     if (!r.ok) return setError(r.error);
+    await write(r.program);
+  };
+  const write = async (program: ImportedProgram) => {
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
-      if (week.entries.some((e) => e.hour)) await requestReminderPermission();
-      const plan = await importPlan(db, r.program, first.start);
+      if (program.sessions.some((s) => s.time)) await requestReminderPermission();
+      const plan = await importPlan(db, program, first.start);
       await reload();
       setStarting(false);
       router.replace({ pathname: '/programme-semaine', params: { plan } });
@@ -174,7 +186,55 @@ function NewPlan({ data }: { data: Data }) {
     );
   }
 
+  const questions = <ActionPanel panel={panel} onClose={() => setPanel(null)} />;
+  if (step.at === 'coller' || step.at === 'recap')
+    return (
+      <View style={styles.flex}>
+        {step.at === 'coller' ? (
+          <PastePlan
+            data={data}
+            today={today}
+            last={last}
+            onBack={back}
+            onRead={(program) => {
+              const read = planRows(program, data, last);
+              const begins = newPlanStart(data, today);
+              setRows(read);
+              setFirst(begins);
+              setError('');
+              setStep({ at: 'recap', program, rows: read, start: begins.start });
+            }}
+          />
+        ) : (
+          <ImportRecap
+            data={data}
+            today={today}
+            program={step.program}
+            rows={rows}
+            start={first.start}
+            min={first.min}
+            error={error}
+            busy={busy}
+            onHour={(key, h) => setRows((list) => list.map((x) => (x.key === key ? { ...x, hour: h } : x)))}
+            onStart={(d) => setFirst({ ...first, start: d })}
+            onBack={back}
+            onImport={() => void write(withHours(step.program, rows))}
+          />
+        )}
+        {questions}
+      </View>
+    );
   if (step.at === 'depart') {
+    const running = runningPlan(data, today);
+    const sources: Panel = {
+      title: 'Tu importes quoi\u00a0?',
+      actions: [
+        ...(running
+          ? [{ icon: 'liste' as const, label: 'Un tableau Excel', spoken: 'Un tableau Excel', detail: `Pour changer les séances à venir de ${running.name}`, onPress: () => router.push({ pathname: '/import-tableau', params: { plan: running.id } }) }]
+          : []),
+        { icon: 'presse-papiers', label: 'Un texte de Claude', spoken: 'Un texte de Claude', detail: 'Tu le colles, Aube le lit', onPress: () => setStep({ at: 'coller' }) },
+      ],
+    };
     const start = (icon: LineIconName, label: string, hint: string, onPress: () => void) => (
       <Pressable
         onPress={onPress}
@@ -189,23 +249,23 @@ function NewPlan({ data }: { data: Data }) {
       </Pressable>
     );
     return (
-      <PlanPage
-        key="depart"
-        label="Séances"
-        onBack={back}
-        // Bilans, modèles et exercices, jusqu'au lot 57e : sans programme, il n'y a pas d'autre chemin vers eux.
-        right={<BarButton icon="menu" label="Tous les programmes" onPress={() => router.push('/programmes')} />}
-        title="Nouveau programme"
-        sub="Tu pars de quoi ?">
-        <View style={styles.starts}>
-          {last ? start('refaire', 'Mon dernier programme', `${last.name}, ${plural(last.weeks, 'semaine')}. Tes charges à jour`, () => begin(typicalWeek(data, last, today), last.name, last.weeks)) : null}
-          {start('importer', 'Importer un programme', 'Texte de Claude', () => {
-            setKnown(data.imports.map((p) => p.id));
-            router.push('/import-programme');
-          })}
-          {start('plus', 'De zéro', 'Tu composes ta semaine', () => begin(EMPTY_WEEK, null, DEFAULT_WEEKS))}
-        </View>
-      </PlanPage>
+      <View style={styles.flex}>
+        <PlanPage
+          key="depart"
+          label="Séances"
+          onBack={back}
+          // Bilans, modèles et exercices, jusqu'au lot 57e : sans programme, il n'y a pas d'autre chemin vers eux.
+          right={<BarButton icon="menu" label="Tous les programmes" onPress={() => router.push('/programmes')} />}
+          title="Nouveau programme"
+          sub="Tu pars de quoi ?">
+          <View style={styles.starts}>
+            {last ? start('refaire', 'Mon dernier programme', `${last.name}, ${plural(last.weeks, 'semaine')}. Tes charges à jour`, () => begin(typicalWeek(data, last, today), last.name, last.weeks)) : null}
+            {start('importer', 'Importer un programme', running ? 'Tableau Excel ou texte de Claude' : 'Texte de Claude', () => setPanel(sources))}
+            {start('plus', 'De zéro', 'Tu composes ta semaine', () => begin(EMPTY_WEEK, null, DEFAULT_WEEKS))}
+          </View>
+        </PlanPage>
+        {questions}
+      </View>
     );
   }
 
@@ -298,7 +358,7 @@ function NewPlan({ data }: { data: Data }) {
         onClose={() => setStarting(false)}
         onCreate={() => void create()}
       />
-      <ActionPanel panel={panel} onClose={() => setPanel(null)} />
+      {questions}
     </View>
   );
 }
