@@ -100,7 +100,7 @@ export function analysisLines(data: Data, period: Period, today: DayKey): Analys
   const habits: HabitsLine = {
     value: !stats.length ? "aucune suivie" : !focus ? "pas notées" : failed ? `${failed} échec${failed > 1 ? "s" : ""}` : "aucun échec noté",
     bad: failed > 0,
-    line: stats.length ? `${habit.value} ${habit.unit}, ${habit.line}.` : "Ajoute une habitude avec le « + » du journal du soir.",
+    line: stats.length ? `${habit.value} ${habit.unit}, ${habit.line}.` : "Ajoute une habitude avec « Nouvelle habitude ».",
     focus: focus ?? null,
     causes: focus ? habitCauses(data, focus.habit, period, today).lines.slice(0, TOP_CAUSES) : [],
   };

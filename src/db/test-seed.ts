@@ -6,6 +6,7 @@ import {
   addGoal,
   addFailCause,
   addHabit,
+  archiveHabit,
   addMeasures,
   addMeasureType,
   addNote,
@@ -97,6 +98,7 @@ async function fillForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'sport') return seedSport(db);
   if (kind === 'habitudes') return seedHabitudes(db);
   if (kind === 'cinq') return seedCinq(db);
+  if (kind === 'rampe') return seedRampe(db);
   if (kind === 'sommeil') return seedSommeil(db);
   if (kind === 'semaine') return seedSemaine(db);
   if (kind === 'challenge') return seedChallenge(db);
@@ -542,6 +544,33 @@ async function seedCinq(db: SQLiteDatabase) {
     await saveRoutineDay(db, day(i), routineSnapshot(items));
     if (![2, 6, 9].includes(i)) for (const s of items) if (s.kind !== 'checkin') await setRoutineStepDone(db, day(i), s, true);
   }
+}
+
+/**
+ * `?seed=rampe` (lot 56b) : Lire à 21 jours faits sur ses paliers (le prochain mène à 10 pages) ; Lever-tôt absente depuis
+ * 3 jours ; Marcher a 66 jours faits mais ne tient plus assez pour être ancrée ; Méditation ancrée, Écrire ancrée puis
+ * retombée ; Courir arrêtée depuis 5 jours.
+ */
+async function seedRampe(db: SQLiteDatabase) {
+  const today = toKey(new Date());
+  const day = (i: number) => addDays(today, -i);
+  const list: [string, number, (i: number) => boolean][] = [
+    ['Lire', 40, (i) => i >= 1 && i <= 21],
+    ['Lever-tôt été comme hiver', 10, (i) => i >= 4],
+    ['Marcher', 100, (i) => i >= 31 && i <= 95 || i === 1],
+    ['Méditation', 80, (i) => i >= 1 && i <= 75],
+    ['Écrire', 110, (i) => i >= 25],
+    ['Courir', 30, (i) => i >= 10 && i % 2 === 0],
+  ];
+  const ids: string[] = [];
+  for (const [name, since, done] of list) {
+    const id = await addHabit(db, name, 7);
+    ids.push(id);
+    await db.runAsync('UPDATE habits SET created_at = ? WHERE id = ?', `${day(since)} 12:00:00`, id);
+    for (let i = since; i >= 0; i--) if (done(i)) await setHabitChecked(db, day(i), id, true);
+  }
+  await db.runAsync("UPDATE habits SET after_what = 'le dîner', ramp_from = 5, ramp_to = 20, unit = 'pages' WHERE id = ?", ids[0]);
+  await archiveHabit(db, ids[5], day(5));
 }
 
 /**

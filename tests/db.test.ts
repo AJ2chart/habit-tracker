@@ -6,7 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 
 import {
   addHabit,
-  replaceHabit,
+  archiveHabit,
+  saveHabit,
   archiveProgram,
   addMeasure,
   addMeasures,
@@ -83,7 +84,7 @@ import {
   attachDoneBlocks,
   setRoutineStepDone,
 } from "../src/db/actions";
-import { canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { habitDraft, habitPlan, NEW_HABIT, type HabitDraft, canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -499,7 +500,11 @@ async function main() {
     for (const name of ["A", "B", "C", "D", "E"]) await addHabit(db as never, name, 7);
     const c = (await loadData(db as never)).habits.find((h) => h.name === "C")!;
     await setHabitChecked(db as never, "2026-11-25", c.id, true);
-    const id = await replaceHabit(db as never, c.id, "F", 4);
+    const before = await loadData(db as never);
+    const today = "2026-11-26";
+    const plan = habitPlan(before, { ...NEW_HABIT, name: "F", perWeek: 4 }, null, NEW_HABIT, today);
+    assert.equal(plan.needsStop, true);
+    const id = await saveHabit(db as never, plan, today, c.id);
     const data = await loadData(db as never);
     assert.deepEqual(data.habits.filter((h) => !h.archived).map((h) => h.name).sort(), ["A", "B", "D", "E", "F"]);
     assert.deepEqual([data.habits.find((h) => h.id === id)?.perWeek, data.habits.find((h) => h.id === c.id)?.archived, data.checks["2026-11-25"]], [4, true, [c.id]]);
@@ -3291,6 +3296,65 @@ async function main() {
     assert.equal(version(db), DB_VERSION);
     assert.equal(await retex(bench), "");
     assert.equal((await load()).measureTypes.length, data.measureTypes.length);
+  });
+
+  await t("lot 56b : fiche d'une habitude — paliers, arrêt de plusieurs jours, reprise à la 6e, sauvegardes", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const load = (d = db) => loadData(d as never);
+    const save = async (draft: Partial<HabitDraft>, today: string, id?: string, stopId?: string) => {
+      const data = await load();
+      const h = data.habits.find((x) => x.id === id) ?? null;
+      const start = h ? habitDraft(h) : NEW_HABIT;
+      const plan = habitPlan(data, { ...start, ...draft }, h, start, today);
+      assert.equal(plan.canSave, true);
+      return { needsStop: plan.needsStop, id: await saveHabit(db as never, plan, today, stopId) };
+    };
+    const get = async (id: string, d = db) => (await load(d)).habits.find((h) => h.id === id)!;
+
+    const { id } = await save({ name: "Lire", after: "après le dîner", perWeek: 6, small: true, from: "5", to: "20", unit: "pages" }, "2026-11-10");
+    const { createdOn, ...lire } = await get(id);
+    assert.ok(createdOn);
+    assert.deepEqual(lire, { id, name: "Lire", perWeek: 6, archived: false, after: "le dîner", ramp: { from: 5, to: 20, unit: "pages" }, pathFrom: null, anchored: false, pauses: [] });
+    await setHabitChecked(db as never, "2026-11-11", id, true);
+
+    // Arrêtée du 15 au 24, reprise le 25 par son nom : la même, avec son historique, et une seule.
+    await archiveHabit(db as never, id, "2026-11-15");
+    assert.deepEqual((await get(id)).pauses, [{ from: "2026-11-15", to: null }]);
+    for (const name of ["A", "B", "C", "D", "E"]) await addHabit(db as never, name, 7);
+    const a = (await load()).habits.find((h) => h.name === "A")!;
+    const back = await save({ name: "LIRÉ" }, "2026-11-25", undefined, a.id);
+    assert.deepEqual(back, { needsStop: true, id });
+    const again = await get(id);
+    assert.deepEqual([again.name, again.archived, again.ramp, again.pauses, (await get(a.id)).archived], ["LIRÉ", false, null, [{ from: "2026-11-15", to: "2026-11-24" }], true]);
+    assert.deepEqual((await load()).checks["2026-11-11"], [id]);
+    // Arrêtée et reprise le même jour : pas d'arrêt de plus.
+    await archiveHabit(db as never, id, "2026-11-26");
+    await save({ name: "Lire", small: true, from: "5", to: "20", unit: "pages" }, "2026-11-26", undefined, undefined);
+    assert.deepEqual([(await get(id)).pauses?.length, (await get(id)).pathFrom], [1, "2026-11-26"]);
+
+    // Sauvegarde et restauration ; puis une sauvegarde d'avant ce lot, et une base v27 mise à jour : l'arrêt est daté.
+    const dump = JSON.parse(JSON.stringify(await dumpDatabase(db as never)));
+    const copy = fakeDb();
+    await migrate(copy as never);
+    await restoreDatabase(copy as never, dump);
+    assert.deepEqual((await load(copy)).habits, (await load()).habits);
+    const added = ["after_what", "ramp_from", "ramp_to", "unit", "path_from", "anchored", "pauses"];
+    for (const r of dump.tables.habits) {
+      for (const k of added) delete r[k];
+      r.updated_at = "2026-11-20 12:00:00";
+    }
+    await restoreDatabase(copy as never, { ...dump, schemaVersion: 27 });
+    const check = async (d: typeof db) => {
+      assert.deepEqual([(await get(a.id, d)).pauses, (await get(id, d)).pauses, (await get(id, d)).ramp], [[{ from: "2026-11-20", to: null }], [], null]);
+      assert.equal((await load(d)).habits.length, 6);
+    };
+    await check(copy);
+    for (const k of added) db.raw.exec(`ALTER TABLE habits DROP COLUMN ${k};`);
+    db.raw.exec("UPDATE habits SET updated_at = '2026-11-20 12:00:00'; PRAGMA user_version = 27;");
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    await check(db);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

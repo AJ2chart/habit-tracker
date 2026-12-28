@@ -1,4 +1,5 @@
 // Routine du matin (lot 44a) : une seule activité faite d'étapes dans l'ordre — check-in, pratique, séance, habitude.
+import { daysBefore, nameAt } from "./habit-path";
 import { presetById, type PresetId } from "./intervals";
 import { parsePractice, parseTiles, practicePreset, TILE_NAMES, type TileId, type TileSettings } from "./tiles";
 import type { Data, DayKey, RecurringRule, Slot } from "./types";
@@ -176,7 +177,7 @@ export function morningChecklist(data: Data, day: DayKey, m: { routine: RoutineS
     const h = data.habits.find((y) => y.id === x.habitId && !y.archived);
     if (!h) return [];
     const how = x.preset ? { preset: x.preset, hint: presetById(x.preset)?.name } : x.minutes ? { durationMin: x.minutes, hint: `${x.minutes} min` } : { hint: "Habitude du matin" };
-    return [{ ...base, label: stepName(h.name), habitId: h.id, ...how }];
+    return [{ ...base, label: stepName(nameAt(h, daysBefore(data, h, day))), habitId: h.id, ...how }];
   });
 }
 

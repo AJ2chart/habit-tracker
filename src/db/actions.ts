@@ -23,6 +23,7 @@ import {
   parseAnswers,
   slotNote,
   toKey,
+  type HabitPlan,
   type BlockFields,
   type Data,
   type DayKey,
@@ -52,7 +53,7 @@ import {
 
 import { foldDeloadModels, refreshDeload, writeDeloadWeeks } from './deload';
 import { freezePastSessions } from './merge';
-import { newId } from './repo';
+import { newId, parsePauses } from './repo';
 import { inTransaction, serial } from './serial';
 
 /** Dans une transaction : l'échec n'en est plus un, ses causes non plus. */
@@ -463,23 +464,41 @@ export async function addHabit(db: SQLiteDatabase, name: string, perWeek: number
 
 // ——— Habitudes ———
 
-/** Lot 56a, à la 6e habitude : arrête `stopId` (son historique reste) et crée la nouvelle, l'une avec l'autre. */
-export async function replaceHabit(db: SQLiteDatabase, stopId: string, name: string, perWeek: number) {
-  let id = '';
+/**
+ * Écrit la fiche d'une habitude (lot 56b) : nouvelle, modifiée, ou arrêtée et reprise (`plan.base`). `stopId` : celle à
+ * arrêter pour lui faire une place, d'un seul tenant. Renvoie son identifiant.
+ */
+export async function saveHabit(db: SQLiteDatabase, plan: Pick<HabitPlan, 'fields' | 'base'>, today: DayKey, stopId?: string | null) {
+  const { name, perWeek, after, ramp, pathFrom, anchored } = plan.fields;
+  let id = plan.base?.id ?? '';
   await inTransaction(db, async () => {
-    await archiveHabit(db, stopId);
-    id = await addHabit(db, name, perWeek);
+    if (stopId) await archiveHabit(db, stopId, today);
+    if (!id) id = await addHabit(db, name, perWeek);
+    // Reprise : l'arrêt finit la veille ; arrêtée et reprise le même jour, il n'y a pas eu d'arrêt.
+    const pauses = (await pausesOf(db, id)).map((p) => ({ from: p.from, to: p.to ?? addDays(today, -1) })).filter((p) => p.to >= p.from);
+    await db.runAsync(
+      "UPDATE habits SET name = ?, per_week = ?, after_what = ?, ramp_from = ?, ramp_to = ?, unit = ?, path_from = ?, anchored = ?, pauses = ?, archived = 0, updated_at = datetime('now') WHERE id = ?",
+      name,
+      perWeek,
+      after,
+      ramp?.from ?? null,
+      ramp?.to ?? null,
+      ramp?.unit ?? '',
+      pathFrom,
+      anchored ? 1 : 0,
+      pauses.length ? JSON.stringify(pauses) : '',
+      id,
+    );
   });
   return id;
 }
 
-export async function updateHabit(db: SQLiteDatabase, id: string, name: string, perWeek: number) {
-  await db.runAsync("UPDATE habits SET name = ?, per_week = ?, updated_at = datetime('now') WHERE id = ?", name, perWeek, id);
-}
+const pausesOf = async (db: SQLiteDatabase, id: string) => parsePauses((await db.getFirstAsync<{ pauses: string }>('SELECT pauses FROM habits WHERE id = ?', id))?.pauses ?? '');
 
-/** Archive une habitude : elle disparaît des écrans, son historique reste. */
-export async function archiveHabit(db: SQLiteDatabase, id: string) {
-  await db.runAsync("UPDATE habits SET archived = 1, updated_at = datetime('now') WHERE id = ?", id);
+/** Arrête une habitude : elle disparaît des écrans, son historique reste ; dès aujourd'hui, ses jours ne sont plus « pas notés ». */
+export async function archiveHabit(db: SQLiteDatabase, id: string, today: DayKey) {
+  const pauses = [...(await pausesOf(db, id)).filter((p) => p.to), { from: today, to: null }];
+  await db.runAsync("UPDATE habits SET archived = 1, pauses = ?, updated_at = datetime('now') WHERE id = ?", JSON.stringify(pauses), id);
 }
 
 // ——— Tâches répétées ———

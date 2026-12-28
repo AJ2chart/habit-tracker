@@ -16,15 +16,13 @@ import { Head, NotesFold, TasksSection } from '@/components/today/day-lists';
 import { PrepareScreen } from '@/components/today/prepare-screen';
 import { Sky, SkyTitle } from '@/components/today/sky';
 import { SkyScreen } from '@/components/today/sky-screen';
-import { AddHabitSheet, ManageHabitsSheet } from '@/components/today/sheets';
+import { HabitSheet, type HabitTarget } from '@/components/habits/habit-sheet';
 import { Button, Screen, TextButton } from '@/components/ui';
 import { EnergyLabels, MoodColors, MoodLabels, Radius, Spacing } from '@/constants/theme';
 import {
   addFailCause,
-  addHabit,
   addNote,
   addSlot,
-  archiveHabit,
   carryOverTasks,
   deleteNote,
   deleteSleep,
@@ -35,14 +33,12 @@ import {
   saveMorning,
   saveRoutineDay,
   saveSleep,
-  replaceHabit,
   setFailCause,
   setHabitState,
   setRoutineStepDone,
   setSessionState,
   setSlotDone,
   settleCause,
-  updateHabit,
   updateNote,
   updateSlotBlock,
 } from '@/db/actions';
@@ -122,8 +118,7 @@ export default function TodayScreen() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   /** Lot 18 : bloc avec pratique dont le détail est ouvert (« Lancer », « Modifier le bloc ») */
   const [practiceId, setPracticeId] = useState<string | null>(null);
-  const [addingHabit, setAddingHabit] = useState(false);
-  const [managing, setManaging] = useState(false);
+  const [habitForm, setHabitForm] = useState<HabitTarget | null>(null);
   /** Ouvert en plein écran : 'checkin', 'journal', 'hier' (journal de la veille, oublié, après le check-in ; lot 45b1) ou 'prepare' (lot 54a) */
   const [openKey, setOpenKey] = useState<string | null>(null);
   /** Check-in ouvert en modification (lien « Modifier ») */
@@ -746,38 +741,23 @@ export default function TodayScreen() {
           }}
           onSettle={(cause) => void run(() => settleCause(db, cause, today))}
           hasHabits={data.habits.some((h) => !h.archived)}
-          onAdd={() => setAddingHabit(true)}
+          onAdd={() => setHabitForm({ mode: 'new' })}
           onPlan={(id) => {
             const habit = data.habits.find((h) => h.id === id);
             if (habit) planHabit(habit);
           }}
-          onManage={() => setManaging(true)}
+          onEdit={(id) => {
+            const habit = data.habits.find((h) => h.id === id);
+            if (habit) setHabitForm({ mode: 'edit', habit });
+          }}
+          onManage={() => {
+            setOpenKey(null);
+            router.push('/analyse-habitudes');
+          }}
           sheets={
             <>
               {blockSheet}
-            <ManageHabitsSheet
-              visible={managing}
-              data={data}
-              onClose={() => setManaging(false)}
-              onUpdate={(id, name, perWeek) => run(() => updateHabit(db, id, name, perWeek))}
-              onArchive={(id) => run(() => archiveHabit(db, id))}
-              onAdd={() => {
-                // Une fenêtre à la fois : « Gérer » se ferme, puis « Nouvelle habitude » s'ouvre.
-                setManaging(false);
-                setTimeout(() => setAddingHabit(true), 350);
-              }}
-            />
-            <AddHabitSheet
-              visible={addingHabit}
-              onClose={() => setAddingHabit(false)}
-              data={data}
-              onSubmit={(name, perWeek, stopId) =>
-                run(async () => {
-                  await (stopId ? replaceHabit(db, stopId, name, perWeek) : addHabit(db, name, perWeek));
-                  setAddingHabit(false);
-                })
-              }
-            />
+              <HabitSheet target={habitForm} onClose={() => setHabitForm(null)} />
             </>
           }
           onSave={(e) => void run(() => saveJournal(db, eveningDay, e))}

@@ -576,7 +576,7 @@ export function BlockEditor({
         ) : null}
         <View>
           <Text style={[styles.section, { color: c.text }]}>Habitude</Text>
-          <Muted>{habits.length ? 'Cocher le bloc coche l’habitude.' : 'Aucune habitude. Crée-la avec le « + » du journal du soir.'}</Muted>
+          <Muted>{habits.length ? 'Cocher le bloc coche l’habitude.' : 'Aucune habitude. Crée-la dans l’écran Habitudes.'}</Muted>
           {habits.map((h) => (
             <Option key={h.id} label={h.name} a11y={`Habitude : ${h.name}`} selected={!practice && d.habitId === h.id} onPress={() => pickHabit(h.id)} />
           ))}

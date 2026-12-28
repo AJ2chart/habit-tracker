@@ -1,6 +1,7 @@
 import { addDays, mondayOf, monthEnd, range } from "./dates";
 import { habitState, type HabitState } from "./evening";
 import { habitStart } from "./habit-stats";
+import { ANCHOR_DAYS, isStoppedOn } from "./habit-path";
 import { ROUTINE_ID, routineTrack } from "./routine-stats";
 import { stepName } from "./routine";
 import type { Data, DayKey, Habit } from "./types";
@@ -13,26 +14,33 @@ export interface HabitTrack {
   /** Premier jour suivi : avant, rien n'est « pas noté » */
   start: DayKey;
   stateOf: (k: DayKey) => HabitState;
+  /** Ancrée (lot 56b), une fois pour toutes : 66 jours faits, et assez tenue ce jour-là */
+  anchored: boolean;
 }
 
-/** « hors » : avant le début de l'habitude ou à venir, jamais montré comme « pas noté ». */
+/** « hors » : avant le début de l'habitude, à venir ou pendant un arrêt, jamais montré comme « pas noté ». */
 export type DayMark = "fait" | "echec" | "vide" | "hors";
 export interface MarkedDay {
   day: DayKey;
   mark: DayMark;
 }
 
-const trackOf = (data: Data, habit: Habit, today: DayKey): HabitTrack => ({ habit, start: habitStart(data, habit, today), stateOf: (k) => habitState(data, k, habit.id) });
+type Track = Omit<HabitTrack, "anchored">;
+const withAnchor = (t: Track, today: DayKey): HabitTrack => ({ ...t, anchored: !!t.habit.anchored || hasAnchored(t, today) });
+
+/** De quoi suivre une seule habitude, même arrêtée. */
+export const trackOf = (data: Data, habit: Habit, today: DayKey): HabitTrack =>
+  withAnchor({ habit, start: habitStart(data, habit, today), stateOf: (k) => habitState(data, k, habit.id) }, today);
 
 /** La routine du matin en tête (si un jour en a eu une), puis les habitudes suivies. */
 export function habitTracks(data: Data, today: DayKey): HabitTrack[] {
   const routine = routineTrack(data, today);
-  return [...(routine ? [routine] : []), ...activeHabits(data).map((h) => trackOf(data, h, today))];
+  return [...(routine ? [withAnchor(routine, today)] : []), ...activeHabits(data).map((h) => trackOf(data, h, today))];
 }
 
-export const markOf = (t: HabitTrack, k: DayKey, today: DayKey): DayMark => (k < t.start || k > today ? "hors" : (t.stateOf(k) ?? "vide"));
+export const markOf = (t: Track, k: DayKey, today: DayKey): DayMark => (k < t.start || k > today ? "hors" : (t.stateOf(k) ?? (isStoppedOn(t.habit, k) ? "hors" : "vide")));
 
-const marks = (t: HabitTrack, from: DayKey, to: DayKey, today: DayKey): MarkedDay[] => range(from, to).map((day) => ({ day, mark: markOf(t, day, today) }));
+const marks = (t: Track, from: DayKey, to: DayKey, today: DayKey): MarkedDay[] => range(from, to).map((day) => ({ day, mark: markOf(t, day, today) }));
 
 /** La semaine de `day`, du lundi au dimanche. */
 export const weekMarks = (t: HabitTrack, day: DayKey, today: DayKey) => marks(t, mondayOf(day), addDays(mondayOf(day), 6), today);
@@ -79,11 +87,11 @@ export function leastDone(counts: DayCount[]): number {
 
 // ——— Le chemin : 66 jours faits pour ancrer une habitude ———
 
-/** Moyenne pour qu'une habitude devienne automatique (P. Lally, UCL), la même pour toutes. */
-export const ANCHOR_DAYS = 66;
+/** Le jour compte sur le chemin : fait, et depuis son début (reparti à zéro quand on pose des paliers). */
+const onPath = (t: Track, k: DayKey) => t.stateOf(k) === "fait" && (!t.habit.pathFrom || k >= t.habit.pathFrom);
 
-/** Jours faits depuis le début ; un jour raté ne fait pas reculer. */
-export const doneDays = (t: HabitTrack, today: DayKey) => range(t.start, today).filter((k) => t.stateOf(k) === "fait").length;
+/** Jours faits depuis le début du chemin ; un jour raté ne fait pas reculer. */
+export const doneDays = (t: Track, today: DayKey) => range(t.start, today).filter((k) => onPath(t, k)).length;
 
 /** Part du chemin parcourue, de 0 à 1. */
 export const pathShare = (done: number) => Math.min(1, done / ANCHOR_DAYS);
@@ -92,6 +100,54 @@ export const pathShare = (done: number) => Math.min(1, done / ANCHOR_DAYS);
 export function pathPoint(share: number): { x: number; y: number } {
   "worklet";
   return { x: 34 + share * 318, y: 138 - 86 * share ** 1.25 };
+}
+
+// ——— Ancrée (lot 56b) ———
+
+/** Jours suivis regardés pour dire si l'habitude tient. */
+const ANCHOR_WINDOW = 30;
+
+/** Jours suivis (ni arrêt, ni avant le début) jusqu'à aujourd'hui, qui ne compte pas tant qu'il n'est pas noté. */
+const trackedDays = (t: Track, today: DayKey) => marks(t, t.start, today, today).filter((d) => d.mark !== "hors" && (d.day !== today || d.mark !== "vide"));
+
+/** Jours faits sur les 30 derniers jours suivis, et ceux qu'il faut : 70 % de l'objectif. */
+function heldOf(days: MarkedDay[], perWeek: number): { held: number; need: number } {
+  const n = countDays(days.slice(-ANCHOR_WINDOW), perWeek);
+  return { held: n.held, need: Math.ceil((n.goal * 7) / 10) };
+}
+export const heldLately = (t: Track, today: DayKey) => heldOf(trackedDays(t, today), t.habit.perWeek);
+
+/** Un jour au moins, 66 jours étaient faits et l'habitude tenait : elle garde son drapeau même si elle retombe ensuite. */
+function hasAnchored(t: Track, today: DayKey): boolean {
+  const days = trackedDays(t, today);
+  let done = 0;
+  return days.some((d, i) => {
+    if (!onPath(t, d.day)) return false;
+    done++;
+    const { held, need } = heldOf(days.slice(Math.max(0, i + 1 - ANCHOR_WINDOW), i + 1), t.habit.perWeek);
+    return done >= ANCHOR_DAYS && held >= need;
+  });
+}
+
+/** Ancrée, donc hors du ciel et des 5 places. La routine du matin y reste toujours. */
+export const isApart = (t: HabitTrack) => t.anchored && t.habit.id !== ROUTINE_ID;
+
+/** À partir de ce nombre de jours sans une habitude quotidienne, la semaine le dit en premier. */
+const GAP_MIN = 2;
+
+/** Jours de suite sans l'habitude jusqu'à hier ; 0 si elle est déjà faite aujourd'hui ou n'est pas visée tous les jours. */
+export function daysWithout(t: HabitTrack, today: DayKey): number {
+  if (t.habit.id === ROUTINE_ID || t.habit.perWeek < 7 || markOf(t, today, today) === "fait") return 0;
+  let n = 0;
+  for (let k = addDays(today, -1); ["vide", "echec"].includes(markOf(t, k, today)); k = addDays(k, -1)) n++;
+  return n;
+}
+
+/** La plus longue absence, si elle atteint 2 jours ; `index` -1 sinon. */
+export function longestGap(tracks: HabitTrack[], today: DayKey): { index: number; days: number } {
+  const gaps = tracks.map((t) => daysWithout(t, today));
+  const days = Math.max(0, ...gaps);
+  return days >= GAP_MIN ? { index: gaps.indexOf(days), days } : { index: -1, days: 0 };
 }
 
 // ——— Compléter un jour oublié ———
@@ -104,11 +160,13 @@ export const canFill = (t: HabitTrack, k: DayKey, today: DayKey) => t.habit.id !
 
 // ——— Cinq habitudes au plus ———
 
-/** Habitudes actives au plus, routine du matin non comptée. */
+/** Habitudes actives au plus, routine du matin et habitudes ancrées non comptées. */
 export const HABIT_MAX = 5;
 export const activeHabits = (data: Pick<Data, "habits">) => data.habits.filter((h) => !h.archived);
+/** Celles qui occupent une des 5 places. */
+export const placedHabits = (data: Data, today: DayKey) => activeHabits(data).filter((h) => !trackOf(data, h, today).anchored);
 /** Une habitude de plus demande d'en arrêter une. */
-export const habitsFull = (data: Pick<Data, "habits">) => activeHabits(data).length >= HABIT_MAX;
+export const habitsFull = (data: Data, today: DayKey) => placedHabits(data, today).length >= HABIT_MAX;
 
 /** Place d'un nom court, et du plus long premier mot, sous un soleil. */
 const SHORT = 8;

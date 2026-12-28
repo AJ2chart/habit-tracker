@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { MorningCard } from '@/components/settings/morning-card';
 import { DuplicatesCard, RoutineCard } from '@/components/settings/routine-card';
 import { Screen } from '@/components/ui';
-import { addHabit, replaceHabit, stopRule } from '@/db/actions';
+import { stopRule } from '@/db/actions';
 import { saveSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
 import { useSettingsScreen } from '@/hooks/use-settings-screen';
@@ -20,7 +20,7 @@ export default function MorningScreen() {
   const kept = parseKeptRules(s.raw);
   return (
     <Screen title="Matin" back="/reglages" scrollEnabled={!dragging}>
-      <RoutineCard data={data} today={today} tiles={parseTiles(s.raw)} steps={s.morning.routine} onNewHabit={(name, stopId) => (stopId ? replaceHabit(db, stopId, name, 7) : addHabit(db, name, 7))} onChange={(routine) => void s.changeMorning({ ...s.morning, routine })} onDragChange={setDragging} />
+      <RoutineCard data={data} today={today} tiles={parseTiles(s.raw)} steps={s.morning.routine} onChange={(routine) => void s.changeMorning({ ...s.morning, routine })} onDragChange={setDragging} />
       <DuplicatesCard
         list={routineDuplicates(data, today, items, kept)}
         onStop={(r) => void stopRule(db, r.id, today).then(reload)}

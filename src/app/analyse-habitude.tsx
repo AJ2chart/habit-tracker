@@ -1,22 +1,33 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ActionPanel, type Panel } from '@/components/action-panel';
 import { DayEditor, FillHint, MonthGrid, SkippedSection, WhySection } from '@/components/habits/habit-month';
+import { HabitSheet, type HabitTarget } from '@/components/habits/habit-sheet';
 import { HabitPathSky } from '@/components/habits/habit-sky';
 import { Muted, Screen } from '@/components/ui';
-import { addFailCause, setFailCause, setHabitState, settleCause } from '@/db/actions';
+import { addFailCause, archiveHabit, setFailCause, setHabitState, settleCause } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
-import { addDays, canFill, countDays, doneDays, eveningCauses, failReasons, fromKey, habitTracks, markOf, monthCalendar, monthEnd, monthStart, ROUTINE_ID, routineSkips } from '@/logic';
+import { useBlockEditor } from '@/hooks/use-block-editor';
+import { useTheme } from '@/hooks/use-theme';
+import { addDays, ANCHOR_DAYS, canFill, countDays, doneDays, eveningCauses, failReasons, fromKey, habitTracks, heldLately, isApart, lighterStart, markOf, monthCalendar, monthEnd, monthStart, notYet, ROUTINE_ID, routineSkips } from '@/logic';
 
-/** Une habitude, ou la routine du matin (lot 56a) : son chemin de 66 jours, son mois à compléter, et ce qui la fait rater. */
+/** Une habitude, ou la routine du matin (lot 56a) : son chemin de 66 jours, son mois à compléter, et ce qui la fait rater ; « ··· » la gère (lot 56b). */
 export default function AnalyseHabitudeScreen() {
+  const c = useTheme();
   const { db, data, today } = useAppData();
   const params = useLocalSearchParams<{ habitude?: string; mois?: string }>();
   const [id, setId] = useState(params.habitude);
   const [chosenMonth, setMonth] = useState(params.mois ?? monthStart(today));
   const [day, setDay] = useState<string | null>(null);
-  const tracks = data ? habitTracks(data, today) : [];
+  const [form, setForm] = useState<HabitTarget | null>(null);
+  const [menu, setMenu] = useState<Panel | null>(null);
+  const { setEditor, sheet: blockSheet } = useBlockEditor({ tabs: false });
+  const all = data ? habitTracks(data, today) : [];
+  const shown = all.find((t) => t.habit.id === id);
+  // Les ancrées ne sont plus dans le ciel de la semaine : on passe de l'une à l'autre entre elles.
+  const tracks = shown ? all.filter((t) => isApart(t) === isApart(shown)) : [];
   const index = tracks.findIndex((t) => t.habit.id === id);
   if (!data || index < 0)
     return (
@@ -33,7 +44,40 @@ export default function AnalyseHabitudeScreen() {
   const thisMonth = month === monthStart(today);
   const name = fromKey(month).toLocaleDateString('fr-FR', month.slice(0, 4) === today.slice(0, 4) ? { month: 'long' } : { month: 'long', year: 'numeric' });
   const title = name.charAt(0).toUpperCase() + name.slice(1);
+  // Une autre année : mois abrégé, sinon la barre déborde sur un petit écran.
+  const period = month.slice(0, 4) === today.slice(0, 4) ? title : fromKey(month).toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' });
   const monthText = thisMonth ? 'ce mois-ci' : `en ${name}`;
+  const done = doneDays(track, today);
+  const lately = done >= ANCHOR_DAYS && !track.anchored ? heldLately(track, today) : null;
+  const lighter = habit.id === ROUTINE_ID || track.anchored ? null : lighterStart(habit);
+  const stop = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/analyse-habitudes');
+    void archiveHabit(db, habit.id, today);
+  };
+  const openMenu = () =>
+    setMenu({
+      title: habit.name,
+      actions:
+        habit.id === ROUTINE_ID
+          ? [{ icon: 'crayon', label: 'Modifier les étapes', opens: true, onPress: () => router.push('/reglages/matin') }]
+          : [
+              { icon: 'crayon', label: 'Modifier', opens: true, onPress: () => setForm({ mode: 'edit', habit }) },
+              { icon: 'calendrier', label: 'Planifier', opens: true, onPress: () => setEditor({ mode: 'new', day: today, prefill: { title: habit.name, habitId: habit.id, repeat: 'daily' } }) },
+              {
+                icon: 'arret',
+                label: 'Arrêter',
+                danger: true,
+                ask: {
+                  note: 'Elle quitte tes habitudes. Son historique reste.',
+                  actions: [
+                    { icon: 'arret', label: 'Arrêter', spoken: `Oui, arrêter ${habit.name}`, danger: true, onPress: stop },
+                    { icon: 'refaire', label: 'Garder', onPress: () => {} },
+                  ],
+                },
+              },
+            ],
+    });
   const show = (m: string) => {
     setMonth(m);
     setDay(null);
@@ -45,10 +89,11 @@ export default function AnalyseHabitudeScreen() {
         <HabitPathSky
           tracks={tracks}
           index={index}
-          done={doneDays(track, today)}
+          done={done}
+          menu={{ label: `Gérer ${habit.name}`, onPress: openMenu }}
           count={countDays(days, habit.perWeek)}
           month={title}
-          period={title}
+          period={period}
           onPick={(i) => {
             setId(tracks[i].habit.id);
             setDay(null);
@@ -58,6 +103,7 @@ export default function AnalyseHabitudeScreen() {
         />
       }>
       <View>
+        {lately ? <Text style={[styles.lately, { color: c.text }]}>{notYet(lately)}</Text> : null}
         <MonthGrid blanks={blanks} days={days} canFill={fillable} chosen={day} onChoose={setDay} />
         {day ? (
           <DayEditor
@@ -80,7 +126,21 @@ export default function AnalyseHabitudeScreen() {
         ) : (
           <WhySection reasons={failReasons(data, habit.id, month, monthEnd(month), today, thisMonth)} monthText={monthText} onSettle={(cause) => void settleCause(db, cause, today)} />
         )}
+        {lighter ? (
+          <Pressable onPress={() => setForm({ mode: 'edit', habit, lighter: true })} accessibilityRole="button" style={({ pressed }) => [styles.lighter, pressed && { opacity: 0.6 }]}>
+            <Text style={[styles.lighterText, { color: c.textSecondary }]}>{`Trop haut\u00a0? Repartir à ${lighter}`}</Text>
+          </Pressable>
+        ) : null}
       </View>
+      <ActionPanel panel={menu} onClose={() => setMenu(null)} />
+      <HabitSheet target={form} onClose={() => setForm(null)} />
+      {blockSheet}
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  lately: { fontSize: 15, lineHeight: 21, marginBottom: 12 },
+  lighter: { minHeight: 48, marginTop: 14, justifyContent: 'center', alignSelf: 'flex-start' },
+  lighterText: { fontSize: 16, lineHeight: 22 },
+});

@@ -408,13 +408,16 @@ async function habitPlusChecks(page, where) {
   return { x: Math.round(m.p.left - m.t.left), y: Math.round(m.p.top - m.t.top) };
 }
 
+/** Le nom, dans la fiche d'une habitude (lot 56b). */
+const habitName = (page) => page.getByLabel('Nom de l’habitude', { exact: true }).filter({ visible: true });
+
 /** Crée des habitudes par le « + » du journal du soir (lot 45a3), qui reste ouvert dessous. */
 async function addHabits(page, names) {
   for (const n of names) {
     await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true }).click();
-    await page.getByPlaceholder('Ex. Lecture 20 pages').filter({ visible: true }).fill(n);
-    await page.getByRole('button', { name: 'Ajouter', exact: true }).filter({ visible: true }).click();
-    await page.getByPlaceholder('Ex. Lecture 20 pages').waitFor({ state: 'detached', timeout: 15_000 });
+    await habitName(page).fill(n);
+    await btn(page, 'Commencer').click();
+    await habitName(page).waitFor({ state: 'detached', timeout: 15_000 });
     await page.getByRole('checkbox', { name: `${n}, pas noté`, exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 });
   }
 }
@@ -437,7 +440,7 @@ async function habitudesPass(browser) {
       const row = (name) => page.getByRole('checkbox', { name: new RegExp(`^${name}, `) }).filter({ visible: true });
       const seen = (t) => page.getByText(t, { exact: true }).filter({ visible: true });
       const gone = (loc) => loc.waitFor({ state: 'detached', timeout: 15_000 });
-      const field = page.getByPlaceholder('Ex. Lecture 20 pages');
+      const field = habitName(page);
       const mood = async () => {
         if ((await button('Humeur bien').getAttribute('aria-selected')) !== 'true') report(where.current, 'humeur perdue', 'l’humeur choisie avant d’ouvrir une fiche n’est plus là');
       };
@@ -463,98 +466,120 @@ async function habitudesPass(browser) {
       }
       await mood();
 
-      // Lot 56a : à la 6e, la fiche demande laquelle arrêter ; le retour ramène au nom écrit, sans rien créer.
+      // Lot 56b : à la 6e, « laquelle arrêter » vient avant la fiche ; rien n'est arrêté avant « Commencer ».
       step('sixième habitude');
-      await button('Nouvelle habitude').click();
-      await field.fill('Étirements');
-      await button('Ajouter').click();
-      const full = page.getByText(/^5 habitudes, c’est le max\. Laquelle tu arrêtes\s\?$/).filter({ visible: true });
-      await full.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'limite', 'la 6e habitude ne demande pas laquelle arrêter'));
+      const full = seen('5 habitudes, c’est le max.');
+      const openSixth = async () => {
+        await button('Nouvelle habitude').click();
+        await full.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'limite', 'la 6e habitude ne demande pas laquelle arrêter'));
+      };
+      await openSixth();
+      if (await field.count()) report(where.current, 'limite', 'la fiche est ouverte en plus de la question');
       await page.waitForTimeout(500);
       await check(page, where.current);
       await page.screenshot({ path: `${OUT}/habitudes-${VIEWPORTS[vp].width}-max.png` });
-      await page.keyboard.press('Escape');
-      await field.waitFor({ timeout: 10_000 });
-      if ((await field.inputValue()) !== 'Étirements') report(where.current, 'nom perdu', 'le nom écrit a disparu au retour');
-      await button('Ajouter').click();
+      await button('Aucune, je garde ces 5').click();
+      await gone(full);
+      if (await field.count()) report(where.current, 'limite', '« Aucune » ouvre quand même la fiche');
+      await openSixth();
       await button('Arrêter Boire de l’eau').click();
+      await field.waitFor({ timeout: 10_000 });
+      await seen(/Boire de l’eau s’arrête quand tu commences\./).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', 'la fiche ne dit pas laquelle s’arrête'));
+      await page.waitForTimeout(500);
+      await check(page, where.current);
+      await button('Annuler et fermer la fiche').click();
+      await gone(field);
+      if (!(await row('Boire de l’eau').count())) report(where.current, 'limite', '« Annuler » a arrêté « Boire de l’eau »');
+      await openSixth();
+      await button('Arrêter Boire de l’eau').click();
+      await field.fill('Étirements');
+      await button('Commencer').click();
       await row('Étirements').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'limite', '« Étirements » pas créée'));
       await gone(row('Boire de l’eau')).catch(() => report(where.current, 'limite', '« Boire de l’eau » pas arrêtée'));
       await mood();
 
       step('fiche Nouvelle habitude');
-      await button('Nouvelle habitude').click();
+      await openSixth();
+      await button('Arrêter Étirements').click();
       await field.waitFor({ timeout: 15_000 });
       await page.waitForTimeout(600);
       // Curseur à l'ouverture : invérifiable ici. react-native-web (ModalFocusTrap) le rend à la fenêtre du dessous tant que
       // la fiche glisse ; ce piège n'existe pas sur Android. Même champ `autoFocus` qu'avant le lot 45a3.
-      const add = await button('Ajouter').boundingBox();
-      if (!add || add.y + add.height > VIEWPORTS[vp].height) report(where.current, 'Ajouter hors d’écran', '« Ajouter » pas visible');
+      const add = await button('Commencer').boundingBox();
+      if (!add || add.y + add.height > VIEWPORTS[vp].height) report(where.current, 'Commencer hors d’écran', '« Commencer » pas visible');
+      if (await button('Commencer').isEnabled()) report(where.current, 'fiche vide', '« Commencer » actif sans nom');
+      await field.fill('lecture');
+      await seen(/Tu suis déjà « Lecture »\./).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', 'le doublon n’est pas signalé'));
+      if (await button('Commencer').isEnabled()) report(where.current, 'doublon', '« Commencer » actif pour une habitude déjà suivie');
       await check(page, where.current);
-      await button('Annuler').click();
+      await button('Annuler et fermer la fiche').click();
       await gone(field);
 
       // Appui long : ses actions, sans changer l'état au relâcher.
       step('appui long');
       await longPress(page, row('Lecture'));
-      for (const t of ['Planifier : Lecture', 'Gérer les habitudes : Lecture']) if (!(await button(t).count())) report(where.current, 'menu absent', `« ${t} » absent après un appui long`);
+      for (const t of ['Planifier : Lecture', 'Modifier : Lecture']) if (!(await button(t).count())) report(where.current, 'menu absent', `« ${t} » absent après un appui long`);
       if (!(await page.getByRole('checkbox', { name: 'Lecture, pas noté', exact: true }).count())) report(where.current, 'toucher en trop', 'l’appui long note aussi l’habitude');
       await check(page, where.current);
       await page.screenshot({ path: `${OUT}/habitudes-${VIEWPORTS[vp].width}-menu.png` });
 
-      step('gérer');
-      await button('Gérer les habitudes : Lecture').click();
-      const names2 = page.getByLabel('Nom de l\'habitude', { exact: true }).filter({ visible: true });
-      await names2.first().waitFor({ timeout: 15_000 });
-      await page.waitForTimeout(600);
-      await check(page, where.current);
-      await page.screenshot({ path: `${OUT}/habitudes-${VIEWPORTS[vp].width}-gerer.png` });
-      await button('Archiver').nth(1).click(); // Training
-      await button('Confirmer l\'archivage').click();
-      await page.waitForTimeout(800);
-      // « + Nouvelle habitude » : « Gérer » se ferme, puis la fiche s'ouvre ; le retour ne ferme qu'elle.
-      await button('+ Nouvelle habitude').click();
+      // « Modifier » ouvre la même fiche, préremplie ; le nom change dans le journal, l'humeur choisie reste.
+      step('modifier');
+      await button('Modifier : Lecture').click();
       await field.waitFor({ timeout: 15_000 });
       await page.waitForTimeout(600);
-      if (await names2.count()) report(where.current, 'deux fenêtres', '« Gérer » toujours ouvert sous « Nouvelle habitude »');
-      await page.keyboard.press('Escape');
+      if ((await field.inputValue()) !== 'Lecture') report(where.current, 'préremplissage', 'le nom n’est pas dans la fiche');
+      if (await button('Enregistrer').isEnabled()) report(where.current, 'fiche', '« Enregistrer » actif sans changement');
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/habitudes-${VIEWPORTS[vp].width}-modifier.png` });
+      await field.fill('Lecture-été');
+      await button('Enregistrer').click();
       await gone(field);
+      await row('Lecture-été').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'sans effet', 'le nom n’a pas changé'));
       await mood();
-      if (await row('Training').count()) report(where.current, 'habitude archivée', '« Training » encore dans le journal');
 
       // Planifiée à une heure : elle quitte la liste du soir et devient une activité du jour.
       step('planifier');
-      await longPress(page, row('Lecture'));
-      await button('Planifier : Lecture').click();
+      await longPress(page, row('Lecture-été'));
+      await button('Planifier : Lecture-été').click();
       await page.getByLabel('Titre du bloc').waitFor({ timeout: 15_000 });
       await page.waitForTimeout(600);
       await check(page, where.current);
       await page.screenshot({ path: `${OUT}/habitudes-${VIEWPORTS[vp].width}-planifier.png` });
       await button(/^Enregistrer$|^Ajouter$/).last().click();
       await page.getByLabel('Titre du bloc').waitFor({ state: 'detached', timeout: 15_000 });
-      await gone(row('Lecture')).catch(() => report(where.current, 'habitude planifiée', '« Lecture », planifiée, encore dans la liste du soir'));
+      await gone(row('Lecture-été')).catch(() => report(where.current, 'habitude planifiée', '« Lecture-été », planifiée, encore dans la liste du soir'));
       await mood();
       await closeJournal(page);
-      if (!(await button(/^Lecture, \d\d:\d\d à /).count())) report(where.current, 'habitude planifiée', '« Lecture » absente des activités du jour');
+      if (!(await button(/^Lecture-été, \d\d:\d\d à /).count())) report(where.current, 'habitude planifiée', '« Lecture » absente des activités du jour');
       await check(page, `${where.current} · Aujourd’hui`);
       await page.screenshot({ path: `${OUT}/habitudes-${VIEWPORTS[vp].width}-aujourdhui.png` });
 
-      // Toutes planifiées ou archivées : « Gérer » reste accessible.
+      // Toutes planifiées ou arrêtées (depuis leur page) : « Gérer les habitudes › » mène à l'écran Habitudes, l'humeur est gardée.
       step('rien à noter');
-      await openTile(page, 'Journal');
-      await longPress(page, row('Marche'));
-      await button('Gérer les habitudes : Marche').click();
-      await names2.first().waitFor({ timeout: 15_000 });
-      for (let left = await names2.count(); left > 1; left--) {
-        await button('Archiver').last().click();
-        await button('Confirmer l\'archivage').click();
-        await page.waitForFunction((k) => document.querySelectorAll('[aria-label="Nom de l\'habitude"]').length === k, left - 1);
+      await page.goto(`${BASE}/analyse-habitudes`);
+      for (const n of ['Training', 'Méditation', 'Marche', 'Étirements']) {
+        await button(new RegExp(`^${n} : `)).click();
+        await button(`Gérer ${n}`).click();
+        await button(`Arrêter : ${n}`).click();
+        await button(`Oui, arrêter ${n}`).click();
+        await page.waitForURL(/\/analyse-habitudes$/, { timeout: 15_000 });
+        await gone(button(new RegExp(`^${n} : `)));
       }
-      await button('Terminé').click();
-      await gone(names2);
-      await button('Gérer les habitudes').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'Gérer absent', '« Gérer les habitudes » inaccessible quand toutes sont à une heure'));
+      await gotoToday(page);
+      await openTile(page, 'Journal');
+      const manage = button('Gérer les habitudes');
+      await manage.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'Gérer absent', '« Gérer les habitudes » inaccessible quand toutes sont à une heure'));
+      await button('Humeur bien').click();
       await check(page, where.current);
       await page.screenshot({ path: `${OUT}/habitudes-${VIEWPORTS[vp].width}-rien.png` });
+      await manage.click();
+      await page.waitForURL(/\/analyse-habitudes$/, { timeout: 15_000 }).catch(() => report(where.current, 'Gérer', '« Gérer les habitudes » n’ouvre pas l’écran Habitudes'));
+      await button(/^Lecture-été : /).waitFor({ timeout: 15_000 });
+      await button('Retour').click();
+      await page.waitForTimeout(600);
+      if (!(await button('Quitter le journal').count())) await openTile(page, 'Journal');
+      await mood();
       await context.close();
     }),
   );
@@ -1204,7 +1229,7 @@ async function timedPass(browser, slow) {
   await page.getByRole('checkbox', { name: 'Lié au travail' }).click();
   // Lot 45c : sans habitude, l'aide dit où en créer une.
   await page.getByRole('button', { name: /^Habitude ou pratique/ }).filter({ visible: true }).click();
-  await expectText('Aucune habitude. Crée-la avec le « + » du journal du soir.', 'du choix d’habitude d’un bloc');
+  await expectText('Aucune habitude. Crée-la dans l’écran Habitudes.', 'du choix d’habitude d’un bloc');
   await check(page, `${where.current} · choix d’habitude`);
   await btn(page, 'Retour').click();
   await page.waitForTimeout(300);
@@ -2539,17 +2564,17 @@ async function preparerPass(browser) {
     await button('+ Ajouter une étape').click();
     await wait(button('Fermer Ajouter une étape'), 'écran « Ajouter une étape »');
     await button('Nouvelle habitude').click();
-    const name = page.getByLabel('Nom de la nouvelle habitude', { exact: true });
+    const name = habitName(page);
     await name.waitFor({ timeout: 10_000 });
     await page.setViewportSize(kb);
     await name.scrollIntoViewIfNeeded();
     await name.fill('Boire de l’eau');
-    const [nb, ab] = [await name.boundingBox(), await button('Ajouter à la routine').boundingBox()];
-    if (!nb || !ab || nb.y < 0 || nb.y + nb.height > ab.y + 1 || ab.y + ab.height > kb.height) report(where.current, 'champ sous le clavier', 'nom de l’habitude ou « Ajouter à la routine »');
+    const [nb, ab] = [await name.boundingBox(), await button('Commencer').boundingBox()];
+    if (!nb || !ab || nb.y < 0 || nb.y + nb.height > ab.y + 1 || ab.y + ab.height > kb.height) report(where.current, 'champ sous le clavier', 'nom de l’habitude ou « Commencer »');
     await page.setViewportSize(full);
-    await yellow('Ajouter à la routine');
+    await yellow('Commencer');
     await shot('6-etape');
-    await button('Ajouter à la routine').click();
+    await button('Commencer').click();
     await wait(button('Étape 5, Boire de l’eau. Régler'), 'habitude créée et ajoutée d’un coup');
     await context.close();
   }));
@@ -3224,7 +3249,7 @@ async function challengePass(browser) {
   await page.getByRole('button', { name: '+ Nouvel objectif', exact: true }).click({ timeout: 60_000 });
   await page.getByText('Avec une de mes habitudes', { exact: true }).click();
   await page.waitForTimeout(400);
-  await expectText(page, where, 'Crée d’abord une habitude, avec le « + » du journal du soir.', 'de la fiche d’objectif');
+  await expectText(page, where, 'Crée d’abord une habitude, dans l’écran Habitudes.', 'de la fiche d’objectif');
   await check(page, where.current);
   await context.close();
 }
@@ -3286,7 +3311,16 @@ async function clavierPass(browser) {
     // Lot 24 : fiche ouverte par le « + » des habitudes, par-dessus le journal ; le champ et « Ajouter » restent au-dessus du clavier.
     ['Nouvelle habitude', '2026-11-25T20:10:00', 'Journal', async (page) => {
       await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true }).click();
-      return page.getByPlaceholder('Ex. Lecture 20 pages');
+      return habitName(page);
+    }],
+    // Lot 56b : les derniers champs de la fiche, « Démarrer petit » allumé.
+    ['Allure d’une habitude', '2026-11-25T20:10:00', null, async (page) => {
+      await page.goto(`${BASE}/analyse-habitudes`);
+      await page.getByRole('button', { name: /^Lecture 20 pages : / }).filter({ visible: true }).click({ timeout: 60_000 });
+      await btn(page, 'Gérer Lecture 20 pages').click();
+      await btn(page, 'Modifier : Lecture 20 pages').click();
+      await page.getByRole('switch', { name: 'Démarrer petit' }).filter({ visible: true }).click();
+      return page.getByLabel('Unité', { exact: true });
     }],
   ];
   const one = async ([name, time, open, field]) => {
@@ -3308,8 +3342,8 @@ async function clavierPass(browser) {
     await loc.focus();
     await page.waitForTimeout(800);
     if (!(await visibleIn(loc))) report(where.current, 'champ sous le clavier', `« ${name} » est caché par le clavier simulé (${kb.height} px visibles, bas du champ à ${(await loc.boundingBox().then((b) => b && b.y + b.height))?.toFixed(1)} px)`);
-    if (name === 'Nouvelle habitude' && !(await visibleIn(page.getByRole('button', { name: 'Ajouter', exact: true }).filter({ visible: true }).first())))
-      report(where.current, 'bouton sous le clavier', `« Ajouter » est caché par le clavier simulé (${kb.height} px visibles)`);
+    if (name === 'Nouvelle habitude' && !(await visibleIn(btn(page, 'Commencer'))))
+      report(where.current, 'bouton sous le clavier', `« Commencer » est caché par le clavier simulé (${kb.height} px visibles)`);
     // Lot 45a1 : « Enregistrer » reste sous la note, au-dessus du clavier, sans la recouvrir.
     if (name === 'note du journal') {
       const save = page.getByRole('button', { name: 'Enregistrer ce soir', exact: true });
@@ -4226,7 +4260,7 @@ async function suiviPass(browser) {
     await page.getByRole('button', { name: ANALYSIS_ALL.Habitudes }).filter({ visible: true }).click({ timeout: 60_000 });
 
     step('semaine');
-    for (const t of [/^La moins faite\s: Lire 20 pages$/, '1 jour sur 7', '1 échec, 5 pas notés', '4 sur 4']) await wait(seen(t), `« ${t} »`);
+    for (const t of ['Aujourd’hui, tu la fais.', '4 sur 4']) await wait(seen(t), `« ${t} »`);
     await namesApart();
     await shot('semaine');
     // Du soleil le plus haut au plus bas : l'ordre des semaines les mieux tenues ; le plus bas est à moitié caché.
@@ -4324,8 +4358,10 @@ async function suiviPass(browser) {
     await shot('65');
     await button('Dimanche 29 novembre : pas noté').click();
     await button('Fait').click();
-    await wait(seen('66 jours sur 66'), '« 66 jours sur 66 »');
+    await wait(seen('Ancrée'), '« Ancrée » à 66 jours, 21 des 30 derniers faits');
     if (await seen('ancrée').count()) report(where.current, 'sommet', '« ancrée » encore à atteindre à 66 jours');
+    if (await seen(/^Trop haut/).count()) report(where.current, 'trop haut', 'une habitude ancrée propose de repartir plus bas');
+    if (await button('NFP').count()) report(where.current, 'ancrée', 'une habitude à ancrer reste à côté d’une ancrée');
     await shot('66');
     // Mois d'avant, en lecture seule, jusqu'au début (20 septembre).
     for (const m of ['Octobre', 'Septembre']) {
@@ -4335,25 +4371,35 @@ async function suiviPass(browser) {
     if (await button('Mois précédent').isEnabled()) report(where.current, 'calendrier', 'on peut remonter avant le début');
     await wait(seen('Aucun échec noté en septembre.'), '« en septembre »');
     await shot('septembre');
-    // Habitude commencée après le mois affiché : son premier mois, pas un mois vide.
-    await button('Écrire').click();
-    await wait(seen('Novembre'), 'premier mois d’Écrire');
 
     step('retour');
     await button('Retour').click();
     await page.waitForURL(/\/analyse-habitudes$/, { timeout: 15_000 }).catch(() => report(where.current, 'retour', 'le retour ne ramène pas à la semaine'));
     await wait(seen('23 – 29 nov.'), 'la semaine');
 
+    step('menu de la routine');
+    await button(/^Routine du matin : /).click();
+    await button('Gérer Routine du matin').click();
+    if (await button(/^(Planifier|Arrêter) : /).count()) report(where.current, 'menu', 'la routine se planifie ou s’arrête comme une habitude');
+    await button('Modifier les étapes : Routine du matin').click();
+    await page.waitForURL(/\/reglages\/matin$/, { timeout: 15_000 }).catch(() => report(where.current, 'menu', '« Modifier les étapes » n’ouvre pas la routine'));
+
     step('sixième, dans la routine');
     await page.goto(`${BASE}/reglages/matin`);
     await button('+ Ajouter une étape').click({ timeout: 60_000 });
+    // Boire est ancrée : elle a rendu sa place, la question ne vient qu'à la suivante.
     await button('Nouvelle habitude').click();
-    await page.getByLabel('Nom de la nouvelle habitude', { exact: true }).fill('Marcher');
-    await button('Ajouter à la routine').click();
-    await wait(seen(/^5 habitudes, c’est le max\./), 'question de la 6e habitude');
+    await habitName(page).fill('Marcher');
+    await button('Commencer').click();
+    await wait(button(/^Étape \d, Marcher\. Régler$/), '« Marcher » dans la routine');
+    await button('+ Ajouter une étape').click();
+    await button('Nouvelle habitude').click();
+    await wait(seen('5 habitudes, c’est le max.'), 'question de la 6e habitude');
     await shot('max-routine');
     await button('Arrêter NFP').click();
-    await wait(button(/^Étape \d, Marcher\. Régler$/), '« Marcher » dans la routine');
+    await habitName(page).fill('Courir');
+    await button('Commencer').click();
+    await wait(button(/^Étape \d, Courir\. Régler$/), '« Courir » dans la routine');
     await page.goto(`${BASE}/analyse-habitudes`);
     await wait(button('Marcher. Ouvrir'), '« Marcher » suivie');
     if (await button('NFP. Ouvrir').count()) report(where.current, 'limite', '« NFP » encore suivie');
@@ -4407,6 +4453,215 @@ async function suiviPass(browser) {
   await wait(seen('Aucune habitude'), '« Aucune habitude »');
   await check(page, where.current);
   await context.close();
+}
+
+/**
+ * Lot 56b (?seed=rampe) : gérer ses habitudes depuis leur écran. « N jours sans », ancrées en bas de la semaine, paliers du
+ * chemin, « ··· », la même fiche pour créer, modifier et reprendre, « Trop haut ? », en 390 et 360 px.
+ */
+async function rampePass(browser) {
+  await Promise.all(['maquette', 'petit'].map(async (vp) => {
+    const { width, height } = VIEWPORTS[vp];
+    const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
+    const page = await context.newPage();
+    const where = { current: '' };
+    const step = (t) => (where.current = `rampe · ${width} px · ${t}`);
+    watchConsole(page, where);
+    const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true });
+    const seen = (t) => page.getByText(t, { exact: typeof t === 'string' }).filter({ visible: true });
+    const wait = (loc, what) => loc.first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'absent', what));
+    const gone = (loc, what) => loc.first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => report(where.current, 'resté', what));
+    const name = habitName(page);
+    const input = (label) => page.getByLabel(label, { exact: true }).filter({ visible: true });
+    const small = page.getByRole('switch', { name: 'Démarrer petit' }).filter({ visible: true });
+    const shot = async (n) => {
+      await page.waitForTimeout(1100); // fin de la marche du randonneur
+      await check(page, where.current);
+      await page.screenshot({ path: `${OUT}/rampe-${width}-${n}.png` });
+    };
+    /** Le bouton qui valide tient à l'écran ; `on` : il est actif. */
+    const submit = async (label, on) => {
+      await page.waitForTimeout(600); // fin de l'ouverture
+      const b = await button(label).boundingBox();
+      if (!b || b.y < 0 || b.y + b.height > height) report(where.current, 'bouton hors d’écran', `« ${label} » pas visible`);
+      if ((await button(label).isEnabled()) !== on) report(where.current, 'bouton', `« ${label} » ${on ? 'éteint' : 'actif'}`);
+    };
+    const manage = async (habit, action) => {
+      await button(`Gérer ${habit}`).click();
+      await button(`${action} : ${habit}`).click();
+    };
+    const open = async (habit) => {
+      await page.goto(`${BASE}/analyse-habitudes`);
+      await button(new RegExp(`^${habit}(,| :)`)).click({ timeout: 60_000 });
+    };
+
+    await page.clock.setFixedTime(new Date('2026-11-29T20:30:00')); // dimanche
+    await page.goto(`${BASE}/?seed=rampe`);
+    await waitReady(page);
+
+    step('semaine');
+    await page.goto(`${BASE}/analyse-habitudes`);
+    for (const t of ['Lever-tôt été comme hiver', '3 jours sans', 'Aujourd’hui, tu la fais.', 'Ancrées', 'Méditation', 'Écrire']) await wait(seen(t), `« ${t} »`);
+    for (const h of ['Méditation', 'Écrire']) if (await button(`${h}. Ouvrir`).count()) report(where.current, 'ancrée', `« ${h} », ancrée, encore dans le ciel`);
+    const color = (loc) => loc.first().evaluate((e) => getComputedStyle(e).color);
+    if ((await color(seen('0 sur 7'))) === (await color(seen('6 sur 7').last()))) report(where.current, 'ancrée', 'l’ancrée qui n’est plus tenue n’est pas en rouge');
+    await shot('semaine');
+
+    step('paliers');
+    await button(/^Lire : /).click();
+    for (const t of ['Lire 5 pages, après le dîner', '21 jours sur 66', '5 pages', '10 pages', '20 pages', 'ancrée']) await wait(seen(t), `« ${t} »`);
+    if ((await color(seen('5 pages'))) === (await color(seen('10 pages')))) report(where.current, 'paliers', 'le palier du moment ne ressort pas');
+    await shot('lire');
+    // 22e jour fait : le palier suivant.
+    await button('Dimanche 29 novembre : pas noté').click();
+    await button('Fait').click();
+    await wait(seen('Lire 10 pages, après le dîner'), 'palier suivant à 22 jours');
+    if ((await color(seen('5 pages'))) !== (await color(seen('20 pages')))) report(where.current, 'paliers', '« 5 pages » reste blanc au palier suivant');
+    await shot('palier-2');
+    await button('Fait').click();
+    await wait(seen('21 jours sur 66'), 'jour effacé');
+
+    step('menu');
+    await button('Gérer Lire').click();
+    await wait(button('Arrêter : Lire'), '« Arrêter »');
+    await shot('menu');
+    await button('Arrêter : Lire').click();
+    await wait(seen('Elle quitte tes habitudes. Son historique reste.'), 'explication avant d’arrêter');
+    await shot('arreter');
+    await button('Garder : Lire').click();
+    await gone(button('Garder : Lire'), 'panneau après « Garder »');
+    await wait(seen('21 jours sur 66'), '« Garder » laisse l’habitude');
+    await manage('Lire', 'Planifier');
+    await wait(page.getByLabel('Titre du bloc'), 'fiche du bloc');
+    if ((await page.getByLabel('Titre du bloc').inputValue()) !== 'Lire') report(where.current, 'planifier', 'le nom n’est pas dans la fiche du bloc');
+    await button('Annuler et fermer la fiche').click();
+    await gone(page.getByLabel('Titre du bloc'), 'fiche du bloc');
+
+    step('modifier');
+    await manage('Lire', 'Modifier');
+    await name.waitFor({ timeout: 15_000 });
+    await wait(seen('Un palier de plus tous les 22 jours faits.'), 'rythme des paliers');
+    for (const [l, v] of [['Après quoi ?', 'le dîner'], ['Je démarre à', '5'], ['Allure de croisière', '20'], ['Unité', 'pages']]) if ((await input(l).inputValue()) !== v) report(where.current, 'préremplissage', `« ${l} » : ${await input(l).inputValue()} au lieu de ${v}`);
+    await submit('Enregistrer', false);
+    await shot('modifier');
+    await input('Je démarre à').fill('20');
+    await wait(seen('Le départ doit être plus petit que l’allure de croisière.'), 'départ trop haut');
+    await submit('Enregistrer', false);
+    await shot('depart-trop-haut');
+    await input('Unité').fill('');
+    await input('Je démarre à').fill('5');
+    await wait(seen('Il faut un départ, une allure et une unité (pages, min).'), 'unité manquante');
+    await page.keyboard.press('Escape');
+    await wait(seen(/^Abandonner les modifications/), 'question au retour');
+    await button('Continuer').click();
+    if ((await input('Unité').inputValue()) !== '') report(where.current, 'saisie perdue', '« Continuer » a perdu la saisie');
+    await page.keyboard.press('Escape');
+    await button('Abandonner').click();
+    await gone(name, 'fiche après « Abandonner »');
+    await wait(seen('10 pages'), 'paliers gardés après « Abandonner »');
+    // Autres chiffres : le chemin continue ; paliers retirés : aussi ; remis : il repart à 0.
+    await manage('Lire', 'Modifier');
+    await input('Allure de croisière').fill('45');
+    await button('Moins souvent').click();
+    await wait(seen('6 par semaine'), 'objectif baissé');
+    await button('Plus souvent').click();
+    await submit('Enregistrer', true);
+    await button('Enregistrer').click();
+    await wait(seen('45 pages'), 'nouvelle allure');
+    await wait(seen('21 jours sur 66'), 'chemin gardé avec d’autres chiffres');
+    await manage('Lire', 'Modifier');
+    await small.click();
+    await button('Enregistrer').click();
+    await gone(name, 'fiche');
+    await wait(seen('Lire, après le dîner'), 'nom sans palier');
+    if (await seen('45 pages').count()) report(where.current, 'paliers', 'paliers retirés encore affichés');
+    await wait(seen('21 jours sur 66'), 'chemin gardé sans paliers');
+    await manage('Lire', 'Modifier');
+    await small.click();
+    for (const [l, v] of [['Je démarre à', '5'], ['Allure de croisière', '20'], ['Unité', 'pages']]) await input(l).fill(v);
+    await wait(seen('Le chemin repart à 0. Tes 21 jours faits restent au calendrier.'), 'chemin remis à 0, annoncé');
+    // Ce qui va se passer se lit en entier au-dessus du bouton, sans défiler.
+    const [told, go] = [await seen(/^Le chemin repart à 0/).boundingBox(), await button('Enregistrer').boundingBox()];
+    if (!told || !go || told.y + told.height > go.y) report(where.current, 'texte caché', `« Le chemin repart à 0… » passe sous « Enregistrer » de ${Math.round(told.y + told.height - go.y)} px`);
+    await shot('repart-a-0');
+    await button('Enregistrer').click();
+    await wait(seen('0 jour sur 66'), 'chemin remis à 0');
+    await wait(button('Samedi 28 novembre : fait'), 'jours faits gardés au calendrier');
+    await shot('zero');
+
+    step('66 jours, pas ancrée');
+    await open('Marcher');
+    await wait(seen('66 jours sur 66'), '66 jours');
+    await wait(seen(/^Pas encore ancrée\s: 1 jour fait sur les 30 derniers, il en faut 21\.$/), 'pourquoi elle n’est pas ancrée');
+    await shot('pas-ancree');
+
+    step('ancrée');
+    await open('Méditation');
+    await wait(seen('Ancrée'), '« Ancrée »');
+    if (await seen('ancrée').count()) report(where.current, 'sommet', '« ancrée » encore à atteindre');
+    await shot('ancree');
+
+    step('reprendre');
+    await page.goto(`${BASE}/analyse-habitudes`);
+    await button('Nouvelle habitude').click({ timeout: 60_000 });
+    await name.waitFor({ timeout: 15_000 });
+    await submit('Commencer', false);
+    await shot('fiche-vide');
+    await name.fill('COURIR');
+    await wait(seen('Tu l’as déjà suivie : tu la reprends avec tes 11 jours faits.'), 'reprise annoncée');
+    await shot('reprise');
+    await submit('Commencer', true);
+    await button('Commencer').click();
+    await button(/^COURIR : /).click();
+    await wait(seen('11 jours sur 66'), 'historique repris');
+    await shot('reprise-page');
+
+    // Nom, moment et unité très longs : rien ne se touche, l'aperçu non plus.
+    step('textes longs');
+    await page.goto(`${BASE}/analyse-habitudes`);
+    await button('Nouvelle habitude').click({ timeout: 60_000 });
+    await name.fill('Anticonstitutionnellementpasdutout et une habitude au nom vraiment très long, 80');
+    await input('Après quoi ?').fill('le petit-déjeuner pris à la maison le mat');
+    await small.click();
+    for (const [l, v] of [['Je démarre à', '1000'], ['Allure de croisière', '9999'], ['Unité', 'pompes sur les genoux']]) await input(l).fill(v);
+    await submit('Commencer', true);
+    await shot('long-fiche');
+    await button('Commencer').click();
+    await gone(name, 'fiche');
+    await button(/^Anticonstitutionnellementpasdutout/).last().click();
+    await wait(seen('0 jour sur 66'), 'page de l’habitude au nom long');
+    await shot('long-page');
+    await manage('Anticonstitutionnellementpasdutout et une habitude au nom vraiment très long, 80', 'Arrêter');
+    await button(/^Oui, arrêter /).click();
+    await page.waitForURL(/\/analyse-habitudes$/, { timeout: 15_000 }).catch(() => report(where.current, 'arrêter', 'le retour à la semaine ne se fait pas'));
+    await gone(button(/^Anticonstitutionnellementpasdutout/), 'habitude arrêtée dans la semaine');
+
+    step('trop haut');
+    await page.goto(`${BASE}/analyse-habitudes`);
+    await button('Nouvelle habitude').click({ timeout: 60_000 });
+    await name.fill('Boire 8 verres d’eau');
+    await button('Commencer').click();
+    await gone(name, 'fiche');
+    await button(/^Boire 8 verres d’eau : /).click();
+    const lower = seen(/^Trop haut\s\? Repartir à 2 verres d’eau$/);
+    await wait(lower, '« Trop haut ? »');
+    await lower.scrollIntoViewIfNeeded();
+    await shot('trop-haut');
+    await lower.click();
+    await name.waitFor({ timeout: 15_000 });
+    for (const [l, v] of [['Nom de l’habitude', 'Boire'], ['Je démarre à', '2'], ['Allure de croisière', '8'], ['Unité', 'verres d’eau']]) if ((await input(l).inputValue()) !== v) report(where.current, 'préremplissage', `« ${l} » : ${await input(l).inputValue()} au lieu de ${v}`);
+    await submit('Enregistrer', true);
+    await shot('trop-haut-fiche');
+    await button('Annuler et fermer la fiche').click();
+    await gone(name, 'fiche');
+    await wait(seen('Boire 8 verres d’eau'), 'rien ne change avant « Enregistrer »');
+    await lower.click();
+    await button('Enregistrer').click();
+    await wait(seen('Boire 2 verres d’eau'), 'premier palier');
+    if (await lower.count()) report(where.current, 'trop haut', '« Trop haut ? » reste avec des paliers');
+    await shot('trop-haut-apres');
+    await context.close();
+  }));
 }
 
 /** Lot 35 : écran Sommeil (un toucher depuis l'Analyse) et « Séances, nuits et énergie » de l'écran Sport, avec puis sans assez de jours. */
@@ -7800,7 +8055,7 @@ async function retourPass(browser) {
   where.current = 'Retour · Nouvelle habitude';
   await openTile(page, 'Journal');
   await btn(page, 'Nouvelle habitude').click();
-  const field = page.getByPlaceholder('Ex. Lecture 20 pages').filter({ visible: true });
+  const field = habitName(page);
   await field.waitFor({ timeout: 10_000 });
   await field.fill('Lecture-été ÉTÉ');
   await page.waitForTimeout(300); // sur le web, la fenêtre reprend son « retour » à jour juste après le rendu
@@ -9178,6 +9433,7 @@ try {
   if (run('lot5') || run('humeur')) await humeurPass(browser);
   if (run('lot5') || run('sport')) await sportPass(browser);
   if (run('lot5') || run('suivi')) await suiviPass(browser);
+  if (run('lot5') || run('rampe')) await rampePass(browser);
   if (run('lot5') || run('sommeil')) await sommeilPass(browser);
   if (run('lot5') || run('semaine')) await semainePass(browser);
   if (run('challenge')) await challengePass(browser);
