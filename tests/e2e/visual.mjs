@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { chromium } from 'playwright';
 import { followDatabase } from './base.mjs';
-import { isolationTest } from './isolement.mjs';
+import { databaseTest, isolationTest } from './isolement.mjs';
 import { runParts, together } from './lanceur.mjs';
 import { issueLines, PARTS, selectParts, splitParts } from './parties.mjs';
 
@@ -278,6 +278,7 @@ async function selfTest(browser) {
   if (!(await page.evaluate(detect)).some(([k]) => k === 'contraste faible')) report('auto-test des détecteurs', 'détecteur aveugle', 'texte clair sur le bas orange du ciel plus signalé');
   await page.close();
   await isolationTest(report, OUT);
+  await databaseTest(report);
   console.log(`Détecteurs vérifiés sur un vrai bug : ${ok.length}/${Object.keys(cases).length}`);
 }
 

@@ -4,6 +4,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { followDatabase } from './base.mjs';
 import { runParts, together } from './lanceur.mjs';
 
 export async function isolationTest(report, out) {
@@ -38,5 +39,30 @@ export async function isolationTest(report, out) {
     const shot = join(out, `panne-${name}-1.png`);
     expect(said(name, url, `panne-${name}-1.png`) && existsSync(shot), `capture ou adresse absente pour « ${name} »`);
     rmSync(shot, { force: true }); // panne voulue : elle ne doit pas ressembler à une vraie dans le rapport
+  }
+}
+
+/** Lot 64b : une page qui écrit encore n'est jamais quittée avant la réponse de la base (rechargement trop tôt). */
+export async function databaseTest(report) {
+  const asked = [];
+  const worker = 'onmessage = (e) => setTimeout(() => { fetch("/ecrit").then(() => postMessage({ id: e.data.id })); }, 700)';
+  const server = createServer((req, res) => {
+    asked.push(req.url);
+    res.setHeader('Content-Type', req.url === '/base.js' ? 'text/javascript' : 'text/html');
+    res.end(req.url === '/base.js' ? worker : '<script>const w = new Worker("/base.js"); const ecrire = () => w.postMessage({ id: 1, isSync: false });</script>');
+  });
+  await new Promise((ok) => server.listen(0, ok));
+  const browser = followDatabase(await chromium.launch());
+  try {
+    const page = await (await browser.newContext()).newPage();
+    const url = `http://localhost:${server.address().port}`;
+    await page.goto(`${url}/avant`);
+    await page.evaluate('ecrire()');
+    await page.goto(`${url}/apres`);
+    const [written, left] = [asked.indexOf('/ecrit'), asked.indexOf('/apres')];
+    if (written < 0 || written > left) report('auto-test de la base', 'page quittée trop tôt', `ordre des demandes : ${asked.join(', ')}`);
+  } finally {
+    await browser.close();
+    server.close();
   }
 }
