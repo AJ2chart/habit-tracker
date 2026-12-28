@@ -374,3 +374,5 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code.
 - 28 déc. 2026 — Ordre des lots, choisi par le Claude du chat, à confirmer : 63a après le 62b, 63b juste après le 62c, dont il a besoin.
 - 28 déc. 2026 — Lot 56b : le panneau du bas passe au style des maquettes 57 et 58 dans toute l'appli dès ce lot, sans attendre le 54b, parce que l'utilisateur y a reconnu « l'ancienne DA ».
 - 28 déc. 2026 — Lot 56b : « Abandonner les modifications ? » passe dans le panneau du bas dans toute l'appli, comme dans Séance et Programme, au lieu d'une carte grise au milieu (accord de l'utilisateur).
+- 28 déc. 2026 — Lot 57f : en semaine allégée, l'écran séance affiche les séries vraiment à faire, et un nombre réglé à la main n'est plus réduit ensuite, parce que l'utilisateur avait réglé 4 séries et s'en est vu proposer 3. Depuis une semaine allégée, les séries ne se changent que pour la séance ouverte, pour qu'un nombre allégé ne devienne pas la norme.
+- 28 déc. 2026 — Ordre des lots, choisi par le Claude du chat, à confirmer : 57f juste avant le 57d ; la semaine allégée en cours sera finie avant, il n'est utile qu'au prochain programme.

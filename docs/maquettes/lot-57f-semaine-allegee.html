@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aube, séance en semaine allégée</title>
+<meta name="claude:search" content="Maquette interactive de l'appli Aube : l'écran d'une séance de sport pendant une semaine allégée (deload). On règle séries, répétitions, kilos et repos, on enregistre, puis on voit ce que la séance fera faire. Fond noir, un seul bouton jaune.">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&family=Space+Grotesk:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#F2F3F5;--soft:#A6A9B0;--off:#7B7E85;--sun:#FFD23F}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#0B0B0C;color:var(--ink);font:16px/1.4 Roboto,system-ui,sans-serif;overflow-x:clip}
+main{max-width:440px;margin:auto;padding:0 24px 190px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:8px}
+svg{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+h1,.n{font-family:"Space Grotesk",Roboto,sans-serif;font-weight:500}
+h1{font-size:34px;line-height:1.1;margin:18px 0 6px}
+.bar{display:flex;align-items:center;min-height:54px;margin:10px -14px 0;font-weight:500}.bar button,.bar span{width:44px;height:44px;display:grid;place-items:center}
+.when{display:flex;align-items:center;gap:18px;min-height:64px;border-bottom:1px solid rgba(255,255,255,.09);color:var(--ink)}.when .n{margin-left:auto;color:var(--soft)}.when svg{color:var(--soft)}
+.light{color:var(--soft);font-size:14px;margin:14px 0 8px}
+.e{display:flex;align-items:center;gap:16px;width:100%;min-height:62px}.e svg{color:var(--off)}.e .n{margin-left:auto;font-size:15px;color:var(--soft);white-space:nowrap}
+.e.op .n,.e.set .n{color:var(--ink)}.dim .e:not(.op),.dim .e:not(.op) .n{color:var(--off)}
+.ed{padding:0 0 18px 36px}.ed p{margin:0 0 4px;color:var(--soft);font-size:14px}
+.st{display:grid;grid-template-columns:minmax(0,1fr) 44px 66px 44px;align-items:center;min-height:52px;color:var(--soft)}.st button{width:44px;height:44px;display:grid;place-items:center}.st .n{text-align:center;font-size:20px;color:var(--ink)}
+footer{position:fixed;inset:auto 0 0;background:linear-gradient(transparent,#0B0B0C 22%);padding:28px 0 14px}footer>div{max-width:440px;margin:auto;padding:0 24px}
+.go{width:100%;min-height:56px;border-radius:16px;background:var(--sun);color:#0B0B0C;font-weight:500;text-align:center}.go:disabled{background:#2A2B2F;color:var(--soft)}
+.hors{display:flex;flex-wrap:wrap;justify-content:center;gap:0 20px;font-size:13px;color:var(--off);margin-top:6px}.hors *{min-height:44px;display:flex;align-items:center}.hors button{text-decoration:underline;text-underline-offset:3px;color:var(--soft)}
+#veil{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;z-index:2}#veil.on{display:flex}
+#sheet{width:100%;max-width:440px;margin:0 auto;background:#141416;border-top:1px solid #2C2B29;border-radius:22px 22px 0 0;padding:24px 24px 28px}#sheet h2{font-size:18px;font-weight:500;margin:0 0 6px}#sheet p{margin:0 0 8px;color:var(--soft);font-size:14px}
+#sheet button{display:flex;width:100%;min-height:54px;align-items:center;justify-content:space-between;gap:12px}#sheet .n{color:var(--soft);font-size:15px}
+</style></head><body>
+<main id="m"></main>
+<footer><div><button class="go" id="go"></button><div class="hors" id="hors"></div></div></footer>
+<div id="veil"><div id="sheet" role="dialog" aria-modal="true" aria-labelledby="q"></div></div>
+<script>{
+const $=i=>document.getElementById(i),I=(d,s=22)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`
+const grip=I('<g fill="currentColor" stroke="none"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></g>')
+const back=I('<path d="M20 12H4m6-6-6 6 6 6"/>',24),cal=I('<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4m8-4v4"/>',24)
+const base=()=>[['Ring dips',4,8,0,120],['Développé militaire haltères',4,8,7.5,120],['Pompes pieds surélevés',4,10,0,90],['Élévations latérales',4,12,6,60],['Extension triceps à la poulie',4,10,27,60]].map(([name,sets,reps,kg,rest])=>({name,sets,reps,kg,rest,mine:null}))
+let ex,saved,light=true,open=null,view='edit',just=false
+const copy=x=>x.map(e=>({...e}))
+const sets=e=>e.mine??(light?Math.max(1,e.sets-1):e.sets)
+const kg=v=>String(v).replace('.',',')+' kg',sum=e=>`${sets(e)} × ${e.reps}${e.kg?' à '+kg(e.kg):''}`
+const clock=s=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`
+const diff=k=>ex.some((e,i)=>k(e)!==k(saved[i])),setsCh=()=>diff(sets),otherCh=()=>diff(e=>[e.reps,e.kg,e.rest].join()),dirty=()=>setsCh()||otherCh()
+function reset(){ex=base();saved=copy(ex);open=null;view='edit';just=false}
+function step(k,d){const e=ex[open];just=false
+ if(k==='sets'){const v=Math.max(1,sets(e)+d);if(light)e.mine=v===Math.max(1,e.sets-1)?null:v;else e.sets=v}
+ if(k==='reps')e.reps=Math.max(1,e.reps+d)
+ if(k==='kg')e.kg=Math.max(0,e.kg+d*.5)
+ if(k==='rest')e.rest=Math.max(0,e.rest+d*15)
+ draw()}
+const line=(k,l,v)=>`<div class="st"><span>${l}</span><button data-s="${k}" data-d="-1" aria-label="${l} moins">${I('<path d="M5 12h14"/>',20)}</button><span class="n">${v}</span><button data-s="${k}" data-d="1" aria-label="${l} plus">${I('<path d="M5 12h14M12 5v14"/>',20)}</button></div>`
+function draw(){
+ if(view==='run'){
+  $('m').innerHTML=`<div class="bar"><button data-back aria-label="Retour">${back}</button>Push A</div><h1>${sets(ex[0])} séries</h1><div class="light" style="margin:0 0 18px">de ring dips, puis la suite. Les mêmes chiffres que sur l’écran d’avant.</div>`+ex.map(e=>`<div class="e"><span>${e.name}</span><span class="n">${sum(e)}</span></div>`).join('')
+  $('go').textContent='Revenir au réglage';$('go').disabled=false
+  $('hors').innerHTML='<span>Hors appli : résumé de ce que la séance te fera faire</span>';return}
+ const mine=light&&ex.some(e=>e.mine!=null)
+ $('m').innerHTML=`<div class="bar"><span>${back}</span>Séance</div><h1>Push A</h1><div class="when">${cal}<span>Lundi 28 décembre</span><span class="n">07:00</span></div>
+ ${light?`<div class="light">${mine?'Semaine allégée, sauf les séries que tu as réglées.':'Semaine allégée : une série de moins, déjà comptée.'}</div>`:'<div style="height:14px"></div>'}
+ <div class="${open!=null?'dim':''}">`+ex.map((e,i)=>`<button class="e${open===i?' op':''}" data-o="${i}" aria-expanded="${open===i}">${grip}<span>${e.name}</span><span class="n">${sum(e)}</span></button>`+(open===i?`<div class="ed">${light?`<p>Semaine normale : ${e.sets} séries</p>`:''}${line('sets','Séries',sets(e))}${line('reps','Reps',e.reps)}${line('kg','Charge (kg)',String(e.kg).replace('.',','))}${line('rest','Repos',clock(e.rest))}</div>`:'')).join('')+'</div>'
+ $('go').disabled=just;$('go').textContent=dirty()?'Enregistrer':just?'Enregistré':'Commencer la séance'
+ $('hors').innerHTML=`<span>Hors appli :</span><button data-w>${light?'voir en semaine normale':'voir en semaine allégée'}</button><button data-r>recommencer</button>`}
+function write(all){if(!light&&!all)all=false;saved=copy(ex);open=null;just=true;$('veil').classList.remove('on');draw();setTimeout(()=>{just=false;draw()},1200)}
+function save(){
+ if(light&&!otherCh())return write(false)
+ $('sheet').innerHTML=`<h2 id="q">Tu changes quoi ?</h2>${light&&setsCh()?'<p>Semaine allégée : le nombre de séries ne change que pour celle-ci.</p>':''}<button data-a="0">Juste celle-ci<span class="n">lun. 28 déc.</span></button><button data-a="1">Toutes les Push A à venir<span class="n">3 séances</span></button>`
+ $('veil').classList.add('on')}
+document.addEventListener('click',ev=>{const b=ev.target.closest('button')
+ if(ev.target===$('veil'))return $('veil').classList.remove('on')
+ if(!b)return
+ const d=b.dataset
+ if(d.s)return step(d.s,+d.d)
+ if(d.o!=null){open=open===+d.o?null:+d.o;return draw()}
+ if(d.a!=null)return write(d.a==='1')
+ if('w' in d){light=!light;reset();return draw()}
+ if('r' in d){reset();return draw()}
+ if('back' in d){view='edit';return draw()}
+ if(b.id==='go'){if(view==='run')view='edit';else if(dirty())return save();else view='run';draw();scrollTo(0,0)}})
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('veil').classList.remove('on')})
+reset();draw()
+}</script></body></html>
