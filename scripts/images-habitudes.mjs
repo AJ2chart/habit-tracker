@@ -30,6 +30,8 @@ const images = [
   ['ciel/randonneur-sommet', '-14 -46 40 50', limbs(pick('<path d="M-15 3L-12 -20"', 'stroke-width="1.7"/>'))],
   ['ciel/drapeau-sommet', '-2 -30 22 32', `<g transform="scale(.8) translate(-352 -52)">${flag}</g>`],
   ['icones/retour', '0 0 24 24', '<path d="M20 12H5M11 6l-6 6 6 6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'],
+  ['icones/suite', '0 0 24 24', '<path d="M5 12h.01M12 12h.01M19 12h.01" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>'],
+  ['icones/arret', '0 0 24 24', '<path d="M6 6h12v12H6z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>'],
 ];
 
 const browser = await chromium.launch();

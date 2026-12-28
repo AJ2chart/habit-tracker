@@ -1,6 +1,6 @@
 import { router, type Href } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolateColor, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +9,7 @@ import { LineIcon } from '@/components/line-icon';
 import { Fade, useEased } from '@/components/today/sky';
 import { Display, Gradients, MaxContentWidth } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { ANCHOR_DAYS, pathPoint, pathShare, plural, shortHabitName, type DayCount, type HabitTrack } from '@/logic';
+import { ANCHOR_DAYS, labelAt, pathPoint, pathShare, pathTitle, plural, rampLabels, shortHabitName, stageAt, type DayCount, type HabitTrack } from '@/logic';
 
 /** Hauteurs de la maquette (docs/maquettes/lot-56-habitudes.html) */
 const HEIGHT = 350;
@@ -26,6 +26,8 @@ const SUN_COLORS = ['#9A3C0A', '#B4490C', '#F2B32F', '#FFD23F'];
 const PATH_W = 400;
 const PATH_H = 200;
 const PATH_BOTTOM = 14;
+/** Place gardée au-dessus du chemin pour la lueur du soleil. */
+const PATH_UP = 60;
 const BIG_SUN = 50;
 const HALO = 192;
 /** Le randonneur s'arrête un peu avant le sommet, à côté du drapeau. */
@@ -40,8 +42,8 @@ const SLOPE = '#1D1812';
 
 type Arrow = { label: string; onPress?: () => void };
 
-/** Retour, « Habitudes », et la période entre deux flèches. */
-function Bar({ back, period, before, after }: { back: Href; period: string; before: Arrow; after: Arrow }) {
+/** Retour, « Habitudes », la période entre deux flèches, et « ··· » (`menu`) sur la page d'une habitude. */
+function Bar({ back, period, before, after, menu }: { back: Href; period: string; before: Arrow; after: Arrow; menu?: { label: string; onPress: () => void } }) {
   const c = useTheme();
   const arrow = ({ label, onPress }: Arrow, icon: 'gauche' | 'droite') => (
     <Pressable onPress={onPress} disabled={!onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !onPress }} style={({ pressed }) => [styles.hit, pressed && styles.pressed]}>
@@ -57,6 +59,11 @@ function Bar({ back, period, before, after }: { back: Href; period: string; befo
       {arrow(before, 'gauche')}
       <Text style={styles.period}>{period}</Text>
       {arrow(after, 'droite')}
+      {menu ? (
+        <Pressable onPress={menu.onPress} accessibilityRole="button" accessibilityLabel={menu.label} style={({ pressed }) => [styles.hit, pressed && styles.pressed]}>
+          <LineIcon name="suite" size={22} color={SKY_TEXT} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -91,8 +98,8 @@ function Missing({ count, perWeek }: { count: DayCount; perWeek: number }) {
   );
 }
 
-const Muet = ({ children }: { children: ReactNode }) => (
-  <View {...{ dataSet: { decor: 'ciel' } }} style={[StyleSheet.absoluteFill, styles.clip]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+const Muet = ({ children, style }: { children: ReactNode; style?: ViewStyle }) => (
+  <View {...{ dataSet: { decor: 'ciel' } }} style={[StyleSheet.absoluteFill, styles.clip, style]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
     {children}
   </View>
 );
@@ -106,8 +113,11 @@ function Columns({ children }: { children: ReactNode }) {
   );
 }
 
-/** Semaine : un soleil par habitude, d'autant plus haut que son objectif est tenu. */
-export function HabitsWeekSky({ tracks, counts, levels, low, dense, onOpen, ...bar }: { tracks: HabitTrack[]; counts: DayCount[]; levels: (number | null)[]; low: number; dense: boolean; onOpen: (t: HabitTrack) => void; period: string; before: Arrow; after: Arrow }) {
+/**
+ * Semaine : un soleil par habitude, d'autant plus haut que son objectif est tenu. `gap` : jours sans l'habitude `low`, si
+ * une quotidienne n'est pas faite depuis 2 jours ; `labels` : noms avec palier et moment ; `anchored` : il reste des ancrées.
+ */
+export function HabitsWeekSky({ tracks, labels, counts, levels, low, gap, anchored, dense, onOpen, ...bar }: { tracks: HabitTrack[]; labels: string[]; counts: DayCount[]; levels: (number | null)[]; low: number; gap: number; anchored: boolean; dense: boolean; onOpen: (t: HabitTrack) => void; period: string; before: Arrow; after: Arrow }) {
   const c = useTheme();
   const { top } = useSafeAreaInsets();
   const n = counts[low];
@@ -137,12 +147,16 @@ export function HabitsWeekSky({ tracks, counts, levels, low, dense, onOpen, ...b
       </View>
       <View style={[styles.content, { paddingTop: top }]} pointerEvents="box-none">
         <Bar back="/analyse" {...bar} />
-        {n ? (
-          <Title sub={`La moins faite\u00a0: ${tracks[low].habit.name}`} title={`${plural(n.held, 'jour')} sur ${n.goal}`}>
+        {gap ? (
+          <Title sub={labels[low]} title={`${gap} jours sans`}>
+            Aujourd’hui, tu la fais.
+          </Title>
+        ) : n ? (
+          <Title sub={`La moins faite\u00a0: ${labels[low]}`} title={`${plural(n.held, 'jour')} sur ${n.goal}`}>
             <Missing count={n} perWeek={tracks[low].habit.perWeek} />
           </Title>
         ) : (
-          <Title sub="Rien à suivre pour l’instant" title="Aucune habitude" />
+          <Title sub={anchored ? 'Rien d’autre à suivre' : 'Rien à suivre pour l’instant'} title={anchored ? 'Toutes ancrées' : 'Aucune habitude'} />
         )}
       </View>
     </View>
@@ -164,11 +178,11 @@ function SunUp({ level, x }: { level: number; x: number }) {
 }
 
 /** Une habitude : le chemin de 66 jours faits jusqu'au drapeau. Le ciel s'éclaire et le soleil se lève en chemin. */
-export function HabitPathSky({ tracks, index, done, count, month, onPick, ...bar }: { tracks: HabitTrack[]; index: number; done: number; count: DayCount; month: string; onPick: (i: number) => void; period: string; before: Arrow; after: Arrow }) {
+export function HabitPathSky({ tracks, index, done, count, month, onPick, ...bar }: { tracks: HabitTrack[]; index: number; done: number; count: DayCount; month: string; onPick: (i: number) => void; period: string; before: Arrow; after: Arrow; menu: { label: string; onPress: () => void } }) {
   const c = useTheme();
   const { top } = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { habit } = tracks[index];
+  const { habit, anchored } = tracks[index];
   const share = pathShare(done);
   const swipe = Gesture.Pan()
     .runOnJS(true)
@@ -181,16 +195,13 @@ export function HabitPathSky({ tracks, index, done, count, month, onPick, ...bar
   return (
     <View style={{ height: HEIGHT + top, backgroundColor: c.background, backgroundImage: Gradients.skyPath }}>
       <Fade value={share} image={Gradients.skyHabits} />
-      <Muet>
-        <PathScene share={share} width={width} />
-      </Muet>
-      {share < 1 ? <Text style={[styles.anchored, { left: (pathPoint(1).x * width) / PATH_W - 34, bottom: PATH_BOTTOM + PATH_H - pathPoint(1).y - 34 }]}>ancrée</Text> : null}
+      <PathPicture done={done} anchored={anchored} steps={habit.ramp ? rampLabels(habit.ramp) : null} width={width} style={styles.scene} />
       <GestureDetector gesture={swipe}>
-        <View style={styles.hill} accessible accessibilityRole="image" accessibilityLabel={`Chemin : ${plural(done, 'jour fait', 'jours faits')} sur ${ANCHOR_DAYS}`} />
+        <View style={styles.hill} accessible accessibilityRole="image" accessibilityLabel={pathSpoken(done)} />
       </GestureDetector>
       <View style={[styles.content, { paddingTop: top }]} pointerEvents="box-none">
         <Bar back="/analyse-habitudes" {...bar} />
-        <Title sub={habit.name} title={done > ANCHOR_DAYS ? `${done} jours faits` : `${plural(done, 'jour')} sur ${ANCHOR_DAYS}`}>
+        <Title sub={labelAt(habit, done)} title={pathTitle(done, anchored)}>
           {`${month}\u00a0: ${count.held} sur ${count.goal}`}
           {count.failed || count.blank || habit.perWeek < 7 ? ', ' : ''}
           <Missing count={count} perWeek={habit.perWeek} />
@@ -216,8 +227,49 @@ export function HabitPathSky({ tracks, index, done, count, month, onPick, ...bar
   );
 }
 
-/** Collines, soleil derrière le sommet, chemin parcouru, drapeau et randonneur ; tout suit la même avancée. */
-function PathScene({ share, width }: { share: number; width: number }) {
+const pathSpoken = (done: number) => `Chemin : ${plural(done, 'jour fait', 'jours faits')} sur ${ANCHOR_DAYS}`;
+
+/** Le chemin : son décor, « ancrée » sous le drapeau tant qu'il est à atteindre, et les trois paliers, celui du moment en blanc. */
+function PathPicture({ done, anchored, steps, width, bare, style }: { done: number; anchored: boolean; steps: string[] | null; width: number; bare?: boolean; style?: ViewStyle }) {
+  const c = useTheme();
+  const under = (share: number) => {
+    const p = pathPoint(share);
+    return { left: (p.x * width) / PATH_W, top: p.y + 13 };
+  };
+  const stage = stageAt(done);
+  return (
+    <View style={[{ width, height: PATH_H }, style]} pointerEvents="none">
+      {/* Le décor monte plus haut que le chemin : la lueur du soleil se fond dans le ciel au lieu d'être coupée. */}
+      <Muet style={styles.decor}>
+        <PathScene share={pathShare(done)} anchored={anchored} width={width} bare={bare} />
+        {steps?.map((_, i) => {
+          const p = pathPoint(i / 3);
+          // Aperçu : le point du moment remplace le repère qu'il touche, sinon les deux font une tache.
+          if (bare && Math.abs(i / 3 - pathShare(done)) < 0.05) return null;
+          return <View key={i} style={[styles.stage, { left: (p.x * width) / PATH_W - 4, top: PATH_UP + p.y - 4, backgroundColor: i <= stage ? c.accent : '#B0ADA6' }]} />;
+        })}
+      </Muet>
+      {anchored ? null : <Text style={[styles.onSlope, under(1), styles.anchor]}>ancrée</Text>}
+      {steps?.map((s, i) => (
+        <Text key={i} numberOfLines={1} style={[styles.onSlope, under(i / 3), i === 0 && styles.stageFirst, { maxWidth: width / 3 - 26 }, i === stage && { color: c.text, fontWeight: '500' }]}>
+          {s}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+/** Aperçu dans la fiche (lot 56b) : le même chemin sans décor, un point à la place du randonneur. */
+export function PathPreview({ done, anchored, steps, width }: { done: number; anchored: boolean; steps: string[] | null; width: number }) {
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel={[pathSpoken(done), ...(steps ?? [])].join(', ')} style={[styles.preview, { width }]}>
+      <PathPicture done={done} anchored={anchored} steps={steps} width={width} bare style={styles.previewPath} />
+    </View>
+  );
+}
+
+/** Collines, soleil derrière le sommet, chemin parcouru, drapeau et randonneur ; tout suit la même avancée. `bare` : l'aperçu de la fiche. */
+function PathScene({ share, anchored, width, bare }: { share: number; anchored: boolean; width: number; bare?: boolean }) {
   const c = useTheme();
   const k = width / PATH_W;
   const at = useEased(share, STEP_MS);
@@ -232,21 +284,25 @@ function PathScene({ share, width }: { share: number; width: number }) {
   });
   const size = { width, height: PATH_H };
   return (
-    <View style={[styles.scene, size]}>
-      <Image source={require('@/assets/images/ciel/chemin-fond.png')} resizeMode="stretch" style={[styles.layer, size]} />
-      <Animated.View style={[styles.point, { left: top.x * k - 14, top: top.y + 40 }, sun]}>
-        <Image source={require('@/assets/images/ciel/halo.png')} style={styles.halo} />
-        <View style={[styles.bigSun, { backgroundColor: c.accent }]} />
-      </Animated.View>
+    <View style={[styles.sceneIn, size]}>
+      {bare ? null : (
+        <>
+          <Image source={require('@/assets/images/ciel/chemin-fond.png')} resizeMode="stretch" style={[styles.layer, size]} />
+          <Animated.View style={[styles.point, { left: top.x * k - 14, top: top.y + 40 }, sun]}>
+            <Image source={require('@/assets/images/ciel/halo.png')} style={styles.halo} />
+            <View style={[styles.bigSun, { backgroundColor: c.accent }]} />
+          </Animated.View>
+        </>
+      )}
       <Image source={require('@/assets/images/ciel/chemin-colline.png')} resizeMode="stretch" style={[styles.layer, size]} />
       <Animated.View style={[styles.layer, size, styles.clip, cover]}>
         <Animated.Image source={require('@/assets/images/ciel/chemin-fait.png')} resizeMode="stretch" style={[size, still]} />
       </Animated.View>
-      {share < 1 ? (
+      {!anchored ? (
         <>
           <Image source={require('@/assets/images/ciel/drapeau-sommet.png')} style={[styles.flag, { left: top.x * k - 2, top: top.y - 30 }]} />
           <Animated.View style={[styles.point, walk]}>
-            <Image source={require('@/assets/images/ciel/randonneur.png')} style={styles.hiker} />
+            {bare ? <View style={[styles.here, { backgroundColor: c.accent }]} /> : <Image source={require('@/assets/images/ciel/randonneur.png')} style={styles.hiker} />}
           </Animated.View>
         </>
       ) : (
@@ -280,7 +336,17 @@ const styles = StyleSheet.create({
   tabs: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 44 },
   tab: { flexGrow: 1, minWidth: 48, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
   tabText: { fontSize: 15, borderBottomWidth: 2, paddingBottom: 3 },
-  anchored: { position: 'absolute', width: 52, textAlign: 'center', fontSize: 13, lineHeight: 17, color: '#B0ADA6', backgroundColor: SLOPE },
+  onSlope: { position: 'absolute', transform: [{ translateX: '-50%' }], fontSize: 13, lineHeight: 17, color: '#B0ADA6', backgroundColor: SLOPE },
+  stage: { position: 'absolute', width: 8, height: 8, borderRadius: 4 },
+  // Largeur fixe : près du bord droit, Android couperait le mot en deux.
+  anchor: { width: 46, marginTop: 1, textAlign: 'center' },
+  // Le premier palier est au bord : son nom part de la marge au lieu d'être centré.
+  stageFirst: { left: 16, transform: [] },
+  decor: { top: -PATH_UP },
+  sceneIn: { marginTop: PATH_UP },
+  here: { position: 'absolute', left: -7, top: -7, width: 14, height: 14, borderRadius: 7 },
+  preview: { height: 160, overflow: 'hidden' },
+  previewPath: { position: 'absolute', left: 0, top: -14 },
   // Loin des bords : le retour d'Android part de là.
   hill: { position: 'absolute', left: 24, right: 24, bottom: 44, height: 150 },
   scene: { position: 'absolute', left: 0, bottom: PATH_BOTTOM },

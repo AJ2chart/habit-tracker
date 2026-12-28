@@ -18,7 +18,7 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { SlideInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomTabInset, Display, Gradients, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
@@ -524,7 +524,7 @@ export function Sheet({
         <Animated.View
           style={[
             styles.sheet,
-            { backgroundColor: c.backgroundElement, backgroundImage: black ? undefined : Gradients.sheet, borderColor: c.line, marginBottom: lift, maxHeight: lift ? Dimensions.get('window').height - lift - 48 : full ? '94%' : '85%' },
+            { backgroundColor: c.panel, borderColor: c.panelLine, marginBottom: lift, maxHeight: lift ? Dimensions.get('window').height - lift - 48 : full ? '94%' : '85%' },
             full && { height: lift ? Dimensions.get('window').height - lift - 48 : '94%' },
             black && [styles.sheetBlack, { backgroundColor: c.background }],
             raised && [styles.sheetTop, { paddingTop: insets.top, marginBottom: 0, maxHeight: Dimensions.get('window').height - lift }],
@@ -535,7 +535,6 @@ export function Sheet({
               style={[styles.sheetHead, black && { paddingTop: insets.top + Spacing.two }, band ? { height: Math.max(BAND_HEIGHT, insets.top + 100) } : null]}
               accessibilityHint="Glisser vers le bas pour fermer">
               {band}
-              {black || raised ? null : <View style={[styles.grabber, { backgroundColor: c.faint }]} />}
               <View style={[styles.sheetTitleRow, black && styles.sheetTitleBlack]}>
                 {onBack ? (
                   <Pressable onPress={onBack} hitSlop={12} accessibilityRole="button" accessibilityLabel="Retour" style={styles.sheetBack}>
@@ -571,14 +570,16 @@ export function Sheet({
         {asking ? (
           <View style={styles.askWrap}>
             <Pressable style={StyleSheet.absoluteFill} onPress={() => setAsking(false)} accessibilityLabel="Continuer la saisie" />
-            <View accessibilityRole="alert" style={[styles.askCard, { backgroundColor: c.backgroundElement, borderColor: c.line }]}>
-              <Text style={[styles.askTitle, { color: c.text }]}>Abandonner les modifications ?</Text>
+            {/* Même panneau que les menus (`ActionPanel`), posé dans cette fenêtre : deux fenêtres l'une sur l'autre gênent le retour d'Android. */}
+            <Animated.View entering={SlideInDown.duration(220)} accessibilityRole="alert" style={[styles.askPanel, { backgroundColor: c.panel, borderColor: c.panelLine, marginBottom: lift, paddingBottom: Spacing.five + (lift ? 0 : insets.bottom) }]}>
+              <Text style={[styles.sheetTitle, styles.sheetTitleLight, styles.askTitle, { color: c.text }]}>{'Abandonner les modifications\u00a0?'}</Text>
               <Muted>Ce qui a été saisi ne sera pas enregistré.</Muted>
-              <View style={styles.askButtons}>
-                <Button label="Abandonner" variant="ghost" onPress={onClose} style={styles.flex} />
-                <Button label="Continuer" onPress={() => setAsking(false)} style={styles.flex} />
-              </View>
-            </View>
+              {[{ label: 'Abandonner', onPress: onClose }, { label: 'Continuer', onPress: () => setAsking(false) }].map((x) => (
+                <Pressable key={x.label} onPress={x.onPress} accessibilityRole="button" accessibilityLabel={x.label} style={({ pressed }) => [styles.askRow, pressed && { opacity: 0.6 }]}>
+                  <Text style={[styles.menuText, { color: c.text }]}>{x.label}</Text>
+                </Pressable>
+              ))}
+            </Animated.View>
           </View>
         ) : null}
       </GestureHandlerRootView>
@@ -638,7 +639,6 @@ const styles = StyleSheet.create({
   flexShrink: { flex: 1, minWidth: 0 },
   sheetTitle: { fontSize: 24, fontWeight: '500', letterSpacing: -0.4 },
   sheetTitleLight: { fontSize: 22, fontWeight: '500', letterSpacing: -0.2 },
-  grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: -Spacing.one },
   muted: { fontSize: 13, lineHeight: 18 },
   body: { fontSize: 15, lineHeight: 21 },
   btn: { minHeight: 44, borderRadius: Radius.control, paddingVertical: 11, paddingHorizontal: Spacing.four, alignItems: 'center', justifyContent: 'center' },
@@ -659,18 +659,18 @@ const styles = StyleSheet.create({
   input: { minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   sheetRoot: { flex: 1, justifyContent: 'flex-end' },
   sheetRootTop: { justifyContent: 'flex-start' },
-  sheetTop: { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 26, borderBottomRightRadius: 26, borderTopWidth: 0, borderBottomWidth: 1 },
-  askWrap: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: Spacing.four },
-  askCard: { borderWidth: 1, borderRadius: Radius.card, padding: Spacing.four, gap: Spacing.three, width: '100%', maxWidth: 420, alignSelf: 'center' },
-  askTitle: { fontSize: 17, fontWeight: '500' },
-  askButtons: { flexDirection: 'row', gap: Spacing.two },
+  sheetTop: { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 22, borderBottomRightRadius: 22, borderTopWidth: 0, borderBottomWidth: 1 },
+  askWrap: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+  askPanel: { borderTopLeftRadius: 22, borderTopRightRadius: 22, borderTopWidth: 1, paddingHorizontal: Spacing.four, paddingTop: 20 },
+  askTitle: { marginBottom: Spacing.three },
+  askRow: { minHeight: 52, justifyContent: 'center' },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
-  sheet: { borderTopLeftRadius: 26, borderTopRightRadius: 26, borderTopWidth: 1, maxHeight: '85%', overflow: 'hidden' },
+  sheet: { borderTopLeftRadius: 22, borderTopRightRadius: 22, borderTopWidth: 1, maxHeight: '85%', overflow: 'hidden' },
   sheetBlack: { flex: 1, maxHeight: '100%', borderTopWidth: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0 },
   sheetTitleBlack: { minHeight: 44 },
   sheetTitlePage: { fontFamily: Display.medium, fontWeight: undefined },
   sheetTitleBand: { fontSize: 14, fontWeight: '400', letterSpacing: 0 },
-  sheetHead: { paddingHorizontal: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.two, gap: Spacing.three },
+  sheetHead: { paddingHorizontal: Spacing.four, paddingTop: 20, paddingBottom: Spacing.two, gap: Spacing.three },
   sheetFooter: { paddingHorizontal: Spacing.four, paddingTop: Spacing.two },
   sheetFade: { position: 'absolute', left: 0, right: 0, top: -24, height: 24, backgroundImage: 'linear-gradient(180deg, rgba(11,11,12,0) 0%, #0B0B0C 100%)' },
   sheetContent: { padding: Spacing.four, paddingTop: Spacing.two, paddingBottom: Spacing.five, gap: Spacing.four },

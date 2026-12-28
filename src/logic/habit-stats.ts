@@ -1,6 +1,7 @@
 import { addDays, mondayOf, range } from "./dates";
 import { FACTOR_MIN_DAYS, moodDays, periodStart, type AnalysisTile, type Period } from "./days";
 import { habitState, type HabitState } from "./evening";
+import { isStoppedOn } from "./habit-path";
 import type { Data, DayKey, Habit } from "./types";
 
 // ——— Analyse : habitudes dans le temps (lot 34) ———
@@ -51,10 +52,10 @@ export function habitStart(data: Data, habit: Habit, today: DayKey): DayKey {
 }
 
 export const habitStats = (data: Data, habit: Habit, period: Period, today: DayKey): HabitStats =>
-  heldStats(data, habit, habitStart(data, habit, today), (k) => habitState(data, k, habit.id), period, today);
+  heldStats(data, habit, habitStart(data, habit, today), (k) => habitState(data, k, habit.id), period, today, (k) => isStoppedOn(habit, k));
 
-/** Calcul commun à une habitude et à la routine du matin (lot 44a) : `stateOf` dit si un jour est tenu, manqué ou inconnu, à partir de `start`. */
-export function heldStats(data: Data, habit: Habit, start: DayKey, stateOf: (k: DayKey) => HabitState, period: Period, today: DayKey): HabitStats {
+/** Calcul commun à une habitude et à la routine du matin (lot 44a) : `stateOf` dit si un jour est tenu, manqué ou inconnu, à partir de `start` ; `off` : jour où l'habitude était arrêtée, jamais « pas noté ». */
+export function heldStats(data: Data, habit: Habit, start: DayKey, stateOf: (k: DayKey) => HabitState, period: Period, today: DayKey, off: (k: DayKey) => boolean = () => false): HabitStats {
   const count = (a: DayKey, b: DayKey, state: HabitState) => range(a, b).filter((k) => stateOf(k) === state).length;
   // « Tout » part du début de l'habitude, même si rien d'autre n'était encore noté dans l'appli.
   const periodFrom = period === "all" ? start : periodStart(data, period, today);
@@ -65,8 +66,8 @@ export function heldStats(data: Data, habit: Habit, start: DayKey, stateOf: (k: 
     const held = count(week, addDays(week, 6), "fait");
     weeks.push({ week, count: held, reached: held >= habit.perWeek, current: week === thisWeek });
   }
-  // Semaine complète : finie, et entièrement dans la période (une semaine entamée ferait croire à une baisse).
-  const full = weeks.filter((w) => !w.current && w.week >= from).map((w) => w.count);
+  // Semaine complète : finie, et entièrement dans la période (une semaine entamée, ou d'arrêt, ferait croire à une baisse).
+  const full = weeks.filter((w) => !w.current && w.week >= from && !range(w.week, addDays(w.week, 6)).some(off)).map((w) => w.count);
   const avg = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
   const moods = moodDays(data, from, today);
   const evenings = (state: HabitState) => moods.filter((k) => stateOf(k) === state).map((k) => data.journal[k].mood! + 1);
@@ -76,7 +77,7 @@ export function heldStats(data: Data, habit: Habit, start: DayKey, stateOf: (k: 
     habit,
     held: count(from, today, "fait"),
     failed: count(from, today, "echec"),
-    total: range(from, today).length,
+    total: range(from, today).filter((k) => stateOf(k) || !off(k)).length,
     weeks: weeks.slice(-HABIT_WEEKS),
     delta: full.length < TREND_MIN_WEEKS ? null : avg(full.slice(-2)) - avg(full.slice(0, -2)),
     mood:

@@ -1,4 +1,5 @@
 import { addDays } from "./dates";
+import { daysBefore, labelAt } from "./habit-path";
 import { fold } from "./search";
 import { doneTitle, sessionDone } from "./seances";
 import type { Cause, Data, DayKey, Mood } from "./types";
@@ -38,7 +39,7 @@ export function eveningHabits(data: Data, day: DayKey, routineHabits: string[]):
     .filter((h) => !h.archived && !elsewhere.has(h.id))
     .map((h) => {
       const state = habitState(data, day, h.id);
-      return { kind: "habitude", id: h.id, name: h.name, state, time: data.checkTimes[day]?.[h.id] ?? null, causes: causesOf(data, day, h.id, state) };
+      return { kind: "habitude", id: h.id, name: labelAt(h, daysBefore(data, h, day)), state, time: data.checkTimes[day]?.[h.id] ?? null, causes: causesOf(data, day, h.id, state) };
     });
 }
 

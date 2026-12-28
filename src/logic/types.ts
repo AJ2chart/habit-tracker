@@ -54,6 +54,23 @@ export interface Habit {
   archived?: boolean;
   /** Jour de création, à l'heure du téléphone */
   createdOn?: DayKey;
+  /** « Après quoi ? » (base v28), sans « après » : « le dîner » */
+  after?: string;
+  /** Paliers (base v28) ; null : le nom dit tout */
+  ramp?: Ramp | null;
+  /** Début du chemin de 66 jours s'il est reparti à zéro (base v28) ; null : le début de l'habitude */
+  pathFrom?: DayKey | null;
+  /** Déjà ancrée quand elle a été modifiée (base v28) : elle le reste, même visée plus souvent */
+  anchored?: boolean;
+  /** Jours où elle était arrêtée (base v28) ; `to` null : encore arrêtée */
+  pauses?: { from: DayKey; to: DayKey | null }[];
+}
+
+/** Démarrer petit : du départ à l'allure de croisière, dans la même unité. */
+export interface Ramp {
+  from: number;
+  to: number;
+  unit: string;
 }
 
 export interface RecurringRule extends BlockFields {

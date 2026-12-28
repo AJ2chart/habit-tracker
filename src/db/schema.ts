@@ -9,7 +9,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 27;
+export const DB_VERSION = 28;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -581,8 +581,35 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
     });
   }
 
+  if (version < 28) {
+    // Lot 56b : « après quoi » (sans « après »), paliers (NULL = aucun), début du chemin s'il est reparti à zéro, ancrée
+    // au moment d'une modification, et jours d'arrêt en JSON ([{from, to}], `to` null : encore arrêtée).
+    await inTransaction(db, async () => {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(habits)');
+      const add = async (name: string, type: string) => {
+        if (!cols.some((c) => c.name === name)) await db.execAsync(`ALTER TABLE habits ADD COLUMN ${name} ${type};`);
+      };
+      await add('after_what', "TEXT NOT NULL DEFAULT ''");
+      await add('ramp_from', 'INTEGER');
+      await add('ramp_to', 'INTEGER');
+      await add('unit', "TEXT NOT NULL DEFAULT ''");
+      await add('path_from', 'TEXT');
+      await add('anchored', 'INTEGER NOT NULL DEFAULT 0');
+      await add('pauses', "TEXT NOT NULL DEFAULT ''");
+      await db.execAsync(`${STOPPED_SINCE} PRAGMA user_version = 28;`);
+    });
+  }
+
   await db.execAsync(`PRAGMA user_version = ${DB_VERSION}`);
 }
+
+/**
+ * Habitudes arrêtées avant le lot 56b : l'arrêt date de leur dernière modification. Sert à la migration v28 et après la
+ * restauration d'une sauvegarde plus ancienne.
+ */
+export const STOPPED_SINCE = `
+  UPDATE habits SET pauses = '[{"from":"' || date(updated_at, 'localtime') || '","to":null}]' WHERE archived = 1 AND pauses = '' AND date(updated_at) IS NOT NULL;
+`;
 
 /**
  * Lot 15 : blocs et répétitions de type TSSR ou Routine passés en Tâche (catégorie TSSR pour un bloc TSSR qui

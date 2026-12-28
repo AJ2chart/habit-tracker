@@ -56,7 +56,7 @@ function LineRow({ item, state, onPress, onLongPress }: { item: EveningLine; sta
       accessibilityState={{ checked: state === 'echec' ? 'mixed' : state === 'fait' }}
       aria-checked={state === 'echec' ? 'mixed' : state === 'fait'}
       accessibilityLabel={`${item.name}, ${state ? STATE_LABEL[state] : 'pas noté'}`}
-      accessibilityHint={`Appui : fait, échec, puis pas noté${onLongPress ? ' ; appui long : planifier à une heure, gérer' : ''}`}
+      accessibilityHint={`Appui : fait, échec, puis pas noté${onLongPress ? ' ; appui long : planifier à une heure, modifier' : ''}`}
       style={({ pressed }) => [styles.line, pressed && { opacity: 0.6 }]}>
       <Box state={state} />
       <Text style={[styles.lineName, { color: state === 'echec' ? c.textSecondary : c.text }]}>{item.name}</Text>
@@ -75,7 +75,8 @@ const INPUT_MAX = 170;
  * états, avec les causes sous un échec, note toujours visible,
  * « Enregistrer » en bas. Seule l'humeur est obligatoire. La note s'enregistre au fil de la frappe et une habitude dès
  * qu'on la touche ; l'humeur, par « Enregistrer ». L'énergie d'un soir déjà notée est gardée telle quelle.
- * Lot 45a3 : les habitudes se créent (« + » du titre), se planifient et se gèrent (appui long) ici, plus sur Aujourd'hui.
+ * Lot 45a3 : les habitudes se créent (« + » du titre), se planifient et se modifient (appui long) ici, plus sur Aujourd'hui ; le reste
+ * se gère dans l'écran Habitudes (lot 56b).
  * Lot 45b1 : `caught`, soir oublié, proposé après le check-in du lendemain (« Hier soir », « Passer ») ; `late` : c'est
  * le soir de la veille, les textes parlent d'hier et d'aujourd'hui.
  * Monté à l'ouverture, pour un seul jour.
@@ -95,6 +96,7 @@ export function JournalScreen({
   hasHabits,
   onAdd,
   onPlan,
+  onEdit,
   onManage,
   sheets,
   onSave,
@@ -118,6 +120,9 @@ export function JournalScreen({
   hasHabits: boolean;
   onAdd: () => void;
   onPlan: (habitId: string) => void;
+  /** La fiche de l'habitude, par-dessus le journal */
+  onEdit: (habitId: string) => void;
+  /** L'écran Habitudes : le journal se ferme */
   onManage: () => void;
   /** Fiches ouvertes d'ici : dans cette fenêtre, pour passer au-dessus d'elle sans la fermer (l'humeur choisie reste) */
   sheets: ReactNode;
@@ -159,7 +164,7 @@ export function JournalScreen({
       title: l.name,
       actions: [
         { icon: 'calendrier', label: 'Planifier', opens: true, onPress: () => onPlan(l.id) },
-        { icon: 'habitudes', label: 'Gérer les habitudes', opens: true, onPress: onManage },
+        { icon: 'crayon', label: 'Modifier', opens: true, onPress: () => onEdit(l.id) },
       ],
     });
   const rows = (list: EveningLine[]) =>
@@ -171,6 +176,14 @@ export function JournalScreen({
             ) : null}
           </View>
         ));
+  /** Vers l'écran Habitudes : l'humeur déjà choisie est gardée, comme la note. */
+  const manage = () => {
+    if (mood != null) {
+      note.cancel();
+      onSave({ mood, energy, text: note.text });
+    }
+    onManage();
+  };
   const habits = lines.filter((l) => l.kind === 'habitude');
   const sessions = lines.filter((l) => l.kind === 'seance' && !doneBefore.has(l.id));
 
@@ -208,7 +221,7 @@ export function JournalScreen({
         </View>
         {rows(habits)}
         {habits.length ? null : hasHabits ? (
-          <Pressable onPress={onManage} accessibilityRole="button" accessibilityLabel="Gérer les habitudes" style={({ pressed }) => [styles.manage, pressed && { opacity: 0.6 }]}>
+          <Pressable onPress={manage} accessibilityRole="button" accessibilityLabel="Gérer les habitudes" style={({ pressed }) => [styles.manage, pressed && { opacity: 0.6 }]}>
             <Text style={[styles.hint, { color: c.textSecondary }]}>Rien à noter ici · Gérer les habitudes ›</Text>
           </Pressable>
         ) : (

@@ -2020,10 +2020,153 @@ t("lot 56a : on complète les 7 derniers jours, pas le 8e, ni avant le début, n
   assert.equal(L.canFill(L.habitTracks(d, today)[0], "2026-12-26", today), false);
 });
 
-t("lot 56a : cinq habitudes au plus, archivées non comptées", () => {
+t("lot 56a : cinq habitudes au plus, archivées et ancrées non comptées", () => {
+  const today = "2026-12-27";
   const habits = (n: number): L.Habit[] => Array.from({ length: n }, (_, i) => ({ id: `h${i}`, name: `H${i}`, perWeek: 7, createdOn: "2026-12-01" }));
   const old: L.Habit = { id: "x", name: "X", perWeek: 7, createdOn: "2026-12-01", archived: true };
-  assert.deepEqual([4, 5, 6].map((n) => L.habitsFull({ habits: [...habits(n), old] })), [false, true, true]);
+  assert.deepEqual([4, 5, 6].map((n) => L.habitsFull({ ...empty(), habits: [...habits(n), old] }, today)), [false, true, true]);
+  assert.equal(L.habitsFull({ ...empty(), habits: [...habits(4), { ...old, archived: false, anchored: true }] }, today), false);
+});
+
+/** `n` jours de suite jusqu'à `last` compris. */
+const runOf = (n: number, last: string) => L.range(L.addDays(last, 1 - n), last);
+
+t("lot 56b : paliers à 21, 22 et 44 jours, noms, unité au singulier", () => {
+  const today = "2026-12-27";
+  const ramp = { from: 5, to: 20, unit: "pages" };
+  assert.deepEqual([L.rampSteps(ramp), L.rampSteps({ from: 10, to: 40 }), L.rampSteps({ from: 1, to: 2 })], [[5, 10, 20], [10, 20, 40], [1, 1, 2]]);
+  assert.deepEqual([0, 21, 22, 43, 44, 66, 200].map(L.stageAt), [0, 0, 1, 1, 2, 2, 2]);
+  const h: L.Habit = { id: "h", name: "Lire", perWeek: 7, after: "le dîner", ramp };
+  assert.deepEqual([21, 22, 44].map((n) => L.labelAt(h, n)), ["Lire 5 pages, après le dîner", "Lire 10 pages, après le dîner", "Lire 20 pages, après le dîner"]);
+  assert.equal(L.labelAt({ id: "n", name: "NFP", perWeek: 7 }, 50), "NFP");
+  assert.deepEqual([L.quantity(1, "pages"), L.quantity(2, "pages"), L.quantity(1, "fois"), L.quantity(1, "L d’eau"), L.quantity(1, "verres d’eau")], ["1 page", "2 pages", "1 fois", "1 L d’eau", "1 verre d’eau"]);
+
+  // Le soir : cocher le 22e jour ne change pas le palier demandé ce soir-là ; le suivant commence le lendemain.
+  const d = { ...empty(), habits: [h] };
+  for (const k of runOf(22, today)) d.checks[k] = ["h"];
+  assert.equal(L.eveningHabits(d, today, [])[0].name, "Lire 5 pages, après le dîner");
+  assert.equal(L.eveningHabits(d, L.addDays(today, 1), [])[0].name, "Lire 10 pages, après le dîner");
+  // Dans la routine du matin : le palier, sans le moment.
+  assert.equal(L.morningChecklist(d, L.addDays(today, 1), { routine: [L.habitStep("h")] })[0].label, "Lire 10 pages");
+});
+
+t("lot 56b : la quantité du nom remplit les paliers", () => {
+  assert.deepEqual(L.splitQuantity("Lire 20 pages"), { name: "Lire", to: 20, unit: "pages" });
+  assert.deepEqual(L.splitQuantity("Méditer 30min"), { name: "Méditer", to: 30, unit: "min" });
+  assert.deepEqual(L.splitQuantity("Boire 2 L d’eau"), { name: "Boire", to: 2, unit: "L d’eau" });
+  assert.deepEqual(["NFP", "Morning push ups", "20 pages", "Boire 2,5 L", "Se coucher à 22 h", "Demi-tour 4", ""].map(L.splitQuantity), Array(7).fill(null));
+  const h = (name: string, ramp: L.Ramp | null = null): L.Habit => ({ id: "h", name, perWeek: 7, ramp });
+  assert.deepEqual([h("Lire 20 pages"), h("Lire 1 page"), h("NFP"), h("Lire 20 pages", { from: 1, to: 2, unit: "x" })].map(L.lighterStart), ["5 pages", null, null, null]);
+  const on = L.toggleSmall({ ...L.NEW_HABIT, name: "Lire 20 pages" }, null);
+  assert.deepEqual([on.draft.name, on.draft.from, on.draft.to, on.draft.unit], ["Lire", "5", "20", "pages"]);
+  assert.deepEqual(L.toggleSmall(on.draft, on.was), { draft: { ...L.NEW_HABIT, name: "Lire 20 pages" }, was: null });
+  // Paliers écrits à la main : éteindre puis rallumer les garde.
+  const hand = { ...L.NEW_HABIT, name: "Lire", small: true, from: "3", to: "9", unit: "pages" };
+  assert.deepEqual(L.toggleSmall(L.toggleSmall(hand, null).draft, null).draft, hand);
+});
+
+t("lot 56b : la fiche — chemin remis à zéro, départ trop grand, nom déjà pris, reprise, place à faire", () => {
+  const today = "2026-12-27";
+  const lire: L.Habit = { id: "lire", name: "Lire 20 pages", perWeek: 7, createdOn: "2026-12-04" };
+  const d = { ...empty(), habits: [lire] };
+  for (const k of ["2026-12-06", "2026-12-18", "2026-12-20", "2026-12-26"]) d.checks[k] = ["lire"];
+  const start = L.habitDraft(lire);
+  const small = L.toggleSmall(start, null).draft;
+  const plan = (x: L.HabitDraft, h: L.Habit | null = lire, data = d) => L.habitPlan(data, x, h, h ? L.habitDraft(h) : L.NEW_HABIT, today);
+
+  assert.equal(plan(start).canSave, false); // rien de changé
+  assert.equal(plan(start).path.done, 4);
+  const p = plan(small);
+  assert.deepEqual([p.canSave, p.fields.name, p.fields.ramp, p.fields.pathFrom, p.path], [true, "Lire", { from: 5, to: 20, unit: "pages" }, today, { done: 0, steps: ["5 pages", "10 pages", "20 pages"], anchored: false }]);
+  assert.equal(p.say, "Le chemin repart à 0. Tes 4 jours faits restent au calendrier.");
+  // Déjà fait aujourd'hui : ce jour appartient à l'ancien chemin.
+  d.checks[today] = ["lire"];
+  assert.equal(plan(small).fields.pathFrom, "2026-12-28");
+  delete d.checks[today];
+  // Changer les chiffres, ou retirer les paliers : le chemin continue.
+  const ramped: L.Habit = { ...lire, name: "Lire", ramp: { from: 5, to: 20, unit: "pages" }, pathFrom: "2026-12-20" };
+  const d2 = { ...d, habits: [ramped] };
+  for (const x of [{ ...L.habitDraft(ramped), to: "30" }, { ...L.habitDraft(ramped), small: false }]) {
+    const q = plan(x, ramped, d2);
+    assert.deepEqual([q.canSave, q.fields.pathFrom, q.path.done], [true, "2026-12-20", 2]);
+  }
+  assert.deepEqual([["20", "20"], ["30", "20"], ["0", "20"], ["", "20"], ["5", ""]].map(([from, to]) => plan({ ...small, from, to }).canSave), Array(5).fill(false));
+  assert.equal(plan({ ...small, unit: " " }).canSave, false);
+  assert.equal(plan({ ...small, from: "20" }).say, "Le départ doit être plus petit que l’allure de croisière.");
+  assert.equal(plan({ ...small, from: "19" }).canSave, true);
+  assert.equal(plan({ ...start, name: "  " }).canSave, false);
+  assert.equal(plan({ ...start, after: " Après  le dîner " }).fields.after, "le dîner");
+
+  // Créer : nom d'une habitude suivie, refusé ; d'une habitude arrêtée, repris (majuscules et accents ignorés).
+  const neuf = (name: string, more: Partial<L.HabitDraft> = {}) => ({ ...L.NEW_HABIT, name, ...more });
+  assert.deepEqual([plan(neuf("LIRE  20 pages"), null).canSave, plan(neuf("LIRE  20 pages"), null).say], [false, "Tu suis déjà « Lire 20 pages »."]);
+  const old: L.Habit = { id: "old", name: "Écrire-mal-de-tête", perWeek: 7, createdOn: "2026-11-01", archived: true, pauses: [{ from: "2026-12-01", to: null }] };
+  const d3 = { ...d, habits: [lire, old], checks: { ...d.checks, "2026-11-20": ["old"], "2026-11-21": ["old"] } };
+  const back = plan(neuf("ecrire-MAL-de-tete"), null, d3);
+  assert.deepEqual([back.base?.id, back.canSave, back.path.done, back.say], ["old", true, 2, "Tu la reprends avec tes 2 jours faits."]);
+  assert.equal(plan(neuf("ecrire-MAL-de-tete", { small: true, from: "1", to: "4", unit: "lignes" }), null, d3).say, "Tu la reprends. Le chemin repart à 0. Tes 2 jours faits restent au calendrier.");
+  assert.equal(plan(neuf("Marcher"), null, d3).base, null);
+
+  // La 6e, nouvelle ou reprise, demande d'en arrêter une ; modifier l'une des cinq, non.
+  const five = { ...d3, habits: [lire, old, ...["a", "b", "c", "e"].map((id): L.Habit => ({ id, name: id, perWeek: 7, createdOn: "2026-12-01" }))] };
+  assert.deepEqual([plan(neuf("Marcher"), null, five), plan(neuf("Écrire-mal-de-tête"), null, five), plan(small, lire, five)].map((x) => x.needsStop), [true, true, false]);
+  // Une ancrée à qui on pose des paliers repart de zéro, donc reprend une place.
+  const solid: L.Habit = { id: "s", name: "Méditer 20 min", perWeek: 7, createdOn: "2026-10-01", anchored: true };
+  const six = { ...five, habits: [...five.habits, solid] };
+  assert.deepEqual([L.toggleSmall(L.habitDraft(solid), null).draft, { ...L.habitDraft(solid), perWeek: 5 }].map((x) => [plan(x, solid, six).needsStop, plan(x, solid, six).fields.anchored]), [[true, false], [false, true]]);
+});
+
+t("lot 56b : ancrée à 66 jours faits et 70 % des 30 derniers jours, une fois pour toutes", () => {
+  const today = "2026-12-27";
+  const at = (perWeek: number, held: string[], habit: Partial<L.Habit> = {}) => {
+    const { d } = tracked(L.addDays(today, -119), perWeek, held, today);
+    Object.assign(d.habits[0], habit);
+    return L.habitTracks(d, today)[0];
+  };
+  assert.deepEqual([65, 66].map((n) => at(7, runOf(n, today)).anchored), [false, true]);
+  // 66 jours faits, dont 20 ou 21 sur les 30 derniers : le dernier est fait aujourd'hui.
+  const spread = (recent: number) => [...runOf(66 - recent, L.addDays(today, -40)), ...runOf(recent, today)];
+  assert.deepEqual([20, 21].map((n) => at(7, spread(n)).anchored), [false, true]);
+  assert.deepEqual(L.heldLately(at(7, spread(20)), today), { held: 20, need: 21 });
+  assert.equal(L.notYet({ held: 20, need: 21 }), "Pas encore ancrée\u00a0: 20 jours faits sur les 30 derniers, il en faut 21.");
+  // Visée 4 fois par semaine : 17 jours sur 30, donc 12 suffisent.
+  assert.deepEqual([11, 12].map((n) => at(4, spread(n)).anchored), [false, true]);
+  // Elle retombe : elle garde son drapeau, son compte le dit.
+  const fallen = at(7, runOf(70, L.addDays(today, -20)));
+  assert.deepEqual([fallen.anchored, L.heldLately(fallen, today)], [true, { held: 11, need: 21 }]);
+  // Aujourd'hui pas encore noté ne compte pas contre elle.
+  assert.deepEqual(L.heldLately(at(7, runOf(30, L.addDays(today, -1))), today), { held: 30, need: 21 });
+  // Reparti à zéro : les jours d'avant ne comptent plus. Un arrêt n'efface pas les jours ratés d'avant lui.
+  assert.equal(at(7, runOf(80, today), { pathFrom: L.addDays(today, -10) }).anchored, false);
+  const paused = [...runOf(60, L.addDays(today, -60)), ...runOf(5, L.addDays(today, -31)), today];
+  assert.equal(at(7, paused, { pauses: [{ from: L.addDays(today, -30), to: L.addDays(today, -1) }] }).anchored, false);
+  assert.deepEqual([L.pathTitle(65, false), L.pathTitle(66, false), L.pathTitle(70, false), L.pathTitle(70, true)], ["65 jours sur 66", "66 jours sur 66", "70 jours faits", "Ancrée"]);
+});
+
+t("lot 56b : « 2 jours sans », la plus longue absence d'abord", () => {
+  const today = "2026-12-27";
+  const y = (n: number) => L.addDays(today, -n);
+  const gap = (perWeek: number, held: string[], failed: string[] = []) => L.daysWithout(tracked("2026-12-01", perWeek, held, today, failed).track, today);
+  assert.deepEqual([gap(7, [y(2)]), gap(7, [y(3)]), gap(7, [y(3)], [y(1)]), gap(7, [y(3), today]), gap(6, [y(9)])], [1, 2, 2, 0, 0]);
+  assert.equal(L.daysWithout(tracked(y(2), 7, [], today).track, today), 2); // jamais avant son début
+  const d = empty();
+  d.habits.push(...["a", "b", "c"].map((id): L.Habit => ({ id, name: id, perWeek: 7, createdOn: "2026-12-01" })));
+  Object.assign(d.checks, { [y(1)]: ["a"], [y(3)]: ["b"], [y(5)]: ["c"] });
+  assert.deepEqual(L.longestGap(L.habitTracks(d, today), today), { index: 2, days: 4 });
+  d.checks[y(1)] = ["a", "b", "c"];
+  assert.deepEqual(L.longestGap(L.habitTracks(d, today), today), { index: -1, days: 0 });
+});
+
+t("lot 56b : les jours d'arrêt ne sont pas « pas notés »", () => {
+  const today = "2026-12-27";
+  const { d } = tracked("2026-12-01", 7, ["2026-12-05", "2026-12-24"], today);
+  d.habits[0].pauses = [{ from: "2026-12-05", to: "2026-12-23" }];
+  const [track] = L.habitTracks(d, today);
+  assert.deepEqual(["2026-12-04", "2026-12-05", "2026-12-06", "2026-12-23", "2026-12-24", "2026-12-25"].map((k) => L.markOf(track, k, today)), ["vide", "fait", "hors", "hors", "fait", "vide"]);
+  assert.equal(L.canFill(track, "2026-12-23", today), false);
+  assert.equal(L.countDays(L.monthCalendar(track, "2026-12-01", today).days, 7).total, 9);
+  assert.equal(L.daysWithout(track, today), 2);
+  assert.deepEqual([L.habitStats(d, d.habits[0], "all", today).total, L.habitStats(d, d.habits[0], "all", today).held], [9, 2]);
 });
 
 t("grille de 7 jours : jamais de cases en septième de largeur (Android arrondit, la 7e passe à la ligne)", () => {

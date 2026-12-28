@@ -34,6 +34,8 @@ const IMAGES = {
   crayon: require('@/assets/images/icones/crayon.png'),
   objectif: require('@/assets/images/icones/objectif.png'),
   points: require('@/assets/images/icones/points.png'),
+  suite: require('@/assets/images/icones/suite.png'),
+  arret: require('@/assets/images/icones/arret.png'),
   historique: require('@/assets/images/icones/historique.png'),
   refaire: require('@/assets/images/icones/refaire.png'),
   progres: require('@/assets/images/icones/progres.png'),

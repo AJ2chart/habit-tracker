@@ -31,6 +31,9 @@ const Electric = {
   cardBorder: 'rgba(255,255,255,0.06)',
   /** Fine ligne claire en haut des cartes (reflet) */
   cardHighlight: 'rgba(255,255,255,0.08)',
+  /** Panneau qui monte du bas (maquettes 57 et 58) */
+  panel: '#141416',
+  panelLine: '#2C2B29',
 } as const;
 
 /** Même palette sous les deux noms : l'appli ne suit plus le thème clair ou sombre du téléphone. */
@@ -63,8 +66,6 @@ export const Gradients = {
   now: 'linear-gradient(90deg, rgba(255,210,63,0.16) 0%, rgba(255,210,63,0.04) 60%, rgba(255,210,63,0) 100%)',
   /** Carte façon métal brossé */
   card: 'linear-gradient(180deg, #1F2023 0%, #18191C 100%)',
-  /** Feuille qui monte du bas */
-  sheet: 'linear-gradient(180deg, #25262A 0%, #141518 100%)',
 } as const;
 
 /** Space Grotesk : titres et tous les chiffres (heures, durées, minuteurs). Le reste : police du système. */

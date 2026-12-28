@@ -37,7 +37,22 @@ import type {
 export const newId = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
 
-type HabitRow = { id: string; name: string; per_week: number; archived: number; created_at: string };
+type HabitRow = {
+  id: string;
+  name: string;
+  per_week: number;
+  archived: number;
+  created_at: string;
+  after_what: string;
+  ramp_from: number | null;
+  ramp_to: number | null;
+  unit: string;
+  path_from: string | null;
+  anchored: number;
+  pauses: string;
+};
+/** Jours d'arrêt d'une habitude (base v28) ; '' = jamais arrêtée. */
+export const parsePauses = (s: string): NonNullable<Habit['pauses']> => (s ? (JSON.parse(s) as NonNullable<Habit['pauses']>) : []);
 type CheckRow = { habit_id: string; date: string; at: string | null };
 type RuleRow = {
   id: string;
@@ -168,9 +183,20 @@ const PARTS: Part[] = [
   {
     tables: ['habits'],
     load: async (db) => ({
-      habits: (await db.getAllAsync<HabitRow>('SELECT id, name, per_week, archived, created_at FROM habits ORDER BY created_at')).map(
+      habits: (await db.getAllAsync<HabitRow>('SELECT * FROM habits ORDER BY created_at')).map(
         // created_at est écrit par SQLite en temps universel (« 2026-12-23 22:30:00 ») : ramené au jour du téléphone.
-        (h): Habit => ({ id: h.id, name: h.name, perWeek: h.per_week, archived: h.archived === 1, createdOn: toKey(new Date(`${h.created_at.replace(' ', 'T')}Z`)) }),
+        (h): Habit => ({
+          id: h.id,
+          name: h.name,
+          perWeek: h.per_week,
+          archived: h.archived === 1,
+          createdOn: toKey(new Date(`${h.created_at.replace(' ', 'T')}Z`)),
+          after: h.after_what,
+          ramp: h.ramp_from && h.ramp_to ? { from: h.ramp_from, to: h.ramp_to, unit: h.unit } : null,
+          pathFrom: h.path_from,
+          anchored: h.anchored === 1,
+          pauses: parsePauses(h.pauses),
+        }),
       ),
     }),
   },
