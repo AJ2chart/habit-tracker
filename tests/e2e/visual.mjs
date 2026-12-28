@@ -696,7 +696,8 @@ async function closeJournal(page) {
 async function yellowButtons(page) {
   return page.locator('[role=button]').evaluateAll((els) => {
     // Check-in ou journal en plein écran (lots 44b et 45a1) : ce qui est derrière sa fenêtre n'est pas à l'écran.
-    const quit = document.querySelector('[aria-label^="Quitter le "], [aria-label^="Passer le "], [aria-label^="Fermer Prépare"], [aria-label^="Fermer Ajouter"]');
+    // Fiche ouverte par-dessus (lot 56b) : la dernière fenêtre du document est celle du dessus.
+    const quit = [...document.querySelectorAll('[aria-label^="Quitter le "], [aria-label^="Passer le "], [aria-label^="Fermer Prépare"], [aria-label^="Fermer Ajouter"], [aria-label="Annuler et fermer la fiche"]')].at(-1);
     const top = quit && [...document.body.children].find((x) => x.contains(quit));
     return els
       .filter((e) => getComputedStyle(e).backgroundColor === 'rgb(255, 210, 63)' && e.checkVisibility() && (!top || top.contains(e)))
