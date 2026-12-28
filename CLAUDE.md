@@ -25,7 +25,7 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
 - **Données très sensibles** (journal intime, humeur, sommeil) : elles restent chiffrées sur le téléphone. Ne jamais les envoyer vers un service extérieur, les écrire en clair (journaux, fichiers de debug) ni affaiblir le chiffrement sans en parler d'abord à l'utilisateur.
 - Base : ne jamais modifier un bloc de migration déjà publié (`src/db/schema.ts`) ; ajouter une nouvelle version.
 - Les données de test (`?seed=extreme`, `?seed=empty`) ne servent que sur la version web, jamais sur le téléphone.
-- Plan de dev : docs/plan.md, à cocher à la fin de chaque lot (case cochée + date).
+- Plan de dev : docs/plan.md, à cocher à la fin de chaque lot (case cochée + date). Lots terminés et décisions dépassées : `docs/archives/`, à n'ouvrir que si un lot à faire y renvoie ou pour l'histoire d'un choix.
 
 ## Processus de travail (validé par l'utilisateur le 11 déc. 2026)
 - **Rôles** : le Claude du chat cadre les lots avec l'utilisateur (objectif, critère de fin), sans écrire de code. Toi, Claude Code, tu développes un lot à la fois, une fois le lot validé.

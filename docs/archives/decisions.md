@@ -1,0 +1,126 @@
+# Carnet d'aube — décisions rangées
+
+Décisions qui ne servent plus à développer, sorties de `docs/decisions.md` au lot 64d (28 déc. 2026). Texte d'origine, inchangé. À n'ouvrir que pour retrouver l'histoire d'un choix.
+
+## Remplacées par une décision plus récente
+- Nov. 2026 — Routine du matin configurable (nuit notée, planning du jour validé par un bouton « Valider », humeur du matin, habitudes liées) : entrée courte le matin + entrée du soir, pour comparer l'humeur dans la journée et en dégager les causes probables.
+  - Remplacée : lots 8, 43 et 44a : check-in réduit à la nuit et à l'énergie, routine du matin à part.
+- 3 déc. 2026 — Refonte du design à prévoir : garder le minimalisme, mais aller au plus simple. Le rendu actuel ne convient pas.
+  - Remplacée : faite : lever du jour, lots 44 à 58.
+- 3 déc. 2026 — Direction de design retenue : « A · Lever du jour » (titres en serif, arc du soleil qui avance dans la journée, frise des blocs, un seul bloc « Maintenant » mis en avant), en version sombre en priorité, car l'utilisateur préfère le thème sombre. Chronos de repos réglables pour les séances de sport et minuteur de méditation inclus dans le projet.
+  - Remplacée : lots 44b et 47 à 50 : un ciel par onglet.
+- 3 déc. 2026 — Style final : variante « électrique » de la direction A, avec fond noir chrome (reflet métallique discret, cartes façon métal brossé), accent jaune, Space Grotesk pour les titres et les chiffres, et Volt, une petite batterie dont la charge suit l'avancement de la routine et de la journée. Chaque écran garde un seul geste principal, et les options secondaires sont repliées.
+  - Remplacée : lots 16 et 44b : sans métal ni Volt dans l'appli.
+- 3 déc. 2026 — Aujourd'hui, de haut en bas : bonjour, arc de la journée, Volt (bouton « Go » vers la prochaine étape), planning du jour, blocs « dans la journée ». Un bloc se retire en le glissant vers la gauche : « Juste aujourd'hui » ou « Ne plus répéter ». Les options d'un nouveau bloc (jours, lié au travail, rappel, mesures à noter) restent repliées, pour que l'ajout reste rapide.
+  - Remplacée : lots 44b et 51.
+- 4 déc. 2026 — Rappel proposé par défaut selon le type de bloc : RDV 30 min, Séance et TSSR 15 min, Routine et Tâche aucun ; réglable bloc par bloc dans « Options » (valeurs par défaut elles-mêmes réglables plus tard si besoin).
+  - Remplacée : lot 15 : trois types de bloc.
+- 4 déc. 2026 — « Ce soir » passe en tête de « Ma journée » après 17 h, mais ne s'ouvre tout seul qu'à partir de 21 h (tant qu'il n'est pas rempli) : 17 h était trop tôt.
+  - Remplacée : lots 16 et 44b.
+- 4 déc. 2026 — Bouton de Volt : « Go » mène à la prochaine étape de la routine, « Fait » coche le bloc en cours ou le prochain, « Ajouter » ouvre la feuille quand rien n'est prévu.
+  - Remplacée : lot 16 : Volt retiré d'Aujourd'hui.
+- 4 déc. 2026 — Le prénom du bonjour se règle dans Réglages (champ « Prénom », enregistré chiffré sur le téléphone ; vide = « Bonjour. ») plutôt qu'écrit dans le code, pour qu'il ne parte pas sur GitHub ni dans les mises à jour.
+  - Remplacée : lot 16 : le Bonjour et le prénom ont disparu.
+- 4 déc. 2026 — Refonte de l'agencement d'Aujourd'hui (style et données inchangés) : en-tête compact (≈ 150 px, arc aplati avec un soleil), check-in du matin qui remplace Volt tant qu'il n'est pas fait, sinon Volt compact (bloc en cours, %, « Fait », et « Journal du soir » à 21:00) ; frise de toute la journée (check-in au réveil, blocs, journal à 21:00), habitudes en chips cochables, notes via un bouton flottant « + Note » ; les sections Nuit / Ce matin / Ce soir / Notes disparaissent. Pour un écran plus court où tout se fait en un toucher.
+  - Remplacée : lots 16 et 44b.
+- 6 déc. 2026 — Glisser un bloc pour le retirer : boutons jaunes (« Juste aujourd’hui » et « Retirer » pleins, « Ne plus répéter » en contour) et bloc « soulevé » (contour jaune + ombre), pour rester dans le style électrique.
+  - Remplacée : lots 7 et 52 : appui long, plus de glisser.
+- 6 déc. 2026 — Heure de la nuit choisie avec une roue rapide (heures, puis minutes de 5 en 5), les boutons −/+ 15 min gardés : plus rapide que taper l'heure.
+  - Remplacée : lot 55a : roues seules, sans −/+.
+- 6 déc. 2026 — « Ma priorité du jour » devient un bloc ou une tâche du planning, épinglé avec une étoile (ou une nouvelle tâche créée depuis le matin) ; le bilan du soir est gardé. Bloc retiré ou supprimé = plus de priorité. Les priorités écrites avant restent lisibles.
+  - Remplacée : lot 8 : priorité du jour retirée.
+- 6 déc. 2026 — Tags : 6 pastilles (les plus utilisés ou récents), un champ « Chercher ou créer un tag », la liste complète dans la feuille « Tous les tags ». Le matin, les tags vont sur « dérailler » ; le soir, sur la note.
+  - Remplacée : lots 9 et 54a.
+- 6 déc. 2026 — Notes rapides : aperçu des 3 dernières sous le planning (heure et début du texte), « Tout voir » pour la liste ; toucher une note l'ouvre en modification. Préféré à des notes dans la frise, qui la chargeraient.
+  - Remplacée : lots 16 et 51b.
+- 6 déc. 2026 — Roue d'heure : elle s'ouvre aussi en maintenant le doigt sur l'heure (le toucher simple garde son effet).
+  - Remplacée : lot 55a : roues seules.
+- 6 déc. 2026 — Bouton « + Note » : il quitte le bas de l'écran (bouton flottant qui recouvrait le bouton jaune du check-in) pour l'en-tête, à côté des réglages, et la zone des notes garde le sien : plus aucun chevauchement possible.
+  - Remplacée : lots 12 et 51b.
+- 7 déc. 2026 — Phase A1 (demandée dans le plan de dev, fusionnée avec « Aujourd'hui allégé » fait en parallèle) : la carte « À faire aujourd'hui » garde le style publié (liseré et pastille jaunes, grand titre, « + Nouvelle habitude » dans « Gérer ») et prend ce que demandait la phase A1 : « Habitudes X/Y · Gérer » à droite de l'en-tête (le sous-titre « Habitudes » disparaît), tâches puis habitudes avec la marque discrète « habitude », « Tout est fait ✓ » discret quand tout est coché.
+  - Remplacée : lots 7 et 45a3.
+- 11 déc. 2026 — Lot 7 : une seule frise sur Aujourd'hui. Les tâches sans heure (et les séances importées sans heure) sont dans une section « Sans horaire » en tête de la frise ; la carte « À faire aujourd'hui » et son champ d'ajout disparaissent (on ajoute par « + Ajouter »).
+  - Remplacée : lots 10 revu, 16 et 51b.
+- 11 déc. 2026 — Lot 7 : plus de glisser pour retirer un bloc. Un appui long soulève la ligne (contour jaune) et montre ses actions dessous : Planifier (sans heure), Juste aujourd'hui / Ne plus répéter (bloc répété) ou Retirer, Annuler.
+  - Remplacée : lot 52 : panneau du bas.
+- 11 déc. 2026 — Lot 7 : habitudes en une ligne compacte et sobre (« Habitudes X/Y · Gérer », puis ○ / ✓ et le nom en texte discret, sans pastille colorée), pour voir l'essentiel d'un coup d'œil ; rangée qui défile de côté s'il y en a beaucoup.
+  - Remplacée : lots 16 et 45a3 : habitudes dans le journal du soir.
+- 7 déc. 2026 — Aujourd'hui allégé : plus de bouton « + Nouvelle » habitude sur la page (on en ajoute une depuis « Gérer ») ; la ligne « Habitudes X/Y · Gérer » du bas disparaît (doublon) et devient la partie « Habitudes » de la carte « À faire aujourd'hui », qui est mise en valeur (carte à liseré jaune, grand titre, pastille jaune du nombre de tâches restantes). Remplace la ligne « Habitudes » du lot 3.
+  - Remplacée : lots 7 et 45a3.
+- 8 déc. 2026 — Lot 5 (fil conducteur « qu'est-ce qui fait mes bons et mes mauvais jours ? », moins de cartes, plus de liens) : Semaine en grille 7 jours × 6 lignes colorée par l'humeur (rouge → vert) avec 1 à 3 constats ; Analyse par période (30 j / 90 j / Tout) avec écart moyen de l'humeur du soir par facteur (dès 4 jours), jours difficiles, 30 jours en courbes, sport ; Journal en une ligne par jour dépliable, avec recherche et pastilles. Le détail d'un jour est le même partout. Le mode calendrier du Journal disparaît (remplacé par la grille de la Semaine) ; « Matin → soir » et « Priorité du jour » restent dans l'Analyse.
+  - Remplacée : lots 30 à 35, 47, 49 et 50.
+- 8 déc. 2026 — Journal plus lisible (retour de l'utilisateur : la liste continue « faisait brouillon ») : une carte par mois avec son résumé (jours, difficiles, avec sport) ; chaque ligne a une barre à la couleur de l'humeur du soir, la date en gros façon agenda et une seule ligne de texte ; la ligne dépliée a un fond éclairé ; les pastilles tiennent sur une ligne qui défile.
+  - Remplacée : lot 50.
+- 13 déc. 2026 — Lot 9, bilan du soir : « Tâches du planning » compte tous les blocs du jour, avec ou sans heure, sauf ceux sautés ; les habitudes n'y sont pas (Volt les compte déjà). Calculé à l'affichage, jamais enregistré.
+  - Remplacée : lot 45a1 : absent du journal ; « Planning tenu » au lot 47.
+- 13 déc. 2026 — Lot 9 : la note du soir est repliée derrière « + Une note » tant qu'elle est vide ; une note déjà écrite s'affiche directement, ouverte avec son texte.
+  - Remplacée : lot 45a : la note est toujours visible.
+- 13 déc. 2026 — Lot 10 : la ligne « + » de « Sans horaire » crée une tâche sans catégorie, sur le jour affiché (pas forcément aujourd'hui) ; la section « Sans horaire » reste affichée, même vide, pour garder cette ligne.
+  - Remplacée : lots 10 revu et 51b.
+- 13 déc. 2026 — S1 : une séance prévue un jour passé mais pas faite a une pastille en cercle rouge fin (pas de rouge plein, pour ne pas surcharger) ; sa carte dit « Manquée » avec la liste prévue, « Faire maintenant » et « Déplacer ».
+  - Remplacée : lot 48a : le sentier remplace la rangée de jours.
+- 13 déc. 2026 — Lot 10 revu (retour de l'utilisateur sur le téléphone : planning « brouillon ») : plus de titre « Sans horaire », les tâches sans heure sont simplement en tête du planning ; la ligne d'ajout devient « + Tâche », petite, grise et alignée sur les titres, et ne s'ouvre en champ qu'au toucher ; les phrases « Rien de prévu… » et « Rien à heure fixe. » sont retirées (doublons des boutons d'ajout).
+  - Remplacée : lot 51b : un « + » à droite du titre.
+- 13 déc. 2026 — Onglet Séances : flèches ‹ › pour voir les semaines à venir (et passées), intégrées au lot S2. Une vue du mois entier serait un lot à part, pas demandé pour l'instant.
+  - Remplacée : lots 48a et 48b : le sentier, et Semaine pour les autres jours.
+- 13 déc. 2026 — Note « Pour la prochaine fois » enregistrée avec la séance (base v13) : reprise de la dernière séance du même modèle ; effacée = rien de repris la fois suivante.
+  - Remplacée : lots 58c et 58d : retex par exercice, note jamais recopiée.
+- 15 déc. 2026 — Lot 16, Aujourd'hui en trois temps (Matin, Journée, Soir ; maquette docs/maquettes/lot-16-aujourdhui.html) : le temps passé est replié en une ligne (« ✓ 4 faits »), le temps en cours est déplié avec l'activité en cours allumée en jaune et le seul bouton jaune, le temps à venir est en ronds (icône, nom, heure). Pas de boîtes : filets fins, gris neutres, icônes au trait, textes de 11 à 15 px, titre 22 px.
+  - Remplacée : lots 44b et 51.
+- 15 déc. 2026 — Lot 16b : check-in et journal se remplissent sous leur rond, sans carte ; « Enregistrer » du journal reste gris tant qu'aucune humeur n'est choisie (la note s'enregistre seule au fil de la frappe). La validation du planning devient « Ta journée te va ? Valider », dernière étape du check-in. Une tâche reportée affiche « d'hier », puis « depuis N j ».
+  - Remplacée : lots 43, 44b et 45a : écrans à part, validation du planning retirée.
+- 15 déc. 2026 — Lot 16b (choix de Claude, validé par l’utilisateur le 15 déc.) : quand il y a des habitudes, « Gérer les habitudes » passe dans l'appui long d'une habitude (à côté de « Planifier ») ; le lien « Gérer » n'est visible que s'il n'y en a aucune. Les habitudes de la routine du matin ne sont pas répétées dans « Habitudes » (elles sont des ronds du Matin).
+  - Remplacée : lots 45a3 et 56b.
+- 15 déc. 2026 — Lot 16c : après « Valider » (dernière étape du check-in), le check-in se referme tout seul pour que le bouton jaune passe à l'activité suivante de la routine.
+  - Remplacée : lot 43 : validation du planning retirée.
+- 20 déc. 2026 — Lot 24 : « Nouvelle habitude » s'ouvre par un petit « + » gris discret en fin de rangée des habitudes d'Aujourd'hui (pas de bouton jaune ni de lien en plus), pour un accès visible sans charger l'écran ; « Gérer les habitudes » reste dans l'appui long.
+  - Remplacée : lots 45a3 et 56b.
+- 21 déc. 2026 — Lot 24, retour sur le téléphone : le « + » des habitudes passe en bout de ligne, à droite, et plus petit, parce qu'au milieu de la rangée il ressemblait à une habitude de plus ; même gris que les textes secondaires (pas plus sombre, règle de contraste) et zone de toucher de 44 px gardée.
+  - Remplacée : lots 45a3 et 56b.
+- 22 déc. 2026 — Lot 28 : le « + » des habitudes passe dans l'en-tête « HABITUDES », à droite (il était en bout de rangée depuis le lot 24), parce qu'une rangée pleine le renvoyait seul à la ligne et laissait un grand vide.
+  - Remplacée : lots 45a3 et 56b.
+- 24 déc. 2026 — Revue de l'interface (lots 37 à 40, après le lot 36) : check-in oublié écrit en rouge léger, la ligne entière ouvrant la saisie, plutôt qu'un bouton « Remplir » en plus, pour ne pas surcharger l'écran.
+  - Remplacée : lots 43 et 45c.
+- 25 déc. 2026 — Lot 42 : l'onglet Séances ne garde qu'un seul bloc à fond gris, celui du jour, parce que l'utilisateur trouvait encore les écrans trop « blocs » ; les séances hors programme, comme les pompes du matin, passent en petite ligne, dans l'ordre des heures, parce qu'elles prenaient autant de place que la séance du jour.
+  - Remplacée : lot 48.
+- 26 déc. 2026 — Lot 49b : le suivi de chaque habitude se lit par semaine, mois et année, avec les échecs distingués des jours pas notés, sans score global.
+  - Remplacée : lot 56a : ni année ni tendance.
+- 27 déc. 2026 — Lot 54b : le fond du panneau du bas passe au style des maquettes 57 et 58 dès ce lot, sans attendre le 55b, parce que le gris dégradé jurait avec l'écran.
+  - Remplacée : lot 56b : fait plus tôt, dans toute l'appli.
+
+## Étapes passées (publications, ordre et découpage de lots finis)
+- 3 déc. 2026 — Ordre des chantiers : 1) base de données (blocs, mesures) ; 2) écran Aujourd'hui et rappels avant les blocs ; 3) saisie des mesures dans un bloc (début du module sport) ; 4) Analyse générique ; 5) module TSSR ; 6) écran plein écran au réveil.
+- 7 déc. 2026 — Lot 4 : passage sur main et version Android 1.5.0 validés après un Contrôle béton à 0 alerte ; nouvelle règle du contrôle visuel (pas de repère gardé par l'écran précédent), acceptée.
+- 11 déc. 2026 — Lot 7 : passage sur main validé par l'utilisateur pour les deux parties, après tests et contrôle visuel des parties touchées (Aujourd'hui, interactions, séance, ralenti) ; le Contrôle béton complet est reporté à la fin des changements prévus sur l'écran Aujourd'hui (et reste obligatoire avant la prochaine version Android).
+- 11 déc. 2026 — La version 1.7.1 (widget Journée étroit, bibliothèques Expo à jour), installée sur le téléphone le 9 déc., n'avait jamais été fusionnée dans main : les mises à jour à distance partaient pour la 1.7.0 et le téléphone les ignorait. Fusion dans main validée par l'utilisateur, pour que les mises à jour (lot 7 compris) arrivent sur la 1.7.1.
+- 2 déc. 2026 — Alerte expo-doctor (bibliothèques Expo en retard, passage à Expo 58.1) traitée tout de suite plutôt qu'à la prochaine version : mise à jour, Contrôle béton puis nouvelle version Android 1.4.0, pour garder zéro alerte.
+- 8 déc. 2026 — Phase A : passage sur main et version Android 1.6.0 (écran plein au réveil) validés après un Contrôle béton à 0 alerte (local et GitHub, expo-doctor 20/20).
+- 8 déc. 2026 — Lot 6 : passage sur main et version Android 1.7.0 (widgets) validés après un Contrôle béton à 0 alerte (local et GitHub, expo-doctor 20/20).
+- 8 déc. 2026 — Chantier « fluidité » : plan accepté en 4 lots d'une heure environ (mesure, données partagées, charger moins, listes), sur une branche à part, sans toucher `modules/` ni `plugins/` ni ajouter de bibliothèque à code natif (pas de nouvel APK pendant le test de la 1.7.0) ; mesures sur la version web ralentie ×6 avec 3 ans de données de test, pour comparer avant/après.
+- 9 déc. 2026 — Fluidité publiée sur main (mise à jour à distance) avec une seule alerte au Contrôle béton, acceptée par l'utilisateur : expo-doctor signale 5 bibliothèques Expo en retard d'une petite version (expo, expo-router, @expo/ui, expo-file-system, react-native-screens), sorties après la 1.7.0. Leur mise à jour contient du code natif et demande un nouvel APK : reportée à la prochaine version Android, avec son Contrôle béton.
+- 11 déc. 2026 — Lot 8 : fait d'un bloc (environ 1 h 15) plutôt qu'en deux lots, et publié sur `main` avec l'accord de l'utilisateur.
+- 13 déc. 2026 — Ordre de travail choisi pour gagner du temps : lot 13 (finitions d'Aujourd'hui) dans la foulée, puis un seul Contrôle béton complet pour les lots 7 à 13, puis le chantier Séances.
+- 13 déc. 2026 — Contrôle béton des lots 7 à 13 : alerte expo-doctor acceptée par l'utilisateur (6 bibliothèques Expo en retard d'une petite version ou d'un correctif : expo-router, expo, @expo/ui, expo-file-system, expo-sqlite, react-native, sorties après la 1.7.1). Leur mise à jour contient du code natif : reportée à la prochaine version Android, avec son Contrôle béton.
+- 14 déc. 2026 — Lot 15 coupé en trois lots d'une heure environ : 15a (types et fiche), 15b (choix du modèle de séance : programme en cours, Normal / Deload), 15c (doublons d'exercices nés des imports : fusion à la main sans perte d'historique, import qui ignore tirets, espaces et accents et retient les noms fusionnés).
+- 15 déc. 2026 — Lot 16a coupé en deux (16a1 : répartition, écran, actions ; 16a2 : contrôle visuel adapté et « un seul bouton jaune ») ; l'utilisateur demande d'enchaîner 16a, 16b et 16c et de publier sur `main` à chaque étape stable.
+- 16 déc. 2026 — Lot 18 coupé en deux lots d'une heure environ : 18a (base et fiche du bloc : ligne « Pratique ») puis 18b (Aujourd'hui : rond, « Lancer », fin de pratique) ; une mise à jour à distance suffit (pas de nouvelle version Android).
+- 16 déc. 2026 — Lots 19 et 19b publiés avec l'accord de l'utilisateur : fusion sur `main` et fabrication de la version Android 1.8.0 (widget « Ajout rapide », bibliothèques Expo à jour, Contrôle béton à 0 alerte).
+- 16 déc. 2026 — Périmètre de la 1.8.1 : ajout rapide (lot 19c) et widget Journée en 2 × 3 seulement ; le format 4 × 2, Semaine, le « + Note » 1 × 1 et les aperçus de la liste des widgets ne changent pas.
+- 16 déc. 2026 — Lot 19d coupé en deux lots d'une heure environ : 19d1 (copie du widget et liens « + » et habitude, côté appli) puis 19d2 (mise en page du widget, côté Android, d'après les maquettes du chat).
+- 20 déc. 2026 — Lot 23 coupé en trois lots d'environ une heure et demie : 23a (base et écran Bloc-notes), 23b (la note : édition, icônes, cases à cocher), 23c (« Notes du jour », bascule du widget, Contrôle béton) ; une mise à jour à distance suffit, la saisie ouverte par les widgets « Note » étant dans l'appli.
+- 20 déc. 2026 — Lot 23 : à la demande de l'utilisateur, 23a et 23b sont faits sur la même branche (exception à « une branche par lot ») et fusionnés ensemble, pour que le téléphone reçoive un bloc-notes utilisable d'un coup plutôt qu'un écran vide.
+- 20 déc. 2026 — Lots 23a et 23b publiés avec l'accord de l'utilisateur : fusion sur `main` (mise à jour à distance, base v18), pour essayer le bloc-notes sur le téléphone avant le 23c.
+- 21 déc. 2026 — Lot P2 coupé en deux : P2a « Exporter en tableau », puis P2b « Importer un tableau », pour rester dans des lots d'environ une heure et demie.
+- 21 déc. 2026 — Lot P2 : la colonne Type (Push, Pull, Jambes, Gainage, Cardio) existe dès P2 et est vérifiée à l'import, mais n'est gardée qu'à partir de P3b (pas de nouvelle version de la base avant).
+- 23 déc. 2026 — Version 1.9.1 : 8 briques Expo mises à jour (correctifs demandés par le diagnostic Expo du Contrôle béton) sans attendre la prochaine version Android ; comme elles contiennent du code natif, il faudra un nouvel APK, et rien n'est fusionné sur `main` avant l'accord de l'utilisateur.
+- 24 déc. 2026 — Lot 36, fiabilité : après une revue du projet (code et design), l'utilisateur fait passer la correction de la sauvegarde, de la durée des séances et de la confidentialité, l'écran de secours et le rappel de sauvegarde avant toute nouvelle fonction, parce que ses données n'existent que sur le téléphone ; coupé en 36a (mise à jour à distance) et 36b (nouvel APK).
+- 25 déc. 2026 — Ordre des lots : Aujourd'hui (44a, 44b) passe avant Séances (42), à la demande de l'utilisateur, parce qu'il donne le ton du nouveau design et que la routine du matin retire les push ups de Séances ; la semaine d'usage sans changement de design vient après le 44b.
+- 25 déc. 2026 — Lots 44a, 44b et 44c publiés à la suite, sans la semaine d'usage ni la vérification du ciel seul sur le téléphone, à la demande de l'utilisateur, qui veut tout avoir le lendemain matin ; si le ciel saccade, il est corrigé ou retiré à distance. Les détails non tranchés sont choisis par Claude Code au plus près de la maquette, et listés à l'utilisateur.
+- 26 déc. 2026 — Ordre des lots : 51 et 52, puis 48d, 53 et 54 : le 53 touche à la base, il vient après quelques jours d'usage.
+- 27 déc. 2026 — Ordre des lots : 55a (fiche du bloc) passe avant 53 et 54, parce qu'il est purement visuel et ne touche pas à la base ; il laisse quelques jours d'usage aux gestes des lots 51 et 52 avant le 53.
+- 27 déc. 2026 — Ordre des lots : vérification sur le téléphone, puis 54a → 55a → 53 → 54b → 55b (remplace l'ordre décidé plus tôt ce jour), parce que le 54a sert tous les matins alors que le 55a est visuel.
+- 27 déc. 2026 — Lot 55a fait avant le 54a, à la demande de l'utilisateur ; le reste de l'ordre ne change pas (54a → 53 → 54b → 55b).
+- 27 déc. 2026 — Lot 56a développé avant le 55a (l'utilisateur change l'ordre).
+- 27 déc. 2026 — Ordre des lots à venir revu (en haut de `docs/plan.md`) : 57a et 57b d'abord, parce qu'ils débloquent un écran que l'utilisateur contourne ; puis 53 et 54b, qui servent tous les matins, avant la suite du 57 ; 55b en dernier, parce que le 57 supprime plusieurs des fiches qu'il redessinerait.
+- 27 déc. 2026 — Lot 58 : les lots 58a à 58d passent juste après le 57b, avant le 53 et le 54b (choix de l'utilisateur), parce que ce sont les mêmes écrans et qu'il s'en sert à chaque séance.
+- 27 déc. 2026 — Ordre des lots : le 56b passe juste après le 57c, parce que l'utilisateur veut démarrer « Lire » à 5 pages dès maintenant.
