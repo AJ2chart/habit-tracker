@@ -1,16 +1,14 @@
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { BackHandler, Keyboard, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon } from '@/components/line-icon';
 import { ExerciseChoice, type Picked } from '@/components/session/exercise-choice';
-import { ExerciseSettings } from '@/components/session/exercise-settings';
+import { ExerciseList, type RowDraft } from '@/components/session/exercise-list';
 import { PlanPage } from '@/components/session/plan-page';
 import { SessionWhen } from '@/components/session/session-when';
-import { SortableList } from '@/components/sortable-list';
 import { Muted } from '@/components/ui';
-import { Display } from '@/constants/theme';
 import { savePlanSessionEdit, updateSlotBlock } from '@/db/actions';
 import { newId } from '@/db/repo';
 import { useAppData } from '@/hooks/use-app-data';
@@ -22,7 +20,6 @@ import {
   checkProgramDraft,
   comingSessions,
   draftChanged,
-  draftSummary,
   formatDayShort,
   isDeloadSession,
   lastTime,
@@ -65,12 +62,9 @@ export default function PlanSessionScreen() {
   return <SessionEditor key={slot.id} data={data} slot={slot} program={program} running={!!enCours} />;
 }
 
-type RowDraft = Picked & { key: string };
-
 function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slot; program: Program; running: boolean }) {
   const { db, today, reload } = useAppData();
   const c = useTheme();
-  const { height } = useWindowDimensions();
   const [start, setStart] = useState(() => programToDraft(program).exercises);
   const [rows, setRows] = useState<RowDraft[]>(() => start.map((d) => ({ key: newId(), d })));
   /** Jour et heure (lot 57b), dépliés sous le titre */
@@ -294,62 +288,19 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
         />
         {isDeloadSession(slot, program) ? <Text style={[styles.light, { color: c.textSecondary }]}>{`Semaine allégée : une série de moins par exercice ${slot.date === today ? 'aujourd’hui' : 'le jour venu'}.`}</Text> : null}
         {note ? <Text style={[styles.light, { color: c.text }]}>{note}</Text> : null}
-        <SortableList
-          items={rows}
-          keyOf={(r) => r.key}
-          gap={0}
-          instant
-          onDragChange={setDragging}
-          onMove={move}
-          handleLabel={(r) => `Déplacer ${r.d.name}`}
-          renderItem={(r, _i, handle, lifted) => {
-            const on = open === r.key;
-            const dim = open != null && !on;
-            const summary = draftSummary(r.d);
-            return (
-              <View style={lifted && styles.lifted}>
-                <View style={[styles.row, { minHeight: Math.min(68, Math.max(56, height * 0.082)) }]}>
-                  {handle(<Grip color={lifted ? c.accent : dim ? c.faint : c.off} />)}
-                  <Pressable
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setWhenOpen(false);
-                      setOpen(on ? null : r.key);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: on }}
-                    aria-expanded={on}
-                    accessibilityLabel={`${r.d.name}, ${summary ?? 'à compléter'}`}
-                    style={({ pressed }) => [styles.body, pressed && { opacity: 0.6 }]}>
-                    <Text style={[styles.name, { color: dim ? c.off : c.text }]} numberOfLines={2}>
-                      {r.d.name}
-                    </Text>
-                    <Text style={[styles.summary, { color: !summary ? c.miss : dim ? c.off : on ? c.text : c.textSecondary }]} numberOfLines={2}>
-                      {summary ?? 'À compléter'}
-                    </Text>
-                  </Pressable>
-                </View>
-                {on ? (
-                  <ExerciseSettings
-                    draft={r.d}
-                    last={lastTime(data, slot, r.d)}
-                    fresh={r.fresh}
-                    onChange={(d) => change(rows.map((x) => (x.key === r.key ? { ...x, d } : x)))}
-                    onRemove={() => {
-                      change(rows.filter((x) => x.key !== r.key));
-                      setOpen(null);
-                    }}
-                  />
-                ) : null}
-              </View>
-            );
+        <ExerciseList
+          rows={rows}
+          open={open}
+          onOpen={(key) => {
+            setWhenOpen(false);
+            setOpen(key);
           }}
+          onRows={change}
+          onMove={move}
+          onDragChange={setDragging}
+          onAdd={() => setPicks([])}
+          lastOf={(d) => lastTime(data, slot, d)}
         />
-        <Pressable onPress={() => setPicks([])} accessibilityRole="button" style={({ pressed }) => [styles.add, pressed && { opacity: 0.6 }]}>
-          <LineIcon name="plus" size={20} color={c.textSecondary} />
-          <Text style={[styles.name, { color: c.textSecondary }]}>Ajouter un exercice</Text>
-        </Pressable>
-        {rows.length ? null : <Muted>Ajoute au moins un exercice pour enregistrer.</Muted>}
         {error ? (
           <Text style={[styles.error, { color: c.miss }]} accessibilityRole="alert">
             {error}
@@ -379,31 +330,10 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
   );
 }
 
-/** Six points : la poignée qui déplace un exercice, 48 px de large. */
-function Grip({ color }: { color: string }) {
-  return (
-    <View style={styles.grip}>
-      {[0, 1, 2].map((i) => (
-        <View key={i} style={styles.dots}>
-          <View style={[styles.dot, { backgroundColor: color }]} />
-          <View style={[styles.dot, { backgroundColor: color }]} />
-        </View>
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   light: { fontSize: 14, lineHeight: 20, marginTop: 4, marginBottom: 4 },
-  row: { flexDirection: 'row', alignItems: 'stretch', marginLeft: -14 },
-  lifted: { backgroundColor: '#1B1B1E', borderRadius: 14, boxShadow: '0 0 0 6px #1B1B1E, 0 8px 24px 6px rgba(0,0,0,0.66)' },
-  grip: { flex: 1, width: 48, minHeight: 44, alignItems: 'center', justifyContent: 'center', gap: 4 },
-  dots: { flexDirection: 'row', gap: 4 },
-  dot: { width: 3, height: 3, borderRadius: 1.5 },
-  body: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
   name: { flexShrink: 1, minWidth: 0, fontSize: 16, lineHeight: 22 },
-  summary: { flexShrink: 0, maxWidth: '55%', marginLeft: 'auto', textAlign: 'right', fontFamily: Display.medium, fontSize: 15, lineHeight: 20 },
   add: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 56, alignSelf: 'stretch' },
   error: { fontSize: 14, lineHeight: 20, marginTop: 8 },
   remove: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start', marginTop: 20 },

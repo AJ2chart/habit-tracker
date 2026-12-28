@@ -7,7 +7,7 @@ import { planUpcoming } from "./plan-times";
 import type { PlanWeek } from "./plan-weeks";
 import { sessionStarted } from "./relief";
 import { doneSummary, isFreeSession, lastSets, modelId, partialLabel, sessionDone, sessionProgram } from "./seances";
-import type { Data, DayKey, ExerciseKind, ExerciseType, Program, Slot } from "./types";
+import type { Data, DayKey, ExerciseKind, ExerciseType, Measure, Program, Slot } from "./types";
 import {
   checkProgramDraft,
   decimalInput,
@@ -195,16 +195,20 @@ export function stepField(d: ExerciseDraft, f: DraftField, dir: 1 | -1): Exercis
 export const setDraftKind = (d: ExerciseDraft, kind: ExerciseKind): ExerciseDraft =>
   d.kind === kind ? d : { ...d, kind, target: DEFAULT_TARGET[kind], sets: kind === "distance" ? "1" : "3", load: "", loadSet: undefined };
 
-/** Séries vraiment faites la dernière fois : à la même séance, sinon où que ce soit ; '' si jamais fait. */
-export function lastTime(data: Data, s: Slot, d: Pick<ExerciseDraft, "name" | "kind">): string {
-  if (d.kind === "intervalles") return "";
-  const type = findExercise(data.measureTypes, d.name, d.kind);
-  if (!type) return "";
-  let sets = lastSets(data, s, type.id);
-  for (let i = data.workouts.length - 1; i >= 0 && !sets.length; i--) {
+/** Séries de cet exercice faites la dernière fois : à la même séance, sinon où que ce soit ; [] si jamais fait. */
+export function lastDoneSets(data: Data, s: Pick<Slot, "id" | "date" | "programId">, typeId: string | null | undefined): Measure[] {
+  let sets = lastSets(data, s, typeId);
+  for (let i = data.workouts.length - 1; typeId && i >= 0 && !sets.length; i--) {
     const w = data.workouts[i];
-    if (w.slotId !== s.id) sets = (data.measures[w.date] ?? []).filter((m) => m.slotId === w.slotId && m.typeId === type.id);
+    if (w.slotId !== s.id) sets = (data.measures[w.date] ?? []).filter((m) => m.slotId === w.slotId && m.typeId === typeId);
   }
+  return sets;
+}
+
+/** « 4 × 8 à 60 kg » vraiment fait la dernière fois (`lastDoneSets`) ; '' si jamais fait. */
+export function lastTime(data: Data, s: Pick<Slot, "id" | "date" | "programId">, d: Pick<ExerciseDraft, "name" | "kind">): string {
+  if (d.kind === "intervalles") return "";
+  const sets = lastDoneSets(data, s, findExercise(data.measureTypes, d.name, d.kind)?.id);
   return sets.length ? doneSummary(d, sets) : "";
 }
 

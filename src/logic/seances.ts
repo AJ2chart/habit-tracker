@@ -198,7 +198,7 @@ const sessionKey = (data: Pick<Data, "programs">, programId: string | null | und
  * la plus récente où cet exercice a des séries (séance finie ou non), dans l'ordre où elles ont été faites. [] si aucune.
  * Une séance libre (lot P3b) n'a pas de « même séance » : c'est la dernière fois que l'exercice a été fait, où que ce soit.
  */
-export function lastSets(data: Data, s: Slot, typeId: string | null | undefined): Measure[] {
+export function lastSets(data: Data, s: Pick<Slot, "id" | "date" | "programId">, typeId: string | null | undefined): Measure[] {
   if (!typeId) return [];
   const model = modelId(data, s.programId);
   const key = sessionKey(data, s.programId);

@@ -9,7 +9,7 @@ import { Display, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 /** Hauteur du bouton du bas et de ses marges : un champ s'arrête au-dessus, clavier ouvert. */
-const FOOTER = 76;
+export const FOOTER = 76;
 
 /**
  * Écran d'un programme (lot 57a) : noir, une barre fine (retour, d'où l'on vient), un grand titre, des lignes, et le
