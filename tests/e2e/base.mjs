@@ -7,6 +7,8 @@
  * page qui pose les données de test (?seed=…) : des milliers d'écritures, l'appli ne s'ouvrirait jamais.
  */
 const SLOW = Number(process.env.BASE_LENTE ?? 0);
+/** PROCESSEUR_LENT=6 : affichage six fois plus lent, pour faire sortir ce qui est lu avant que l'écran suivant s'affiche. */
+const CPU = Number(process.env.PROCESSEUR_LENT ?? 1);
 
 /* Exécuté dans la page, avant l'appli. */
 function followWorker(slow) {
@@ -56,6 +58,7 @@ export function followDatabase(browser) {
     const context = await newContext(...args);
     await context.addInitScript(followWorker, SLOW);
     context.on('page', (page) => {
+      if (CPU > 1) void context.newCDPSession(page).then((cdp) => cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU })).catch(() => {});
       for (const move of ['goto', 'reload']) {
         const leave = page[move].bind(page);
         page[move] = async (...to) => {

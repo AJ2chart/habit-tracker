@@ -715,9 +715,12 @@ async function yellowButtons(page) {
  * Boutons jaunes, une fois l'écran stable : le check-in en plein écran met un instant à disparaître après « Enregistrer »
  * (fausse alerte vue au Contrôle béton du lot 44b). Attend au plus 3 s la liste attendue, puis rend ce qui est affiché.
  */
-async function settledYellow(page, expected) {
+const settledYellow = (page, expected) => yellowUntil(page, (y) => y.join() === expected.join());
+/** Même attente quand seul leur nombre compte : lu trop tôt, l'écran suivant n'était pas affiché (vu au lot 64b). */
+const yellowCountOnce = async (page, n) => (await yellowUntil(page, (y) => y.length === n)).length;
+async function yellowUntil(page, ok) {
   let y = await yellowButtons(page);
-  for (let i = 0; i < 12 && y.join() !== expected.join(); i++) {
+  for (let i = 0; i < 12 && !ok(y); i++) {
     await page.waitForTimeout(250);
     y = await yellowButtons(page);
   }
@@ -4394,6 +4397,7 @@ async function suiviPass(browser) {
     step('menu de la routine');
     await button(/^Routine du matin : /).click();
     await button('Gérer Routine du matin').click();
+    await button('Modifier les étapes : Routine du matin').waitFor({ timeout: 15_000 }); // le menu est bien ouvert
     if (await button(/^(Planifier|Arrêter) : /).count()) report(where.current, 'menu', 'la routine se planifie ou s’arrête comme une habitude');
     await button('Modifier les étapes : Routine du matin').click();
     await page.waitForURL(/\/reglages\/matin$/, { timeout: 15_000 }).catch(() => report(where.current, 'menu', '« Modifier les étapes » n’ouvre pas la routine'));
@@ -5417,7 +5421,7 @@ async function programmePass(browser) {
     for (const t of ['séance 15 sur 24', 'Pull A', '07:00, 35 min, 5 exercices', 'Commencer', 'S1', 'S4', 'Stretching', 'Méditation', 'Fractionné', 'Séance libre du soir', '18:20', 'Tractions', 'Dernière fois 4 × 7', 'vise 4 × 8', 'semaine 3 sur 4', 'Push A, lundi', 'Séance libre']) await has(t, 'de l’onglet Séances');
     await none('Modèles', '(rangé dans Programmes)');
     await none('Revenir à aujourd’hui', 'alors que le soleil est à sa place');
-    if ((await yellowButtons(page)).length !== 1) report(where.current, 'boutons jaunes', `${(await yellowButtons(page)).length} bouton(s) jaune(s) (attendu : 1)`);
+    if ((await yellowCountOnce(page, 1)) !== 1) report(where.current, 'boutons jaunes', `${(await yellowButtons(page)).length} bouton(s) jaune(s) (attendu : 1)`);
     const free = await btn(page, 'Séance libre').boundingBox();
     if (vp === VIEWPORTS.telephone && free.y + free.height > 713) report(where.current, 'écran trop long', `« Séance libre » finit à ${Math.round(free.y + free.height)} px (713 au plus)`);
     await check(page, where.current);
@@ -5774,7 +5778,7 @@ async function bilanPass(browser) {
     await tab('20 sur 24');
     for (const t of ['4 semaines', 'Programme fini, séances tenues', 'Choisir la suite', 'S1', 'S4', 'Stretching', '4 échecs', 'Tractions', 'Plus gros progrès', '4 × 7 → 4 × 11', 'Sans progrès', '1 en baisse', 'Tous les exercices', /^\d en progrès sur \d+$/, 'Séance libre']) await has(t, 'du bilan');
     for (const t of ['Historique', 'Programme']) await none(t, 'dans le bilan');
-    if ((await yellowButtons(page)).length !== 1) report(where.current, 'boutons jaunes', `${(await yellowButtons(page)).length} bouton(s) jaune(s) (attendu : 1)`);
+    if ((await yellowCountOnce(page, 1)) !== 1) report(where.current, 'boutons jaunes', `${(await yellowButtons(page)).length} bouton(s) jaune(s) (attendu : 1)`);
     if ((await bigSun(page)) !== 1) report(where.current, 'soleil', `grand soleil à ${await bigSun(page)} au bilan (attendu : 1)`);
     const free = await btn(page, 'Séance libre').boundingBox();
     if (vp === VIEWPORTS.telephone && free.y + free.height > 713) report(where.current, 'écran trop long', `« Séance libre » finit à ${Math.round(free.y + free.height)} px (713 au plus)`);
@@ -5902,8 +5906,8 @@ async function reliefPass(browser) {
   const free = async (vp) => {
     const { context, page, has, none, tab, where } = await open(vp, 'seances-libres', `Sans programme · ${vp.width}`);
     const yellow = async (n) => {
-      const list = await yellowButtons(page);
-      if (list.length !== n) report(where.current, 'boutons jaunes', `${list.length} bouton(s) jaune(s) (attendu : ${n})`);
+      const got = await yellowCountOnce(page, n);
+      if (got !== n) report(where.current, 'boutons jaunes', `${got} bouton(s) jaune(s) (attendu : ${n})`);
     };
     for (const t of ['13 séances en 30 jours', 'Aucun programme en cours', 'Séance libre', 'il y a 30 jours', 'aujourd’hui', 'Composer', 'Refaire la dernière', 'Pull B, hier', 'Lancer un programme', '13 en 30 jours']) await has(t, 'de l’onglet Séances');
     await none('Revenir à aujourd’hui', 'alors que le soleil est à sa place');
@@ -5975,7 +5979,7 @@ async function reliefPass(browser) {
     const { context, page, has, none, tab, where } = await open(VIEWPORTS.telephone, 'seances-prevue', 'Sans programme · séance prévue');
     for (const t of ['Push A', '18:00, 40 min, 2 exercices', 'Commencer', 'Séance libre', 'Course', 'échec', 'Refaire la dernière']) await has(t, 'd’un jour avec une séance prévue');
     await none('Composer', 'alors qu’une séance est prévue');
-    if ((await yellowButtons(page)).length !== 1) report(where.current, 'boutons jaunes', 'un seul bouton jaune attendu');
+    if ((await yellowCountOnce(page, 1)) !== 1) report(where.current, 'boutons jaunes', 'un seul bouton jaune attendu');
     const end = await btn(page, /^Historique, /, false).boundingBox();
     if (end.y + end.height > 713) report(where.current, 'écran trop long', `« Historique » finit à ${Math.round(end.y + end.height)} px (713 au plus)`);
     await check(page, where.current);
@@ -9113,7 +9117,7 @@ async function reglagePass(browser) {
       await has('Semaine 3 sur 4', 'en ouvrant « Programme »');
     };
     const yellow = async (n) => {
-      const got = (await yellowButtons(page)).length;
+      const got = await yellowCountOnce(page, n);
       if (got !== n) report(where.current, 'boutons jaunes', `${got} bouton(s) jaune(s) (attendu : ${n})`);
     };
     return { context, page, where, has, none, row, shot, week, yellow };
@@ -9289,6 +9293,7 @@ async function reglagePass(browser) {
     await btn(page, 'Commencer la séance').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'widget', 'la séance touchée dans le widget ne s’ouvre pas'));
     await btn(page, 'Retour').click();
     await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 15_000 });
+    await btn(page, 'Commencer la séance').waitFor({ timeout: 15_000 }); // sinon les vérifications suivantes liraient encore Aujourd'hui
     await none(/modèle/i, 'dans l’écran d’une séance');
     await none('Modifier le bloc', 'l’ancienne fiche ne s’ouvre plus');
     await yellow(1);
@@ -9438,6 +9443,7 @@ async function reglagePass(browser) {
     where.current = `Réglage · faire maintenant · ${vp.width}`;
     await week();
     await row(/^Pull A, Dimanche 29 novembre/).click();
+    await btn(page, 'Faire maintenant').waitFor({ timeout: 15_000 }); // l'écran de la séance est bien affiché
     await none('Commencer la séance', 'd’une séance d’un autre jour');
     await btn(page, 'Faire maintenant').click();
     await btn(page, 'Valider la série').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'séance absente', '« Faire maintenant » n’ouvre pas la séance'));
@@ -9471,7 +9477,7 @@ async function nouveauPass(browser) {
       await page.screenshot({ path: `${OUT}/nouveau-${file}-${vp.width}.png` });
     };
     const yellow = async (n) => {
-      const got = (await yellowButtons(page)).length;
+      const got = await yellowCountOnce(page, n);
       if (got !== n) report(where.current, 'boutons jaunes', `${got} bouton(s) jaune(s) (attendu : ${n})`);
     };
     const tab = async (link) => {
