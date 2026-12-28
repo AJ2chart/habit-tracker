@@ -1479,6 +1479,7 @@ export async function importPlan(db: SQLiteDatabase, p: ImportedProgram, start: 
     }
     // P3a : un modèle « Push A deload » du fichier devient Push A, sa semaine en deload (pas de modèle en double).
     await foldDeloadModels(db, monday, planId);
+    if (p.deloadWeeks?.length) await writeDeloadWeeks(db, planId, (weeks) => [...weeks, ...p.deloadWeeks!]);
   });
   return planId;
 }

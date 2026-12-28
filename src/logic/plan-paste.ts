@@ -81,9 +81,9 @@ const most = <T>(list: T[]): T => list.reduce((a, b) => (list.filter((x) => x ==
 /**
  * Lignes du récapitulatif, dans l'ordre de la semaine : une par jour ; un jour à plusieurs séances en a une pour chacune.
  * L'heure est celle du fichier, sinon l'heure habituelle de cette séance dans le dernier programme ; elle reste vide si
- * elle tombait sur une autre séance du même jour.
+ * elle tombait sur une autre séance du même jour. `propose` faux (tableau) : une séance sans heure l'est exprès.
  */
-export function planRows(p: ImportedProgram, data: Data, last: Plan | null): PlanRow[] {
+export function planRows(p: ImportedProgram, data: Data, last: Plan | null, propose = true): PlanRow[] {
   const rows: PlanRow[] = [];
   for (let weekday = 0; weekday < 7; weekday++) {
     const list = p.sessions.map((s, i) => ({ s, i, name: nameOf(p, s) })).filter((x) => x.s.weekday === weekday);
@@ -112,7 +112,7 @@ export function planRows(p: ImportedProgram, data: Data, last: Plan | null): Pla
       };
     });
     for (const r of day) {
-      if (r.hour) continue;
+      if (r.hour || !propose) continue;
       const hour = usualHour(data, last, r.name);
       const from = toMin(hour);
       const free = day.every((o) => !o.hour || from + r.min <= toMin(o.hour) || toMin(o.hour) + o.min <= from);
@@ -135,21 +135,24 @@ export function withHours(p: ImportedProgram, rows: PlanRow[]): ImportedProgram 
 // ——— Ce qui change d'une semaine à l'autre ———
 
 /** « semaine 3 », « semaines 1, 3 et 5 », « semaines 3 à 6 » */
-function weeksLabel(weeks: number[]): string {
+export function weeksLabel(weeks: number[]): string {
   const l = [...new Set(weeks)].sort((a, b) => a - b);
   if (l.length === 1) return `semaine ${l[0]}`;
   if (l.length > 2 && l[l.length - 1] - l[0] === l.length - 1) return `semaines ${l[0]} à ${l[l.length - 1]}`;
   return `semaines ${l.slice(0, -1).join(", ")} et ${l[l.length - 1]}`;
 }
 
-/** Une phrase par différence, dans l'ordre : semaines allégées, exercices, jours. [] : les semaines sont identiques. */
-export function weekChanges(p: ImportedProgram, rows: PlanRow[]): string[] {
+/**
+ * Une phrase par différence, dans l'ordre : semaines allégées, exercices, jours. [] : les semaines sont identiques.
+ * `weeksOn` : nombre de semaines où ce jour est attendu (un programme entamé n'a plus ses premiers jours).
+ */
+export function weekChanges(p: ImportedProgram, rows: PlanRow[], weeksOn: (weekday: number) => number = () => p.weeks): string[] {
   const out: string[] = [];
   const model = (s: ImportedSession) => p.models.find((m) => m.key === s.model)!;
   // Même règle que l'import (`foldDeloadModels`) : la version allégée d'une séance met sa semaine en allégée.
   const pairs = deloadPairs(p.models.map((m) => ({ id: m.key, name: m.name })));
   const folded = new Set(pairs.map((x) => x.deload.id));
-  const light = p.sessions.filter((s) => folded.has(s.model)).map((s) => s.week);
+  const light = p.sessions.filter((s) => folded.has(s.model) || p.deloadWeeks?.includes(s.week)).map((s) => s.week);
   if (light.length) out.push(`${weeksLabel(light).replace(/^s/, "S")} allégée${new Set(light).size > 1 ? "s" : ""}.`);
 
   // Exercices d'une même séance : ce qui diffère de la fois d'avant, séances allégées à part.
@@ -176,7 +179,7 @@ export function weekChanges(p: ImportedProgram, rows: PlanRow[]): string[] {
       at.set(key, { name, weeks: [...(at.get(key)?.weeks ?? []), p.sessions[i].week] });
     }
     const total = r.sessions.length;
-    if (at.size === 1 && total === p.weeks) continue;
+    if (at.size === 1 && total === weeksOn(r.weekday)) continue;
     const day = WEEKDAYS_FR[r.weekday];
     out.push(`${day.charAt(0).toUpperCase()}${day.slice(1)}\u00a0: ${[...at.values()].map((x) => `${x.name} ${weeksLabel(x.weeks)}`).join(", ")}.`);
   }

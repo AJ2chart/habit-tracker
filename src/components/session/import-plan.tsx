@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Keyboard, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { LineIcon } from '@/components/line-icon';
+import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { PlanPage } from '@/components/session/plan-page';
 import { StepLine } from '@/components/session/start-panel';
 import { TimeRow } from '@/components/time-field';
@@ -16,7 +16,6 @@ import {
   planSpan,
   plural,
   readPaste,
-  weekChanges,
   weekdayLabel,
   type Data,
   type DayKey,
@@ -82,9 +81,9 @@ export function PastePlan({ data, today, last, onBack, onRead }: { data: Data; t
         </View>
       ) : null}
       {wrong && wrong.cut !== 'rien' ? (
-        <ShareRow label="Envoyer à Claude" sub={wrong.cut ? 'Pour qu’il le redonne en entier' : 'La liste de ce qui ne va pas'} onPress={() => share(fixForClaude(wrong.errors))} />
+        <ActionLine icon="exporter" label="Envoyer à Claude" sub={wrong.cut ? 'Pour qu’il le redonne en entier' : 'La liste de ce qui ne va pas'} onPress={() => share(fixForClaude(wrong.errors))} />
       ) : (
-        <ShareRow label="Demander un programme à Claude" sub="Avec le mode d’emploi, tes exercices et tes dernières charges" onPress={() => share(askClaude(data, today, last))} />
+        <ActionLine icon="exporter" label="Demander un programme à Claude" sub="Avec le mode d’emploi, tes exercices et tes dernières charges" onPress={() => share(askClaude(data, today, last))} />
       )}
       {shareError ? (
         <Text style={[styles.text, { color: c.miss }]} accessibilityRole="alert">
@@ -95,11 +94,11 @@ export function PastePlan({ data, today, last, onBack, onRead }: { data: Data; t
   );
 }
 
-function ShareRow({ label, sub, onPress }: { label: string; sub: string; onPress: () => void }) {
+function ActionLine({ icon, label, sub, onPress }: { icon: LineIconName; label: string; sub: string; onPress: () => void }) {
   const c = useTheme();
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.share, pressed && { opacity: 0.6 }]}>
-      <LineIcon name="exporter" size={22} color={c.textSecondary} />
+      <LineIcon name={icon} size={22} color={c.textSecondary} />
       <View style={styles.texts}>
         <Text style={[styles.shareLabel, { color: c.text }]}>{label}</Text>
         <Text style={[styles.sub, { color: c.textSecondary }]}>{sub}</Text>
@@ -108,12 +107,44 @@ function ShareRow({ label, sub, onPress }: { label: string; sub: string; onPress
   );
 }
 
-/** Récapitulatif avant d'importer (lot 57d1) : une ligne par séance de la semaine et son heure, ce qui change, le début. */
+/** « Remplace tes 13 séances à venir, celles déjà faites restent » */
+const replacedLabel = (n: number) => `${n > 1 ? `Remplace tes ${n} séances à venir` : n ? 'Remplace ta séance à venir' : 'S’ajoute à ton programme'}, celles déjà faites restent`;
+
+/** Tableau Excel refusé (lot 57d2) : chaque erreur avec sa ligne, et un autre fichier à choisir. */
+export function SheetErrors({ file, errors, busy, onBack, onChoose }: { file: string; errors: string[]; busy: boolean; onBack: () => void; onChoose: () => void }) {
+  const c = useTheme();
+  return (
+    <PlanPage
+      key="tableau"
+      label="Nouveau programme"
+      onBack={onBack}
+      title="Tableau à corriger"
+      sub={file ? `${file}.xlsx` : undefined}
+      footer={{ label: 'Choisir un autre fichier', onPress: onChoose, disabled: busy }}>
+      <View style={styles.wrong} accessibilityLiveRegion="polite">
+        {errors.map((e) => (
+          <Text key={e} style={[styles.text, { color: c.miss }]} accessibilityRole="alert">
+            {e}
+          </Text>
+        ))}
+        <Text style={[styles.text, { color: c.textSecondary }]}>Corrige-le dans Excel, enregistre-le, puis choisis-le de nouveau.</Text>
+      </View>
+    </PlanPage>
+  );
+}
+
+/**
+ * Récapitulatif avant d'importer (lot 57d1) : une ligne par séance de la semaine et son heure, ce qui change, le début.
+ * Tableau du programme en cours (lot 57d2) : `replace`, ses séances à venir sont remplacées ; `swap` passe à l'autre choix.
+ */
 export function ImportRecap({
   data,
   today,
   program,
   rows,
+  changes,
+  replace,
+  swap,
   start,
   min,
   error,
@@ -127,6 +158,11 @@ export function ImportRecap({
   today: DayKey;
   program: ImportedProgram;
   rows: PlanRow[];
+  /** Ce qui change d'une semaine à l'autre */
+  changes: string[];
+  /** Nombre de séances à venir remplacées ; absent : nouveau programme */
+  replace?: number;
+  swap?: { label: string; sub: string; onPress: () => void };
   start: DayKey;
   /** Premier lundi possible */
   min: DayKey;
@@ -140,15 +176,16 @@ export function ImportRecap({
   const c = useTheme();
   /** Heures de départ : « Sans heure » touchée de nouveau repart de là */
   const [first] = useState(rows);
-  const changes = weekChanges(program, rows);
-  const overlap = overlapNote(data, start, program.weeks, today);
+  const count = plural(program.sessions.length, 'séance');
+  const replacing = replace !== undefined;
+  const overlap = replacing ? '' : overlapNote(data, start, program.weeks, today);
   return (
     <PlanPage
       key="recap"
       label="Nouveau programme"
       onBack={onBack}
       title={program.name}
-      sub={`${plural(program.weeks, 'semaine')}. Touche une séance pour changer son heure, toutes les semaines.`}
+      sub={`${replacing ? replacedLabel(replace) : plural(program.weeks, 'semaine')}. Touche une séance pour changer son heure, toutes les semaines.`}
       notice={
         error ? (
           <Text style={[styles.notice, { color: c.miss }]} accessibilityRole="alert">
@@ -156,7 +193,9 @@ export function ImportRecap({
           </Text>
         ) : null
       }
-      footer={{ label: `Importer ${plural(program.sessions.length, 'séance')}`, onPress: onImport, disabled: busy || rows.some((r) => lateRow(r)) }}>
+      footer={{ label: replacing ? `${replace ? 'Remplacer par' : 'Ajouter'} ${count}` : `Importer ${count}`, onPress: onImport, disabled: busy || rows.some((r) => lateRow(r)) }}>
+      {/* En haut : sous une semaine pleine, on ne verrait que le bouton « Remplacer ». */}
+      {swap ? <ActionLine icon="refaire" {...swap} /> : null}
       <View style={styles.rows}>
         {rows.map((r, i) => {
           const day = weekdayLabel(r.weekday);
@@ -190,11 +229,13 @@ export function ImportRecap({
           ))}
         </View>
       ) : null}
-      <View style={[styles.start, { borderTopColor: c.line }]}>
-        <StepLine label="Début" value={formatDayShort(start, true)} less={start > min ? () => onStart(addDays(start, -7)) : undefined} more={() => onStart(addDays(start, 7))} />
-        <Text style={[styles.text, { color: c.textSecondary }]}>{planSpan(start, program.weeks)}</Text>
-        {overlap ? <Text style={[styles.text, { color: c.text }]}>{overlap}</Text> : null}
-      </View>
+      {replacing ? null : (
+        <View style={[styles.start, { borderTopColor: c.line }]}>
+          <StepLine label="Début" value={formatDayShort(start, true)} less={start > min ? () => onStart(addDays(start, -7)) : undefined} more={() => onStart(addDays(start, 7))} />
+          <Text style={[styles.text, { color: c.textSecondary }]}>{planSpan(start, program.weeks)}</Text>
+          {overlap ? <Text style={[styles.text, { color: c.text }]}>{overlap}</Text> : null}
+        </View>
+      )}
     </PlanPage>
   );
 }

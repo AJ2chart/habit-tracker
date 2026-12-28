@@ -11,6 +11,8 @@ export interface SheetSpec {
   widths?: number[];
   /** Première ligne en gras et figée (en-tête) */
   header?: boolean;
+  /** Feuille masquée : Excel, LibreOffice et Google Sheets la gardent en enregistrant */
+  hidden?: boolean;
 }
 
 const esc = (s: string) =>
@@ -75,7 +77,7 @@ export function buildXlsx(sheets: SheetSpec[]): Uint8Array {
   put(
     "xl/workbook.xml",
     `${head}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets
-      .map((s, i) => `<sheet name="${esc(sheetName(s.name))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
+      .map((s, i) => `<sheet name="${esc(sheetName(s.name))}" sheetId="${i + 1}"${s.hidden ? ' state="hidden"' : ""} r:id="rId${i + 1}"/>`)
       .join("")}</sheets></workbook>`,
   );
   put(

@@ -1663,6 +1663,84 @@ t("lot 57d1 : une heure par séance de la semaine, et ce qui change d'une semain
   assert.deepEqual(L.planRows(twice, empty(), null).map((x) => x.hour), ["09:00", "17:00"]);
 });
 
+t("lot 57d2 : le tableau du programme en cours le remplace ou devient le suivant, un fichier sans numéro fait un nouveau", () => {
+  const plan = { id: "pl", name: "Force", weeks: 4, start: "2026-11-23", deloadWeeks: [4] };
+  const today = "2026-12-02"; // mercredi de la semaine 2
+  const ex = (o: Partial<L.Exercise>): L.Exercise => ({ id: "e", name: "Squat", kind: "reps", sets: 4, target: 8, restSec: 90, measureTypeId: null, load: 40, note: "", ...o });
+  const push = { id: "m1", name: "Push A", planId: "pl", exercises: [ex({})] };
+  const slots: Data["slots"] = {};
+  for (let w = 0; w < 4; w++)
+    for (const [d, start] of [[0, "18:30"], [3, ""]] as const) {
+      const date = L.addDays(plan.start, w * 7 + d);
+      slots[date] = [{ id: date, date, start, end: start && "19:15", untimed: !start, title: "Push A", habitId: null, ruleId: null, done: date < today, kind: "seance", programId: "m1", planId: "pl" } as Slot];
+    }
+  const data = { ...empty(), programs: [push], slots, imports: [plan] } as unknown as Data;
+  const book = L.planWorkbook(data, plan);
+  const read = (sheets: L.SheetSpec[], name: string, d = data, day = today) => {
+    const r = L.readPlanFile(L.buildXlsx(sheets), name, d, day);
+    assert.ok(r.ok, JSON.stringify(r));
+    return r.ok ? r.value : (undefined as never);
+  };
+  const good = (r: ReturnType<typeof L.firstRecap>) => {
+    assert.ok(r.ok, JSON.stringify(r));
+    return r.ok ? r.value : (undefined as never);
+  };
+  // Le numéro est dans une feuille masquée, et revient à la lecture.
+  assert.match(strFromU8(unzipSync(L.buildXlsx(book))["xl/workbook.xml"]), /name="Aube" sheetId="3" state="hidden"/);
+  const file = read(book, "msf:1234");
+  assert.deepEqual([file.from?.id, file.target?.id, file.name], ["pl", "pl", "Force"]);
+
+  // Remplacer : seulement ce qui reste, sans signaler les premiers jours, déjà passés ; une séance sans heure le reste.
+  const re = good(L.firstRecap(data, file, today));
+  assert.equal(re.replace?.value.replaced, 5);
+  assert.deepEqual(re.rows.map((r) => [r.weekday, r.hour, r.sessions.length]), [[0, "18:30", 2], [3, "", 3]]);
+  assert.deepEqual(L.recapChanges(re, re.program, re.rows), ["Semaine 4 allégée."]);
+  const moved = L.withRecapHours(re.replace!.value, L.withHours(re.program, L.touchedRows(re.rows, [{ ...re.rows[0], hour: "07:00" }, re.rows[1]])));
+  assert.deepEqual(moved.sessions.map((s) => [s.date, s.start, s.end, s.untimed]), [
+    ["2026-12-03", "", "", true],
+    ["2026-12-07", "07:00", "07:45", false],
+    ["2026-12-10", "", "", true],
+    ["2026-12-14", "07:00", "07:45", false],
+    ["2026-12-17", "", "", true],
+  ]);
+
+  // Nouveau programme : toutes les semaines, la durée et la semaine allégée comprises.
+  const next = good(L.sheetRecap(data, file, false, today));
+  assert.equal(next.replace, undefined);
+  assert.deepEqual([next.program.name, next.program.weeks, next.program.sessions.length, next.program.deloadWeeks], ["Force", 4, 8, [4]]);
+  assert.equal(next.program.sessions[0].durationMin, 45);
+  assert.deepEqual(L.recapChanges(next, next.program, next.rows), ["Semaine 4 allégée."]);
+
+  // Deux premières semaines effacées, une heure et un type changés sur une ligne : rien n'est perdu.
+  const rows = book[0].rows.filter((r, i) => !i || Number(r[0]) > 2).map((r) => [...r]);
+  rows[1][2] = "07:00";
+  rows[2][5] = "Gainage";
+  const cut = good(L.sheetRecap(data, read([{ ...book[0], rows }, ...book.slice(1)], "x.xlsx"), false, today));
+  assert.deepEqual([cut.program.weeks, cut.program.deloadWeeks, cut.program.sessions.map((s) => s.week)], [2, [2], [1, 1, 2, 2]]);
+  assert.deepEqual(L.recapChanges(cut, cut.program, cut.rows), ["Squat passe en Gainage, dans toute l’appli.", "Semaine 2 allégée.", "Lundi, Push A\u00a0: 18:30 en semaine 2."]);
+  assert.equal(cut.program.models[0].exercises[0].type, "Gainage");
+  // L'heure touchée dans Aube vaut pour toutes les semaines ; pas touchée, chaque semaine garde la sienne.
+  assert.deepEqual(L.withHours(cut.program, L.touchedRows(cut.rows, cut.rows)).sessions.map((s) => s.time), ["07:00", null, "18:30", null]);
+  assert.deepEqual(L.withHours(cut.program, L.touchedRows(cut.rows, [{ ...cut.rows[0], hour: "06:00" }, cut.rows[1]])).sessions.map((s) => s.time), ["06:00", null, "06:00", null]);
+
+  // Ancien fichier sans numéro : nouveau programme, qui peut quand même remplacer celui en cours.
+  const old = read(book.slice(0, 2), "Force-Été (2).xlsx");
+  assert.deepEqual([old.from, old.target?.id, old.name], [null, "pl", "Force-Été"]);
+  assert.equal(good(L.firstRecap(data, old, today)).replace, undefined);
+  assert.equal(good(L.sheetRecap(data, old, true, today)).replace?.value.replaced, 5);
+  // Programme fini ou retiré : nouveau seulement ; sans aucun programme aussi.
+  assert.equal(read(book, "x.xlsx", data, "2027-01-04").target, null);
+  assert.equal(read(book, "x.xlsx", { ...data, imports: [{ ...plan, removed: true }] }).target, null);
+  assert.deepEqual([read(book, "Force.xlsx", empty()).target, read(book, "msf:12", empty()).name], [null, "Mon programme"]);
+  // Tout est passé dans le tableau : rien à remplacer, donc un nouveau programme.
+  const past = read([{ ...book[0], rows: book[0].rows.filter((r, i) => !i || r[0] === 1) }, ...book.slice(1)], "x.xlsx");
+  assert.equal(good(L.firstRecap(data, past, today)).replace, undefined);
+  // Séance qui finirait après minuit : la ligne d'Excel, même après avoir effacé des semaines.
+  rows[1][2] = "23:30";
+  const late = L.sheetRecap(data, read([{ ...book[0], rows }, ...book.slice(1)], "x.xlsx"), false, today);
+  assert.deepEqual(late, { ok: false, errors: ["Ligne 2 : la séance « Push A » de 23:30 finirait après minuit : avance l’heure."] });
+});
+
 t("lot 57d1 : le mode d'emploi envoyé à Claude est celui de docs/format-programme.md, sans rien du journal", () => {
   const doc = readFileSync(new URL("../docs/format-programme.md", import.meta.url), "utf8").trim();
   assert.equal(L.PROGRAM_FORMAT, doc, "lancer node scripts/format-programme.mjs");

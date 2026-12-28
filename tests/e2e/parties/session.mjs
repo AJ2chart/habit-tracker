@@ -1,31 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { BASE, MORNING, OUT, VIEWPORTS, btn, check, closePanel, expectText, feel, felt, fiche, gotoToday, numberIs, openPlanMenu, planMenu, report, waitReady, watchConsole } from '../outils.mjs';
-
-/** P2b : classeur .xlsx « comme Excel » (textes en chaînes partagées, heures et durées en fractions de jour). */
-function excelLikeXlsx(rows) {
-  const col = (i) => String.fromCharCode(65 + i);
-  const shared = [];
-  const xmlText = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  const data = rows
-    .map((row, r) => `<row r="${r + 1}">${row
-      .map((v, c) => {
-        const ref = `${col(c)}${r + 1}`;
-        if (v === null) return '';
-        if (typeof v === 'number') return `<c r="${ref}" s="1"><v>${v}</v></c>`;
-        shared.push(xmlText(v));
-        return `<c r="${ref}" t="s"><v>${shared.length - 1}</v></c>`;
-      })
-      .join('')}</row>`)
-    .join('');
-  return zipSync({
-    '[Content_Types].xml': strToU8('<Types/>'),
-    'xl/workbook.xml': strToU8('<workbook xmlns:r="r"><sheets><sheet name="Programme" sheetId="1" r:id="rId1"/></sheets></workbook>'),
-    'xl/_rels/workbook.xml.rels': strToU8('<Relationships><Relationship Id="rId1" Type="w" Target="worksheets/sheet1.xml"/></Relationships>'),
-    'xl/sharedStrings.xml': strToU8(`<sst>${shared.map((t) => `<si><t>${t}</t></si>`).join('')}</sst>`),
-    'xl/worksheets/sheet1.xml': strToU8(`<worksheet><sheetData>${data}</sheetData></worksheet>`),
-  });
-}
+import { strFromU8, unzipSync } from 'fflate';
+import { BASE, MORNING, OUT, VIEWPORTS, btn, check, closePanel, excelLikeXlsx, expectText, feel, felt, fiche, gotoToday, numberIs, openPlanMenu, planMenu, report, waitReady, watchConsole } from '../outils.mjs';
 
 // ——— Séance : série, repos, durée, reprise, fin ; programmes dans Réglages ; lien dans Nouveau bloc ———
 export async function sessionPass(browser) {
