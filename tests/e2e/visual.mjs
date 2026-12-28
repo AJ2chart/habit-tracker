@@ -4,6 +4,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { chromium } from 'playwright';
+import { followDatabase } from './base.mjs';
 import { isolationTest } from './isolement.mjs';
 import { runParts, together } from './lanceur.mjs';
 import { issueLines, PARTS, selectParts, splitParts } from './parties.mjs';
@@ -8480,9 +8481,7 @@ async function changerPass(browser) {
     step('appli fermée');
     await note();
     await skip.click();
-    // Rien à l'écran ne dit que l'arrêt du repos est enregistré : fermée dans le même instant, la séance rouvrirait au
-    // repos (vu 1 fois sur 21 au lot 57c).
-    await page.waitForTimeout(1000);
+    // L'arrêt du repos est enregistré avant de quitter la page (tests/e2e/base.mjs ; vu 1 fois sur 21 au lot 57c).
     await page.goto(`${BASE}/seances`);
     await btn(page, 'Reprendre Pull A').click({ timeout: 60_000 });
     await see('Exercice 2 sur 5, série 2 sur 4', 'à la reprise');
@@ -9733,7 +9732,7 @@ async function nouveauPass(browser) {
 
 // Navigateur en UTF-8 quelle que soit la machine : sans cela, Chrome remplace un nom de fichier accentué
 // (« Prépa 10 km.xlsx ») par « download » et le contrôle de l'export donnerait une fausse alerte (vu au lot P2a).
-const launch = () => chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
+const launch = async () => followDatabase(await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } }));
 
 // Une fonction par partie ; l'ordre et les groupes sont dans tests/e2e/parties.mjs.
 const RUN = {
