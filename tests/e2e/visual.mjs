@@ -34,6 +34,7 @@ import { listePass } from './parties/liste.mjs';
 import { lot5Pass } from './parties/lot5.mjs';
 import { matinPass } from './parties/matin.mjs';
 import { menuPass } from './parties/menu.mjs';
+import { lenteurPass } from './parties/lenteur.mjs';
 import { modelesPass } from './parties/modeles.mjs';
 import { notesDuJourChecks } from './parties/notesdujour.mjs';
 import { nouveauPass } from './parties/nouveau.mjs';
@@ -120,6 +121,7 @@ const RUN = {
   libre: librePass,
   blocnotes: blocNotesPass,
   notesdujour: notesDuJourChecks,
+  lenteur: lenteurPass,
   timed: (browser) => timedPass(browser, false),
   slow: (browser) => timedPass(browser, true),
 };

@@ -30,7 +30,9 @@ function followWorker(slow) {
         waiting.add(message.id);
         state.pending++;
         state.sent++;
-        if (slow) later(() => post(message, ...rest), slow);
+        // `window.__lenteur` : la même lenteur, choisie par une partie du contrôle (ONLY=lenteur).
+        const wait = slow || window.__lenteur;
+        if (wait) later(() => post(message, ...rest), wait);
         else post(message, ...rest);
       };
     }

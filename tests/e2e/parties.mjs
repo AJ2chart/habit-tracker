@@ -56,6 +56,7 @@ export const PARTS = [
   ['libre'],
   ['blocnotes'],
   ['notesdujour', 'blocnotes', 'widget'],
+  ['lenteur'],
   ['timed'],
   ['slow'],
 ];

@@ -123,6 +123,22 @@ export default function SessionScreen() {
   const focused = useIsFocused();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** Enregistrement en cours : « Finir maintenant » et « Annuler la séance » l'attendent au lieu d'être ignorés (lot 64e). Rend `false` s'il a raté. */
+  const saving = useRef<Promise<boolean>>(Promise.resolve(true));
+  /** Séance en train d'être finie ou annulée : un second toucher ne fait rien. */
+  const closing = useRef(false);
+  const save = (job: () => Promise<void>, failure: string) => {
+    setBusy(true);
+    setError('');
+    saving.current = job()
+      .then(() => true)
+      .catch(() => {
+        setError(failure);
+        return false;
+      })
+      .finally(() => setBusy(false));
+    return saving.current;
+  };
   const [listOpen, setListOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   /** Correction de la dernière série ouverte ; le repos continue derrière */
@@ -344,9 +360,7 @@ export default function SessionScreen() {
     Keyboard.dismiss();
     setTyping(false);
     setAllNext(false);
-    setBusy(true);
-    setError('');
-    try {
+    await save(async () => {
       await startWorkout(db, slot, Date.now()); // sans effet si la séance est déjà commencée
       if (ex.measureTypeId)
         await addMeasure(db, {
@@ -373,11 +387,7 @@ export default function SessionScreen() {
         schedule(cd, sessionPosition(program, after, ex));
       }
       await reload();
-    } catch {
-      setError('La série n’a pas pu être enregistrée. Réessaie.');
-    } finally {
-      setBusy(false);
-    }
+    }, 'La série n’a pas pu être enregistrée. Réessaie.');
   };
 
   const changeRest = (sec: number) => {
@@ -423,25 +433,17 @@ export default function SessionScreen() {
   /** « Corriger » : la série change, le repos continue. La charge corrigée sert à la suivante, comme si elle avait été validée ainsi. */
   const saveFix = async (v: DoneSet) => {
     if (busy || !fix) return;
-    setBusy(true);
-    setError('');
-    try {
+    await save(async () => {
       await correctSet(db, fix.id, v);
       setNoted({ count: done ?? 0, set: v, exercise: fixedEx!.id });
       if (ex.kind === 'reps' && pos.set > 0 && fixedEx === ex) setVal({ ...val, load: startLoad(last, pos.set, v.load || null, ex.load, !!hand) });
       setFix(null);
       await reload();
-    } catch {
-      setError('La série n’a pas pu être corrigée. Réessaie.');
-    } finally {
-      setBusy(false);
-    }
+    }, 'La série n’a pas pu être corrigée. Réessaie.');
   };
   const undo = async () => {
     if (busy || !done || !typeId || lastEx === null) return;
-    setBusy(true);
-    setError('');
-    try {
+    await save(async () => {
       const back = await undoLastSet(db, slot.id, typeId);
       setFix(null);
       setNoted(null);
@@ -456,11 +458,7 @@ export default function SessionScreen() {
       // Plus rien de noté dans une séance reprise après « Finir maintenant » : elle redevient prévue.
       if (measures.length === 1 && slot.done) await setSlotDone(db, slot, false);
       await reload();
-    } catch {
-      setError('La série n’a pas pu être supprimée. Réessaie.');
-    } finally {
-      setBusy(false);
-    }
+    }, 'La série n’a pas pu être supprimée. Réessaie.');
   };
   /** Le retex d'un exercice, ouvert avec l'ancien texte. */
   const openRetex = (e: Exercise) => {
@@ -472,25 +470,22 @@ export default function SessionScreen() {
   };
   const saveRetex = async () => {
     if (busy || !writing) return;
-    setBusy(true);
-    setError('');
-    try {
+    await save(async () => {
       await setRetex(db, writing.typeId, writing.text);
       await reload();
       setToast(cleanRetex(writing.text) ? 'Retex gardé pour la prochaine fois.' : 'Retex effacé.');
       leaveRetex();
-    } catch {
-      setError('Le retex n’a pas pu être enregistré. Réessaie.');
-    } finally {
-      setBusy(false);
-    }
+    }, 'Le retex n’a pas pu être enregistré. Réessaie.');
   };
   /** « Finir maintenant » (lot 58b) : la séance est faite, avec ce qui est noté. */
   const finishNow = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError('');
-    try {
+    if (closing.current) return;
+    closing.current = true;
+    if (busy && !(await saving.current)) {
+      closing.current = false; // la série n'a pas été enregistrée : son erreur reste affichée
+      return;
+    }
+    await save(async () => {
       await cancelTimerEnd();
       await finishSession(db, slot);
       setRest(null);
@@ -499,16 +494,15 @@ export default function SessionScreen() {
       await reload();
       setEnded(true);
       setResumed(false);
-    } catch {
-      setError('La séance n’a pas pu être finie. Réessaie.');
-    } finally {
-      setBusy(false);
-    }
+    }, 'La séance n’a pas pu être finie. Réessaie.');
+    closing.current = false;
   };
   /** « Annuler la séance » (lot 41) : tout ce qui est noté est effacé, le bloc reste à sa place, non fait. */
   const sets = slotRecords(data, slot.id).sets;
   const cancelSession = async () => {
-    if (busy) return;
+    if (closing.current) return;
+    closing.current = true;
+    if (busy) await saving.current;
     setBusy(true);
     setError('');
     try {
@@ -520,6 +514,7 @@ export default function SessionScreen() {
       else router.navigate('/seances');
     } catch {
       setError('La séance n’a pas pu être annulée. Réessaie.');
+      closing.current = false;
       setBusy(false);
     }
   };

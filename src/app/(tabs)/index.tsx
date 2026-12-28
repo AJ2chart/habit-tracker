@@ -139,7 +139,8 @@ export default function TodayScreen() {
     setBackupLine(backupReminder(s.last_backup));
   }, []);
   useEffect(() => {
-    void loadSettings(db).then(applySettings);
+    // Réglages illisibles : l'écran s'affiche quand même, sans eux.
+    void loadSettings(db).then(applySettings, () => setSettingsRead(true));
   }, [db, data, applySettings]);
   // Retour depuis Réglages (routine du matin changée) : relit les réglages.
   useFocusEffect(
@@ -255,7 +256,8 @@ export default function TodayScreen() {
     else setEditor({ mode: 'edit', slot: widgetSlot });
   });
 
-  if (!data) return <Screen title="Aujourd'hui" subtitle="Chargement…" />;
+  // Lot 64e : affiché d'un seul coup, réglages lus. Sinon le rappel de sauvegarde arrivait après et poussait la liste sous le doigt.
+  if (!data || !settingsRead) return <Screen title="Aujourd'hui" subtitle="Chargement…" />;
 
   const run = async (fn: () => Promise<unknown>) => {
     await fn();
