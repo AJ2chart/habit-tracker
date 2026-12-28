@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { together } from '../lanceur.mjs';
-import { BASE, OUT, VIEWPORTS, btn, check, report, waitReady, watchConsole, yellowCountOnce } from '../outils.mjs';
+import { BASE, OUT, VIEWPORTS, btn, check, excelLikeXlsx, openPlanMenu, planMenu, report, waitReady, watchConsole, yellowCountOnce } from '../outils.mjs';
 
-/** Lot 57d1 : un programme collé depuis Claude, ses heures, ses erreurs renvoyées, et la demande faite à Claude. */
+/** Lots 57d1 et 57d2 : un programme collé depuis Claude ou lu dans un tableau Excel, ses heures, ses erreurs, et la demande faite à Claude. */
 export async function importerPass(browser) {
   const open = async (vp, name, seed) => {
     const where = { current: `Importer · ${name} · ${vp.width}` };
@@ -61,7 +63,7 @@ export async function importerPass(browser) {
     const { context, page, where, has, none, hasRow, tap, shot, yellow, field, shared, step } = await open(vp, 'texte', 'programme-regle');
     await page.goto(`${BASE}/nouveau-programme`);
     await tap('Importer un programme');
-    for (const t of ['Tu importes quoi\u00a0?', 'Un tableau Excel', 'Pour changer les séances à venir de Force', 'Tu le colles, Aube le lit']) await has(t, 'du panneau');
+    for (const t of ['Tu importes quoi\u00a0?', 'Un tableau Excel', 'Celui d’Aube, modifié', 'Tu le colles, Aube le lit']) await has(t, 'du panneau');
     await shot('panneau');
     await tap('Un texte de Claude');
     await has('Colle le texte', 'une fois le texte choisi');
@@ -141,13 +143,13 @@ export async function importerPass(browser) {
     await context.close();
   };
 
-  // Aucun programme : pas de tableau proposé, 18:00 partout, et rien à dire des exercices.
+  // Aucun programme : 18:00 partout, et rien à dire des exercices.
   const none_ = async (vp) => {
-    const { context, page, where, has, none, hasRow, tap, shot, field, shared } = await open(vp, 'sans programme', 'empty');
+    const { context, page, where, has, hasRow, tap, shot, field, shared } = await open(vp, 'sans programme', 'empty');
     await page.goto(`${BASE}/nouveau-programme`);
     await tap('Importer un programme');
     await has('Un texte de Claude', 'du panneau');
-    await none('Un tableau Excel', 'sans programme en cours');
+    await has('Un tableau Excel', 'sans programme en cours');
     await tap('Un texte de Claude');
     await tap('Demander un programme à Claude');
     if ((await shared(1)).includes('Mes exercices')) report(where.current, 'demande', 'liste d’exercices annoncée alors qu’il n’y en a pas');
@@ -159,8 +161,113 @@ export async function importerPass(browser) {
     await has('Semaine 1 sur 1', 'une fois importé');
     await context.close();
   };
+  // Un tableau Excel (lot 57d2) : celui que l'appli exporte vraiment, relu tel quel puis modifié.
+  const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const give = async (page, name, bytes, open_) => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 30_000 }), open_()]);
+    await chooser.setFiles({ name, mimeType: XLSX, buffer: Buffer.from(bytes) });
+  };
+  const choose = async ({ page, tap }, name, bytes) => {
+    await tap('Importer un programme');
+    await page.waitForTimeout(500); // panneau monté
+    await give(page, name, bytes, () => tap('Un tableau Excel'));
+  };
+  const head = ['Semaine', 'Jour', 'Heure', 'Séance', 'Exercice', 'Type', 'Séries', 'Reps / durée / distance', 'kg', 'Repos (s)', 'Note'];
+
+  const excel = async (vp) => {
+    const x = await open(vp, 'tableau', 'programme-regle');
+    const { context, page, where, has, none, hasRow, tap, shot, yellow, step } = x;
+    const start = () => page.goto(`${BASE}/nouveau-programme`);
+    step('exporté');
+    await page.goto(`${BASE}/programmes`);
+    await planMenu(page, 'Options du programme Force').waitFor({ timeout: 60_000 });
+    const line = await openPlanMenu(page, 'Options du programme Force', 'Exporter en tableau');
+    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), line.click()]);
+    const bytes = new Uint8Array(readFileSync(await file.path()));
+
+    step('erreurs');
+    await start();
+    await choose(x, 'Force.xlsx', excelLikeXlsx([head, [1, 'Lundi', 0.75, 'Push A', 'Dips', null, 3, 10, null, 60, null], [2, 'Jeudo', null, 'Push A', 'Dips', null, 30, 10, null, 60, null]]));
+    await has('Tableau à corriger', 'pour un tableau faux');
+    await has('Ligne 3 : « Jour » doit être un jour de la semaine (Lundi … Dimanche).', 'pour un jour mal écrit');
+    await yellow(1);
+    await shot('tableau-erreurs');
+    // L'heure changée sur une seule des lignes de la séance ne la coupe pas en deux.
+    await give(page, 'Force.xlsx', excelLikeXlsx([head, [1, 'Lundi', '08:15', 'Push A', 'Dips', null, 3, 10, null, 60, null], [1, 'Lundi', '07:00', 'Push A', 'Pompes', null, 3, 10, null, 60, null]]), () => tap('Choisir un autre fichier'));
+    await has('Ligne 3 : « Push A » n’a pas la même heure qu’à la ligne 2. Mets la même heure sur toutes ses lignes.', 'pour une heure changée sur une seule ligne');
+    await shot('tableau-heure');
+
+    step('remplacer');
+    await give(page, 'Force.xlsx', bytes, () => tap('Choisir un autre fichier'));
+    await has(/^Remplace tes \d+ séances à venir, celles déjà faites restent\. Touche une séance/, 'pour le tableau du programme en cours');
+    // Le choix se voit sans défiler, même avec une semaine pleine : sinon seul « Remplacer » se verrait.
+    if (((await btn(page, 'En faire un nouveau programme').boundingBox())?.y ?? 9999) > vp.height / 3) report(where.current, 'choix trop bas', '« En faire un nouveau programme » n’est pas dans le premier tiers de l’écran');
+    await hasRow(/^Remplacer par \d+ séances$/, 'en bas');
+    await has('Semaine 4 allégée.', 'du récapitulatif');
+    await none(/^Lundi\u00a0: /, 'pour des jours seulement passés');
+    await yellow(1);
+    await shot('tableau-remplacer');
+    await tap(/^Jeudi, Push B : 07:00$/);
+    await tap('Jeudi, Push B, heure 06');
+    await tap(/^Jeudi, Push B : 06:00$/);
+
+    step('nouveau');
+    await tap('En faire un nouveau programme');
+    await has('lun. 7 déc.', 'pour un nouveau programme');
+    await hasRow(/^Jeudi, Push B : 06:00$/, 'l’heure déjà changée');
+    await hasRow(/^Importer \d+ séances$/, 'en bas');
+    await has('Semaine 4 allégée.', 'reprise du programme en cours');
+    await yellow(1);
+    await shot('tableau-nouveau');
+    await tap('Changer plutôt Force');
+    await has(/^Remplace tes \d+ séances à venir/, 'de retour sur « Remplacer »');
+    await tap('Retour');
+    await has('Abandonner les modifications\u00a0?', 'après une heure changée');
+    await tap('Continuer');
+    await page.waitForTimeout(500); // panneau refermé
+    await tap(/^Remplacer par \d+ séances$/);
+    await has('Semaine 3 sur 4', 'une fois remplacé');
+    await hasRow(/^Push B, Jeudi 26 novembre à 06:00/, 'à l’heure changée');
+    await shot('tableau-remplace');
+
+    // Le même tableau, l'heure de la première Push A (3 exercices, 3 lignes) modifiée dans Excel, et sans son numéro : un nouveau programme, celui en cours ne bouge pas.
+    step('sans numéro');
+    const files = unzipSync(bytes);
+    delete files['xl/worksheets/sheet3.xml'];
+    files['xl/worksheets/sheet1.xml'] = strToU8(strFromU8(files['xl/worksheets/sheet1.xml']).split('>07:00<').reduce((a, b, i) => a + (i <= 3 ? '>08:15<' : '>07:00<') + b));
+    await start();
+    await choose(x, 'Force hiver (1).xlsx', zipSync(files));
+    await has('Force hiver', 'le nom du fichier');
+    await has(/^Lundi, Push A\u00a0: 08:15 en semaine 1\.$/, 'pour une heure changée une seule semaine');
+    await hasRow(/^Importer \d+ séances$/, 'par défaut sans numéro');
+    await tap(/^Importer \d+ séances$/);
+    await has('Semaine 1 sur 4', 'une fois importé');
+    await hasRow(/^Push A, Lundi 7 décembre à 08:15/, 'à l’heure de cette semaine');
+    await tap('Semaine suivante');
+    await hasRow(/^Push A, Lundi 14 décembre à 07:00/, 'à l’heure des autres semaines');
+    await page.goto(`${BASE}/programmes`);
+    await planMenu(page, 'Options du programme Force hiver').waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'programme absent', 'le nouveau programme n’est pas dans la liste'));
+    if (!(await page.getByRole('button', { name: 'Options du programme Force', exact: true }).filter({ visible: true }).count())) report(where.current, 'programme perdu', 'le programme en cours a disparu');
+    await context.close();
+  };
+
+  // Sans programme en cours, un tableau est aussi proposé et rien n'est à remplacer.
+  const excelSeul = async (vp) => {
+    const x = await open(vp, 'tableau sans programme', 'empty');
+    const { context, page, has, none, hasRow, tap, shot } = x;
+    await page.goto(`${BASE}/nouveau-programme`);
+    await choose(x, 'Reprise.xlsx', excelLikeXlsx([head, [1, 'Lundi', 0.75, 'Push A', 'Dips', 'Gainage', 3, 10, null, 60, null], [1, 'Jeudi', null, 'Push A', 'Dips', null, 3, 10, null, 60, null]]));
+    await has('Reprise', 'le nom du fichier');
+    await hasRow(/^Jeudi, Push A : sans heure$/, 'pour une case Heure vide');
+    await has('Dips passe en Gainage, dans toute l’appli.', 'pour un type changé');
+    await none(/^Changer plutôt/, 'sans programme en cours');
+    await shot('tableau-seul');
+    await tap('Importer 2 séances');
+    await has('Semaine 1 sur 1', 'une fois importé');
+    await context.close();
+  };
   const jobs = [];
   for (const vp of [VIEWPORTS.telephone, VIEWPORTS.petit])
-    for (const [name, f] of Object.entries({ text, none_ })) jobs.push(f(vp).catch((e) => report(`Importer · ${name} · ${vp.width}`, 'arrêt', e.message.split('\n').slice(0, 4).join(' '))));
+    for (const [name, f] of Object.entries({ text, none_, excel, excelSeul })) jobs.push(f(vp).catch((e) => report(`Importer · ${name} · ${vp.width}`, 'arrêt', e.message.split('\n').slice(0, 4).join(' '))));
   await together(jobs);
 }

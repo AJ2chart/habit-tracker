@@ -151,6 +151,8 @@ export interface ImportedProgram {
   weeks: number;
   models: { key: string; name: string; exercises: ExerciseValue[] }[];
   sessions: ImportedSession[];
+  /** Semaines allégées reprises du programme d'où vient un tableau (lot 57d2) ; un texte les dit par « Push A deload » */
+  deloadWeeks?: number[];
 }
 
 export type ImportCheck = { ok: true; program: ImportedProgram } | { ok: false; errors: string[] };

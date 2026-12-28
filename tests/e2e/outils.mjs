@@ -1,4 +1,5 @@
 // Outils communs aux parties du contrôle visuel : adresses, écrans, rapport, gestes et attentes.
+import { strToU8, zipSync } from 'fflate';
 import { mkdirSync } from 'node:fs';
 import { detect } from './detecteurs.mjs';
 
@@ -322,3 +323,28 @@ export const trailXs = (n, width) => {
   for (let i = 1; i < pts.length; i++) d.push(d[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
   return Array.from({ length: n }, (_, i) => (pts[d.findIndex((v) => v >= d.at(-1) * (0.03 + (0.92 * i) / (n - 1)))][0] * width) / 400);
 };
+
+/** P2b : classeur .xlsx « comme Excel » (textes en chaînes partagées, heures et durées en fractions de jour). */
+export function excelLikeXlsx(rows) {
+  const col = (i) => String.fromCharCode(65 + i);
+  const shared = [];
+  const xmlText = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const data = rows
+    .map((row, r) => `<row r="${r + 1}">${row
+      .map((v, c) => {
+        const ref = `${col(c)}${r + 1}`;
+        if (v === null) return '';
+        if (typeof v === 'number') return `<c r="${ref}" s="1"><v>${v}</v></c>`;
+        shared.push(xmlText(v));
+        return `<c r="${ref}" t="s"><v>${shared.length - 1}</v></c>`;
+      })
+      .join('')}</row>`)
+    .join('');
+  return zipSync({
+    '[Content_Types].xml': strToU8('<Types/>'),
+    'xl/workbook.xml': strToU8('<workbook xmlns:r="r"><sheets><sheet name="Programme" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+    'xl/_rels/workbook.xml.rels': strToU8('<Relationships><Relationship Id="rId1" Type="w" Target="worksheets/sheet1.xml"/></Relationships>'),
+    'xl/sharedStrings.xml': strToU8(`<sst>${shared.map((t) => `<si><t>${t}</t></si>`).join('')}</sst>`),
+    'xl/worksheets/sheet1.xml': strToU8(`<worksheet><sheetData>${data}</sheetData></worksheet>`),
+  });
+}

@@ -6,12 +6,13 @@ import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { AddSession } from '@/components/session/add-session';
 import { abandonPanel, DraftSession } from '@/components/session/draft-session';
-import { ImportRecap, PastePlan } from '@/components/session/import-plan';
+import { ImportRecap, PastePlan, SheetErrors } from '@/components/session/import-plan';
+import { pickFile } from '@/components/session/pick-file';
 import { BarButton, PlanPage } from '@/components/session/plan-page';
 import { StartPanel } from '@/components/session/start-panel';
 import { UndoBar, type Undo } from '@/components/undo-bar';
 import { Display } from '@/constants/theme';
-import { importPlan } from '@/db/actions';
+import { importPlan, replacePlanSessions } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -20,14 +21,22 @@ import {
   daysLabel,
   editEntry,
   EMPTY_WEEK,
+  firstRecap,
   lastPlan,
   newPlanName,
   newPlanStart,
   overlapNote,
   placeSession,
   planRows,
-  runningPlan,
+  readPlanFile,
+  recapChanges,
+  sheetFileTitle,
+  sheetRecap,
+  touchedRows,
+  weekChanges,
   withHours,
+  withRecapHours,
+  XLSX_MIME,
   plural,
   removeEntry,
   sameEntries,
@@ -39,7 +48,9 @@ import {
   type ImportedProgram,
   type NewEntry,
   type NewWeek,
+  type PlanFile,
   type PlanRow,
+  type SheetRecap,
 } from '@/logic';
 import { requestReminderPermission } from '@/notifications/reminders';
 
@@ -53,7 +64,9 @@ export default function NewPlanScreen() {
   return <NewPlan data={data} />;
 }
 
-type Step = { at: 'depart' } | { at: 'semaine' } | { at: 'ajout'; weekday: number } | { at: 'seance'; entry: NewEntry } | { at: 'coller' } | { at: 'recap'; program: ImportedProgram; rows: PlanRow[]; start: DayKey };
+type Step = { at: 'depart' } | { at: 'semaine' } | { at: 'ajout'; weekday: number } | { at: 'seance'; entry: NewEntry } | { at: 'coller' } | { at: 'tableau'; file: string; errors: string[] } | Recap;
+/** `sheet` : le programme vient d'un tableau Excel (lot 57d2) */
+type Recap = { at: 'recap'; program: ImportedProgram; rows: PlanRow[]; start: DayKey; sheet?: { file: PlanFile; recap: SheetRecap } };
 
 function NewPlan({ data }: { data: Data }) {
   const { db, today, reload } = useAppData();
@@ -72,7 +85,7 @@ function NewPlan({ data }: { data: Data }) {
   const [undo, setUndo] = useState<Undo | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  /** Texte lu (lot 57d1) : heures et début modifiés dans le récapitulatif */
+  /** Texte ou tableau lu (lots 57d1 et 57d2) : heures et début modifiés dans le récapitulatif */
   const [rows, setRows] = useState<PlanRow[]>([]);
 
   const last = lastPlan(data, today);
@@ -94,9 +107,9 @@ function NewPlan({ data }: { data: Data }) {
   };
   const back = () => {
     if (step.at === 'depart') return leave();
-    if (step.at === 'coller') return setStep({ at: 'depart' });
+    if (step.at === 'coller' || step.at === 'tableau') return setStep({ at: 'depart' });
     if (step.at === 'recap') {
-      const again = () => setStep({ at: 'coller' });
+      const again = () => setStep({ at: step.sheet ? 'depart' : 'coller' });
       if (rows === step.rows && first.start === step.start) return again();
       return setPanel(abandonPanel('Abandonner les modifications\u00a0?', 'Les heures et le début que tu as réglés ne seront pas gardés.', again));
     }
@@ -126,6 +139,53 @@ function NewPlan({ data }: { data: Data }) {
     const r = buildNewPlan(week, weeks, name ?? newPlanName(first.start));
     if (!r.ok) return setError(r.error);
     await write(r.program);
+  };
+  const openRecap = (program: ImportedProgram, read: PlanRow[], sheet?: Recap['sheet']) => {
+    const begins = newPlanStart(data, today);
+    setRows(read);
+    setFirst(begins);
+    setError('');
+    setStep({ at: 'recap', program, rows: read, start: begins.start, sheet });
+  };
+  const chooseSheet = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const picked = await pickFile([XLSX_MIME, 'application/octet-stream', 'application/vnd.ms-excel'], '.xlsx');
+      if (!picked) return;
+      const read = readPlanFile(picked.bytes, picked.name, data, today);
+      const recap = read.ok ? firstRecap(data, read.value, today) : read;
+      if (!read.ok || !recap.ok) return setStep({ at: 'tableau', file: sheetFileTitle(picked.name), errors: recap.ok ? [] : recap.errors });
+      openRecap(recap.value.program, recap.value.rows, { file: read.value, recap: recap.value });
+    } catch {
+      setStep({ at: 'tableau', file: '', errors: ['Le fichier n’a pas pu être ouvert.'] });
+    } finally {
+      setBusy(false);
+    }
+  };
+  /** « Remplacer » ↔ « Nouveau programme » : les heures déjà changées dans Aube suivent. */
+  const swapSheet = (from: Recap, { file, recap }: NonNullable<Recap['sheet']>) => {
+    const other = sheetRecap(data, file, !recap.replace, today);
+    if (!other.ok) return setError(other.errors[0]);
+    const touched = new Map(touchedRows(from.rows, rows).map((r) => [r.key, r.hour]));
+    const next = other.value.rows;
+    setRows(touched.size ? next.map((r) => (touched.has(r.key) ? { ...r, hour: touched.get(r.key)! } : r)) : next);
+    setError('');
+    setStep({ ...from, program: other.value.program, rows: next, sheet: { file, recap: other.value } });
+  };
+  const replace = async (program: ImportedProgram, { plan, value }: NonNullable<SheetRecap['replace']>) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (program.sessions.some((s) => s.time)) await requestReminderPermission();
+      await replacePlanSessions(db, plan.id, today, withRecapHours(value, program));
+      await reload();
+      router.replace({ pathname: '/programme-semaine', params: { plan: plan.id } });
+    } catch {
+      setError('Les séances n’ont pas pu être remplacées. Rien n’a changé.');
+      setBusy(false);
+    }
   };
   const write = async (program: ImportedProgram) => {
     if (busy) return;
@@ -187,30 +247,39 @@ function NewPlan({ data }: { data: Data }) {
   }
 
   const questions = <ActionPanel panel={panel} onClose={() => setPanel(null)} />;
-  if (step.at === 'coller' || step.at === 'recap')
+  if (step.at === 'tableau') return <SheetErrors file={step.file} errors={step.errors} busy={busy} onBack={back} onChoose={() => void chooseSheet()} />;
+  if (step.at === 'coller' || step.at === 'recap') {
+    const sheet = step.at === 'recap' ? step.sheet : undefined;
+    // Un texte n'a qu'une heure par ligne ; un tableau garde les siennes, sauf celles changées ici.
+    const program = step.at === 'recap' ? withHours(step.program, sheet ? touchedRows(step.rows, rows) : rows) : null;
+    const { target } = sheet?.file ?? {};
     return (
       <View style={styles.flex}>
-        {step.at === 'coller' ? (
+        {step.at === 'coller' || !program ? (
           <PastePlan
             data={data}
             today={today}
             last={last}
             onBack={back}
-            onRead={(program) => {
-              const read = planRows(program, data, last);
-              const begins = newPlanStart(data, today);
-              setRows(read);
-              setFirst(begins);
-              setError('');
-              setStep({ at: 'recap', program, rows: read, start: begins.start });
-            }}
+            onRead={(read) => openRecap(read, planRows(read, data, last))}
           />
         ) : (
           <ImportRecap
             data={data}
             today={today}
-            program={step.program}
+            // D'un choix à l'autre, les lignes et leurs heures de départ changent.
+            key={sheet?.recap.replace ? 'remplacer' : 'nouveau'}
+            program={program}
             rows={rows}
+            changes={sheet ? recapChanges(sheet.recap, program, rows) : weekChanges(program, rows)}
+            replace={sheet?.recap.replace?.value.replaced}
+            swap={
+              sheet && target
+                ? sheet.recap.replace
+                  ? { label: 'En faire un nouveau programme', sub: `${target.name} ne change pas`, onPress: () => swapSheet(step, sheet) }
+                  : { label: `Changer plutôt ${target.name}`, sub: 'Remplace ses séances à venir', onPress: () => swapSheet(step, sheet) }
+                : undefined
+            }
             start={first.start}
             min={first.min}
             error={error}
@@ -218,20 +287,18 @@ function NewPlan({ data }: { data: Data }) {
             onHour={(key, h) => setRows((list) => list.map((x) => (x.key === key ? { ...x, hour: h } : x)))}
             onStart={(d) => setFirst({ ...first, start: d })}
             onBack={back}
-            onImport={() => void write(withHours(step.program, rows))}
+            onImport={() => void (sheet?.recap.replace ? replace(program, sheet.recap.replace) : write(program))}
           />
         )}
         {questions}
       </View>
     );
+  }
   if (step.at === 'depart') {
-    const running = runningPlan(data, today);
     const sources: Panel = {
       title: 'Tu importes quoi\u00a0?',
       actions: [
-        ...(running
-          ? [{ icon: 'liste' as const, label: 'Un tableau Excel', spoken: 'Un tableau Excel', detail: `Pour changer les séances à venir de ${running.name}`, onPress: () => router.push({ pathname: '/import-tableau', params: { plan: running.id } }) }]
-          : []),
+        { icon: 'liste', label: 'Un tableau Excel', spoken: 'Un tableau Excel', detail: 'Celui d’Aube, modifié', opens: true, onPress: () => void chooseSheet() },
         { icon: 'presse-papiers', label: 'Un texte de Claude', spoken: 'Un texte de Claude', detail: 'Tu le colles, Aube le lit', onPress: () => setStep({ at: 'coller' }) },
       ],
     };
@@ -260,7 +327,7 @@ function NewPlan({ data }: { data: Data }) {
           sub="Tu pars de quoi ?">
           <View style={styles.starts}>
             {last ? start('refaire', 'Mon dernier programme', `${last.name}, ${plural(last.weeks, 'semaine')}. Tes charges à jour`, () => begin(typicalWeek(data, last, today), last.name, last.weeks)) : null}
-            {start('importer', 'Importer un programme', running ? 'Tableau Excel ou texte de Claude' : 'Texte de Claude', () => setPanel(sources))}
+            {start('importer', 'Importer un programme', 'Tableau Excel ou texte de Claude', () => setPanel(sources))}
             {start('plus', 'De zéro', 'Tu composes ta semaine', () => begin(EMPTY_WEEK, null, DEFAULT_WEEKS))}
           </View>
         </PlanPage>
