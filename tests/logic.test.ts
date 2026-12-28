@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import * as L from "../src/logic";
 import type { Data, NotepadNote, Slot } from "../src/logic";
+import { mergeResults, PARTS, selectParts, splitParts } from "./e2e/parties.mjs";
 
 let passed = 0;
 const t = (name: string, fn: () => void) => {
@@ -5642,3 +5643,26 @@ t("lot 57c : lundi de début, chevauchement, séances à reprendre", () => {
   assert.deepEqual(L.newTimes(""), { start: "", end: "", untimed: true });
 });
 console.log(`${passed} groupes au total (avec le nouveau programme)`);
+
+t("contrôle visuel : aucune partie oubliée, aucune machine en panne passée sous silence (lot 64a)", () => {
+  const all = selectParts("");
+  assert.equal(new Set(all).size, PARTS.length);
+  assert.deepEqual(selectParts("retex, fin"), ["retex", "fin"]);
+  assert.ok(selectParts("seances").includes("bilan"));
+  assert.throws(() => selectParts("retexx"), /inconnue/);
+  // Chaque partie sur une seule machine, parts équilibrées, partie sans durée mesurée comprise.
+  const shares = splitParts(all, 4, { slow: 300, timed: 200, empty: 200, extreme: 100 });
+  assert.deepEqual(shares.flat().sort(), [...all].sort());
+  assert.deepEqual(splitParts(["a", "b", "c", "d"], 2, { a: 90, b: 50, c: 30, d: 20 }), [["a"], ["b", "c", "d"]]);
+  assert.deepEqual(splitParts(["a"], 3, {}), [["a"], [], []]);
+  // Toute fonction de partie écrite dans visual.mjs est bien lancée.
+  const visual = readFileSync("tests/e2e/visual.mjs", "utf8");
+  for (const [, name] of visual.matchAll(/^async function (\w+Pass)\(browser/gm)) assert.ok(visual.slice(visual.indexOf("const RUN = {")).includes(name), `${name} jamais lancée`);
+  const ran = (machine: string, ...names: string[]) => ({ machine, issues: [], parts: names.map((name) => ({ name, seconds: 1, alerts: 0 })) });
+  const kinds = (r: { issues: { kind: string }[] }) => r.issues.map((i) => i.kind);
+  assert.deepEqual(kinds(mergeResults(["a", "b"], [ran("1", "a"), ran("2", "b")], { lint: "success" })), []);
+  assert.deepEqual(kinds(mergeResults(["a", "b"], [ran("1", "a")])), ["partie non contrôlée"]);
+  assert.deepEqual(kinds(mergeResults(["a"], [ran("1", "a"), ran("2", "a")])), ["partie en double"]);
+  assert.deepEqual(kinds(mergeResults(["a"], [ran("1", "a")], { lint: "failure", tests: "" })), ["vérification du code", "vérification du code"]);
+});
+console.log(`${passed} groupes au total (avec le contrôle visuel)`);

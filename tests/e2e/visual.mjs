@@ -1,9 +1,12 @@
 // Contrôle visuel de la version web (Contrôle béton).
-// Lance : BASE=http://localhost:8081 node tests/e2e/visual.mjs
+// Lance : BASE=http://localhost:8081 node tests/e2e/visual.mjs (ONLY=fin,retex : ces parties ; MACHINE=2/4 : la 2e part sur 4)
 // Sortie : rapport complet (jamais tronqué) + captures dans e2e-out/. Code de sortie 1 s'il reste une alerte.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { chromium } from 'playwright';
+import { isolationTest } from './isolement.mjs';
+import { runParts, together } from './lanceur.mjs';
+import { issueLines, PARTS, selectParts, splitParts } from './parties.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8081';
 const OUT = process.env.OUT ?? 'e2e-out'; // OUT=e2e-out/libre… : un dossier par partie lancée en parallèle
@@ -41,8 +44,8 @@ const MORNING = '2026-11-25T08:00:00';
 const EVENING = '2026-11-25T19:30:00';
 const NIGHT = '2026-11-25T21:30:00';
 
-const issues = [];
-const report = (where, kind, detail) => issues.push({ where, kind, detail });
+let sink = () => {}; // rapport de la partie en cours (tests/e2e/lanceur.mjs)
+const report = (where, kind, detail) => sink(where, kind, detail);
 
 // ——— Détecteurs (exécutés dans la page) ———
 function detect() {
@@ -273,6 +276,7 @@ async function selfTest(browser) {
   await page.setContent(onSky(260));
   if (!(await page.evaluate(detect)).some(([k]) => k === 'contraste faible')) report('auto-test des détecteurs', 'détecteur aveugle', 'texte clair sur le bas orange du ciel plus signalé');
   await page.close();
+  await isolationTest(report, OUT);
   console.log(`Détecteurs vérifiés sur un vrai bug : ${ok.length}/${Object.keys(cases).length}`);
 }
 
@@ -436,7 +440,7 @@ async function addHabits(page, names) {
  */
 async function habitudesPass(browser) {
   const names = ['Lecture', 'Training', 'Méditation', 'Marche', 'Boire de l’eau'];
-  await Promise.all(
+  await together(
     ['maquette', 'petit'].map(async (vp) => {
       const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
       const page = await context.newPage();
@@ -2282,7 +2286,7 @@ async function sessionPass(browser) {
  * routine cédait la place à Pull A), coches jaunes, icônes dessinées, habitude du même nom, heure qui avance seule.
  */
 async function matinPass(browser) {
-  await Promise.all(['maquette', 'petit'].map(async (vp) => {
+  await together(['maquette', 'petit'].map(async (vp) => {
     const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
     const where = { current: '' };
@@ -2379,7 +2383,7 @@ async function matinPass(browser) {
  * puis « Nouvelle habitude » dans la routine.
  */
 async function preparerPass(browser) {
-  await Promise.all(['maquette', 'petit'].map(async (vp) => {
+  await together(['maquette', 'petit'].map(async (vp) => {
     const full = VIEWPORTS[vp];
     const kb = { width: full.width, height: Math.round(full.height * 0.6) };
     const context = await browser.newContext({ viewport: full, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
@@ -2594,7 +2598,7 @@ async function preparerPass(browser) {
  * séance absente de l'onglet Séances mais dans l'Historique, Analyse.
  */
 async function routinePass(browser) {
-  await Promise.all(['maquette', 'petit'].map((vp) => routineAt(browser, vp)));
+  await together(['maquette', 'petit'].map((vp) => routineAt(browser, vp)));
 }
 async function routineAt(browser, vp) {
   const width = VIEWPORTS[vp].width;
@@ -2896,7 +2900,7 @@ async function voltPass(browser) {
  * Lot 45a2 : causes sous une croix (choisie, écrite, réglée, réécrite, retrouvées), et séances pas faites.
  */
 async function journalPass(browser) {
-  await Promise.all(['telephone', 'petit'].map(async (vp) => {
+  await together(['telephone', 'petit'].map(async (vp) => {
     const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
     const where = { current: '' };
@@ -3093,7 +3097,7 @@ async function journalPass(browser) {
  * est en haut du check-in.
  */
 async function lendemainPass(browser) {
-  await Promise.all(['telephone', 'petit'].map(async (vp) => {
+  await together(['telephone', 'petit'].map(async (vp) => {
     const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
     const where = { current: '' };
@@ -3371,7 +3375,7 @@ async function clavierPass(browser) {
     await context.close();
   };
   // Cas indépendants (chacun sa page et sa base) : trois à la fois.
-  await Promise.all([0, 1, 2].map(async (n) => {
+  await together([0, 1, 2].map(async (n) => {
     for (let i = n; i < cases.length; i += 3) await one(cases[i]);
   }));
 }
@@ -3471,7 +3475,7 @@ async function aujourdhuiPass(browser) {
  */
 async function semainePass(browser) {
   const phone = { width: 393, height: 763 }; // 713 utiles + 50 de barre d'onglets
-  await Promise.all([phone, VIEWPORTS.petit].map(async (viewport) => {
+  await together([phone, VIEWPORTS.petit].map(async (viewport) => {
     const context = await browser.newContext({ viewport, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
     const where = { current: `semaine · ${viewport.width} px` };
@@ -3597,7 +3601,7 @@ async function semainePass(browser) {
  */
 async function cielPass(browser) {
   const phone = { width: 393, height: 763 }; // 713 utiles + 50 de barre d'onglets
-  await Promise.all([phone, VIEWPORTS.petit].map(async (viewport) => {
+  await together([phone, VIEWPORTS.petit].map(async (viewport) => {
     const context = await browser.newContext({ viewport, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
     const where = { current: '' };
@@ -4238,7 +4242,7 @@ async function sportPass(browser) {
 
 /** Lot 56a : la semaine des habitudes, puis une habitude (chemin, mois à compléter, causes), et la limite de 5 dans la routine. */
 async function suiviPass(browser) {
-  await Promise.all(['maquette', 'petit'].map(async (vp) => {
+  await together(['maquette', 'petit'].map(async (vp) => {
     const { width } = VIEWPORTS[vp];
     const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
@@ -4468,7 +4472,7 @@ async function suiviPass(browser) {
  * chemin, « ··· », la même fiche pour créer, modifier et reprendre, « Trop haut ? », en 390 et 360 px.
  */
 async function rampePass(browser) {
-  await Promise.all(['maquette', 'petit'].map(async (vp) => {
+  await together(['maquette', 'petit'].map(async (vp) => {
     const { width, height } = VIEWPORTS[vp];
     const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
@@ -5595,8 +5599,8 @@ async function programmePass(browser) {
     await context.close();
   };
   // Quatre appareils séparés, en même temps : le contrôle reste court.
-  await Promise.all([today(VIEWPORTS.telephone), today(VIEWPORTS.petit), restDay(), longPlan()]);
-  await Promise.all([doneToday(VIEWPORTS.telephone), doneToday(VIEWPORTS.petit)]);
+  await together([today(VIEWPORTS.telephone), today(VIEWPORTS.petit), restDay(), longPlan()]);
+  await together([doneToday(VIEWPORTS.telephone), doneToday(VIEWPORTS.petit)]);
 }
 
 /**
@@ -5725,8 +5729,8 @@ async function rattraperPass(browser) {
     await touch(12, 24);
     await o.context.close();
   };
-  await Promise.all([remove(VIEWPORTS.telephone), remove(VIEWPORTS.petit), block(true), block(false)]);
-  await Promise.all([plan(true), plan(false), free()]);
+  await together([remove(VIEWPORTS.telephone), remove(VIEWPORTS.petit), block(true), block(false)]);
+  await together([plan(true), plan(false), free()]);
 }
 
 /**
@@ -5864,7 +5868,7 @@ async function bilanPass(browser) {
     await page.screenshot({ path: `${OUT}/bilan-apres.png` });
     await context.close();
   };
-  await Promise.all([done(VIEWPORTS.telephone), done(VIEWPORTS.petit), last()]);
+  await together([done(VIEWPORTS.telephone), done(VIEWPORTS.petit), last()]);
 }
 
 /**
@@ -5995,7 +5999,7 @@ async function reliefPass(browser) {
     await check(page, where.current);
     await context.close();
   };
-  await Promise.all([free(VIEWPORTS.telephone), free(VIEWPORTS.petit), planned()]);
+  await together([free(VIEWPORTS.telephone), free(VIEWPORTS.petit), planned()]);
 }
 
 /**
@@ -6920,7 +6924,7 @@ async function modelesPass(browser) {
     JSON.stringify({ version: 1, nom, semaines: 2, modeles: names.map((n, i) => ({ id: `m${i}`, nom: n, exercices: exercises })), seances: names.map((_, i) => ({ semaine: 1, jour: ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'][i], modele: `m${i}` })) });
   const ppl = ['Push A', 'Pull A', 'Legs A', 'Push B', 'Pull B', 'Legs B'];
   const own = ['Full body', 'Mobilité', 'Gainage court'];
-  await Promise.all(
+  await together(
     ['maquette', 'petit'].map(async (vp) => {
       const size = VIEWPORTS[vp];
       const context = await browser.newContext({ viewport: size, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
@@ -8235,7 +8239,7 @@ async function annulerPass(browser) {
  * série d'un exercice corrigée pendant que la suite est annoncée, « À venir » au complet, repos fini pendant la correction.
  */
 async function enCoursPass(browser) {
-  await Promise.all([{ width: 360, height: 640 }, VIEWPORTS.telephone].map(async (full) => {
+  await together([{ width: 360, height: 640 }, VIEWPORTS.telephone].map(async (full) => {
     const context = await browser.newContext({ viewport: full, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
     const where = { current: '' };
@@ -8414,7 +8418,7 @@ async function enCoursPass(browser) {
  * pendant le repos sans l'arrêter, retour au premier exercice pas fini, « Finir maintenant » et « 1 sur 5 » partout, « Reprendre ».
  */
 async function changerPass(browser) {
-  await Promise.all([{ width: 360, height: 640 }, VIEWPORTS.telephone].map(async (viewport) => {
+  await together([{ width: 360, height: 640 }, VIEWPORTS.telephone].map(async (viewport) => {
     const context = await browser.newContext({ viewport, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
@@ -8566,7 +8570,7 @@ async function changerPass(browser) {
  * première série d'une autre séance.
  */
 async function retexPass(browser) {
-  await Promise.all([{ width: 360, height: 640 }, VIEWPORTS.telephone].map(async (full) => {
+  await together([{ width: 360, height: 640 }, VIEWPORTS.telephone].map(async (full) => {
     const context = await browser.newContext({ viewport: full, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
@@ -8756,7 +8760,7 @@ async function retexPass(browser) {
  * puis réglé en glissant, note écrite clavier ouvert et pas recopiée la fois d'après.
  */
 async function finPass(browser) {
-  await Promise.all([{ width: 360, height: 640 }, VIEWPORTS.telephone].map(async (full) => {
+  await together([{ width: 360, height: 640 }, VIEWPORTS.telephone].map(async (full) => {
     const context = await browser.newContext({ viewport: full, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: 'dark' });
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
@@ -8919,7 +8923,7 @@ async function finPass(browser) {
  * est joué par leurs passages (`routine`, `habitudes`, `journal`, `seances`).
  */
 async function menuPass(browser) {
-  await Promise.all(['petit', 'telephone'].map(async (vp) => {
+  await together(['petit', 'telephone'].map(async (vp) => {
     const context = await browser.newContext({ viewport: VIEWPORTS[vp], locale: 'fr-FR', timezoneId: 'Europe/Paris' });
     const page = await context.newPage();
     const where = { current: '' };
@@ -9443,8 +9447,7 @@ async function reglagePass(browser) {
     await context.close();
   });
 
-  await Promise.all([...sizes, links]);
-  await Promise.all(moves);
+  await together([...sizes, links, ...moves]);
 }
 
 /** Lot 57c : créer un programme (de zéro sans rien taper, ou d'après le dernier) et ajouter une séance un jour vide. */
@@ -9725,86 +9728,98 @@ async function nouveauPass(browser) {
   const jobs = [];
   for (const vp of [VIEWPORTS.telephone, VIEWPORTS.petit])
     for (const [name, f] of Object.entries({ zero, last, add, doors })) jobs.push(f(vp).catch((e) => report(`Nouveau · ${name} · ${vp.width}`, 'arrêt', e.message.split('\n').slice(0, 4).join(' '))));
-  await Promise.all(jobs);
+  await together(jobs);
 }
 
 // Navigateur en UTF-8 quelle que soit la machine : sans cela, Chrome remplace un nom de fichier accentué
 // (« Prépa 10 km.xlsx ») par « download » et le contrôle de l'export donnerait une fausse alerte (vu au lot P2a).
-const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
-try {
-  // ONLY=extreme,timed… : seulement ces parties (pour corriger vite) ; sans ONLY, tout le contrôle (Contrôle béton).
-  const only = process.env.ONLY?.split(',');
-  const run = (name) => !only || only.includes(name);
-  if (run('selftest')) await selfTest(browser);
-  for (const data of ['empty', 'extreme']) if (run(data)) await visualPass(browser, data);
-  if (run('lot5')) await lot5Pass(browser);
-  if (run('lot5') || run('humeur')) await humeurPass(browser);
-  if (run('lot5') || run('sport')) await sportPass(browser);
-  if (run('lot5') || run('suivi')) await suiviPass(browser);
-  if (run('lot5') || run('rampe')) await rampePass(browser);
-  if (run('lot5') || run('sommeil')) await sommeilPass(browser);
-  if (run('lot5') || run('semaine')) await semainePass(browser);
-  if (run('challenge')) await challengePass(browser);
-  if (run('lot5') || run('etoiles')) await etoilesPass(browser);
-  if (run('partage')) await partagePass(browser);
-  if (run('liste')) await listePass(browser);
-  if (run('widget')) await widgetPass(browser);
-  if (run('aujourdhui') || run('instants')) await aujourdhuiPass(browser);
-  if (run('aujourdhui') || run('ciel')) await cielPass(browser);
-  if (run('aujourdhui') || run('checkin')) await checkInOubliePass(browser);
-  if (run('aujourdhui') || run('habitudes')) await habitudesPass(browser);
-  if (run('aujourdhui') || run('clavier')) await clavierPass(browser);
-  if (run('aujourdhui') || run('journal')) await journalPass(browser);
-  if (run('aujourdhui') || run('lendemain')) await lendemainPass(browser);
-  if (run('aujourdhui') || run('menu')) await menuPass(browser);
-  if (run('volt')) await voltPass(browser);
-  if (run('matin')) await matinPass(browser);
-  if (run('preparer')) await preparerPass(browser);
-  if (run('routine')) await routinePass(browser);
-  if (run('session')) await sessionPass(browser);
-  if (run('seances')) await seancesPass(browser);
-  if (run('seances') || run('programme')) await programmePass(browser);
-  if (run('seances') || run('reglage')) await reglagePass(browser);
-  if (run('seances') || run('nouveau')) await nouveauPass(browser);
-  if (run('seances') || run('rattraper')) await rattraperPass(browser);
-  if (run('seances') || run('bilan')) await bilanPass(browser);
-  if (run('seances') || run('relief')) await reliefPass(browser);
-  if (run('encours')) await enCoursPass(browser);
-  if (run('changer')) await changerPass(browser);
-  if (run('retex')) await retexPass(browser);
-  if (run('fin')) await finPass(browser);
-  if (run('annuler')) await annulerPass(browser);
-  if (run('gardes')) await gardesPass(browser);
-  if (run('reglages')) await reglagesPass(browser);
-  if (run('reglages') || run('icones')) await iconesPass(browser);
-  if (run('secours')) await secoursPass(browser);
-  if (run('fiche')) await fichePass(browser);
-  if (run('retour')) await retourPass(browser);
-  if (run('pratique')) await pratiquePass(browser);
-  if (run('exercices')) await exercicesPass(browser);
-  if (run('modeles')) await modelesPass(browser);
-  if (run('semaines')) await semainesPass(browser);
-  if (run('libre')) await librePass(browser);
-  if (run('blocnotes')) await blocNotesPass(browser);
-  if (run('blocnotes') || run('widget')) await notesDuJourChecks(browser);
-  if (run('timed')) await timedPass(browser, false);
-  if (run('slow')) await timedPass(browser, true);
-} catch (e) {
-  report('script', 'arrêt du contrôle', `${e.message}\n${e.stack ?? ''}`);
-} finally {
-  await browser.close();
-}
+const launch = () => chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
 
-writeFileSync(`${OUT}/rapport.json`, JSON.stringify(issues, null, 2));
-// Regroupe les alertes identiques (même type, même détail) et liste toutes les combinaisons touchées.
-const groups = new Map();
-for (const i of issues) {
-  const key = `${i.kind}\u0000${i.detail}`;
-  if (!groups.has(key)) groups.set(key, { kind: i.kind, detail: i.detail, where: [] });
-  groups.get(key).where.push(i.where);
-}
-const lines = [...groups.values()].map((g) => `- [${g.kind}] ${g.detail}\n    × ${g.where.length} : ${g.where.join(' | ')}`);
-writeFileSync(`${OUT}/rapport.md`, `# Contrôle visuel\n\n${issues.length} alerte(s)\n\n${lines.join('\n')}\n`);
+// Une fonction par partie ; l'ordre et les groupes sont dans tests/e2e/parties.mjs.
+const RUN = {
+  selftest: selfTest,
+  empty: (browser) => visualPass(browser, 'empty'),
+  extreme: (browser) => visualPass(browser, 'extreme'),
+  lot5: lot5Pass,
+  humeur: humeurPass,
+  sport: sportPass,
+  suivi: suiviPass,
+  rampe: rampePass,
+  sommeil: sommeilPass,
+  semaine: semainePass,
+  challenge: challengePass,
+  etoiles: etoilesPass,
+  partage: partagePass,
+  liste: listePass,
+  widget: widgetPass,
+  instants: aujourdhuiPass,
+  ciel: cielPass,
+  checkin: checkInOubliePass,
+  habitudes: habitudesPass,
+  clavier: clavierPass,
+  journal: journalPass,
+  lendemain: lendemainPass,
+  menu: menuPass,
+  volt: voltPass,
+  matin: matinPass,
+  preparer: preparerPass,
+  routine: routinePass,
+  session: sessionPass,
+  seances: seancesPass,
+  programme: programmePass,
+  reglage: reglagePass,
+  nouveau: nouveauPass,
+  rattraper: rattraperPass,
+  bilan: bilanPass,
+  relief: reliefPass,
+  encours: enCoursPass,
+  changer: changerPass,
+  retex: retexPass,
+  fin: finPass,
+  annuler: annulerPass,
+  gardes: gardesPass,
+  reglages: reglagesPass,
+  icones: iconesPass,
+  secours: secoursPass,
+  fiche: fichePass,
+  retour: retourPass,
+  pratique: pratiquePass,
+  exercices: exercicesPass,
+  modeles: modelesPass,
+  semaines: semainesPass,
+  libre: librePass,
+  blocnotes: blocNotesPass,
+  notesdujour: notesDuJourChecks,
+  timed: (browser) => timedPass(browser, false),
+  slow: (browser) => timedPass(browser, true),
+};
+const names = PARTS.map(([name]) => name);
+if (names.join() !== Object.keys(RUN).join()) throw new Error('Les parties de visual.mjs et de parties.mjs ne sont pas les mêmes');
+
+const [machine, machines] = (process.env.MACHINE ?? '1/1').split('/').map(Number);
+const seconds = JSON.parse(readFileSync(new URL('./durees.json', import.meta.url), 'utf8'));
+const mine = splitParts(selectParts(process.env.ONLY), machines, seconds)[machine - 1];
+const { parts, issues } = await runParts(
+  mine.map((name) => ({
+    name,
+    run: (browser, rep) => {
+      sink = rep;
+      return RUN[name](browser);
+    },
+  })),
+  {
+    launch,
+    out: OUT,
+    onEnd: (r) => {
+      const last = r.parts.at(-1);
+      console.log(`${last.name} : ${last.seconds} s, ${last.alerts} alerte(s)`);
+      writeFileSync(`${OUT}/resultat.json`, JSON.stringify({ machine: String(machine), ...r }, null, 2));
+    },
+  },
+);
+
+const lines = issueLines(issues);
+writeFileSync(`${OUT}/rapport.md`, `# Contrôle visuel\n\n${parts.length} partie(s), ${issues.length} alerte(s)\n\n${lines.join('\n')}\n`);
 console.log(`${issues.length} alerte(s)`);
 for (const l of lines) console.log(l); // rapport complet, jamais tronqué
 process.exit(issues.length ? 1 : 0);

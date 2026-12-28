@@ -1,20 +1,31 @@
 # Contrôle béton : toutes les vérifications automatiques, lancées à la main après une grosse évolution.
-# Chaque étape tourne même si une précédente échoue ; le contrôle échoue à la fin s'il reste une alerte.
-# Captures et rapport complet : artefact « controle-beton » de l'exécution.
+# Le code est vérifié sur une machine, le contrôle visuel réparti sur quatre autres (tests/e2e/parties.mjs), puis un
+# seul rapport réunit tout. Rien ne s'arrête à la première panne ; le contrôle échoue à la fin s'il reste une alerte,
+# si une partie n'a pas tourné ou si une machine est tombée en panne.
+# Rapport : branche controle-beton-rapport ; toutes les captures : artefacts « machine-N » de l'exécution.
 name: Contrôle béton
 
 on:
   workflow_dispatch:
+    inputs:
+      parties:
+        description: Seulement ces parties du contrôle visuel (ex. fin,retex) ; vide = tout, obligatoire avant de publier
+        default: ''
 
 permissions:
   contents: write
 
+env:
+  CI: 1
+  ONLY: ${{ inputs.parties }}
+
 jobs:
-  controle:
+  code:
+    name: Code
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      CI: 1
+    timeout-minutes: 20
+    outputs:
+      bilan: lint=${{ steps.lint.outcome }} tsc=${{ steps.tsc.outcome }} doctor=${{ steps.doctor.outcome }} tests=${{ steps.unit.outcome }}
     steps:
       - uses: actions/checkout@v5
 
@@ -78,6 +89,32 @@ jobs:
           set -o pipefail
           { npx --yes tsx tests/logic.test.ts && npx --yes tsx tests/db.test.ts && npx --yes tsx tests/backup.test.ts && bash scripts/test-widgets.sh && bash scripts/compile-widgets-android.sh; } 2>&1 | tee e2e-out/tests.txt
 
+      - name: Garder les résultats
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: code
+          path: e2e-out/
+
+  visuel:
+    name: Visuel ${{ matrix.machine }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false # une machine en panne n'arrête pas les autres
+      matrix:
+        machine: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm install --no-audit --no-fund
+
       - name: Préparer le navigateur de test
         run: |
           npm install --no-save --no-audit --no-fund playwright
@@ -90,16 +127,53 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://localhost:8081 > /dev/null && break; sleep 1; done
 
       - name: Contrôle visuel (débordements, textes, erreurs, interactions)
-        id: visual
-        continue-on-error: true
+        env:
+          MACHINE: ${{ matrix.machine }}/4
         run: node tests/e2e/visual.mjs
 
-      - name: Publier le rapport sur la branche controle-beton-rapport
+      - name: Garder les résultats et les captures
         if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: machine-${{ matrix.machine }}
+          path: |
+            e2e-out/
+            web.log
+
+  rapport:
+    name: Rapport
+    needs: [code, visuel]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Réunir les résultats
+        uses: actions/download-artifact@v6
+        with:
+          path: recu
+
+      - name: Rapport commun
+        id: commun
+        continue-on-error: true
+        env:
+          CODE: ${{ needs.code.outputs.bilan || 'code=' }}
+          SOURCE: Branche ${{ github.ref_name }}, version ${{ github.sha }}, exécution ${{ github.run_id }}
+        run: mkdir -p recu && node tests/e2e/rapport.mjs
+
+      - name: Publier le rapport sur la branche controle-beton-rapport
         run: |
-          mkdir -p /tmp/rapport && cp -r e2e-out/*.txt e2e-out/rapport.md e2e-out/rapport.json /tmp/rapport/ 2>/dev/null || true
-          mkdir -p /tmp/rapport/captures && cp e2e-out/*-telephone-dark-*.png e2e-out/*-petit-light-*.png e2e-out/*feuille*.png /tmp/rapport/captures/ 2>/dev/null || true
-          cp web.log /tmp/rapport/ 2>/dev/null || true
+          mkdir -p /tmp/rapport/captures
+          cp e2e-out/* recu/code/*.txt /tmp/rapport/ 2>/dev/null || true
+          for n in 1 2 3 4; do
+            cp "recu/machine-$n/web.log" "/tmp/rapport/web-$n.log" 2>/dev/null || true
+            cp "recu/machine-$n"/e2e-out/{panne-*,*-telephone-dark-*,*-petit-light-*,*feuille*}.png /tmp/rapport/captures/ 2>/dev/null || true
+          done
           cd /tmp/rapport
           git init -q -b controle-beton-rapport
           git config user.name "github-actions[bot]"
@@ -107,20 +181,5 @@ jobs:
           git add -A && git commit -qm "Rapport du Contrôle béton ($GITHUB_RUN_ID)"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" controle-beton-rapport
 
-      - name: Garder le rapport et les captures
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: controle-beton
-          path: |
-            e2e-out/
-            web.log
-
       - name: Bilan
-        run: |
-          echo "lint=${{ steps.lint.outcome }} tsc=${{ steps.tsc.outcome }} doctor=${{ steps.doctor.outcome }} tests=${{ steps.unit.outcome }} visuel=${{ steps.visual.outcome }}"
-          test "${{ steps.lint.outcome }}" = success
-          test "${{ steps.tsc.outcome }}" = success
-          test "${{ steps.doctor.outcome }}" = success
-          test "${{ steps.unit.outcome }}" = success
-          test "${{ steps.visual.outcome }}" = success
+        run: test "${{ steps.commun.outcome }}" = success
