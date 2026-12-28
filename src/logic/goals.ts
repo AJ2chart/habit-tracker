@@ -408,11 +408,17 @@ export function parseGoalAmount(text: string): number | null {
   return Number(t) || null;
 }
 
-/** Objectif visé par la série réglée (lot 62b) : le premier pas encore atteint pour cet exercice, celui qu'elle atteint d'abord. */
-export function goalOfSet(data: Pick<Data, "goals" | "measures" | "measureTypes">, e: Pick<Exercise, "measureTypeId" | "kind">, set: Pick<Measure, "value" | "load">, today: DayKey): { text: string; reached: boolean } | null {
-  if (!e.measureTypeId || (e.kind !== "reps" && e.kind !== "distance")) return null;
-  const open = data.goals
-    .filter((g) => goalKind(g) === "seances" && goalExercise(data.measureTypes, g.typeId)?.id === e.measureTypeId && !goalView(data, g, today).done)
-    .map((g) => ({ text: goalAmount(g.target!, g.unit), reached: (setTowards(goalMetric(g.unit)!, g.unit, set) ?? 0) >= g.target! }));
-  return open.find((g) => g.reached) ?? open[0] ?? null;
+/**
+ * Ligne grise d'une série face à l'objectif de l'exercice (lot 62b) : « Dernière fois : 6 à 40 kg (objectif : 50) ».
+ * `reached` : la série réglée l'atteint. Déjà atteint, ou exercice sans objectif : la ligne ne change pas.
+ */
+export function goalLine(data: Pick<Data, "goals" | "measures" | "measureTypes">, e: Pick<Exercise, "measureTypeId" | "kind">, set: Pick<Measure, "value" | "load">, last: string, today: DayKey): { text: string; reached: boolean } {
+  const goals = !e.measureTypeId || (e.kind !== "reps" && e.kind !== "distance") ? [] : data.goals.filter((g) => goalKind(g) === "seances" && goalExercise(data.measureTypes, g.typeId)?.id === e.measureTypeId && !goalView(data, g, today).done);
+  if (!goals.length) return { text: last, reached: false };
+  if (goals.some((g) => (setTowards(goalMetric(g.unit)!, g.unit, set) ?? 0) >= g.target!)) return { text: "Objectif atteint avec cette série", reached: true };
+  // Deux objectifs pour le même exercice (lesté, et d'affilée) : celui qui se compte comme la dernière série, sinon le premier.
+  const same = (g: Goal) => new RegExp(`\\s${g.unit || "reps?"}$`).test(last);
+  const g = goals.find(same) ?? goals[0];
+  const aim = goalAmount(g.target!, g.unit || (g.target! > 1 ? "reps" : "rep"));
+  return { text: last ? `${last} (objectif\u00a0: ${same(g) ? goalNumber(g.target!) : aim})` : `Objectif\u00a0: ${aim}`, reached: false };
 }

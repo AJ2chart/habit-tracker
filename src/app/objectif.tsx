@@ -141,7 +141,7 @@ export default function GoalScreen() {
         onClose={() => setForm(null)}
         onRemove={(g) => {
           setForm(null);
-          router.dismissTo({ pathname: '/objectifs', params: { retire: g.id, nom: g.title } });
+          router.dismissTo({ pathname: '/objectifs', params: { retire: g.id, nom: g.title, quand: String(Date.now()) } });
           void setGoalRemoved(db, g.id, true).then(reload);
         }}
       />

@@ -1,6 +1,6 @@
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { AppState, BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, Vibration, View } from 'react-native';
+import { AppState, BackHandler, Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, Vibration, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,6 +30,7 @@ import {
   exerciseTypeOf,
   formatClock,
   formatPace,
+  goalLine,
   inSentence,
   isFinished,
   lastNotedExercise,
@@ -507,6 +508,14 @@ export default function SessionScreen() {
   const left = rest ? remainingSec(rest, now) : 0;
   const pace = ex.kind === 'distance' ? paceSecPerKm(val.seconds, val.value) : null;
   const lastLabel = lastSetLabel(ex, last, pos.set) || (last.length && ex.kind !== 'intervalles' ? 'Pas fait la dernière fois' : '');
+  /** La même ligne, avec l'objectif de l'exercice (lot 62b). L'allure prend déjà toute la place : seule l'étoile la remplace. */
+  const goal = goalLine(data, ex, val, lastLabel, today);
+  const reached = goal.reached ? (
+    <View style={styles.reached}>
+      <Image source={require('@/assets/images/ciel/etoile-eclat.png')} tintColor={c.accent} style={styles.star} />
+      <Text style={[styles.line, { color: c.text }]}>{goal.text}</Text>
+    </View>
+  ) : null;
   const weighted = !!ex.load || last.some((m) => !!m.load);
   /** Note de la dernière fois : à l'ouverture seulement, avant la première série (lot 48a). */
   const lastNote = done === 0 ? previousNote(data, slot) : '';
@@ -595,7 +604,7 @@ export default function SessionScreen() {
                 {next.times ? <Text style={[styles.times, { color: c.textSecondary }]}> × </Text> : null}
                 {next.times}
               </Text>
-              {lastLabel ? <Text style={[styles.line, { color: c.textSecondary }]}>{lastLabel}</Text> : null}
+              {reached ?? (goal.text ? <Text style={[styles.line, { color: c.textSecondary }]}>{goal.text}</Text> : null)}
               {resting && inexact ? (
                 <Pressable onPress={() => void requestExactAlarmPermission().then((ok) => setInexact(!ok))} accessibilityRole="button" accessibilityLabel="Autoriser les alarmes pour un bip de fin à l’heure" style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
                   <LineIcon name="reveil" size={22} color={c.textSecondary} />
@@ -678,9 +687,13 @@ export default function SessionScreen() {
                 ) : (
                   <>
                     <SetNumbers exercise={ex} weighted={weighted} value={val} onChange={setVal} time={last[pos.set]?.seconds} onTyping={setTyping} />
-                    <Text style={[styles.under, { color: c.textSecondary }]} numberOfLines={1}>
-                      {[pace ? `Allure ${formatPace(pace)}` : '', lastLabel].filter(Boolean).join('. ')}
-                    </Text>
+                    {reached ? (
+                      <View style={styles.reachedSet}>{reached}</View>
+                    ) : (
+                      <Text style={[styles.under, { color: c.textSecondary }]} numberOfLines={1}>
+                        {pace ? [`Allure ${formatPace(pace)}`, lastLabel].filter(Boolean).join('. ') : goal.text}
+                      </Text>
+                    )}
                   </>
                 )}
               </View>
@@ -781,6 +794,9 @@ const styles = StyleSheet.create({
   rowEnd: { flexShrink: 0, fontSize: 16 },
   lastNote: { fontSize: 15, lineHeight: 21, marginTop: 6 },
   middle: { marginVertical: 'auto' },
+  reached: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  reachedSet: { alignItems: 'center', marginTop: 6 },
+  star: { width: 18, height: 18 },
   under: { fontSize: 15, lineHeight: 20, textAlign: 'center', marginTop: 6 },
   interval: { fontFamily: Display.medium, fontSize: 80, lineHeight: 90, letterSpacing: -2, textAlign: 'center', fontVariant: ['tabular-nums'] },
   veil: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 52, backgroundImage: 'linear-gradient(180deg, rgba(11,11,12,0) 0%, rgba(11,11,12,0.85) 85%)' },

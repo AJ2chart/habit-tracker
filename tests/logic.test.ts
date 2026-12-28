@@ -5884,9 +5884,8 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
     d.measureTypes.push(type("vieux", "Dips lestés", { mergedInto: "dips", archived: true }));
     sets(d, "2026-11-20", "dips", [5, 45]);
     assert.equal(L.goalView(d, goal({ typeId: "vieux" }), today).current, 45);
-    assert.deepEqual(L.goalOfSet(d, { measureTypeId: "dips", kind: "reps" }, { value: 1, load: 50 }, today), null);
     d.goals = [goal({ typeId: "vieux" })];
-    assert.deepEqual(L.goalOfSet(d, { measureTypeId: "dips", kind: "reps" }, { value: 1, load: 50 }, today), { text: "50\u00a0kg", reached: true });
+    assert.deepEqual(L.goalLine(d, { measureTypeId: "dips", kind: "reps" }, { value: 1, load: 50 }, "", today), { text: "Objectif atteint avec cette série", reached: true });
   });
 
   t("lot 62a : de 1 à 8 objectifs dans une composante", () => {
@@ -5977,5 +5976,30 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
     }
     assert.deepEqual(["200", "1 500,50", "-50", "0", "abc", "12 €", ""].map(L.parseGoalAmount), [200, 1500.5, -50, null, null, 12, null]);
   });
+
+  t("lot 62b : la ligne d'une série face à l'objectif de l'exercice", () => {
+    const d = sport();
+    sets(d, "2026-11-20", "dips", [6, 40]);
+    const line = (value: number, load: number | null, last: string, id = "dips", kind: L.Exercise["kind"] = "reps") => L.goalLine(d, { measureTypeId: id, kind }, { value, load }, last, today);
+    const last = "Dernière fois : 6 à 40\u00a0kg";
+    assert.deepEqual(line(6, 42.5, last), { text: last, reached: false }); // sans objectif, rien ne change
+    d.goals = [goal()];
+    assert.deepEqual(line(6, 47.5, last), { text: `${last} (objectif\u00a0: 50)`, reached: false });
+    for (const load of [50, 52.5]) assert.deepEqual(line(1, load, last), { text: "Objectif atteint avec cette série", reached: true });
+    assert.equal(line(0, 50, last).reached, false); // sans répétition, elle ne compte pas
+    assert.deepEqual([line(6, 40, "").text, line(6, 40, "Pas fait la dernière fois").text], ["Objectif\u00a0: 50\u00a0kg", "Pas fait la dernière fois (objectif\u00a0: 50\u00a0kg)"]);
+    assert.equal(line(6, 60, last, "tractions").text, last);
+    // Déjà atteint : la ligne redevient celle d'avant.
+    d.goals = [goal({ target: 40 })];
+    assert.deepEqual(line(6, 45, last), { text: last, reached: false });
+    // Deux objectifs pour le même exercice : celui qui se compte comme la dernière série ; l'un ou l'autre peut être atteint.
+    d.goals = [goal({ id: "r", unit: "", target: 20 }), goal()];
+    assert.equal(line(6, 40, last).text, `${last} (objectif\u00a0: 50)`);
+    assert.equal(line(6, null, "Dernière fois : 12 reps").text, "Dernière fois : 12 reps (objectif\u00a0: 20)");
+    assert.equal(line(6, null, "").text, "Objectif\u00a0: 20\u00a0reps");
+    assert.deepEqual([line(20, null, last).reached, line(19, 49, last).reached], [true, false]);
+    d.goals = [goal({ unit: "km", target: 10, typeId: "course" })];
+    assert.deepEqual([line(10_000, null, "", "course", "distance").reached, line(9999, null, "", "course", "distance").reached], [true, false]);
+  });
 }
-console.log(`${passed} groupes au total (avec lot 62a)`);
+console.log(`${passed} groupes au total (avec lots 62a et 62b)`);

@@ -1,4 +1,4 @@
-import { BASE, MORNING, OUT, VIEWPORTS, check, report, watchConsole } from '../outils.mjs';
+import { BASE, MORNING, OUT, VIEWPORTS, check, gotoToday, numberIs, report, watchConsole } from '../outils.mjs';
 import { together } from '../lanceur.mjs';
 
 /**
@@ -139,15 +139,19 @@ async function main(browser, viewport) {
 
   step('retirer, puis annuler');
   await button('Sport').click();
-  await button(/^Squat, /).click();
-  await button('Modifier l’objectif').click();
-  await button('Retirer cet objectif').click();
-  await see('Squat retiré', 'du bandeau');
-  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid^="etoile-"]')].filter((e) => e.checkVisibility()).length === 6, null, { timeout: 15_000 }).catch(() => report(where.current, 'retrait', 'l’étoile de l’objectif retiré reste là'));
-  await check(page, where.current);
-  await shot('retire');
-  await button(/^Annuler : /).click();
-  await button(/^Squat, /).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'annuler', 'l’objectif retiré ne revient pas'));
+  // Deux fois de suite : le bandeau revient à chaque retrait.
+  for (const time of ['1re', '2e']) {
+    where.current = `objectifs · ${viewport.width} · retirer, ${time} fois`;
+    await button(/^Squat, /).click();
+    await button('Modifier l’objectif').click();
+    await button('Retirer cet objectif').click();
+    await see('Squat retiré', 'du bandeau');
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid^="etoile-"]')].filter((e) => e.checkVisibility()).length === 6, null, { timeout: 15_000 }).catch(() => report(where.current, 'retrait', 'l’étoile de l’objectif retiré reste là'));
+    await check(page, where.current);
+    await shot('retire');
+    await button(/^Annuler : /).click();
+    await button(/^Squat, /).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'annuler', 'l’objectif retiré ne revient pas'));
+  }
   await context.close();
 }
 
@@ -217,6 +221,58 @@ async function create(browser, viewport) {
   await context.close();
 }
 
+/** Lot 62b : en séance, l'objectif sur la ligne de la dernière fois, puis l'étoile quand la série réglée l'atteint. */
+async function inSession(browser, viewport) {
+  const where = { current: `objectifs · ${viewport.width} · en séance` };
+  const { context, page, button, see, shot } = await open(browser, viewport, 'objectifs', where);
+  await gotoToday(page);
+  await button(/^Push A, .*Ouvrir$/).first().click();
+  await button('Commencer la séance').click();
+  const more = button('2,5 kg de plus');
+  await more.waitFor({ timeout: 30_000 });
+  const line = 'Dernière fois : 6 à 40 kg (objectif : 50)';
+  /** Sur une seule ligne, en entier. */
+  const whole = async (text) => {
+    await see(text, 'en série');
+    const cut = await page.getByText(text, { exact: true }).filter({ visible: true }).first().evaluate((e) => e.scrollWidth > e.clientWidth || e.clientHeight > 24).catch(() => false);
+    if (cut) report(where.current, 'ligne coupée', `« ${text} » ne tient pas sur une ligne`);
+  };
+  await whole(line);
+  await check(page, where.current);
+  await shot('seance');
+  // Une série de plus que la dernière fois : la ligne la plus longue, au repos puis en série.
+  const longest = 'Pas fait la dernière fois (objectif : 50 kg)';
+  await button('Valider la série').click();
+  await button('Passer le repos').waitFor({ timeout: 30_000 });
+  await whole(longest);
+  await check(page, `${where.current} · repos`);
+  await shot('seance-repos');
+  await button('Passer le repos').click();
+  await more.waitFor({ timeout: 30_000 });
+  await whole(longest);
+  await check(page, `${where.current} · série 2`);
+  await shot('seance-longue');
+  const reached = 'Objectif atteint avec cette série';
+  for (const kg of ['42,5', '45', '47,5', '50']) {
+    if (await page.getByText(reached, { exact: true }).filter({ visible: true }).count()) report(where.current, 'étoile trop tôt', `avant ${kg} kg`);
+    await more.click();
+    await numberIs(page, where, 'Kilos', kg, 'après « + »');
+  }
+  await whole(reached);
+  if (await page.getByText(/objectif : 50/).filter({ visible: true }).count()) report(where.current, 'texte en trop', 'la dernière fois reste à côté de l’étoile');
+  await check(page, where.current);
+  await shot('seance-atteint');
+  // Notée : l'objectif est atteint, la ligne redevient celle d'avant.
+  await button('Valider la série').click();
+  await button('Valider quand même la série').click({ timeout: 1_500 }).catch(() => {}); // deux séries dans la même minute
+  await button('Passer le repos').waitFor({ timeout: 30_000 });
+  await see('Pas fait la dernière fois', 'au repos, objectif atteint');
+  await check(page, where.current);
+  await page.goto(`${BASE}/objectifs`);
+  await button(/^Dips lestés, Atteint$/).waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'objectif', 'la série à 50 kg n’atteint pas l’objectif'));
+  await context.close();
+}
+
 /** Les ciels qu'on ne voit pas tous les jours : vide, tout atteint, date passée, et chaque nombre d'objectifs. */
 async function rare(browser, viewport, seed, name, texts, run = async () => {}) {
   const where = { current: `objectifs · ${viewport.width} · ${seed}` };
@@ -271,5 +327,6 @@ export async function objectifsPass(browser) {
     await button('Nouvel objectif').first().waitFor({ timeout: 15_000 });
   }
   await context.close();
+  await together([inSession(browser, sien), inSession(browser, petit)]);
   await together([1, 3, 4, 5, 6].map((n) => rare(browser, petit, `objectifs-${n}`, n < 3 ? '12 sur 42\u00a0km' : '40 sur 50\u00a0kg', [])));
 }

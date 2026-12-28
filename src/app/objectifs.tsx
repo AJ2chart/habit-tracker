@@ -26,9 +26,9 @@ export default function GoalsScreen() {
   const [picked, setPicked] = useState<string | null>(null);
   const [form, setForm] = useState<GoalTarget | null>(null);
   const [undo, setUndo] = useState<Undo | null>(null);
-  // Objectif retiré depuis sa page : retour ici, avec de quoi l'annuler.
-  const { retire, nom } = useLocalSearchParams<{ retire?: string; nom?: string }>();
-  useOnChange(retire, () => {
+  // Objectif retiré depuis sa page : retour ici, avec de quoi l'annuler. `quand` : le même, retiré deux fois de suite.
+  const { retire, nom, quand } = useLocalSearchParams<{ retire?: string; nom?: string; quand?: string }>();
+  useOnChange(quand, () => {
     if (!retire) return;
     setUndo({
       text: `${nom} retiré`,
@@ -89,7 +89,7 @@ export default function GoalsScreen() {
           </View>
         )}
       </Screen>
-      {undo ? <UndoBar key={retire} system item={undo} onDone={() => setUndo(null)} onUndo={() => void undo.undo().then(() => setUndo(null))} /> : null}
+      {undo ? <UndoBar key={quand} system item={undo} onDone={() => setUndo(null)} onUndo={() => void undo.undo().then(() => setUndo(null))} /> : null}
       <GoalForm
         target={form}
         onClose={() => setForm(null)}
