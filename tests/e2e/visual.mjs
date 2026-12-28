@@ -411,6 +411,13 @@ async function habitPlusChecks(page, where) {
 /** Le nom, dans la fiche d'une habitude (lot 56b). */
 const habitName = (page) => page.getByLabel('Nom de l’habitude', { exact: true }).filter({ visible: true });
 
+/** « + » du journal quand les 5 places sont prises (données extrêmes) : choisir laquelle arrêter ouvre la fiche. */
+async function openNewHabitFull(page) {
+  await btn(page, 'Nouvelle habitude').click();
+  await page.getByRole('button', { name: /^Arrêter / }).filter({ visible: true }).first().click();
+  await habitName(page).waitFor({ timeout: 15_000 });
+}
+
 /** Crée des habitudes par le « + » du journal du soir (lot 45a3), qui reste ouvert dessous. */
 async function addHabits(page, names) {
   for (const n of names) {
@@ -3310,7 +3317,7 @@ async function clavierPass(browser) {
     }],
     // Lot 24 : fiche ouverte par le « + » des habitudes, par-dessus le journal ; le champ et « Ajouter » restent au-dessus du clavier.
     ['Nouvelle habitude', '2026-11-25T20:10:00', 'Journal', async (page) => {
-      await page.getByRole('button', { name: 'Nouvelle habitude', exact: true }).filter({ visible: true }).click();
+      await openNewHabitFull(page);
       return habitName(page);
     }],
     // Lot 56b : les derniers champs de la fiche, « Démarrer petit » allumé.
@@ -8054,7 +8061,7 @@ async function retourPass(browser) {
 
   where.current = 'Retour · Nouvelle habitude';
   await openTile(page, 'Journal');
-  await btn(page, 'Nouvelle habitude').click();
+  await openNewHabitFull(page);
   const field = habitName(page);
   await field.waitFor({ timeout: 10_000 });
   await field.fill('Lecture-été ÉTÉ');
