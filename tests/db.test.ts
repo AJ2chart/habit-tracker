@@ -6,6 +6,12 @@ import { DatabaseSync } from "node:sqlite";
 
 import {
   addHabit,
+  addGoalAmount,
+  addGoalStep,
+  deleteGoalParts,
+  saveGoal,
+  setGoalRemoved,
+  setGoalStepDone,
   archiveHabit,
   saveHabit,
   archiveProgram,
@@ -3595,6 +3601,51 @@ async function main() {
     await migrate(db as never);
     assert.equal(version(db), DB_VERSION);
     await check(db);
+  });
+
+  await t("lot 62a : objectifs, étapes, chiffres notés, retrait, sauvegardes d'avant et d'après", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const goals = async (d = db) => (await loadData(d as never)).goals;
+    // Un ancien objectif reste dans la base, sans apparaître.
+    db.raw.exec("INSERT INTO goals (id, level, title, kind, target, period_start) VALUES ('old', 'annuel', 'Ancien', 'manual', 10, '2026-01-01')");
+    const type = await addMeasureType(db as never, { name: "Dips", unit: "", kind: "nombre" });
+    const base = { title: "Dips lestés", area: "Sport", target: 50, unit: "kg", due: null, typeId: type };
+    const dips = await saveGoal(db as never, base, "2026-12-28");
+    const vae = await saveGoal(db as never, { title: "VAE", area: "TSSR", target: null, unit: "", due: "2027-06-30", typeId: null }, "2026-12-28");
+    const money = await saveGoal(db as never, { title: "Épargner", area: "Argent", target: 10000, unit: "€", due: null, typeId: null }, "2026-12-28");
+    await addGoalStep(db as never, vae, "Dossier");
+    await addGoalStep(db as never, vae, "Jury");
+    const [dossier, jury] = (await goals())[1].steps;
+    await setGoalStepDone(db as never, dossier.id, "2026-12-28");
+    const typo = await addGoalAmount(db as never, money, "2026-12-28", 2000);
+    await addGoalAmount(db as never, money, "2026-12-27", 200);
+    await deleteGoalParts(db as never, [typo, jury.id]);
+    assert.equal(await saveGoal(db as never, { ...base, target: 55 }, "2027-01-05", dips), dips);
+    const saved = await goals();
+    assert.deepEqual(saved.map((g) => [g.title, g.target, g.due, g.typeId, g.createdOn, g.steps.map((s) => [s.title, s.doneOn]), g.amounts.map((a) => a.amount)]), [
+      ["Dips lestés", 55, null, type, "2026-12-28", [], []],
+      ["VAE", null, "2027-06-30", null, "2026-12-28", [["Dossier", "2026-12-28"]], []],
+      ["Épargner", 10000, null, null, "2026-12-28", [], [200]],
+    ]);
+    await setGoalRemoved(db as never, vae, true);
+    assert.deepEqual((await goals()).map((g) => g.title), ["Dips lestés", "Épargner"]);
+    await setGoalRemoved(db as never, vae, false);
+    assert.deepEqual(await goals(), saved);
+    // Sauvegarde du lot, puis sauvegarde d'avant (v30) : les anciens objectifs y sont, les nouveaux n'y étaient pas.
+    const dump = JSON.parse(JSON.stringify(await dumpDatabase(db as never)));
+    const copy = fakeDb();
+    await migrate(copy as never);
+    await restoreDatabase(copy as never, dump);
+    assert.deepEqual(await goals(copy), saved);
+    for (const x of ["star_goals", "goal_steps", "goal_amounts"]) delete dump.tables[x];
+    await restoreDatabase(copy as never, { ...dump, schemaVersion: 30 });
+    assert.deepEqual([(await goals(copy)).length, (copy.raw.prepare("SELECT title FROM goals").get() as { title: string }).title], [0, "Ancien"]);
+    // Base du téléphone, d'avant le lot : les tables arrivent, le reste ne bouge pas.
+    db.raw.exec("DROP TABLE star_goals; DROP TABLE goal_steps; DROP TABLE goal_amounts; PRAGMA user_version = 30;");
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    assert.deepEqual([(await goals()).length, (db.raw.prepare("SELECT COUNT(*) AS n FROM goals").get() as { n: number }).n], [0, 1]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

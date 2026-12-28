@@ -1,99 +1,418 @@
-import { addDays, mondayOf, monthEnd, monthStart, yearEnd, yearStart } from './dates';
-import { countChecked } from './habits';
-import type { Data, DayKey, Goal, Level } from './types';
+import { addDays, fromKey, monthEnd, plural, toKey } from "./dates";
+import { exerciseKey, exerciseList, singular } from "./exercises";
+import { sessionProgram } from "./seances";
+import type { Data, DayKey, Exercise, Goal, Measure, MeasureType } from "./types";
 
-/**
- * Règle de période :
- * - un objectif lié à une habitude se renouvelle à chaque période (semaine, mois, année)
- *   à partir de sa période de départ ;
- * - un objectif manuel ne vaut que pour sa période de départ.
- */
+// ——— Lot 62a : un objectif est une ligne d'arrivée (« 50 kg aux dips », « VAE »), une étoile dans le ciel de sa composante ———
+// Trois sortes, d'après ce qui est rempli : sans chiffre, il avance par étapes ; avec un chiffre et un exercice, ses séances
+// le mesurent ; avec un chiffre seul, il se note à la main.
 
-/** Début de la période (lundi, 1er du mois ou 1er janvier) qui contient ce jour. */
-export function periodStartFor(level: Level, day: DayKey): DayKey {
-  if (level === 'hebdo') return mondayOf(day);
-  if (level === 'mensuel') return monthStart(day);
-  return yearStart(day);
+export const GOAL_AREAS = ["Sport", "TSSR", "Argent", "Autre"] as const;
+export const GOALS_MAX = 7;
+/** « N'avance plus » : aucun progrès depuis 4 semaines (à confirmer à l'usage). */
+export const STALL_DAYS = 28;
+/** Il faut 4 semaines de recul pour annoncer un rythme. */
+const PACE_DAYS = 28;
+/** Le rythme se lit sur la même période que la courbe : quatre mois. */
+const CHART_MONTHS = 4;
+
+/** Ce qu'un exercice mesure, d'après l'unité de l'objectif. */
+export type GoalMetric = "charge" | "reps" | "distance";
+export const goalMetric = (unit: string): GoalMetric | null => (unit === "kg" ? "charge" : unit === "km" || unit === "m" ? "distance" : unit === "" ? "reps" : null);
+
+export const goalKind = (g: Pick<Goal, "target" | "typeId">): "etapes" | "seances" | "chiffre" => (g.target == null ? "etapes" : g.typeId ? "seances" : "chiffre");
+/** Noté à la main dans Sport : le meilleur compte (80 puis 85 kg font 85). Ailleurs, les montants s'ajoutent. */
+export const isBest = (g: Pick<Goal, "area">) => g.area === "Sport";
+
+const round = (n: number) => Math.round(n * 1000) / 1000;
+/** « 10 000 », « 37,5 » (espaces insécables). */
+export const goalNumber = (n: number) => {
+  const [whole, cents] = String(Math.round(n * 100) / 100).split(".");
+  return whole.replace(/\B(?=(\d{3})+$)/g, "\u00a0") + (cents ? `,${cents}` : "");
+};
+export const goalAmount = (n: number, unit: string) => (unit ? `${goalNumber(n)}\u00a0${unit}` : goalNumber(n));
+
+/** Ce que vaut une série pour l'objectif ; null si elle ne compte pas (charge sans répétition). */
+export function setTowards(metric: GoalMetric, unit: string, s: Pick<Measure, "value" | "load">): number | null {
+  if (!(s.value > 0)) return null;
+  if (metric === "charge") return s.load ?? 0;
+  return metric === "distance" && unit === "km" ? round(s.value / 1000) : s.value;
 }
 
-export function periodEndFor(level: Level, start: DayKey): DayKey {
-  if (level === 'hebdo') return addDays(start, 6);
-  if (level === 'mensuel') return monthEnd(start);
-  return yearEnd(start);
+/** Exercice qui mesure l'objectif aujourd'hui : fusionné depuis (lot 31b), celui qui l'a repris. */
+export function goalExercise(types: MeasureType[], typeId: string | null): MeasureType | undefined {
+  let t = types.find((x) => x.id === typeId);
+  for (let n = 0; t?.mergedInto && n < 20; n++) t = types.find((x) => x.id === t!.mergedInto);
+  return t;
 }
 
-/** @deprecated garder pour compatibilité : fin de la période de départ. */
-export const periodEnd = (goal: Goal): DayKey => periodEndFor(goal.level, goal.periodStart);
-
-/** L'objectif s'applique-t-il à la période qui contient ce jour ? */
-export function isActiveAt(goal: Goal, day: DayKey): boolean {
-  const p = periodStartFor(goal.level, day);
-  if (goal.kind === 'habit') return p >= goal.periodStart && (!goal.endDate || p <= goal.endDate);
-  return p === goal.periodStart;
+/** Où en était l'objectif, jour après jour : une entrée à chaque avancée (ou recul noté à la main), la valeur d'alors. */
+function progressDays(data: Pick<Data, "measures" | "measureTypes">, g: Goal): { day: DayKey; value: number }[] {
+  const out: { day: DayKey; value: number }[] = [];
+  let now = 0;
+  const add = (day: DayKey, value: number) => {
+    if (value === now) return;
+    now = value;
+    if (out.at(-1)?.day === day) out[out.length - 1].value = value;
+    else out.push({ day, value });
+  };
+  const kind = goalKind(g);
+  if (kind === "etapes") {
+    const done = g.steps.flatMap((s) => (s.doneOn ? [s.doneOn] : [])).sort();
+    done.forEach((day, i) => add(day, i + 1));
+  } else if (kind === "seances") {
+    const metric = goalMetric(g.unit);
+    const id = goalExercise(data.measureTypes, g.typeId)?.id;
+    if (metric && id)
+      for (const day of Object.keys(data.measures).sort())
+        for (const m of data.measures[day]) if (m.typeId === id) add(day, Math.max(now, setTowards(metric, g.unit, m) ?? 0));
+  } else for (const a of g.amounts) add(a.date, isBest(g) ? Math.max(now, a.amount) : round(now + a.amount));
+  return out;
 }
 
-/** Début de la n-ième période après `start` (n = 0 : la période elle-même). */
-export function addPeriods(level: Level, start: DayKey, n: number): DayKey {
-  if (level === 'hebdo') return addDays(start, 7 * n);
-  const y = Number(start.slice(0, 4));
-  const m = Number(start.slice(5, 7)) - 1;
-  if (level === 'mensuel') {
-    const t = y * 12 + m + n;
-    return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}-01`;
-  }
-  return `${y + n}-01-01`;
+/** Pourquoi l'étoile est rouge : plus aucun progrès, date passée, ou rythme trop lent pour la date. */
+export type GoalTrouble = "arret" | "date" | "rythme";
+
+export interface GoalView {
+  goal: Goal;
+  kind: ReturnType<typeof goalKind>;
+  current: number;
+  /** Chiffre visé, ou nombre d'étapes (0 : pas encore découpé) */
+  total: number;
+  /** 0 à 1 */
+  share: number;
+  done: boolean;
+  trouble: GoalTrouble | null;
+  /** Dernier jour où il a avancé ; null = jamais */
+  lastProgress: DayKey | null;
+  /** Jours sans avancer (depuis la création s'il n'a jamais avancé) */
+  still: number;
+  /** Jour d'arrivée au rythme des quatre derniers mois ; null si on ne sait pas encore */
+  eta: DayKey | null;
+  /** Fin des quatre derniers mois et ce qui était atteint ; null avant le premier chiffre */
+  months: { month: DayKey; value: number | null }[];
 }
 
-/** Dernier jour d'un challenge de `count` périodes commençant à `start`. */
-export const challengeEnd = (level: Level, start: DayKey, count: number): DayKey =>
-  periodEndFor(level, addPeriods(level, start, count - 1));
-
-/** Position dans le challenge (« semaine 3 sur 12 ») ; null si sans limite. */
-export function challengeStep(goal: Goal, day: DayKey): { index: number; total: number } | null {
-  if (!goal.endDate) return null;
-  const p = periodStartFor(goal.level, day);
-  let total = 0;
-  let index = 0;
-  for (let k = goal.periodStart; k <= goal.endDate; k = addPeriods(goal.level, k, 1)) {
-    total++;
-    if (k === p) index = total;
-    if (total > 600) break;
-  }
-  return { index, total };
-}
-
-export const PERIOD_UNIT: Record<Level, [string, string]> = {
-  hebdo: ['semaine', 'semaines'],
-  mensuel: ['mois', 'mois'],
-  annuel: ['année', 'années'],
+const daysBetween = (a: DayKey, b: DayKey) => Math.round((fromKey(b).getTime() - fromKey(a).getTime()) / 86_400_000);
+/** 1er du mois, `n` mois plus tôt. */
+const monthsBack = (day: DayKey, n: number): DayKey => {
+  const d = fromKey(day);
+  return toKey(new Date(d.getFullYear(), d.getMonth() - n, 1));
 };
 
-export interface Progress {
-  current: number;
-  target: number;
-  /** 0 à 100 */
-  percent: number;
+export function goalView(data: Pick<Data, "measures" | "measureTypes">, goal: Goal, today: DayKey): GoalView {
+  const kind = goalKind(goal);
+  const days = progressDays(data, goal).filter((d) => d.day <= today);
+  const at = (day: DayKey) => days.findLast((d) => d.day <= day)?.value ?? null;
+  const current = at(today) ?? 0;
+  const total = kind === "etapes" ? goal.steps.length : goal.target!;
+  const done = total > 0 && current >= total;
+  const lastProgress = days.at(-1)?.day ?? null;
+  const still = Math.max(0, daysBetween(lastProgress ?? goal.createdOn, today));
+
+  // Rythme : ce qui a été gagné depuis le début de la courbe, ou depuis le premier chiffre s'il est plus récent. Une somme
+  // part de zéro à la création ; un meilleur résultat, de sa première valeur.
+  let eta: DayKey | null = null;
+  if (kind !== "etapes" && !done && days.length) {
+    const sums = kind === "chiffre" && !isBest(goal);
+    const first = sums && goal.createdOn < days[0].day ? goal.createdOn : days[0].day;
+    const open = monthsBack(today, CHART_MONTHS - 1);
+    const from = first > open ? first : open;
+    const span = daysBetween(from, today);
+    const gained = current - (at(from) ?? 0);
+    // Une somme notée dès le premier jour a été gagnée avant ce jour-là : on ne sait pas en combien de temps.
+    if (span >= PACE_DAYS && gained > 0) eta = addDays(today, Math.min(36_500, Math.ceil(((total - current) * span) / gained)));
+  }
+  const trouble: GoalTrouble | null = done
+    ? null
+    : goal.due && goal.due < today
+      ? "date"
+      : still >= STALL_DAYS
+        ? "arret"
+        : goal.due && eta && eta > goal.due
+          ? "rythme"
+          : null;
+  const months = Array.from({ length: CHART_MONTHS }, (_, i) => {
+    const month = monthsBack(today, CHART_MONTHS - 1 - i);
+    return { month, value: at(monthEnd(month) < today ? monthEnd(month) : today) };
+  });
+  return { goal, kind, current, total, share: total > 0 ? Math.max(0, Math.min(1, current / total)) : 0, done, trouble, lastProgress, still, eta, months };
+}
+
+export interface GoalArea {
+  name: string;
+  goals: GoalView[];
+}
+
+/** Les composantes qui ont un objectif, dans l'ordre fixe, chacune avec ses objectifs dans l'ordre de création. */
+export function goalAreas(data: Pick<Data, "goals" | "measures" | "measureTypes">, today: DayKey): GoalArea[] {
+  return GOAL_AREAS.map((name) => ({ name, goals: data.goals.filter((g) => g.area === name).map((g) => goalView(data, g, today)) })).filter((a) => a.goals.length);
+}
+
+/** Composante montrée à l'ouverture : la première où quelque chose coince, sinon la première. */
+export const openingArea = (areas: GoalArea[]): string | null => (areas.find((a) => a.goals.some((g) => g.trouble)) ?? areas[0])?.name ?? null;
+
+/** « 40 sur 50 kg », « 1 sur 3 étapes », « Atteint ». */
+export function goalValue(v: GoalView): string {
+  if (v.done) return "Atteint";
+  if (v.kind === "etapes") return v.total ? `${v.current} sur ${plural(v.total, "étape")}` : "à découper";
+  return `${goalNumber(v.current)} sur ${goalAmount(v.total, v.goal.unit)}`;
+}
+
+/** Le même, en titre. */
+export const goalHeading = (v: GoalView) => goalValue(v).replace(/^à/, "À");
+
+const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const monthOf = (day: DayKey) => MONTHS[Number(day.slice(5, 7)) - 1];
+export const shortMonth = (day: DayKey) => ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."][Number(day.slice(5, 7)) - 1];
+
+/** « juin 2027 », « fin 2027 », « 15 mars 2027 ». */
+export function dueText(due: DayKey): string {
+  const [y, , d] = due.split("-");
+  if (due.endsWith("-12-31")) return `fin ${y}`;
+  return `${due === monthEnd(due) ? "" : `${Number(d) === 1 ? "1er" : Number(d)} `}${monthOf(due)} ${y}`;
+}
+
+/** Après « pour » : « juin 2027 », « le 15 mars 2027 ». */
+export const forDue = (due: DayKey) => dueText(due).replace(/^(?=\d)/, "le ");
+
+/** « 5 semaines » (depuis 4 semaines), « 12 jours », « aujourd'hui ». */
+const stillText = (n: number) => (n >= STALL_DAYS ? plural(Math.floor(n / 7), "semaine") : plural(n, "jour"));
+export const agoText = (n: number) => (n === 0 ? "aujourd’hui" : n === 1 ? "hier" : `il y a ${stillText(n)}`);
+
+/** « en mai », « en mars 2028, trop tard », « dans plus de 10 ans » ; '' si le rythme n'est pas connu. */
+export function etaText(v: GoalView, today: DayKey): string {
+  if (!v.eta) return "";
+  const late = v.goal.due && v.eta > v.goal.due ? ", trop tard" : "";
+  if (daysBetween(today, v.eta) > 3650) return `dans plus de 10 ans${late}`;
+  // Le mois seul tant qu'il ne peut pas être celui de l'an prochain.
+  const near = v.eta < monthsBack(today, -11);
+  return `en ${monthOf(v.eta)}${near ? "" : ` ${v.eta.slice(0, 4)}`}${late}`;
+}
+
+/** Objectif sur lequel le titre s'arrête : arrêté, date passée, trop lent, sinon le moins avancé ; null si tout est atteint. */
+export function goalInFront(goals: GoalView[]): GoalView | null {
+  const left = goals.filter((g) => !g.done);
+  for (const t of ["arret", "date", "rythme"] as const) {
+    const found = left.filter((g) => g.trouble === t);
+    if (found.length) return found.reduce((a, b) => (b.still > a.still ? b : a));
+  }
+  return left.length ? left.reduce((a, b) => (b.share < a.share ? b : a)) : null;
+}
+
+const STILL: Record<string, string> = { charge: "au même poids", reps: "au même nombre", distance: "sans aller plus loin", etapes: "sans étape faite", chiffre: "sans avancer" };
+
+/** Les trois lignes du ciel. `bad` : la petite ligne est en rouge clair. */
+export function goalsTitle(area: GoalArea, today: DayKey): { sub: string; title: string; note: string; bad: boolean; id: string | null } {
+  const v = goalInFront(area.goals);
+  const n = area.goals.length;
+  if (!v) return { sub: `${area.name}, ${n > 1 ? "tous atteints" : "atteint"}`, title: `${n} sur ${n}`, note: "Vise plus haut.", bad: false, id: null };
+  const lead = v.trouble === "arret" ? "N’avance plus" : v.trouble === "date" ? "Date passée" : v.trouble === "rythme" ? "Trop lent" : n > 1 ? "Le moins avancé" : "En cours";
+  const eta = etaText(v, today);
+  const note =
+    v.trouble === "arret"
+      ? `${stillText(v.still)} ${STILL[v.kind === "seances" ? goalMetric(v.goal.unit)! : v.kind]}`
+      : v.trouble === "date"
+        ? `C’était pour ${forDue(v.goal.due!)}`
+        : eta
+          ? `À ce rythme, ${eta}`
+          : v.goal.due
+            ? `Pour ${forDue(v.goal.due)}`
+            : "";
+  return { sub: `${lead}\u00a0: ${v.goal.title}`, title: v.kind === "etapes" && v.total ? `${v.current} sur ${v.total}` : goalHeading(v), note, bad: !!v.trouble, id: v.goal.id };
+}
+
+/** Ce que dit le nombre en grand sur la page d'un objectif. */
+export function goalMeasureLabel(v: GoalView): string {
+  if (v.kind === "etapes") return "Étapes faites";
+  if (v.kind === "chiffre") return isBest(v.goal) ? "Meilleur résultat" : v.goal.unit === "€" ? "Mis de côté" : "Déjà fait";
+  return { charge: "Meilleure charge", reps: "Meilleure série", distance: "Plus longue sortie" }[goalMetric(v.goal.unit)!];
+}
+
+/** Prochaine séance prévue qui contient l'exercice : « lundi, Push A », « aujourd'hui, Push A », « 12 janv., Push A ». */
+export function nextSessionFor(data: Data, goal: Goal, today: DayKey): string {
+  const id = goalExercise(data.measureTypes, goal.typeId)?.id;
+  if (!id) return "";
+  for (const day of Object.keys(data.slots).filter((d) => d >= today).sort()) {
+    const s = [...data.slots[day]].sort((a, b) => a.start.localeCompare(b.start)).find((x) => x.kind === "seance" && !x.done && !x.skipped && sessionProgram(data, x)?.exercises.some((e) => e.measureTypeId === id));
+    if (!s) continue;
+    const n = daysBetween(today, day);
+    const when = n === 0 ? "aujourd’hui" : n === 1 ? "demain" : fromKey(day).toLocaleDateString("fr-FR", n < 7 ? { weekday: "long" } : { day: "numeric", month: "short" });
+    return `${when}, ${s.title}`;
+  }
+  return "";
+}
+
+// ——— La fiche : créer ou modifier ———
+
+export interface GoalDraft {
+  title: string;
+  /** « 50 kg », « 10 000 € » ; vide = par étapes */
+  aim: string;
+  /** « juin 2027 » ; vide = sans date */
+  due: string;
+  /** Choisie à la main ; null = devinée d'après le texte */
+  area: string | null;
+  /** Exercice choisi à la main ; undefined = reconnu d'après le nom, null = noté à la main */
+  typeId: string | null | undefined;
+}
+export const NEW_GOAL: GoalDraft = { title: "", aim: "", due: "", area: null, typeId: undefined };
+export const GOAL_TITLE_MAX = 60;
+
+export const goalDraft = (g: Goal): GoalDraft => ({ title: g.title, aim: g.target == null ? "" : goalAmount(g.target, g.unit).replace(/\u00a0/g, " "), due: g.due ? dueText(g.due) : "", area: g.area, typeId: g.target == null ? undefined : g.typeId });
+
+const REPS = /^(r[eé]p(s|\.|[eé]titions?)?|reps?|fois|d.affil[eé]e)$/i;
+
+/** « 10 000 € » → 10000 et « € » ; « 20 reps » → 20, sans unité ; null si aucun nombre n'est lu, ou s'il vaut 0. */
+export function parseAim(text: string): { target: number; unit: string } | null {
+  const m = /\d+(?:[\s\u00a0\u202f]\d{3})*(?:[.,]\d+)?/.exec(text);
+  if (!m) return null;
+  const rest = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`.replace(/\s+/g, " ").trim();
+  if (/\d/.test(rest)) return null;
+  const digits = m[0].replace(/[\s\u00a0\u202f]/g, "");
+  // « 10.000 € » : le point sépare les milliers d'une somme.
+  const target = Number(/^\d{1,3}\.\d{3}$/.test(digits) && /€|euro/i.test(rest) ? digits.replace(".", "") : digits.replace(",", "."));
+  if (!(target > 0) || target > 99_999_999) return null;
+  const unit = /^(kg|kilos?|kilogrammes?)$/i.test(rest) ? "kg" : /^(km|kilom[eè]tres?)$/i.test(rest) ? "km" : /^(m|m[eè]tres?)$/i.test(rest) ? "m" : /^euros?$/i.test(rest) ? "€" : REPS.test(rest) ? "" : rest.slice(0, 12).trim();
+  return { target: Math.round(target * 100) / 100, unit };
+}
+
+const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** « juin 2027 », « fin 2027 », « juin », « 15 mars 2027 », « 15/03/2027 » → dernier jour de la période ; null si illisible. */
+export function parseDue(text: string, today: DayKey): DayKey | null {
+  const t = plain(text).replace(/^(pour|avant|en|d'ici|d’ici|le)\s+/, "").replace(/\s+/g, " ").trim();
+  const valid = (y: number, m: number, d: number) => {
+    const day = toKey(new Date(y, m - 1, d));
+    return y >= 2000 && y <= 2100 && m >= 1 && m <= 12 && Number(day.slice(8)) === d ? day : null;
+  };
+  const year = /^(?:fin )?(\d{4})$/.exec(t);
+  if (year) return valid(Number(year[1]), 12, 31);
+  const numbers = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t);
+  if (numbers) return valid(Number(numbers[3]), Number(numbers[2]), Number(numbers[1]));
+  const m = /^(?:fin )?(?:(\d{1,2})(?:er)? )?([a-z]{3,9})\.?(?: (\d{4}))?$/.exec(t);
+  if (!m) return null;
+  const found = MONTHS.map((x, i) => ({ i, name: plain(x) })).filter((x) => x.name.startsWith(m[2]));
+  // « jui » : juin ou juillet ? On ne devine pas.
+  if (found.length !== 1) return null;
+  const month = found[0].i + 1;
+  const make = (y: number) => (m[1] ? valid(y, month, Number(m[1])) : monthEnd(`${y}-${String(month).padStart(2, "0")}-01`));
+  if (m[3]) return Number(m[3]) >= 2000 && Number(m[3]) <= 2100 ? make(Number(m[3])) : null;
+  const y = Number(today.slice(0, 4));
+  const day = make(y);
+  return day && day < today ? make(y + 1) : day;
+}
+
+/** Mots qui ne disent pas de quel exercice il s'agit. */
+const VAGUE = new Set(["leste", "lestee", "affilee", "suite", "serie", "max", "kg", "km", "rep", "un", "une", "a", "au", "aux", "avec", "de", "du", "des", "d", "la", "le", "les", "en", "sans", "faire", "sur", "poids", "corp"]);
+/** Même exercice sous un autre nom : le premier mot remplace les suivants. */
+const SAME: [string, RegExp][] = [
+  ["traction", /\b(pull up|chin up)\b/g],
+  ["pompe", /\bpush up\b/g],
+  ["course", /\b(semi marathon|marathon|courir|footing|running|run|jogging|trail)\b/g],
+  ["developpe couche", /\bbench press\b/g],
+  ["souleve terre", /\bdeadlift\b/g],
+];
+function telling(name: string): Set<string> {
+  let t = singular(name);
+  for (const [word, re] of SAME) t = t.replace(re, word);
+  return new Set(t.split(" ").filter((w) => w && !VAGUE.has(w)));
+}
+
+/** Exercices des séances qui se notent comme l'objectif (kilos et répétitions, ou distance), par ordre alphabétique. */
+export function goalExercises(data: Pick<Data, "programs" | "measureTypes" | "measures">, unit: string): MeasureType[] {
+  const metric = goalMetric(unit);
+  if (!metric) return [];
+  return exerciseList(data)
+    .map((x) => x.type)
+    .filter((t) => t.kind === "nombre" && (t.unit === "m") === (metric === "distance"));
+}
+
+/** Exercice reconnu dans le nom : le même nom, sinon celui qui partage le plus de mots parlants, le plus noté d'abord. */
+export function recognizeExercise(data: Pick<Data, "programs" | "measureTypes" | "measures">, title: string, unit: string): MeasureType | null {
+  const list = goalExercises(data, unit);
+  const key = exerciseKey(title);
+  const same = list.find((t) => exerciseKey(t.name) === key);
+  if (same || !key) return same ?? null;
+  const words = telling(title);
+  const sets = new Map(exerciseList(data).map((x) => [x.type.id, x.sets]));
+  const scored = list
+    .map((t) => {
+      const other = telling(t.name);
+      const shared = [...words].filter((w) => other.has(w)).length;
+      return { t, score: shared / Math.max(1, new Set([...words, ...other]).size), sets: sets.get(t.id) ?? 0 };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || b.sets - a.sets);
+  return scored[0]?.t ?? null;
+}
+
+const SPORT = /\b(dip|squat|traction|pompe|souleve|cour(se|ir)|marathon|footing|developpe|gainage|muscu\w*|sport|velo|natation|nager|trail|triathlon|curl|rowing|10 km)\b/;
+const MONEY = /€|euro|epargn|economis|argent|rembours|salaire|livret|bourse|mettre de cote/;
+const STUDY = /\b(vae|labo|titre|tssr|diplome|examen|certif\w*|dossier|jury|stage|cours|reseau|linux|windows)\b/;
+
+/** « Dans quoi ? » d'après le texte ; `exercise` : un exercice a été reconnu. */
+export function guessArea(title: string, aim: string, exercise: boolean): string {
+  const t = `${plain(title)} ${singular(title)}`;
+  if (MONEY.test(`${t} ${plain(aim)}`)) return "Argent";
+  if (exercise || SPORT.test(t) || /\bkm\b/.test(plain(aim))) return "Sport";
+  return STUDY.test(t) ? "TSSR" : "Autre";
+}
+
+export interface GoalPlan {
+  title: string;
+  area: string;
+  target: number | null;
   unit: string;
+  due: DayKey | null;
+  typeId: string | null;
+  /** Exercices proposés à la place de celui reconnu ; vide si l'objectif n'est pas un chiffre de sport */
+  exercises: MeasureType[];
+  /** Phrase sous les champs : ce que la fiche a compris, ou ce qui manque */
+  say: string;
+  /** Un champ est illisible ou la composante est pleine : la phrase est en rouge clair */
+  wrong: boolean;
+  canSave: boolean;
 }
 
-/** Progression sur la période qui contient `day` (par défaut : la période de départ). */
-export function goalProgress(data: Data, goal: Goal, day?: DayKey): Progress {
-  const start = day ? periodStartFor(goal.level, day) : goal.periodStart;
-  const current =
-    goal.kind === 'habit' && goal.habitId
-      ? countChecked(data, goal.habitId, start, periodEndFor(goal.level, start))
-      : goal.current ?? 0;
-  const percent = goal.target > 0 ? Math.min(100, Math.round((current / goal.target) * 100)) : 0;
-  return { current, target: goal.target, percent, unit: goal.kind === 'habit' ? 'fois' : goal.unit ?? '' };
+/** Ce que la fiche a compris de la saisie. `editing` : l'objectif modifié, qui garde sa place dans sa composante. */
+export function goalPlan(data: Pick<Data, "goals" | "programs" | "measureTypes" | "measures">, d: GoalDraft, editing: Goal | null, today: DayKey): GoalPlan {
+  const title = d.title.replace(/\s+/g, " ").trim();
+  const aim = d.aim.trim() ? parseAim(d.aim) : null;
+  const due = d.due.trim() ? parseDue(d.due, today) : null;
+  const exercises = aim ? goalExercises(data, aim.unit) : [];
+  const chosen = d.typeId ? goalExercise(data.measureTypes, d.typeId) : undefined;
+  const type = d.typeId === null ? null : ((chosen && exercises.find((t) => t.id === chosen.id)) ?? (aim ? recognizeExercise(data, title, aim.unit) : null));
+  const area = d.area ?? (title ? guessArea(title, d.aim, !!type) : "");
+  const full = !!area && data.goals.filter((g) => g.area === area && g.id !== editing?.id).length >= GOALS_MAX;
+  const sport = area === "Sport";
+  const typeId = sport ? (type?.id ?? null) : null;
+  const wrong =
+    d.aim.trim() && !aim
+      ? "Écris un nombre, par exemple « 50 kg », ou laisse vide pour avancer par étapes."
+      : d.due.trim() && !due
+        ? "Date pas comprise. Écris par exemple « juin 2027 »."
+        : due && due < today && due !== editing?.due
+          ? "Cette date est déjà passée."
+          : full
+            ? `${GOALS_MAX} objectifs dans ${area}, c’est le maximum.`
+            : "";
+  const say = wrong || (!title ? "" : !aim ? "Tu coches des étapes." : typeId ? "Mesuré par tes séances. Rien à noter." : sport ? "Tu notes tes résultats toi-même." : "Tu notes le chiffre toi-même.");
+  return { title, area, target: aim?.target ?? null, unit: aim?.unit ?? "", due, typeId, exercises: sport ? exercises : [], say, wrong: !!wrong, canSave: !!title && !!area && !wrong };
 }
 
-/** Ajoute le pas de l'objectif manuel, sans dépasser la cible. */
-export const increment = (goal: Goal): Goal => ({
-  ...goal,
-  current: Math.min(goal.target, (goal.current ?? 0) + (goal.step ?? 1)),
-});
+/** « 200 », « 1 500,50 », « -50 » (corriger) ; null si illisible ou nul. */
+export function parseGoalAmount(text: string): number | null {
+  const t = text.replace(/[\s\u00a0\u202f€]/g, "").replace("−", "-").replace(",", ".");
+  if (!/^[+-]?\d{1,8}(\.\d{1,2})?$/.test(t)) return null;
+  return Number(t) || null;
+}
 
-export const childrenOf = (goals: Goal[], parentId: string | null) => goals.filter((g) => g.parentId === parentId);
-
-export const LEVEL_LABELS: Record<Level, string> = { annuel: 'Annuel', mensuel: 'Mensuel', hebdo: 'Hebdomadaire' };
-export const PARENT_LEVEL: Record<Level, Level | null> = { annuel: null, mensuel: 'annuel', hebdo: 'mensuel' };
+/** Objectif visé par la série réglée (lot 62b) : le premier pas encore atteint pour cet exercice, celui qu'elle atteint d'abord. */
+export function goalOfSet(data: Pick<Data, "goals" | "measures" | "measureTypes">, e: Pick<Exercise, "measureTypeId" | "kind">, set: Pick<Measure, "value" | "load">, today: DayKey): { text: string; reached: boolean } | null {
+  if (!e.measureTypeId || (e.kind !== "reps" && e.kind !== "distance")) return null;
+  const open = data.goals
+    .filter((g) => goalKind(g) === "seances" && goalExercise(data.measureTypes, g.typeId)?.id === e.measureTypeId && !goalView(data, g, today).done)
+    .map((g) => ({ text: goalAmount(g.target!, g.unit), reached: (setTowards(goalMetric(g.unit)!, g.unit, set) ?? 0) >= g.target! }));
+  return open.find((g) => g.reached) ?? open[0] ?? null;
+}

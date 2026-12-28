@@ -19,6 +19,9 @@ export const BACKUP_TABLES = [
   'slots',
   'journal_entries',
   'goals',
+  'star_goals',
+  'goal_steps',
+  'goal_amounts',
   'weekly_reviews',
   'sleep_entries',
   'morning_entries',
@@ -62,7 +65,7 @@ export async function dumpDatabase(db: SQLiteDatabase): Promise<Dump> {
 
 export function summarize(dump: Dump) {
   const n = (t: string) => dump.tables[t]?.length ?? 0;
-  return { days: n('journal_entries'), habits: n('habits'), slots: n('slots'), goals: n('goals') };
+  return { days: n('journal_entries'), habits: n('habits'), slots: n('slots'), goals: (dump.tables.star_goals ?? []).filter((g) => !g.archived).length };
 }
 
 /**

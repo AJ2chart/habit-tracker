@@ -1,255 +1,118 @@
-import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { ChallengeSheet, type Reflection } from '@/components/goals/challenge-sheet';
-import { GoalSheet } from '@/components/goals/goal-sheet';
-import { shiftTime } from '@/components/time-field';
-import { Button, Card, Muted, Screen, TextButton } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
-import { addGoal, addRule, archiveGoal, incrementGoal, updateGoal } from '@/db/actions';
-import { loadSettings, saveSettings } from '@/db/settings';
+import { GoalForm, type GoalTarget } from '@/components/goals/goal-form';
+import { GoalsSky } from '@/components/goals/goal-sky';
+import { Muted, Screen } from '@/components/ui';
+import { UndoBar, type Undo } from '@/components/undo-bar';
+import { Display, Radius } from '@/constants/theme';
+import { setGoalRemoved } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
-import { useTheme } from '@/hooks/use-theme';
-import {
-  LEVEL_LABELS,
-  PERIOD_UNIT,
-  challengeReview,
-  challengeStep,
-  goalFromAction,
-  goalProgress,
-  isActiveAt,
-  isChallengeEnded,
-  wonWord,
-  type ChallengeAction,
-  type Data,
-  type Goal,
-  type Level,
-} from '@/logic';
 import { useOnChange } from '@/hooks/use-on-change';
+import { useTheme } from '@/hooks/use-theme';
+import { goalAreas, goalsTitle, goalValue, openingArea } from '@/logic';
 
-const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace('.', ','));
+const NONE = { sub: 'Rien à atteindre pour l’instant', title: 'Aucun objectif', note: '', bad: false, id: null };
 
-function ProgressBar({ percent }: { percent: number }) {
-  const c = useTheme();
-  return (
-    <View style={[styles.bar, { backgroundColor: c.goalSoft }]} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: percent }}>
-      <View style={[styles.fill, { width: `${percent}%` as `${number}%`, backgroundColor: c.goal }]} />
-    </View>
-  );
-}
-
-function GoalRow({
-  goal,
-  data,
-  today,
-  depth,
-  onEdit,
-  onIncrement,
-}: {
-  goal: Goal;
-  data: Data;
-  today: string;
-  depth: number;
-  onEdit: (g: Goal) => void;
-  onIncrement: (g: Goal) => void;
-}) {
-  const c = useTheme();
-  const p = goalProgress(data, goal, today);
-  const habit = goal.habitId ? data.habits.find((h) => h.id === goal.habitId) : undefined;
-  const kids = data.goals.filter((g) => g.parentId === goal.id && isActiveAt(g, today));
-  const ch = challengeStep(goal, today);
-  const unit = PERIOD_UNIT[goal.level][0];
-
-  return (
-    <View style={depth ? [styles.child, { borderLeftColor: c.line }] : undefined}>
-      {/* Le « + » est à côté de la carte touchable, pas dedans (un bouton dans un bouton est interdit sur le web). */}
-      <View style={styles.goalRow}>
-        <Pressable onPress={() => onEdit(goal)} accessibilityRole="button" accessibilityLabel={`Modifier ${goal.title}`} style={[styles.goal, styles.flex]}>
-          <Text style={[styles.level, { color: c.goal }]}>
-            {LEVEL_LABELS[goal.level].toUpperCase()}
-            {ch ? `  ·  CHALLENGE ${unit.toUpperCase()} ${ch.index}/${ch.total}` : ''}
-          </Text>
-          <View style={styles.titleRow}>
-            <Text style={[styles.title, { color: c.text, fontWeight: depth ? '500' : '600' }]}>{goal.title}</Text>
-            <Text style={[styles.nums, styles.right, { color: c.textSecondary }]}>{`${fmt(p.current)}/${fmt(p.target)} ${p.unit}`}</Text>
-          </View>
-          <ProgressBar percent={p.percent} />
-          {habit ? <Muted>{`Calculé depuis l'habitude « ${habit.name} »`}</Muted> : null}
-        </Pressable>
-        {goal.kind === 'manual' && p.current < p.target ? (
-          <Button label={`+${fmt(goal.step ?? 1)}`} variant="small" onPress={() => onIncrement(goal)} />
-        ) : null}
-      </View>
-      {kids.map((k) => (
-        <GoalRow key={k.id} goal={k} data={data} today={today} depth={depth + 1} onEdit={onEdit} onIncrement={onIncrement} />
-      ))}
-    </View>
-  );
-}
-
+/**
+ * Objectifs (lot 62a) : un ciel étoilé, une constellation par composante, une étoile par objectif. Une composante à la fois,
+ * pour que tout tienne sur l'écran ; elle s'ouvre sur celle où quelque chose coince.
+ */
 export default function GoalsScreen() {
   const c = useTheme();
   const { db, data, today, reload } = useAppData();
-  const [sheet, setSheet] = useState<{ goal?: Goal; level?: Level; parentId?: string | null } | null>(null);
-  const [reviewId, setReviewId] = useState<string | null>(null);
-  const [settings, setSettings] = useState<Record<string, string>>({});
-
-  // ?review=<id> : ouvert depuis l'alerte de fin de challenge d'Aujourd'hui.
-  const params = useLocalSearchParams<{ review?: string; t?: string }>();
-  useOnChange(`${params.review ?? ''}|${params.t ?? ''}`, () => {
-    if (params.review) setReviewId(params.review);
+  /** Composante touchée ; null : celle de l'ouverture */
+  const [picked, setPicked] = useState<string | null>(null);
+  const [form, setForm] = useState<GoalTarget | null>(null);
+  const [undo, setUndo] = useState<Undo | null>(null);
+  // Objectif retiré depuis sa page : retour ici, avec de quoi l'annuler.
+  const { retire, nom } = useLocalSearchParams<{ retire?: string; nom?: string }>();
+  useOnChange(retire, () => {
+    if (!retire) return;
+    setUndo({
+      text: `${nom} retiré`,
+      undo: async () => {
+        await setGoalRemoved(db, retire, false);
+        await reload();
+      },
+    });
   });
-  useEffect(() => {
-    void loadSettings(db).then(setSettings);
-  }, [db, data]);
-
+  const areas = useMemo(() => (data ? goalAreas(data, today) : []), [data, today]);
   if (!data) return <Screen title="Objectifs" subtitle="Chargement…" back="/semaine" />;
 
-  const run = async (fn: () => Promise<unknown>) => {
-    await fn();
-    await reload();
-  };
-
-  const active = data.goals.filter((g) => isActiveAt(g, today));
-  const activeIds = new Set(active.map((g) => g.id));
-  // Racines : objectifs sans parent, ou dont le parent n'est plus actif.
-  const roots = active.filter((g) => !g.parentId || !activeIds.has(g.parentId));
-  const order: Record<Level, number> = { annuel: 0, mensuel: 1, hebdo: 2 };
-  roots.sort((a, b) => order[a.level] - order[b.level]);
-
-  const ended = data.goals.filter((g) => isChallengeEnded(g, today)).sort((a, b) => b.endDate!.localeCompare(a.endDate!));
-  const reviewGoal = reviewId ? data.goals.find((g) => g.id === reviewId) : undefined;
-  const review = reviewGoal ? challengeReview(data, reviewGoal, today) : null;
-  const reflectionKey = (id: string) => `challenge_${id}`;
-  const readReflection = (id: string): Reflection | null => {
-    try {
-      return settings[reflectionKey(id)] ? (JSON.parse(settings[reflectionKey(id)]) as Reflection) : null;
-    } catch {
-      return null;
-    }
-  };
-
-  const applyAction = (goal: Goal, a: ChallengeAction) =>
-    run(async () => {
-      if (a.type === 'slot') {
-        const habit = data.habits.find((h) => h.id === goal.habitId);
-        const existing = data.rules.find((r) => r.habitId === goal.habitId);
-        const start = existing?.start ?? '08:00';
-        await addRule(db, { title: habit?.name ?? goal.title, start, end: existing?.end ?? shiftTime(start, 30), habitId: goal.habitId ?? null, type: 'custom', days: [a.weekday], from: today });
-      } else await addGoal(db, goalFromAction(goal, a, today));
-    });
+  const open = picked && areas.some((a) => a.name === picked) ? picked : openingArea(areas);
+  const area = areas.find((a) => a.name === open) ?? null;
+  const show = (id: string) => router.push({ pathname: '/objectif', params: { id } });
 
   return (
-    <>
-      <Screen title="Objectifs" subtitle="Année · mois · semaine" back="/semaine">
-        <Button label="+ Nouvel objectif" variant="ghost" onPress={() => setSheet({})} />
-        {roots.length === 0 ? (
-          <Muted style={{ textAlign: 'center' }}>Commence par un objectif annuel, puis découpe-le en mois et en semaines.</Muted>
-        ) : null}
-        {roots.map((g) => (
-          <Card key={g.id}>
-            <GoalRow
-              goal={g}
-              data={data}
-              today={today}
-              depth={0}
-              onEdit={(goal) => setSheet({ goal })}
-              onIncrement={(goal) => run(() => incrementGoal(db, goal.id))}
-            />
-            {g.level !== 'hebdo' ? (
-              <Button
-                label={`+ Sous-objectif ${g.level === 'annuel' ? 'mensuel' : 'hebdomadaire'}`}
-                variant="small"
-                onPress={() => setSheet({ level: g.level === 'annuel' ? 'mensuel' : 'hebdo', parentId: g.id })}
-                style={{ marginTop: Spacing.one }}
-              />
-            ) : null}
-          </Card>
-        ))}
-
-        {ended.length ? (
-          <Card title="Challenges terminés">
-            {ended.map((g) => {
-              const r = challengeReview(data, g, today);
-              return (
-                <View key={g.id} style={styles.endedRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.endedTitle, { color: c.text }]} numberOfLines={1}>
-                      {g.title}
-                    </Text>
-                    {r ? <Muted>{`${r.succeeded}/${r.total} ${r.total > 1 ? r.unit[1] : r.unit[0]} ${wonWord(g.level, r.succeeded)} · ${r.rate} %`}</Muted> : null}
-                  </View>
-                  <TextButton label="Bilan" onPress={() => setReviewId(g.id)} accessibilityLabel={`Voir le bilan de ${g.title}`} />
-                </View>
-              );
-            })}
-          </Card>
-        ) : null}
+    <View style={[styles.flex, { backgroundColor: c.background }]}>
+      <Screen
+        hero={
+          <GoalsSky
+            areas={areas}
+            area={area}
+            title={area ? goalsTitle(area, today) : NONE}
+            onArea={setPicked}
+            onOpen={show}
+            onAdd={() => setForm({ goal: null })}
+            onBack={() => (router.canGoBack() ? router.back() : router.navigate('/semaine'))}
+          />
+        }>
+        {area ? (
+          <View>
+            <View style={styles.areas}>
+              {areas.map((a) => {
+                const on = a === area;
+                return (
+                  <Pressable key={a.name} onPress={() => setPicked(a.name)} accessibilityRole="button" accessibilityState={{ selected: on }} aria-selected={on} style={({ pressed }) => [styles.area, pressed && styles.pressed]}>
+                    <Text style={[styles.text, styles.areaText, { color: on ? c.text : c.textSecondary, borderBottomColor: on ? c.accent : 'transparent' }]}>{a.name}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {area.goals.map((g) => (
+              <Pressable key={g.goal.id} onPress={() => show(g.goal.id)} accessibilityRole="button" accessibilityLabel={`${g.goal.title}, ${goalValue(g)}`} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+                <Text style={[styles.text, styles.name, { color: c.text }]} numberOfLines={1}>
+                  {g.goal.title}
+                </Text>
+                <Text style={[styles.value, { color: g.done ? c.accent : g.trouble ? c.miss : c.textSecondary }]}>{goalValue(g)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : (
+          <View style={styles.empty}>
+            <Muted>Un objectif a une ligne d’arrivée : 50 kg aux dips, un diplôme, 10 000 € de côté. Ce qui se tient chaque jour reste dans Habitudes.</Muted>
+            <Pressable onPress={() => setForm({ goal: null })} accessibilityRole="button" style={({ pressed }) => [styles.start, { backgroundColor: c.accent }, pressed && styles.pressed]}>
+              <Text style={[styles.startText, { color: c.onAccent }]}>Fixer un objectif</Text>
+            </Pressable>
+          </View>
+        )}
       </Screen>
-
-      <ChallengeSheet
-        review={review}
-        reflection={reviewGoal ? readReflection(reviewGoal.id) : null}
-        onClose={() => {
-          if (reviewGoal && !settings[reflectionKey(reviewGoal.id)]) void saveSettings(db, { [reflectionKey(reviewGoal.id)]: JSON.stringify({ helped: '', hindered: '' }) }).then(reload);
-          setReviewId(null);
+      {undo ? <UndoBar key={retire} system item={undo} onDone={() => setUndo(null)} onUndo={() => void undo.undo().then(() => setUndo(null))} /> : null}
+      <GoalForm
+        target={form}
+        onClose={() => setForm(null)}
+        onSaved={(id, name) => {
+          setPicked(name);
+          show(id);
         }}
-        onSaveReflection={(r) => reviewGoal && void saveSettings(db, { [reflectionKey(reviewGoal.id)]: JSON.stringify(r) }).then(reload)}
-        onAction={(a) => reviewGoal && void applyAction(reviewGoal, a)}
-        onArchive={() =>
-          reviewGoal &&
-          void run(async () => {
-            await archiveGoal(db, reviewGoal.id);
-            setReviewId(null);
-          })
-        }
       />
-
-      <GoalSheet
-        visible={!!sheet}
-        data={data}
-        today={today}
-        goal={sheet?.goal ?? null}
-        defaultLevel={sheet?.level}
-        defaultParentId={sheet?.parentId}
-        onClose={() => setSheet(null)}
-        onCreate={(g) =>
-          run(async () => {
-            await addGoal(db, g);
-            setSheet(null);
-          })
-        }
-        onUpdate={(id, g) =>
-          run(async () => {
-            await updateGoal(db, id, g);
-            setSheet(null);
-          })
-        }
-        onArchive={(id) =>
-          run(async () => {
-            await archiveGoal(db, id);
-            setSheet(null);
-          })
-        }
-      />
-    </>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  goal: { gap: 6, paddingVertical: Spacing.two },
-  goalRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  pressed: { opacity: 0.6 },
   flex: { flex: 1 },
-  level: { fontSize: 11, fontWeight: '600', letterSpacing: 0.5 },
-  // Titre et compteur : le compteur passe à la ligne s'il ne tient pas à côté du titre.
-  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
-  title: { flexGrow: 1, flexShrink: 1, flexBasis: 160, fontSize: 15 },
-  right: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, marginLeft: 'auto' },
-  nums: { fontSize: 13, fontVariant: ['tabular-nums'], flexShrink: 1 },
-  bar: { height: 8, borderRadius: 4, overflow: 'hidden' },
-  fill: { height: '100%', borderRadius: 4 },
-  endedRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingVertical: 6 },
-  endedTitle: { fontSize: 15, fontWeight: '500' },
-  child: { marginLeft: Spacing.three, paddingLeft: Spacing.three - 4, borderLeftWidth: 2 },
+  areas: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 26 },
+  area: { minHeight: 46, justifyContent: 'center' },
+  areaText: { borderBottomWidth: 2, paddingBottom: 3 },
+  text: { fontSize: 16, lineHeight: 21 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 44 },
+  name: { flex: 1, minWidth: 0 },
+  value: { flexShrink: 0, fontFamily: Display.medium, fontSize: 16, lineHeight: 21 },
+  empty: { gap: 24, paddingTop: 8 },
+  start: { minHeight: 54, borderRadius: Radius.big, alignItems: 'center', justifyContent: 'center' },
+  startText: { fontSize: 17, fontWeight: '500' },
 });

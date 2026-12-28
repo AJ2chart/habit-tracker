@@ -13,7 +13,7 @@ export const PARTS = [
   ['rampe', 'lot5'],
   ['sommeil', 'lot5'],
   ['semaine', 'lot5'],
-  ['challenge'],
+  ['objectifs'],
   ['etoiles', 'lot5'],
   ['partage'],
   ['liste'],

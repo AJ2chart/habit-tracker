@@ -4,7 +4,6 @@
 import type { RoutineDayStep } from "./routine";
 
 export type DayKey = string;
-export type Level = "annuel" | "mensuel" | "hebdo";
 export type RuleType = "daily" | "weekdays" | "custom";
 
 /** Type de bloc de la journée ; "tache" par défaut. */
@@ -132,21 +131,36 @@ export interface JournalEntry {
   text: string;
 }
 
+/** Objectif (lot 62a, base v31) : une ligne d'arrivée. Sans `target`, il avance par étapes ; avec `typeId`, ses séances le mesurent. */
 export interface Goal {
   id: string;
-  level: Level;
-  parentId: string | null;
   title: string;
-  kind: "habit" | "manual";
-  habitId?: string | null;
-  current?: number;
-  target: number;
-  unit?: string;
-  step?: number;
-  /** Début de la période visée : 1er janvier, 1er du mois ou lundi */
-  periodStart: DayKey;
-  /** Objectif lié à une habitude : dernier jour du challenge ; absent = sans limite */
-  endDate?: DayKey | null;
+  /** Composante : Sport, TSSR, Argent, Autre (`GOAL_AREAS`) */
+  area: string;
+  /** Chiffre visé, dans `unit` ; null = par étapes */
+  target: number | null;
+  /** « kg », « km », « € »… ; '' = des répétitions, ou un simple nombre */
+  unit: string;
+  /** Dernier jour visé ; null = sans date */
+  due: DayKey | null;
+  /** Exercice qui le mesure (type de mesure, peut-être fusionné depuis) ; null = aucun */
+  typeId: string | null;
+  createdOn: DayKey;
+  steps: GoalStep[];
+  /** Chiffres notés à la main, dans l'ordre des dates */
+  amounts: GoalAmount[];
+}
+
+export interface GoalStep {
+  id: string;
+  title: string;
+  doneOn: DayKey | null;
+}
+
+export interface GoalAmount {
+  id: string;
+  date: DayKey;
+  amount: number;
 }
 
 export interface WeeklyReview {

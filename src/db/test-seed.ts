@@ -3,7 +3,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { addDays, CHECKIN_STEP, defaultPlanStart, defaultTiles, fromKey, habitStep, mondayOf, morningChecklist, parseProgram, practiceStep, PREPARE_DONE_KEY, range, routineSnapshot, serializeRoutine, sessionStep, toKey, type BlockKind, type DayKey, type Mood, type RoutineStep } from '@/logic';
 
 import {
-  addGoal,
+  addGoalAmount,
+  addGoalStep,
   addFailCause,
   addHabit,
   archiveHabit,
@@ -34,6 +35,8 @@ import {
   setRetex,
   setRoutineStepDone,
   stopRule,
+  saveGoal,
+  setGoalStepDone,
   setSlotDone,
   startWorkout,
   finishWorkout,
@@ -70,7 +73,8 @@ export function failForTests(kind: string) {
  * `?seed=routine` : routine du matin en quatre étapes, blocs en double, 12 matins passés (lot 44a) ; `?seed=routine-tenue` : tous tenus.
  * `?seed=sommeil` : nuits courtes et normales, réveils et séances choisis, pour l'écran Sommeil et « Séances, nuits et énergie » (lot 35).
  * `?seed=semaine` : la semaine de la maquette, à ouvrir un vendredi (lot 47).
- * `?seed=challenge` : trois challenges terminés (lâché, tenu, fini plus fort), pour lire tous les textes du bilan (lot 45c).
+ * `?seed=objectifs` : le ciel de la maquette, sept objectifs de Sport, TSSR et Argent (lot 62a) ; `?seed=objectifs-3` : trois de Sport ;
+ * `?seed=objectifs-atteints` : tous atteints ; `?seed=objectifs-dates` : une date passée et un objectif jamais avancé.
  * `?seed=programme` : programme de 4 semaines en 3e semaine, échecs avec et sans cause (lot 48a) ; `?seed=programme-long` : 12 semaines.
  * `?seed=programme-sept` : le même, avec sept exercices dans Push A, le premier au nom long (lot 61).
  * `?seed=programme-regle` : le même, avec deux séances un samedi, une Pull A réglée à part et une variante « Pull A · S4 » (lot 57a).
@@ -106,7 +110,7 @@ async function fillForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'rampe') return seedRampe(db);
   if (kind === 'sommeil') return seedSommeil(db);
   if (kind === 'semaine') return seedSemaine(db);
-  if (kind === 'challenge') return seedChallenge(db);
+  if (kind.startsWith('objectifs')) return seedObjectifs(db, kind.slice('objectifs-'.length));
   if (kind === 'matin') return seedMatin(db);
   if (kind === 'retards') return seedRetards(db);
   if (kind === 'seances-libres' || kind === 'seances-prevue') return seedFreeSessions(db, kind === 'seances-prevue');
@@ -213,12 +217,15 @@ async function fillForTests(db: SQLiteDatabase, kind: string) {
     answers: { wake: `Groggy, ${long}#fatigue #Mal-de-tête`, obstacle: long.repeat(12), 'obstacle.parade': word, gratitude: word, q4: long.repeat(3), q5: 'Court', ancienne: 'Réponse à une question supprimée' },
   });
 
-  // Objectifs aux titres longs, un challenge.
-  const y = `${today.slice(0, 4)}-01-01`;
-  const m = `${today.slice(0, 7)}-01`;
-  await addGoal(db, { level: 'annuel', parentId: null, title: `Objectif annuel ${word}`, kind: 'manual', target: 1000000, current: 999999, unit: 'pages lues cette année', periodStart: y });
-  await addGoal(db, { level: 'mensuel', parentId: null, title: 'Objectif mensuel au titre très très long qui ne tient pas sur une ligne', kind: 'manual', target: 12, current: 0, periodStart: m });
-  await addGoal(db, { level: 'hebdo', parentId: null, title: 'Challenge', kind: 'habit', habitId: habits[0].id, target: 7, periodStart: mondayOf(today), endDate: addDays(today, -1) as DayKey });
+  // Objectifs aux titres et aux nombres les plus longs, dans les quatre composantes, sept dans Sport.
+  const goal = (title: string, area: string, more: Partial<GoalSeed> = {}) => saveGoal(db, { ...GOAL_SEED, title, area, ...more }, addDays(today, -100));
+  for (const title of [`Record ${word}`, 'Objectif au titre très très long, qui ne tient pas sur une ligne', 'Dix kilomètres sous la pluie', 'Tenir', 'Nager', 'Grimper', 'Courir']) await goal(title.slice(0, 60), 'Sport', { target: 99_999_999, unit: 'mètres nagés' });
+  const money = await goal(`Épargne ${word}`, 'Argent', { target: 1_000_000, unit: '€', due: addDays(today, 400) });
+  await addGoalAmount(db, money, addDays(today, -90), 1);
+  await addGoalAmount(db, money, addDays(today, -1), 999_998.99);
+  const steps = await goal(`Étapes ${word}`, 'TSSR', { due: addDays(today, 30) });
+  for (const title of [word, long, 'Court']) await addGoalStep(db, steps, title);
+  await goal('Pas encore découpé', 'Autre');
   await saveReview(db, mondayOf(addDays(today, -7)), { good: long.repeat(4), hard: word, change: long });
 
   // Mesures : un type de chaque genre (dont un archivé et un au nom très long), 60 jours d'historique.
@@ -646,36 +653,77 @@ async function seedSemaine(db: SQLiteDatabase) {
   await saveReview(db, day(-7), { good: '', hard: '', change: 'Téléphone hors de la chambre' });
 }
 
-/** `?seed=challenge` (lot 45c) : trois challenges terminés, qui font dire au bilan chacune de ses phrases. */
-async function seedChallenge(db: SQLiteDatabase) {
-  const monday = mondayOf(toKey(new Date()));
-  const day = (week: number, i: number) => addDays(monday, week * 7 + i);
-  for (const name of ['Méditation', 'Lecture', 'Marche']) await addHabit(db, name, 5);
-  const [meditation, lecture, marche] = (await loadData(db)).habits;
-  const challenge = (title: string, habitId: string, from: number, weeks: number) =>
-    addGoal(db, { level: 'hebdo', parentId: null, title, kind: 'habit', habitId, target: 5, periodStart: day(from, 0), endDate: day(from + weeks - 1, 6) });
-  await challenge('Méditer 5 fois', meditation.id, -4, 4);
-  await challenge('Lire 5 fois', lecture.id, -9, 4);
-  await challenge('Marcher 5 fois', marche.id, -12, 2);
-  // Lâché : échecs le mardi, puis toujours plus de jours ; veille difficile, nuit courte, énergie basse, #fatigue.
-  for (const [w, last] of [1, 3, 4, 4].entries())
-    for (let i = 0; i < 7; i++) {
-      const fail = i >= 1 && i <= last;
-      await setHabitState(db, day(w - 4, i), meditation.id, fail ? 'echec' : 'fait');
-      await saveJournal(db, day(w - 4, i), { mood: i < last ? 0 : 3, energy: fail ? 0 : 3, text: fail ? 'Trop tard #fatigue' : '' });
-      await saveSleep(db, { date: day(w - 4, i), bed: fail ? '01:00' : '23:00', wake: '06:30', quality: null, awakenings: null });
+type GoalSeed = Parameters<typeof saveGoal>[1];
+const GOAL_SEED: GoalSeed = { title: '', area: 'Sport', target: null, unit: '', due: null, typeId: null };
+
+/**
+ * `?seed=objectifs` (lot 62a) : les objectifs de la maquette. Une séance par mois et par exercice, « Push A » prévue aujourd'hui
+ * et « Pull A » dans deux jours. `variant` : un nombre d'objectifs de Sport, `atteints` ou `dates`.
+ */
+async function seedObjectifs(db: SQLiteDatabase, variant: string) {
+  const today = toKey(new Date());
+  const start = addDays(today, -91);
+  const ex = (name: string, kind: 'reps' | 'distance', target: number, load?: number) => ({ name, kind, sets: 3, target, restSec: 90, load });
+  const push = await saveProgram(db, { name: 'Push A', exercises: [ex('Dips', 'reps', 6, 40), ex('Pompes', 'reps', 20), ex('Squat', 'reps', 5, 85)] });
+  const pull = await saveProgram(db, { name: 'Pull A', exercises: [ex('Tractions', 'reps', 6, 35), ex('Soulevé de terre', 'reps', 5, 120), ex('Course', 'distance', 12000)] });
+  const data = await loadData(db);
+  const typeOf = (name: string) => data.programs.flatMap((p) => p.exercises).find((e) => e.name === name)!.measureTypeId!;
+  // Il y a trois mois, deux mois, 36 jours (Dips n'avance plus depuis cinq semaines), hier : [répétitions ou mètres, charge]
+  const done: [string, string, [number, number?][]][] = [
+    ['Push A', 'Dips', [[8, 30], [6, 37.5], [6, 40], [6, 40]]],
+    ['Push A', 'Pompes', [[35], [40], [43], [48]]],
+    ['Push A', 'Squat', [[5, 70], [5, 75], [5, 80], [5, 85]]],
+    ['Pull A', 'Tractions', [[4, 25], [4, 27.5], [4, 32.5], [4, 35]]],
+    ['Pull A', 'Tractions', [[10], [11], [13], [14]]],
+    ['Pull A', 'Soulevé de terre', [[5, 100], [5, 105], [5, 115], [5, 120]]],
+    ['Pull A', 'Course', [[6000], [8000], [10000], [12000]]],
+  ];
+  for (const [n, ago] of [91, 61, 36, 1].entries())
+    for (const [title, programId] of [['Push A', push], ['Pull A', pull]]) {
+      const date = addDays(today, -ago);
+      const slotId = await addSlot(db, { date, start: title === 'Push A' ? '07:00' : '18:00', end: '19:00', habitId: null, kind: 'seance', title, programId }, data);
+      const t0 = fromKey(date).getTime() + 7 * 3600_000;
+      await startWorkout(db, { id: slotId, date, programId }, t0);
+      await addMeasures(db, done.filter((x) => x[0] === title).map(([, name, sets]) => ({ date, typeId: typeOf(name), value: sets[n][0], load: sets[n][1], time: '07:10', slotId })));
+      await finishWorkout(db, slotId, t0 + 40 * 60_000);
     }
-  // Tenu : un échec chaque mardi, suivi d'un mercredi difficile.
-  for (let w = -9; w < -5; w++)
-    for (let i = 0; i < 7; i++) {
-      await setHabitState(db, day(w, i), lecture.id, i === 1 ? 'echec' : 'fait');
-      await saveJournal(db, day(w, i), { mood: i === 2 ? 0 : 3, energy: 2, text: '' });
-    }
-  // Fini plus fort : première semaine ratée, deuxième tenue.
-  for (let i = 0; i < 7; i++) {
-    await setHabitState(db, day(-12, i), marche.id, i < 3 ? 'fait' : 'echec');
-    await setHabitState(db, day(-11, i), marche.id, 'fait');
+  await addSlot(db, { date: today, start: '18:00', end: '19:00', habitId: null, kind: 'seance', title: 'Push A', programId: push }, data);
+  await addSlot(db, { date: addDays(today, 2), start: '18:00', end: '19:00', habitId: null, kind: 'seance', title: 'Pull A', programId: pull }, data);
+
+  const goal = (g: Partial<GoalSeed>) => saveGoal(db, { ...GOAL_SEED, ...g }, start);
+  const year = Number(today.slice(0, 4)) + 1;
+  const sport: Partial<GoalSeed>[] = [
+    { title: 'Marathon', target: 42, unit: 'km', due: `${year}-03-31`, typeId: typeOf('Course') },
+    { title: 'Tractions lestées', target: 50, unit: 'kg', typeId: typeOf('Tractions') },
+    { title: 'Dips lestés', target: 50, unit: 'kg', typeId: typeOf('Dips') },
+    { title: 'Squat', target: 100, unit: 'kg', typeId: typeOf('Squat') },
+    { title: 'Soulevé de terre', target: 150, unit: 'kg', typeId: typeOf('Soulevé de terre') },
+    { title: 'Tractions d’affilée', target: 20, typeId: typeOf('Tractions') },
+    { title: 'Pompes d’affilée', target: 65, typeId: typeOf('Pompes') },
+  ];
+  if (variant === 'atteints') {
+    await goal({ ...sport[3], target: 80 });
+    return void (await goal({ ...sport[6], target: 40 }));
   }
+  if (variant === 'dates') {
+    await goal({ title: 'Lire douze livres', area: 'Autre', target: 12, unit: 'livres', due: addDays(today, -10) });
+    return void (await setGoalStepDone(db, await goalStep(db, await goal({ title: 'Titre TSSR', area: 'TSSR' }), 'Dossier'), addDays(today, -40)));
+  }
+  for (const g of sport.slice(0, Number(variant) || 7)) await goal(g);
+  if (variant) return;
+  const labo = await goal({ title: 'Labo sans faute', area: 'TSSR', due: `${year}-03-31` });
+  await setGoalStepDone(db, await goalStep(db, labo, 'Tout le labo une fois'), addDays(today, -6));
+  for (const title of ['Refait sans les notes', 'Refait sans une faute']) await addGoalStep(db, labo, title);
+  const vae = await saveGoal(db, { ...GOAL_SEED, title: 'VAE', area: 'TSSR', due: `${year}-06-30` }, addDays(today, -14));
+  for (const title of ['Dossier accepté', 'Livret envoyé', 'Jury passé']) await addGoalStep(db, vae, title);
+  const money = await goal({ title: 'Épargner 10 000 €', area: 'Argent', target: 10_000, unit: '€', due: `${year}-12-31` });
+  for (const [ago, amount] of [[61, 400], [31, 500], [4, 600]]) await addGoalAmount(db, money, addDays(today, -ago), amount);
+}
+
+/** Ajoute une étape et rend son identifiant. */
+async function goalStep(db: SQLiteDatabase, goalId: string, title: string) {
+  await addGoalStep(db, goalId, title);
+  return (await loadData(db)).goals.find((g) => g.id === goalId)!.steps.at(-1)!.id;
 }
 
 /**

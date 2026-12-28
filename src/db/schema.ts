@@ -9,7 +9,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 30;
+export const DB_VERSION = 31;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -625,6 +625,43 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       await add('copy_of', 'TEXT');
       await add('copied', 'INTEGER NOT NULL DEFAULT 0');
       await db.execAsync('PRAGMA user_version = 30;');
+    });
+  }
+
+  if (version < 31) {
+    // Lot 62a : objectifs en ligne d'arrivée, leurs étapes et leurs chiffres notés à la main. L'ancienne table `goals`
+    // (année / mois / semaine, habitudes, challenges) n'est plus lue mais reste, et reste sauvegardée.
+    await inTransaction(db, async () => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS star_goals (
+          id TEXT PRIMARY KEY NOT NULL,
+          title TEXT NOT NULL,
+          area TEXT NOT NULL,
+          target REAL,
+          unit TEXT NOT NULL DEFAULT '',
+          due TEXT,
+          type_id TEXT,
+          created_on TEXT NOT NULL,
+          archived INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE IF NOT EXISTS goal_steps (
+          id TEXT PRIMARY KEY NOT NULL,
+          goal_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          done_on TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE IF NOT EXISTS goal_amounts (
+          id TEXT PRIMARY KEY NOT NULL,
+          goal_id TEXT NOT NULL,
+          date TEXT NOT NULL,
+          amount REAL NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        PRAGMA user_version = 31;
+      `);
     });
   }
 

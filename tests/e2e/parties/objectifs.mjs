@@ -1,0 +1,250 @@
+import { BASE, MORNING, OUT, VIEWPORTS, check, report, watchConsole } from '../outils.mjs';
+import { together } from '../lanceur.mjs';
+
+/**
+ * Objectifs (lot 62a) : le ciel étoilé, une composante à la fois, la page d'un objectif et ses trois sortes, la fiche.
+ * Chaque texte qui n'apparaît que dans certains cas est affiché une fois : arrêté, trop lent, date passée, atteint, à découper, vide.
+ */
+async function open(browser, viewport, seed, where) {
+  const context = await browser.newContext({ viewport, colorScheme: 'dark', locale: 'fr-FR' });
+  const page = await context.newPage();
+  watchConsole(page, where);
+  await page.clock.install({ time: new Date(MORNING) });
+  await page.goto(`${BASE}/objectifs?seed=${seed}`);
+  const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true });
+  await button('Nouvel objectif').first().waitFor({ timeout: 120_000 });
+  const title = async (name) => page.getByRole('heading', { name, exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'ciel', `titre « ${name} » absent`));
+  /** Texte attendu à l'écran visible, une fois les données arrivées. */
+  const see = async (text, what) => {
+    const found = typeof text === 'string' ? page.getByText(text, { exact: true }) : page.getByText(text);
+    await found.filter({ visible: true }).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'texte absent', `« ${text} » absent ${what}`));
+  };
+  const shot = async (name) => { await page.waitForTimeout(500); await page.screenshot({ path: `${OUT}/objectifs-${viewport.width}-${name}.png` }); };
+  /** Tout tient sans défiler (téléphone de l'utilisateur). */
+  const fits = async (name) => {
+    const over = await page.evaluate(() => Math.max(0, ...[...document.querySelectorAll('*')].filter((e) => e.checkVisibility() && e.clientHeight > innerHeight / 2 && /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.scrollHeight - e.clientHeight)));
+    if (over > 1) report(where.current, 'écran qui défile', `${name} : ${over} px de trop, tout doit tenir sans défiler`);
+  };
+  return { context, page, button, title, see, shot, fits };
+}
+
+async function main(browser, viewport) {
+  const where = { current: `objectifs · ${viewport.width}` };
+  const step = (s) => { where.current = `objectifs · ${viewport.width} · ${s}`; };
+  const { context, page, button, title, see, shot, fits } = await open(browser, viewport, 'objectifs', where);
+  const phone = viewport.width >= 390 && viewport.width < 800;
+  const texts = async (list, what) => { for (const x of list) await see(x, what); };
+  const stars = () => page.getByTestId(/^etoile-\d$/).filter({ visible: true }).count();
+  const back = async (name) => { await button('Retour').click(); await button('Nouvel objectif').first().waitFor({ timeout: 15_000 }); await button(name).first().waitFor({ timeout: 15_000 }); };
+
+  step('Sport');
+  await title('40 sur 50\u00a0kg');
+  await texts(['N’avance plus\u00a0: Dips lestés', '5 semaines au même poids', '12 sur 42\u00a0km', '14 sur 20'], 'du ciel de Sport');
+  if ((await stars()) !== 7) report(where.current, 'étoiles', `${await stars()} étoiles au lieu de 7`);
+  if (phone) await fits('Sport, 7 objectifs');
+  await check(page, where.current);
+  await shot('sport');
+
+  step('autres composantes');
+  // Par son nom sous le ciel, puis par sa petite constellation.
+  await button('TSSR').click();
+  await title('0 sur 3');
+  await texts(['Le moins avancé\u00a0: VAE', 'Pour juin 2027', '1 sur 3 étapes'], 'du ciel de TSSR');
+  if ((await stars()) !== 2) report(where.current, 'étoiles', `${await stars()} étoiles au lieu de 2`);
+  await check(page, where.current);
+  await shot('tssr');
+  await page.getByTestId('composante-Argent').click();
+  await title('1\u00a0500 sur 10\u00a0000\u00a0€');
+  await texts(['Trop lent\u00a0: Épargner 10 000 €'], 'du ciel d’Argent');
+  await check(page, where.current);
+  await shot('argent');
+
+  step('mesuré par les séances');
+  await button('Sport').click();
+  await title('40 sur 50\u00a0kg');
+  // Une étoile s'ouvre comme sa ligne.
+  await page.getByTestId('etoile-2').click();
+  await button('Modifier l’objectif').waitFor({ timeout: 15_000 });
+  await texts(['Meilleure charge', 'Dernier progrès', 'il y a 5 semaines', 'aujourd’hui, Push A', 'Mesuré par tes séances. Rien à noter.'], 'de la page Dips lestés');
+  if (await page.getByRole('textbox').filter({ visible: true }).count()) report(where.current, 'champ', 'un objectif mesuré par les séances ne se note pas à la main');
+  if (phone) await fits('page Dips lestés');
+  await check(page, where.current);
+  await shot('dips');
+  await back('TSSR');
+  await button(/^Marathon, /).click();
+  await button('Modifier l’objectif').waitFor({ timeout: 15_000 });
+  await texts(['Plus longue sortie', 'À ce rythme', /trop tard$/, 'mars 2027'], 'de la page Marathon');
+  await check(page, where.current);
+  await shot('marathon');
+  await back('TSSR');
+
+  step('étapes');
+  await button('TSSR').click();
+  await button(/^VAE, /).click();
+  const box = (name) => page.getByRole('checkbox', { name, exact: true }).filter({ visible: true });
+  await box('Dossier accepté').click();
+  await title('1 sur 3 étapes');
+  await page.getByLabel('Ajouter une étape', { exact: true }).filter({ visible: true }).fill('Oral-blanc à l’école');
+  await page.keyboard.press('Enter');
+  await box('Oral-blanc à l’école').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'étape', 'l’étape ajoutée avec Entrée n’apparaît pas'));
+  await title('1 sur 4 étapes');
+  await check(page, where.current);
+  await shot('etapes');
+  await box('Dossier accepté').click();
+  await title('0 sur 4 étapes');
+
+  step('étapes retirées dans la fiche');
+  await button('Modifier l’objectif').click();
+  await button('Retirer Oral-blanc à l’école').click();
+  await check(page, where.current);
+  await shot('modifier');
+  await button('Enregistrer').click();
+  await title('0 sur 3 étapes');
+  await back('Argent');
+
+  step('chiffre noté à la main');
+  await button('Argent').click();
+  await button(/^Épargner 10 000 €, /).click();
+  const amount = page.getByLabel('Ajouter, en €', { exact: true }).filter({ visible: true });
+  await amount.fill('abc');
+  await button('Ajouter').click();
+  await see('Écris un nombre, par exemple 200.', 'd’un montant illisible');
+  await check(page, where.current);
+  await amount.fill('200');
+  await button('Ajouter').click();
+  await title('1\u00a0700 sur 10\u00a0000\u00a0€');
+  await see('Noté : 200\u00a0€', 'du bandeau');
+  await check(page, where.current);
+  await shot('montant');
+  await button(/^Annuler : /).click();
+  await title('1\u00a0500 sur 10\u00a0000\u00a0€');
+  await back('Argent');
+
+  step('huitième objectif');
+  await button('Nouvel objectif').click();
+  const field = (name) => page.getByLabel(name, { exact: true }).filter({ visible: true });
+  const what = field('Quoi ?');
+  await what.fill('Dips lestés');
+  await field('Jusqu’où ? Vide si ça avance par étapes').fill('60 kg');
+  await see('7 objectifs dans Sport, c’est le maximum.', 'de la fiche');
+  if (await button('Créer').isEnabled()) report(where.current, 'maximum', '« Créer » reste possible au huitième objectif');
+  await check(page, where.current);
+  await shot('maximum');
+  await button('Annuler et fermer la fiche').click();
+  await button('Fermer sans enregistrer').or(button('Abandonner')).first().click({ timeout: 3_000 }).catch(() => {});
+  await what.waitFor({ state: 'detached', timeout: 15_000 });
+
+  step('retirer, puis annuler');
+  await button('Sport').click();
+  await button(/^Squat, /).click();
+  await button('Modifier l’objectif').click();
+  await button('Retirer cet objectif').click();
+  await see('Squat retiré', 'du bandeau');
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid^="etoile-"]')].filter((e) => e.checkVisibility()).length === 6, null, { timeout: 15_000 }).catch(() => report(where.current, 'retrait', 'l’étoile de l’objectif retiré reste là'));
+  await check(page, where.current);
+  await shot('retire');
+  await button(/^Annuler : /).click();
+  await button(/^Squat, /).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'annuler', 'l’objectif retiré ne revient pas'));
+  await context.close();
+}
+
+/** Fin du lot : « Dips lestés, 50 kg », rien d'autre à taper, et la charge des anciennes séances est déjà là. */
+async function create(browser, viewport) {
+  const where = { current: `objectifs · ${viewport.width} · créer` };
+  const { context, page, button, title, see, shot } = await open(browser, viewport, 'objectifs-2', where);
+  const field = (name) => page.getByLabel(name, { exact: true }).filter({ visible: true });
+  await button('Nouvel objectif').click();
+  await field('Quoi ?').fill('Dips lestés');
+  await see('Tu coches des étapes.', 'de la fiche sans chiffre');
+  await field('Jusqu’où ? Vide si ça avance par étapes').fill('50 kg');
+  await see('Mesuré par tes séances. Rien à noter.', 'de la fiche');
+  await check(page, where.current);
+  await shot('fiche');
+  // L'exercice reconnu se change, et « Aucun » passe à la main.
+  await button('Exercice qui le mesure : Dips').click();
+  await check(page, `${where.current} · exercices`);
+  await shot('exercices');
+  await button('Aucun, je note').last().click();
+  await see('Tu notes tes résultats toi-même.', 'de la fiche');
+  await button('Exercice qui le mesure : aucun').click();
+  await button('Dips').click();
+  await field('Pour quand ? Facultatif').fill('bientôt');
+  await see('Date pas comprise. Écris par exemple « juin 2027 ».', 'de la fiche');
+  await field('Pour quand ? Facultatif').fill('mars 2020');
+  await see('Cette date est déjà passée.', 'de la fiche');
+  await field('Jusqu’où ? Vide si ça avance par étapes').fill('beaucoup');
+  await see('Écris un nombre, par exemple « 50 kg », ou laisse vide pour avancer par étapes.', 'de la fiche');
+  await check(page, where.current);
+  await shot('erreur');
+  await field('Jusqu’où ? Vide si ça avance par étapes').fill('50 kg');
+  await field('Pour quand ? Facultatif').fill('');
+  await button('Créer').click();
+  await title('40 sur 50\u00a0kg');
+  await see('Meilleure charge', 'de la page ouverte après « Créer »');
+  await button('Retour').click();
+  await button(/^Dips lestés, /).waitFor({ timeout: 15_000 });
+  await title('40 sur 50\u00a0kg');
+  // Sans chiffre : pas encore d'étape. Une composante neuve s'ouvre sur le nouvel objectif.
+  await button('Nouvel objectif').click();
+  await field('Quoi ?').fill('Apprendre le piano');
+  await button('Créer').click();
+  await title('À découper');
+  await check(page, `${where.current} · sans étape`);
+  await button('Retour').click();
+  await title('À découper');
+  await check(page, `${where.current} · Autre`);
+  await shot('autre');
+  // Résultat noté à la main dans Sport : le meilleur compte.
+  await button('Nouvel objectif').click();
+  await field('Quoi ?').fill('Curl-marteau');
+  await field('Jusqu’où ? Vide si ça avance par étapes').fill('30 kg');
+  await button('Sport').last().click();
+  const known = button(/^Exercice qui le mesure : (?!aucun)/);
+  if (await known.count()) {
+    await known.click();
+    await button('Aucun, je note').last().click();
+  }
+  await button('Créer').click();
+  await field('Ton résultat, en kg').fill('22,5');
+  await button('Noter').click();
+  await title('22,5 sur 30\u00a0kg');
+  await see('Meilleur résultat', 'de la page');
+  await check(page, `${where.current} · résultat`);
+  await shot('resultat');
+  await context.close();
+}
+
+/** Les ciels qu'on ne voit pas tous les jours : vide, tout atteint, date passée, et chaque nombre d'objectifs. */
+async function rare(browser, viewport, seed, name, texts, run = async () => {}) {
+  const where = { current: `objectifs · ${viewport.width} · ${seed}` };
+  const { context, page, button, title, see, shot } = await open(browser, viewport, seed, where);
+  await title(name);
+  for (const x of texts) await see(x, `(${seed})`);
+  await check(page, where.current);
+  await shot(seed);
+  await run({ page, button, see, where });
+  await context.close();
+}
+
+export async function objectifsPass(browser) {
+  const { petit, telephone, tablette } = VIEWPORTS;
+  /** Écran du téléphone de l'utilisateur, barres du système comprises */
+  const sien = { width: 409, height: 828 };
+  await together([main(browser, sien), main(browser, petit), create(browser, sien), create(browser, petit)]);
+  await together([
+    main(browser, tablette),
+    rare(browser, petit, 'empty', 'Aucun objectif', ['Rien à atteindre pour l’instant', 'Fixer un objectif']),
+    rare(browser, telephone, 'objectifs-atteints', '2 sur 2', ['Sport, tous atteints', 'Vise plus haut.', 'Atteint'], async ({ page, button, see, where }) => {
+      await button(/^Squat, /).click();
+      await see('Meilleure charge\u00a0: 85\u00a0kg', 'd’un objectif atteint');
+      await check(page, `${where.current} · page`);
+      await page.screenshot({ path: `${OUT}/objectifs-393-atteint-page.png` });
+    }),
+    rare(browser, telephone, 'objectifs-dates', '0 sur 12\u00a0livres', ['Date passée\u00a0: Lire douze livres', 'C’était pour le 15 novembre 2026'], async ({ page, button, see, where }) => {
+      await button(/^Lire douze livres, /).click();
+      await see('Déjà fait', 'd’un chiffre noté hors de Sport');
+      await check(page, `${where.current} · page`);
+    }),
+  ]);
+  await together([1, 3, 4, 5, 6].map((n) => rare(browser, petit, `objectifs-${n}`, n < 3 ? '12 sur 42\u00a0km' : '40 sur 50\u00a0kg', [])));
+}

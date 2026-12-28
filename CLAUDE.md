@@ -1,6 +1,6 @@
 # Carnet d'aube — consignes pour Claude
 
-Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d'emploi du temps, avec objectifs hebdomadaires, mensuels et annuels. Stack, structure et tests : `README.md`. Décisions : `docs/decisions.md` (à lire avant un chantier).
+Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d'emploi du temps, avec des objectifs à atteindre (« 50 kg aux dips », un diplôme). Stack, structure et tests : `README.md`. Décisions : `docs/decisions.md` (à lire avant un chantier).
 
 **But :** progresser au quotidien et sur la durée. Aube montre ce qui a été fait, ce qui a raté et pourquoi, pour que l'utilisateur prenne ses responsabilités et corrige. La saisie reste rapide. Tout ajout doit servir une mesure de l'Analyse ou une action du jour ; sinon, on ne le fait pas.
 

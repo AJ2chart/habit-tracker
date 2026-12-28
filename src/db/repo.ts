@@ -105,20 +105,9 @@ type SlotRow = {
 };
 type NotepadRow = { id: string; icon: string | null; title: string; body: string; pinned: number; created_at: string; updated_at: string };
 type JournalRow = { date: string; mood: number | null; energy: number | null; text: string };
-type GoalRow = {
-  id: string;
-  level: Goal['level'];
-  parent_id: string | null;
-  title: string;
-  kind: Goal['kind'];
-  habit_id: string | null;
-  current: number;
-  target: number;
-  unit: string;
-  step: number;
-  period_start: string;
-  end_date: string | null;
-};
+type GoalRow = { id: string; title: string; area: string; target: number | null; unit: string; due: string | null; type_id: string | null; created_on: string };
+type GoalStepRow = { id: string; goal_id: string; title: string; done_on: string | null };
+type GoalAmountRow = { id: string; goal_id: string; date: string; amount: number };
 type SleepRow = { date: string; bed_time: string; wake_time: string; quality: number | null; awakenings: number | null };
 type MorningRow = { date: string; mood: number | null; energy: number | null; note: string; answers: string; priority_kept: number | null; priority_slot: string | null };
 type NoteRow = { id: string; date: string; time: string; text: string };
@@ -326,25 +315,30 @@ const PARTS: Part[] = [
     },
   },
   {
-    tables: ['goals'],
-    load: async (db) => ({
-      goals: (await db.getAllAsync<GoalRow>('SELECT * FROM goals WHERE archived = 0 ORDER BY created_at')).map(
-        (g): Goal => ({
-          id: g.id,
-          level: g.level,
-          parentId: g.parent_id,
-          title: g.title,
-          kind: g.kind,
-          habitId: g.habit_id,
-          current: g.current,
-          target: g.target,
-          unit: g.unit,
-          step: g.step,
-          periodStart: g.period_start,
-          endDate: g.end_date,
-        }),
-      ),
-    }),
+    tables: ['star_goals', 'goal_steps', 'goal_amounts'],
+    load: async (db) => {
+      const [goals, steps, amounts] = await Promise.all([
+        db.getAllAsync<GoalRow>('SELECT id, title, area, target, unit, due, type_id, created_on FROM star_goals WHERE archived = 0 ORDER BY created_at, rowid'),
+        db.getAllAsync<GoalStepRow>('SELECT id, goal_id, title, done_on FROM goal_steps ORDER BY created_at, rowid'),
+        db.getAllAsync<GoalAmountRow>('SELECT id, goal_id, date, amount FROM goal_amounts ORDER BY date, created_at, rowid'),
+      ]);
+      return {
+        goals: goals.map(
+          (g): Goal => ({
+            id: g.id,
+            title: g.title,
+            area: g.area,
+            target: g.target,
+            unit: g.unit,
+            due: g.due,
+            typeId: g.type_id,
+            createdOn: g.created_on,
+            steps: steps.filter((s) => s.goal_id === g.id).map((s) => ({ id: s.id, title: s.title, doneOn: s.done_on })),
+            amounts: amounts.filter((a) => a.goal_id === g.id).map((a) => ({ id: a.id, date: a.date, amount: a.amount })),
+          }),
+        ),
+      };
+    },
   },
   {
     tables: ['weekly_reviews'],

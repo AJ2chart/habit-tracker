@@ -62,7 +62,6 @@ import {
   formatDuration,
   findWidgetBlock,
   fromKey,
-  isChallengeEnded,
   isEveningWritten,
   isMorningEntryDone,
   lastEvening,
@@ -351,10 +350,6 @@ export default function TodayScreen() {
   const prepared = preparedOf(data, day);
   const sky = skyState(data, { day, today, now, routine, checkInDone });
 
-  // Challenge terminé depuis moins de 14 jours, dont le bilan n'a pas encore été ouvert.
-  const endedChallenges = isToday
-    ? data.goals.filter((g) => isChallengeEnded(g, today) && g.endDate! >= addDays(today, -14) && !settings[`challenge_${g.id}`])
-    : [];
   const showReview = isToday && fromKey(today).getDay() === 0 && !data.reviews[mondayOf(today)]?.change;
 
   const planHabit = (h: Habit) => setEditor({ mode: 'new', day, prefill: { title: h.name, habitId: h.id, repeat: 'daily' } });
@@ -608,16 +603,6 @@ export default function TodayScreen() {
           </View>
         ) : null}
 
-        {endedChallenges.map((g) => (
-          <View key={g.id} style={[styles.alert, { borderColor: c.line, borderLeftColor: c.accent }]}>
-            <Text style={[styles.alertText, { color: c.text }]} numberOfLines={2}>{`Challenge « ${g.title} » terminé`}</Text>
-            <TextButton
-              label="Bilan"
-              onPress={() => router.navigate({ pathname: '/objectifs', params: { review: g.id, t: String(Date.now()) } })}
-              accessibilityLabel={`Voir le bilan du challenge ${g.title}`}
-            />
-          </View>
-        ))}
         {showReview ? (
           <View style={[styles.alert, { borderColor: c.line, borderLeftColor: c.accent }]}>
             <Text style={[styles.alertText, { color: c.text }]}>Bilan de la semaine à écrire</Text>

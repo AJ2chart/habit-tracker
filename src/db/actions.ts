@@ -646,53 +646,47 @@ export async function stopRule(db: SQLiteDatabase, id: string, today: DayKey) {
   });
 }
 
-// ——— Objectifs ———
+// ——— Objectifs (lot 62a) ———
 
-export async function addGoal(db: SQLiteDatabase, g: Omit<Goal, 'id'>) {
-  await db.runAsync(
-    'INSERT INTO goals (id, level, parent_id, title, kind, habit_id, current, target, unit, step, period_start, end_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    newId(),
-    g.level,
-    g.parentId,
-    g.title,
-    g.kind,
-    g.kind === 'habit' ? g.habitId ?? null : null,
-    g.current ?? 0,
-    g.target,
-    g.unit ?? '',
-    g.step ?? 1,
-    g.periodStart,
-    g.kind === 'habit' ? g.endDate ?? null : null,
-  );
+/** Crée l'objectif, ou modifie `id` ; ses étapes et ses chiffres notés restent. Renvoie son identifiant. */
+export async function saveGoal(db: SQLiteDatabase, g: Pick<Goal, 'title' | 'area' | 'target' | 'unit' | 'due' | 'typeId'>, today: DayKey, id?: string): Promise<string> {
+  const values = [g.title, g.area, g.target, g.unit, g.due, g.typeId];
+  if (id) {
+    await db.runAsync("UPDATE star_goals SET title = ?, area = ?, target = ?, unit = ?, due = ?, type_id = ?, updated_at = datetime('now') WHERE id = ?", ...values, id);
+    return id;
+  }
+  const created = newId();
+  await db.runAsync('INSERT INTO star_goals (id, title, area, target, unit, due, type_id, created_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', created, ...values, today);
+  return created;
 }
 
-export async function updateGoal(
-  db: SQLiteDatabase,
-  id: string,
-  g: { title: string; target: number; current?: number; unit?: string; step?: number; parentId: string | null },
-) {
-  await db.runAsync(
-    "UPDATE goals SET title = ?, target = ?, current = COALESCE(?, current), unit = COALESCE(?, unit), step = COALESCE(?, step), parent_id = ?, updated_at = datetime('now') WHERE id = ?",
-    g.title,
-    g.target,
-    g.current ?? null,
-    g.unit ?? null,
-    g.step ?? null,
-    g.parentId,
-    id,
-  );
+/** Retire un objectif (rien n'est effacé), ou le remet (« Annuler »). */
+export async function setGoalRemoved(db: SQLiteDatabase, id: string, removed: boolean) {
+  await db.runAsync("UPDATE star_goals SET archived = ?, updated_at = datetime('now') WHERE id = ?", removed ? 1 : 0, id);
 }
 
-/** Ajoute le pas de l'objectif manuel, sans dépasser la cible. */
-export async function incrementGoal(db: SQLiteDatabase, id: string) {
-  await db.runAsync("UPDATE goals SET current = MIN(target, current + step), updated_at = datetime('now') WHERE id = ?", id);
+export async function addGoalStep(db: SQLiteDatabase, goalId: string, title: string) {
+  await db.runAsync('INSERT INTO goal_steps (id, goal_id, title) VALUES (?, ?, ?)', newId(), goalId, title);
 }
 
-/** Archive un objectif et détache ses sous-objectifs. */
-export async function archiveGoal(db: SQLiteDatabase, id: string) {
+/** Coche une étape à la date `day`, ou la décoche (null). */
+export async function setGoalStepDone(db: SQLiteDatabase, id: string, day: DayKey | null) {
+  await db.runAsync('UPDATE goal_steps SET done_on = ? WHERE id = ?', day, id);
+}
+
+export async function addGoalAmount(db: SQLiteDatabase, goalId: string, date: DayKey, amount: number): Promise<string> {
+  const id = newId();
+  await db.runAsync('INSERT INTO goal_amounts (id, goal_id, date, amount) VALUES (?, ?, ?, ?)', id, goalId, date, amount);
+  return id;
+}
+
+/** Retire des étapes ou des chiffres notés par erreur, en modifiant l'objectif. */
+export async function deleteGoalParts(db: SQLiteDatabase, ids: string[]) {
   await inTransaction(db, async () => {
-    await db.runAsync("UPDATE goals SET archived = 1, updated_at = datetime('now') WHERE id = ?", id);
-    await db.runAsync("UPDATE goals SET parent_id = NULL, updated_at = datetime('now') WHERE parent_id = ?", id);
+    for (const id of ids) {
+      await db.runAsync('DELETE FROM goal_steps WHERE id = ?', id);
+      await db.runAsync('DELETE FROM goal_amounts WHERE id = ?', id);
+    }
   });
 }
 

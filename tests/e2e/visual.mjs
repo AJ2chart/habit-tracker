@@ -10,7 +10,7 @@ import { issueLines, PARTS, selectParts, splitParts } from './parties.mjs';
 import { annulerPass } from './parties/annuler.mjs';
 import { bilanPass } from './parties/bilan.mjs';
 import { blocNotesPass } from './parties/blocnotes.mjs';
-import { challengePass } from './parties/challenge.mjs';
+import { objectifsPass } from './parties/objectifs.mjs';
 import { changerPass } from './parties/changer.mjs';
 import { checkInOubliePass } from './parties/checkin.mjs';
 import { cielPass } from './parties/ciel.mjs';
@@ -81,7 +81,7 @@ const RUN = {
   rampe: rampePass,
   sommeil: sommeilPass,
   semaine: semainePass,
-  challenge: challengePass,
+  objectifs: objectifsPass,
   etoiles: etoilesPass,
   partage: partagePass,
   liste: listePass,

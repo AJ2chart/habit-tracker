@@ -12,7 +12,6 @@ export * from "./time";
 export * from "./sleep";
 export * from "./reminders";
 export * from "./routine";
-export * from "./challenge";
 export * from "./tags";
 export * from "./questions";
 export * from "./blocks";

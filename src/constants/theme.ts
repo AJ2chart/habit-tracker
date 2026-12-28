@@ -62,6 +62,8 @@ export const Gradients = {
     'linear-gradient(180deg, #161310 0%, #432E11 42%, #C97F22 84%)',
     'linear-gradient(180deg, #211A10 0%, #5E3F14 42%, #E39A2B 84%)',
   ],
+  /** Écran Objectifs (lot 62a) : nuit claire, une lueur à l'horizon */
+  skyStars: 'linear-gradient(180deg, #090C11 0%, #121E2A 42%, #2B3438 67%, #8A5A22 86%)',
   /** Lumière rasante sous l'activité du moment (lot 44f) : jaune à 16 % à gauche, transparent à droite */
   now: 'linear-gradient(90deg, rgba(255,210,63,0.16) 0%, rgba(255,210,63,0.04) 60%, rgba(255,210,63,0) 100%)',
   /** Carte façon métal brossé */
