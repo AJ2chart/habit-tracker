@@ -4532,6 +4532,12 @@ async function rampePass(browser) {
     step('menu');
     await button('Gérer Lire').click();
     await wait(button('Arrêter : Lire'), '« Arrêter »');
+    // Panneau uni, sans dégradé gris ni poignée (« ancienne DA »).
+    const panel = await button('Arrêter : Lire').evaluate((e) => {
+      while (e && getComputedStyle(e).borderTopLeftRadius !== '22px') e = e.parentElement;
+      return e && `${getComputedStyle(e).backgroundColor} ${getComputedStyle(e).backgroundImage}`;
+    });
+    if (panel !== 'rgb(20, 20, 22) none') report(where.current, 'ancien style', `panneau : ${panel}`);
     await shot('menu');
     await button('Arrêter : Lire').click();
     await wait(seen('Elle quitte tes habitudes. Son historique reste.'), 'explication avant d’arrêter');

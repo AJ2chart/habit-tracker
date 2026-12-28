@@ -524,7 +524,7 @@ export function Sheet({
         <Animated.View
           style={[
             styles.sheet,
-            { backgroundColor: c.backgroundElement, backgroundImage: black ? undefined : Gradients.sheet, borderColor: c.line, marginBottom: lift, maxHeight: lift ? Dimensions.get('window').height - lift - 48 : full ? '94%' : '85%' },
+            { backgroundColor: c.panel, borderColor: c.panelLine, marginBottom: lift, maxHeight: lift ? Dimensions.get('window').height - lift - 48 : full ? '94%' : '85%' },
             full && { height: lift ? Dimensions.get('window').height - lift - 48 : '94%' },
             black && [styles.sheetBlack, { backgroundColor: c.background }],
             raised && [styles.sheetTop, { paddingTop: insets.top, marginBottom: 0, maxHeight: Dimensions.get('window').height - lift }],
@@ -535,7 +535,6 @@ export function Sheet({
               style={[styles.sheetHead, black && { paddingTop: insets.top + Spacing.two }, band ? { height: Math.max(BAND_HEIGHT, insets.top + 100) } : null]}
               accessibilityHint="Glisser vers le bas pour fermer">
               {band}
-              {black || raised ? null : <View style={[styles.grabber, { backgroundColor: c.faint }]} />}
               <View style={[styles.sheetTitleRow, black && styles.sheetTitleBlack]}>
                 {onBack ? (
                   <Pressable onPress={onBack} hitSlop={12} accessibilityRole="button" accessibilityLabel="Retour" style={styles.sheetBack}>
@@ -638,7 +637,6 @@ const styles = StyleSheet.create({
   flexShrink: { flex: 1, minWidth: 0 },
   sheetTitle: { fontSize: 24, fontWeight: '500', letterSpacing: -0.4 },
   sheetTitleLight: { fontSize: 22, fontWeight: '500', letterSpacing: -0.2 },
-  grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: -Spacing.one },
   muted: { fontSize: 13, lineHeight: 18 },
   body: { fontSize: 15, lineHeight: 21 },
   btn: { minHeight: 44, borderRadius: Radius.control, paddingVertical: 11, paddingHorizontal: Spacing.four, alignItems: 'center', justifyContent: 'center' },
@@ -659,18 +657,18 @@ const styles = StyleSheet.create({
   input: { minHeight: 44, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   sheetRoot: { flex: 1, justifyContent: 'flex-end' },
   sheetRootTop: { justifyContent: 'flex-start' },
-  sheetTop: { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 26, borderBottomRightRadius: 26, borderTopWidth: 0, borderBottomWidth: 1 },
+  sheetTop: { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 22, borderBottomRightRadius: 22, borderTopWidth: 0, borderBottomWidth: 1 },
   askWrap: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: Spacing.four },
   askCard: { borderWidth: 1, borderRadius: Radius.card, padding: Spacing.four, gap: Spacing.three, width: '100%', maxWidth: 420, alignSelf: 'center' },
   askTitle: { fontSize: 17, fontWeight: '500' },
   askButtons: { flexDirection: 'row', gap: Spacing.two },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
-  sheet: { borderTopLeftRadius: 26, borderTopRightRadius: 26, borderTopWidth: 1, maxHeight: '85%', overflow: 'hidden' },
+  sheet: { borderTopLeftRadius: 22, borderTopRightRadius: 22, borderTopWidth: 1, maxHeight: '85%', overflow: 'hidden' },
   sheetBlack: { flex: 1, maxHeight: '100%', borderTopWidth: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0 },
   sheetTitleBlack: { minHeight: 44 },
   sheetTitlePage: { fontFamily: Display.medium, fontWeight: undefined },
   sheetTitleBand: { fontSize: 14, fontWeight: '400', letterSpacing: 0 },
-  sheetHead: { paddingHorizontal: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.two, gap: Spacing.three },
+  sheetHead: { paddingHorizontal: Spacing.four, paddingTop: 20, paddingBottom: Spacing.two, gap: Spacing.three },
   sheetFooter: { paddingHorizontal: Spacing.four, paddingTop: Spacing.two },
   sheetFade: { position: 'absolute', left: 0, right: 0, top: -24, height: 24, backgroundImage: 'linear-gradient(180deg, rgba(11,11,12,0) 0%, #0B0B0C 100%)' },
   sheetContent: { padding: Spacing.four, paddingTop: Spacing.two, paddingBottom: Spacing.five, gap: Spacing.four },
