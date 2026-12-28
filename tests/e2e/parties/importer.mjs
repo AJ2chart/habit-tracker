@@ -192,6 +192,10 @@ export async function importerPass(browser) {
     await has('Ligne 3 : « Jour » doit être un jour de la semaine (Lundi … Dimanche).', 'pour un jour mal écrit');
     await yellow(1);
     await shot('tableau-erreurs');
+    // L'heure changée sur une seule des lignes de la séance ne la coupe pas en deux.
+    await give(page, 'Force.xlsx', excelLikeXlsx([head, [1, 'Lundi', '08:15', 'Push A', 'Dips', null, 3, 10, null, 60, null], [1, 'Lundi', '07:00', 'Push A', 'Pompes', null, 3, 10, null, 60, null]]), () => tap('Choisir un autre fichier'));
+    await has('Ligne 3 : « Push A » n’a pas la même heure qu’à la ligne 2. Mets la même heure sur toutes ses lignes.', 'pour une heure changée sur une seule ligne');
+    await shot('tableau-heure');
 
     step('remplacer');
     await give(page, 'Force.xlsx', bytes, () => tap('Choisir un autre fichier'));

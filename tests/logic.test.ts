@@ -4110,6 +4110,15 @@ t("P2b : lecture d'un tableau modifié dans Excel", () => {
     errors: ["Ligne 1 : colonnes « Séance », « Reps / durée / distance » introuvables dans l’en-tête. Pars du tableau donné par « Exporter en tableau »."],
   });
   assert.deepEqual(L.parsePlanSheet(excelLike([H])), { ok: false, errors: ["Ligne 2 : aucune ligne d’exercice sous l’en-tête."] });
+  // Heure changée sur une seule ligne de la séance : refusé, au lieu d'en faire deux ; matin et soir restent possibles.
+  const line = (time: string | null, name: string, title = "Push A") => [1, "Lundi", time, title, name, null, 3, 8, null, 60, null];
+  assert.deepEqual(L.parsePlanSheet(excelLike([H, line("08:15", "Dips"), line("07:00", "Pompes"), line("07:00", "Squat")])), {
+    ok: false,
+    errors: ["Ligne 3 : « Push A » n’a pas la même heure qu’à la ligne 2. Mets la même heure sur toutes ses lignes."],
+  });
+  assert.ok(!L.parsePlanSheet(excelLike([H, line(null, "Dips"), line("07:00", "Pompes", "push a")])).ok);
+  const twice = L.parsePlanSheet(excelLike([H, line("07:00", "Dips"), line("07:00", "Pompes"), line("18:00", "Dips"), line("18:00", "Pompes")]));
+  assert.ok(twice.ok && twice.sessions.length === 2);
   assert.ok(!L.parsePlanSheet(strToU8("Semaine;Jour")).ok); // CSV ou vieux .xls : pas un .xlsx
   assert.match((L.parsePlanSheet(strToU8("x")) as { errors: string[] }).errors[0], /n’est pas un tableau \.xlsx/);
 });

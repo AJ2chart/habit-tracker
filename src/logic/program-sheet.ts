@@ -288,6 +288,13 @@ export function parsePlanSheet(bytes: Uint8Array): SheetCheck {
     }
     session.exercises.push({ line: r.line, name, kind: target.kind, sets: sets!, target: target.target, restSec: rest, load, note: asText(get(r, "note")).slice(0, NOTE_MAX), ...(type ? { type } : {}) });
   }
+  // Heure changée sur une partie des lignes : la séance serait coupée en deux. Deux vraies séances du même nom ce jour-là
+  // (matin et soir) ont des exercices en commun, pas les deux morceaux d'une seule.
+  sessions.forEach((s, i) => {
+    const names = new Set(s.exercises.map((e) => exerciseKey(e.name)));
+    const cut = sessions.slice(0, i).find((o) => o.week === s.week && o.weekday === s.weekday && flat(o.title) === flat(s.title) && !o.exercises.some((e) => names.has(exerciseKey(e.name))));
+    if (cut && errors.length < MAX_ERRORS) errors.push(`Ligne ${s.line} : « ${s.title} » n’a pas la même heure qu’à la ligne ${cut.line}. Mets la même heure sur toutes ses lignes.`);
+  });
   if (!errors.length && !sessions.length) errors.push(`Ligne ${head.line + 1} : aucune ligne d’exercice sous l’en-tête.`);
   if (!errors.length && sessions.length > MAX_ROWS_SESSIONS) errors.push(`Ligne ${head.line} : trop de séances (${MAX_ROWS_SESSIONS} au plus).`);
   const id = asText(sheets.find((x) => flat(x.name) === flat(ID_SHEET))?.rows[0]?.cells[1] ?? null);
