@@ -1,7 +1,7 @@
 import { Image } from 'react-native';
 
 /**
- * Icônes au trait de la maquette du lot 44 (collection Tabler Icons 3.31, licence MIT), en images blanches teintées à
+ * Icônes au trait de la maquette du lot 44 (collection Tabler Icons 3.31, licence MIT ; `type-…` : maquette du lot 57), en images blanches teintées à
  * l'affichage : elles partent avec la mise à jour à distance, sans brique native.
  */
 const IMAGES = {
@@ -47,6 +47,11 @@ const IMAGES = {
   poubelle: require('@/assets/images/icones/poubelle.png'),
   dossier: require('@/assets/images/icones/dossier.png'),
   'presse-papiers': require('@/assets/images/icones/presse-papiers.png'),
+  'type-pull': require('@/assets/images/icones/type-pull.png'),
+  'type-push': require('@/assets/images/icones/type-push.png'),
+  'type-legs': require('@/assets/images/icones/type-legs.png'),
+  'type-hybride': require('@/assets/images/icones/type-hybride.png'),
+  'type-cardio': require('@/assets/images/icones/type-cardio.png'),
 } as const;
 
 export type LineIconName = keyof typeof IMAGES;

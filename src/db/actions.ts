@@ -1424,6 +1424,24 @@ export async function savePlanSession(db: SQLiteDatabase, planId: string, today:
   });
 }
 
+/** « + » sur un jour d'un programme lancé (lot 57c) : une séance composée sur place, pour ce jour seulement. Tout ou rien. */
+export async function addNewPlanSession(
+  db: SQLiteDatabase,
+  planId: string,
+  today: DayKey,
+  s: { date: DayKey; start: string; end: string; untimed: boolean; name: string; exercises: ExerciseInput[] },
+) {
+  if (s.date < today) throw new Error('Jour passé.');
+  const [name, exercises] = [s.name.trim(), checkExercises(s.exercises)];
+  if (!name || !exercises.length) throw new Error('Nom et au moins un exercice attendus.');
+  const id = newId();
+  await inTransaction(db, async () => {
+    await writeProgram(db, { id, isNew: true, name, exercises, planId });
+    await insertPlanSlot(db, { date: s.date, start: s.start, end: s.end, untimed: s.untimed, title: name, programId: id, planId });
+    await refreshDeload(db, planId);
+  });
+}
+
 /** P3a : interrupteur « Semaine deload ». Les séances faites ou commencées de la semaine ne changent pas. */
 export async function setPlanDeload(db: SQLiteDatabase, planId: string, week: number, on: boolean) {
   if (!Number.isInteger(week) || week < 1) throw new Error('Semaine invalide.');

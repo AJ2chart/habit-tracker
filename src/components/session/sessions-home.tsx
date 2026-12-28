@@ -274,7 +274,9 @@ export function SessionsHome({ planId }: { planId?: string }) {
                 ? { label: goLabel, accessibilityLabel: `${goLabel} ${head.title}`, onPress: () => void start(head.slot!) }
                 : climb
                   ? review && planId == null
-                    ? { label: 'Choisir la suite', onPress: () => router.push('/programmes') }
+                    ? coming
+                      ? { label: 'Voir la suite', accessibilityLabel: `Voir la suite, commence ${dayWord(coming.start, today)}`, onPress: () => router.push({ pathname: '/programme-semaine', params: { plan: coming.id } }) }
+                      : { label: 'Choisir la suite', onPress: () => router.push('/nouveau-programme') }
                     : null
                   : { label: 'Composer', accessibilityLabel: 'Composer une séance libre', onPress: compose }
           }
@@ -318,7 +320,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
               <>
                 {head.slot ? freeLine : null}
                 {redo ? <ClimbLine icon="refaire" label="Refaire la dernière" value={lastLabel(redo)} onPress={() => router.push({ pathname: '/seance-libre', params: { refaire: redo.id } })} /> : null}
-                <ClimbLine icon="calendrier" label={coming ? 'Programme' : 'Lancer un programme'} value={coming ? `commence ${dayWord(coming.start, today)}` : undefined} onPress={() => (coming ? router.push({ pathname: '/programme-semaine', params: { plan: coming.id } }) : router.push('/programmes'))} />
+                <ClimbLine icon="calendrier" label={coming ? 'Programme' : 'Lancer un programme'} value={coming ? `commence ${dayWord(coming.start, today)}` : undefined} onPress={() => (coming ? router.push({ pathname: '/programme-semaine', params: { plan: coming.id } }) : router.push('/nouveau-programme'))} />
               </>
             )}
             {review ? null : <ClimbLine icon="historique" label="Historique" value={!last ? (history.length ? undefined : 'rien encore') : relief?.sessions.length ? `${relief.sessions.length} en 30 jours` : lastLabel(last)} onPress={() => router.push('/historique')} />}

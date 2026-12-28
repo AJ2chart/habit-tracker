@@ -54,6 +54,7 @@ import {
   updateCategory,
   finishWorkout,
   importPlan,
+  addNewPlanSession,
   removePlan,
   savePlanSessionEdit,
   savePlanSession,
@@ -84,7 +85,7 @@ import {
   attachDoneBlocks,
   setRoutineStepDone,
 } from "../src/db/actions";
-import { habitDraft, habitPlan, NEW_HABIT, type HabitDraft, canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { habitDraft, habitPlan, NEW_HABIT, type HabitDraft, buildNewPlan, EMPTY_WEEK, newTimes, placeSession, typicalWeek, NEW_EXERCISE, canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -2623,6 +2624,47 @@ async function main() {
     assert.deepEqual([pull.title, sessionProgram(d, pull)!.exercises[0].sets], ["Pull", 2]);
     // « Pull » allégé en semaine 2 compte comme la même séance que la semaine 1 (une série de moins : 3 → 2).
     assert.equal(pull.programId, d.slots[addDays(monday, 28)][0].programId);
+  });
+
+  await t("lot 57c : programme composé de zéro, relu, recréé ; séance ajoutée un jour", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const draft = (name: string, x = {}) => ({ ...NEW_EXERCISE, name, ...x });
+    const pull = { name: "Pull A", drafts: [draft("Tractions lestées", { load: "10", loadSet: LOAD_TOUCHED, type: "Pull" as const })] };
+    let w = placeSession(EMPTY_WEEK, 0, pull, "18:00");
+    w = placeSession(w, 3, pull, "");
+    w = placeSession(w, 5, { name: "Cardio A", drafts: [draft("Footing", { kind: "duree", sets: "1", target: "30:00", type: "Cardio" as const })] }, "10:00");
+    const r = buildNewPlan(w, 2, "Programme du 4 janvier");
+    assert.ok(r.ok);
+    if (!r.ok) return;
+    const planId = await importPlan(db as never, r.program, "2027-01-04");
+    let d = await loadData(db as never);
+    assert.deepEqual(d.imports.map((p) => [p.id, p.name, p.weeks, p.start]), [[planId, "Programme du 4 janvier", 2, "2027-01-04"]]);
+    assert.deepEqual(Object.keys(d.slots).sort(), ["2027-01-04", "2027-01-07", "2027-01-09", "2027-01-11", "2027-01-14", "2027-01-16"]);
+    const [monday, thursday] = [d.slots["2027-01-04"][0], d.slots["2027-01-07"][0]];
+    assert.deepEqual([monday.title, monday.start, monday.end, monday.reminderMin, monday.programId === thursday.programId], ["Pull A", "18:00", "19:00", 15, true]);
+    assert.deepEqual([thursday.untimed, thursday.start, thursday.reminderMin], [true, "", null]);
+    assert.equal(d.measureTypes.find((x) => x.name === "Tractions lestées")!.exerciseType, "Pull");
+    // La charge réglée en composant est celle proposée à la salle.
+    const e = sessionProgram(d, monday)!.exercises[0];
+    assert.ok(loadByHand(d, monday, e, []) && e.load === 10);
+    // Reprise telle quelle comme dernier programme.
+    const again = typicalWeek(d, d.imports[0], "2027-01-05");
+    assert.deepEqual(again.entries, w.entries);
+
+    // « + » du mercredi de la semaine 2, allégée : ce jour-là seulement.
+    await setPlanDeload(db as never, planId, 2, true);
+    const exercises = [{ name: "Rowing barre", kind: "reps" as const, sets: 3, target: 10, restSec: 90 }];
+    await addNewPlanSession(db as never, planId, "2027-01-05", { date: "2027-01-13", ...newTimes("18:00"), name: "Pull B", exercises });
+    d = await loadData(db as never);
+    const added = Object.values(d.slots).flat().filter((s) => s.title === "Pull B");
+    assert.deepEqual(added.map((s) => [s.date, s.start, s.end, s.planId, s.deload, s.categoryId, s.reminderMin]), [["2027-01-13", "18:00", "19:00", planId, true, "cat-sport", 15]]);
+    assert.equal(sessionProgram(d, added[0])!.exercises[0].sets, 2);
+    // Refusé : rien n'est écrit.
+    const before = d.programs.length;
+    await assert.rejects(addNewPlanSession(db as never, planId, "2027-01-05", { date: "2027-01-04", ...newTimes(""), name: "X", exercises }));
+    await assert.rejects(addNewPlanSession(db as never, planId, "2027-01-05", { date: "2027-01-06", ...newTimes(""), name: "X", exercises: [] }));
+    assert.equal((await loadData(db as never)).programs.length, before);
   });
 
   await t("P3b : migration v19 → v20 (type d'exercice), séance libre, « Garder comme modèle », colonne Type", async () => {

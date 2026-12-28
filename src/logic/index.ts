@@ -55,3 +55,4 @@ export * from "./bilan";
 export * from "./prepare";
 export * from "./live-set";
 export * from "./pose";
+export * from "./new-plan";

@@ -5520,4 +5520,125 @@ t("toucher une séance du programme : son écran, la reprise ou l'ancienne fiche
   const begun = { ...data, measures: { [today]: [{ id: "m", date: today, typeId: "s", value: 8, load: 60, time: "07:10", slotId: "n" }] } } as unknown as Data;
   assert.equal(L.plannedOpening(begun, s(), today), "reprendre");
 });
-console.log(`${passed} groupes au total (avec l’ouverture directe des séances)`);
+
+// ——— Lot 57c : nouveau programme ———
+const planFixture = () => {
+  const ex = (name: string, load: number | null = null, sets = 4) => ({ id: name, name, kind: "reps", sets, target: 8, restSec: 90, load, loadSet: load ? "2026-11-01 10:00" : undefined, measureTypeId: name });
+  const programs = [
+    { id: "a", name: "Pull A", planId: "p", exercises: [ex("Tractions"), ex("Rowing", 40)] },
+    { id: "a3", name: "Pull A · S3", planId: "p", exercises: [ex("Rowing", 99)] },
+    { id: "ad", name: "Pull A deload", planId: "p", exercises: [ex("Rowing", 20, 2)] },
+    { id: "apart", name: "Pull A", planId: "p", sourceId: "a", exercises: [ex("Rowing", 77)] },
+    { id: "l", name: "Jambes", planId: "p", exercises: [ex("Squat", 60)] },
+    { id: "vide", name: "Vide", planId: "p", exercises: [] },
+  ];
+  const start = "2026-11-02";
+  let n = 0;
+  const slot = (day: number, programId: string, hour: string, x: Partial<Slot> = {}) => ({ id: `s${n++}`, date: L.addDays(start, day), start: hour, end: hour ? L.toHM(L.toMin(hour) + 45) : "", untimed: !hour, title: programs.find((p) => p.id === programId)!.name, kind: "seance", programId, planId: "p", done: false, ruleId: null, habitId: null, ...x }) as unknown as Slot;
+  const list = [
+    // Semaine 1 : Jambes déplacée au jeudi ; 2 : la semaine courante ; 3 : la même, avec une variante ; 4 : allégée ; 5 : Pull A réglée à part, une heure changée.
+    slot(0, "a", "18:00"), slot(3, "l", "07:00"),
+    slot(7, "a", "18:00"), slot(9, "l", "07:00"), slot(11, "a", "07:00"),
+    slot(14, "a3", "18:00"), slot(16, "l", "07:00"), slot(18, "a", "07:00"),
+    slot(21, "ad", "18:00"), slot(23, "l", "07:00"), slot(24, "a", "07:00"),
+    slot(28, "apart", "19:30"), slot(30, "l", "07:00"), slot(32, "a", "07:00"), slot(32, "vide", "20:00"),
+  ];
+  const slots: Record<string, Slot[]> = {};
+  for (const s of list) (slots[s.date] ??= []).push(s);
+  const plan = { id: "p", name: "Force", weeks: 5, start, deloadWeeks: [4] };
+  const types = ["Tractions", "Rowing", "Squat"].map((name) => ({ id: name, name, unit: "répétitions", kind: "nombre" }));
+  return { data: { ...empty(), programs, slots, imports: [plan], measureTypes: types } as unknown as Data, plan, list };
+};
+
+t("lot 57c : semaine la plus courante du dernier programme, charges vraiment soulevées", () => {
+  const today = "2026-12-04";
+  const { data, plan, list } = planFixture();
+  // Rowing : 40 prévu, 47,5 fait à la dernière Pull A, puis 30 dans une autre séance, qui ne compte pas.
+  const done = (slot: Slot, typeId: string, load: number) => {
+    (data.workouts as unknown[]).push({ id: `w${slot.id}`, slotId: slot.id, date: slot.date, programId: slot.programId, planId: "p", durationSec: 60, rpe: null });
+    (data.measures[slot.date] ??= []).push({ id: `m${slot.id}`, date: slot.date, typeId, value: 8, load, time: "07:10", slotId: slot.id } as never);
+  };
+  done(list[2], "Rowing", 45);
+  done(list[7], "Rowing", 47.5);
+  done(list[12], "Rowing", 30);
+  assert.equal(L.lastPlan(data, today)?.id, "p");
+  const w = L.typicalWeek(data, plan, today);
+  assert.deepEqual(w.entries.map((e) => [e.weekday, e.name, e.hour, e.min]), [[0, "Pull A", "18:00", 45], [2, "Jambes", "07:00", 45], [4, "Pull A", "07:00", 45]]);
+  assert.deepEqual(w.sessions.map((s) => [s.name, s.from, s.drafts.map((d) => [d.name, d.sets, d.load, d.loadSet])]), [
+    ["Pull A", "a", [["Tractions", "4", "", undefined], ["Rowing", "4", "47,5", undefined]]],
+    ["Jambes", "l", [["Squat", "4", "60", undefined]]],
+  ]);
+  // Rien que des semaines allégées : elles servent quand même, sous le nom normal.
+  const light = L.typicalWeek(data, { ...plan, deloadWeeks: [1, 2, 3, 4, 5] }, today);
+  assert.deepEqual(light.entries.map((e) => e.name), ["Pull A", "Jambes", "Pull A"]);
+  // Retiré, vide ou absent : pas de « Mon dernier programme ». Un programme à venir passe après celui en cours.
+  assert.equal(L.lastPlan({ ...data, imports: [{ ...plan, removed: true }] }, today), null);
+  assert.equal(L.lastPlan({ ...data, slots: {} }, today), null);
+  assert.equal(L.lastPlan(empty(), today), null);
+  assert.equal(L.lastPlan(data, "2026-10-01")?.id, "p");
+  assert.equal(L.usualHour(data, plan), "07:00");
+  assert.equal(L.usualHour(empty(), null), "18:00");
+});
+
+t("lot 57c : noms libres, même séance deux jours, heures, retrait", () => {
+  assert.equal(L.freeSessionName("Pull", []), "Pull A");
+  assert.equal(L.freeSessionName("Pull", ["pull-a", "PULL B", "Push C"]), "Pull C");
+  assert.equal(L.freeSessionName("Jambes", ["Jambes"]), "Legs A");
+  assert.equal(L.freeSessionName("Hybride", ["Hybride A"]), "Hybride B");
+  assert.equal(L.freeSessionName("Push", Array.from({ length: 26 }, (_, i) => `Push ${String.fromCharCode(65 + i)}`)), "Push 27");
+  const draft = (name: string) => ({ ...L.NEW_EXERCISE, name });
+  const pull = { name: "Pull A", drafts: [draft("Tractions")] };
+  let w = L.placeSession(L.EMPTY_WEEK, 4, pull, "18:00");
+  w = L.placeSession(w, 0, pull, "18:00");
+  w = L.placeSession(w, 2, pull, "07:00");
+  assert.deepEqual(L.EMPTY_WEEK, { sessions: [], entries: [] });
+  assert.deepEqual([w.sessions.length, w.entries.map((e) => e.weekday)], [1, [0, 2, 4]]);
+  assert.equal(L.daysLabel(L.sameEntries(w, w.entries[0])), "Lundi et vendredi");
+  assert.equal(L.daysLabel(w.entries), "Lundi, mercredi et vendredi");
+  // L'heure suit les jours qui avaient la même ; les exercices, tous les jours de cette séance.
+  const edited = L.editEntry(w, w.entries[0], [draft("Rowing")], "19:00");
+  assert.deepEqual(edited.entries.map((e) => e.hour), ["19:00", "07:00", "19:00"]);
+  assert.deepEqual(edited.sessions[0].drafts.map((d) => d.name), ["Rowing"]);
+  assert.equal(w.entries[0].hour, "18:00");
+  // Retirée d'un jour, elle reste les autres ; retirée partout, son nom redevient libre.
+  let less = L.removeEntry(w, w.entries[1]);
+  assert.deepEqual([less.entries.length, less.sessions.length], [2, 1]);
+  for (const _ of [0, 1]) less = L.removeEntry(less, less.entries[0]);
+  assert.deepEqual(less, { sessions: [], entries: [] });
+
+  const r = L.buildNewPlan({ ...edited, entries: [...edited.entries, { weekday: 6, name: "Pull A", hour: "23:30", min: 60 }, { weekday: 5, name: "Pull A", hour: "", min: 60 }] }, 4, "X");
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual([r.program.sessions.length, r.program.weeks, r.program.models.length], [20, 4, 1]);
+  const dated = L.datedSessions(r.program, "2027-01-04");
+  assert.equal(dated[0].date, "2027-01-04");
+  assert.equal(dated.find((s) => s.start === "23:30")!.end, "23:59"); // jamais après minuit
+  assert.deepEqual([dated.find((s) => !s.time)!.start, dated.find((s) => !s.time)!.end], ["", ""]);
+  assert.equal(L.buildNewPlan(L.EMPTY_WEEK, 4, "X").ok, false);
+  const bad = L.buildNewPlan(L.placeSession(L.EMPTY_WEEK, 0, { name: "Pull A", drafts: [{ ...draft("Curl"), target: "0" }] }, ""), 4, "X");
+  assert.ok(!bad.ok && bad.error.startsWith("Pull A. Exercice 1"));
+});
+
+t("lot 57c : lundi de début, chevauchement, séances à reprendre", () => {
+  const { data, plan } = planFixture();
+  // Force : du 2 novembre au dimanche 6 décembre.
+  assert.deepEqual(L.newPlanStart(data, "2026-11-25"), { min: "2026-11-30", start: "2026-12-07" });
+  assert.deepEqual(L.newPlanStart(data, "2026-12-07"), { min: "2026-12-07", start: "2026-12-07" }); // fini : aujourd'hui, un lundi
+  assert.deepEqual(L.newPlanStart(data, "2026-12-09"), { min: "2026-12-14", start: "2026-12-14" });
+  assert.deepEqual(L.newPlanStart(empty(), "2026-12-30"), { min: "2027-01-04", start: "2027-01-04" });
+  // Séance déplacée après la dernière semaine : le nouveau commence après elle.
+  const late = { ...data, slots: { ...data.slots, "2026-12-08": [{ ...data.slots["2026-12-04"][0], id: "tard", date: "2026-12-08" }] } };
+  assert.equal(L.newPlanStart(late, "2026-11-25").start, "2026-12-14");
+  assert.equal(L.newPlanStart({ ...data, imports: [{ ...plan, removed: true }] }, "2026-11-25").start, "2026-11-30");
+  assert.equal(L.overlapNote(data, "2026-12-07", 4, "2026-11-25"), "");
+  assert.equal(L.overlapNote(data, "2026-11-30", 4, "2026-11-25"), "Force finit le 6 décembre\u00a0: les deux programmes se chevauchent.");
+  assert.equal(L.planSpan("2027-01-04", 4), "Du lundi 4 janvier au dimanche 31 janvier");
+  assert.equal(L.newPlanName("2027-01-04"), "Programme du 4 janvier");
+  assert.deepEqual([L.clampWeeks(0), L.clampWeeks(4), L.clampWeeks(99)], [1, 4, L.MAX_PLAN_WEEKS]);
+  // Ni variante, ni version allégée, ni séance vide.
+  assert.deepEqual(L.planChoices(data, plan).map((x) => [x.model.id, x.start, x.end]), [["a", "07:00", "07:45"], ["l", "07:00", "07:45"]]);
+  assert.equal(L.freeSessionName("Pull", L.planNames(data, plan)), "Pull B");
+  assert.deepEqual(L.newTimes("23:30"), { start: "23:30", end: "23:59", untimed: false });
+  assert.deepEqual(L.newTimes(""), { start: "", end: "", untimed: true });
+});
+console.log(`${passed} groupes au total (avec le nouveau programme)`);
