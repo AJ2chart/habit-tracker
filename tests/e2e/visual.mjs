@@ -5456,16 +5456,24 @@ async function programmePass(browser) {
     await page.screenshot({ path: `${OUT}/programme-echec-${vp.width}.png` });
 
     // Le détail ne change pas pendant un geste continu : la page garde sa mise en page tant que le doigt bouge.
+    await page.evaluate(() => {
+      let [left, last, pause] = [false, performance.now(), 0];
+      const shown = () => [...document.querySelectorAll('*')].some((e) => !e.children.length && e.textContent === 'Couché avant 23 h, téléphone hors de la chambre.' && e.checkVisibility());
+      document.addEventListener('pointermove', () => { [pause, last] = [Math.max(pause, Math.round(performance.now() - last)), performance.now()]; }, true);
+      const look = () => { left ||= !shown(); if (window.__detail) requestAnimationFrame(look); };
+      window.__detail = () => { window.__detail = null; return { left, pause }; };
+      look();
+    });
     await page.mouse.move(x[3], y);
     await page.mouse.down();
     for (let i = 4; i <= 9; i++) {
       await page.mouse.move(x[i], y);
       await page.waitForTimeout(40);
-      if (!(await page.getByText('Couché avant 23 h, téléphone hors de la chambre.').filter({ visible: true }).count())) {
-        report(where.current, 'détail trop tôt', `le détail a changé pendant le geste (séance ${i + 1})`);
-        break;
-      }
     }
+    // Lu dans la page à chaque image, puis une fois le geste fini : le lire d'ici entre deux crans ralentissait le doigt, et
+    // l'appli le croyait arrêté sur une machine lente (vu au lot 64b).
+    const seen = await page.evaluate(() => window.__detail());
+    if (seen.left) report(where.current, 'détail trop tôt', `le détail a changé pendant le geste (plus long arrêt du doigt : ${seen.pause} ms)`);
     await page.mouse.up();
     await has('Développé militaire', 'une fois le doigt arrêté (séance 10)');
 
