@@ -109,9 +109,10 @@ const styles = StyleSheet.create({
   area: { minHeight: 46, justifyContent: 'center' },
   areaText: { borderBottomWidth: 2, paddingBottom: 3 },
   text: { fontSize: 16, lineHeight: 21 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 44 },
-  name: { flex: 1, minWidth: 0 },
-  value: { flexShrink: 0, fontFamily: Display.medium, fontSize: 16, lineHeight: 21 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 44, paddingVertical: 4 },
+  // Un nombre très long passe à la ligne plutôt que d'écraser un nom court.
+  name: { flex: 1, minWidth: '28%' },
+  value: { flexShrink: 1, textAlign: 'right', fontFamily: Display.medium, fontSize: 16, lineHeight: 21 },
   empty: { gap: 24, paddingTop: 8 },
   start: { minHeight: 54, borderRadius: Radius.big, alignItems: 'center', justifyContent: 'center' },
   startText: { fontSize: 17, fontWeight: '500' },

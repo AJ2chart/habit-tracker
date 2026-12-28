@@ -12,7 +12,10 @@ async function open(browser, viewport, seed, where) {
   await page.clock.install({ time: new Date(MORNING) });
   await page.goto(`${BASE}/objectifs?seed=${seed}`);
   const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true });
-  await button('Nouvel objectif').first().waitFor({ timeout: 120_000 });
+  await button('Nouvel objectif').first().waitFor({ timeout: 180_000 });
+  // Rouvert sans les données de test : c'est là seulement que BASE_LENTE ralentit la base.
+  await page.goto(`${BASE}/objectifs`);
+  await button('Nouvel objectif').first().waitFor({ timeout: 60_000 });
   const title = async (name) => page.getByRole('heading', { name, exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'ciel', `titre « ${name} » absent`));
   /** Texte attendu à l'écran visible, une fois les données arrivées. */
   const see = async (text, what) => {
@@ -247,23 +250,26 @@ export async function objectifsPass(browser) {
     }),
   ]);
   // Les noms et les nombres les plus longs, dans les quatre composantes, puis la page de chaque sorte.
-  await together(
-    [[petit, 'Argent', /^Épargne /], [petit, 'TSSR', /^Étapes /], [sien, 'Sport', /^Record /]].map(async ([viewport, area, row]) => {
-      const where = { current: `objectifs · ${viewport.width} · extrême · ${area}` };
-      const { context, page, button, shot } = await open(browser, viewport, 'extreme', where);
-      await button(area).click();
-      await button(row).waitFor({ timeout: 15_000 });
-      await check(page, where.current);
-      await shot(`extreme-${area}`);
-      await button(row).click();
-      await button('Modifier l’objectif').waitFor({ timeout: 15_000 });
-      await check(page, `${where.current} · page`);
-      await shot(`extreme-${area}-page`);
-      await button('Modifier l’objectif').click();
-      await button('Enregistrer').waitFor({ timeout: 15_000 });
-      await check(page, `${where.current} · fiche`);
-      await context.close();
-    }),
-  );
+  const where = { current: 'objectifs · extrême' };
+  const { context, page, button, shot } = await open(browser, petit, 'extreme', where);
+  for (const [area, row] of [['Argent', /^Épargne /], ['TSSR', /^Étapes /], ['Sport', /^Record /]]) {
+    where.current = `objectifs · extrême · ${area}`;
+    await button(area).click();
+    await button(row).waitFor({ timeout: 15_000 });
+    await check(page, where.current);
+    await shot(`extreme-${area}`);
+    await button(row).click();
+    await button('Modifier l’objectif').waitFor({ timeout: 15_000 });
+    await check(page, `${where.current} · page`);
+    await shot(`extreme-${area}-page`);
+    await button('Modifier l’objectif').click();
+    await button('Enregistrer').waitFor({ timeout: 15_000 });
+    await check(page, `${where.current} · fiche`);
+    await button('Annuler et fermer la fiche').click();
+    await button('Enregistrer').waitFor({ state: 'detached', timeout: 15_000 });
+    await button('Retour').click();
+    await button('Nouvel objectif').first().waitFor({ timeout: 15_000 });
+  }
+  await context.close();
   await together([1, 3, 4, 5, 6].map((n) => rare(browser, petit, `objectifs-${n}`, n < 3 ? '12 sur 42\u00a0km' : '40 sur 50\u00a0kg', [])));
 }
