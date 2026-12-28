@@ -6,7 +6,7 @@ import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { AddSession } from '@/components/session/add-session';
 import { abandonPanel, DraftSession } from '@/components/session/draft-session';
-import { BarButton, FOOTER, PlanPage } from '@/components/session/plan-page';
+import { BarButton, PlanPage } from '@/components/session/plan-page';
 import { StartPanel } from '@/components/session/start-panel';
 import { UndoBar, type Undo } from '@/components/undo-bar';
 import { Display } from '@/constants/theme';
@@ -219,6 +219,18 @@ function NewPlan({ data }: { data: Data }) {
         onBack={back}
         title="Ta semaine"
         sub={n ? plural(n, 'séance') : 'Touche un jour pour ajouter une séance.'}
+        notice={
+          undo ? (
+            <UndoBar
+              item={undo}
+              onDone={clearUndo}
+              onUndo={() => {
+                setUndo(null);
+                void undo.undo();
+              }}
+            />
+          ) : null
+        }
         footer={{
           label: 'Continuer',
           disabled: !n,
@@ -287,18 +299,6 @@ function NewPlan({ data }: { data: Data }) {
         onCreate={() => void create()}
       />
       <ActionPanel panel={panel} onClose={() => setPanel(null)} />
-      {undo ? (
-        <UndoBar
-          tabs={false}
-          lift={FOOTER}
-          item={undo}
-          onDone={clearUndo}
-          onUndo={() => {
-            setUndo(null);
-            void undo.undo();
-          }}
-        />
-      ) : null}
     </View>
   );
 }

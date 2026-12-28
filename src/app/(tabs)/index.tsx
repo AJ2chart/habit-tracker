@@ -12,7 +12,7 @@ import { DayActivities } from '@/components/today/day-activities';
 import { MorningEntryCard } from '@/components/today/morning-entry-card';
 import { NotesSheet } from '@/components/today/notes-card';
 import { PracticeSheet } from '@/components/today/practice-sheet';
-import { Head, NotesFold, TasksSection } from '@/components/today/day-lists';
+import { Head, LateSection, NotesFold, TasksSection } from '@/components/today/day-lists';
 import { PrepareScreen } from '@/components/today/prepare-screen';
 import { Sky, SkyTitle } from '@/components/today/sky';
 import { SkyScreen } from '@/components/today/sky-screen';
@@ -78,6 +78,10 @@ import {
   parseTiles,
   practicePreset,
   PREPARE_DONE_KEY,
+  PREPARE_KEPT_KEY,
+  keepTask,
+  keptTasks,
+  splitLate,
   preparedOf,
   presetScreen,
   doneBeforeRoutine,
@@ -114,7 +118,7 @@ export default function TodayScreen() {
   const now = useMinute(data);
   const [picked, setPicked] = useState<string | null>(null);
   /** Éditeur de bloc ouvert (nouveau bloc ou bloc existant), partagé avec l'onglet Séances */
-  const { setEditor, slotPanel, sheet: blockSheet, undoBar } = useBlockEditor();
+  const { setEditor, slotPanel, latePanel, sheet: blockSheet, undoBar } = useBlockEditor();
   /** Fiche du bloc Séance ouverte (identifiant du bloc) : relue dans les données pour rester à jour. */
   const [sessionId, setSessionId] = useState<string | null>(null);
   /** Lot 18 : bloc avec pratique dont le détail est ouvert (« Lancer », « Modifier le bloc ») */
@@ -520,6 +524,17 @@ export default function TodayScreen() {
   const addTask = (title: string) => run(() => addSlot(db, { date: day, start: '', end: '', title, habitId: null, untimed: true }, data, today));
   const tasks = { tasks: untimed, checks: (s: Slot) => slotChecks(s, day, today), onToggle: toggleSlot, onOpen: openSlot, onAdd: addTask, onMenu: slotMenu };
 
+  /** « En retard » de « Prépare ta journée » (lot 54b) ; une tâche affichée là n'est pas répétée dans « Tâches ». */
+  const split = splitLate(untimed, keptTasks(settings[PREPARE_KEPT_KEY], today));
+  const lateMenu = (s: Slot) =>
+    setMenu(
+      latePanel(s, async () => {
+        const before = settings[PREPARE_KEPT_KEY] ?? '';
+        await saveSettings(db, { [PREPARE_KEPT_KEY]: keepTask(before, today, s.id) });
+        return () => saveSettings(db, { [PREPARE_KEPT_KEY]: before });
+      }),
+    );
+
   /** Fiches et menus ouverts depuis une activité ou une tâche : dans la fenêtre de « Prépare ta journée » si elle est ouverte. */
   const sheets = (
     <>
@@ -579,7 +594,6 @@ export default function TodayScreen() {
             : undefined
         }
       />
-      {undoBar}
     </>
   );
 
@@ -688,7 +702,8 @@ export default function TodayScreen() {
           saved={prepared}
           suggestTags={() => topTags(data, today, 12)}
           titles={slots.map((s) => s.title)}
-          tasks={<TasksSection {...tasks} />}
+          late={<LateSection tasks={split.late} onToggle={toggleSlot} onMenu={lateMenu} />}
+          tasks={<TasksSection {...tasks} tasks={split.rest} />}
           planning={
             <View style={styles.planning}>
               <Head title="Planning" addLabel="Nouveau bloc" onAdd={() => setEditor({ mode: 'new', day })} />
@@ -713,6 +728,7 @@ export default function TodayScreen() {
             </View>
           }
           sheets={sheets}
+          undoBar={undoBar}
           onSave={(answers) => void run(() => saveMorning(db, day, { answers }))}
           onAddTask={addTask}
           onGo={
@@ -786,7 +802,12 @@ export default function TodayScreen() {
           setTimeout(() => router.push({ pathname: '/note', params: draft ? { text: draft } : {} }), 300);
         }}
       />
-      {openKey === 'prepare' ? null : sheets}
+      {openKey === 'prepare' ? null : (
+        <>
+          {sheets}
+          {undoBar}
+        </>
+      )}
     </View>
   );
 }

@@ -17,6 +17,7 @@ import { cielPass } from './parties/ciel.mjs';
 import { clavierPass } from './parties/clavier.mjs';
 import { visualPass } from './parties/donnees.mjs';
 import { enCoursPass } from './parties/encours.mjs';
+import { enRetardPass } from './parties/enretard.mjs';
 import { etoilesPass } from './parties/etoiles.mjs';
 import { exercicesPass } from './parties/exercices.mjs';
 import { fichePass } from './parties/fiche.mjs';
@@ -96,6 +97,7 @@ const RUN = {
   volt: voltPass,
   matin: matinPass,
   preparer: preparerPass,
+  enretard: enRetardPass,
   routine: routinePass,
   session: sessionPass,
   seances: seancesPass,

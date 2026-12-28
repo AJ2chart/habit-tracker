@@ -31,9 +31,11 @@ export function PrepareScreen({
   saved,
   suggestTags,
   titles,
+  late,
   tasks,
   planning,
   sheets,
+  undoBar,
   onSave,
   onAddTask,
   onGo,
@@ -46,10 +48,14 @@ export function PrepareScreen({
   suggestTags: () => string[];
   /** Noms de ce qui est déjà dans la journée : la même ligne ne se propose pas deux fois */
   titles: string[];
+  /** « En retard » (lot 54b) ; rien si tout est à jour */
+  late: ReactNode;
   tasks: ReactNode;
   planning: ReactNode;
   /** Fiches ouvertes d'ici : dans cette fenêtre, pour passer au-dessus d'elle */
   sheets: ReactNode;
+  /** « Annuler », entre la page et « C'est parti » */
+  undoBar: ReactNode;
   onSave: (answers: Record<string, string>) => void;
   onAddTask: (title: string) => Promise<void>;
   /** « C'est parti » ; absent un jour passé */
@@ -134,10 +140,12 @@ export function PrepareScreen({
                     </Text>
                   ) : null}
                 </Pressable>
+                {late}
                 {tasks}
                 {planning}
               </View>
             </ScrollView>
+            {undoBar ? <View style={{ paddingBottom: onGo || lift ? 0 : insets.bottom }}>{undoBar}</View> : null}
             {onGo ? (
               <View style={[styles.column, styles.footer, { paddingBottom: lift ? 8 : insets.bottom + 16 }]}>
                 <Button

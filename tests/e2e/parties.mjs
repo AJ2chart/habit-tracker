@@ -30,6 +30,7 @@ export const PARTS = [
   ['volt'],
   ['matin'],
   ['preparer'],
+  ['enretard', 'preparer'],
   ['routine'],
   ['session'],
   ['seances'],

@@ -9,7 +9,7 @@ import { Display, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 /** Hauteur du bouton du bas et de ses marges : un champ s'arrête au-dessus, clavier ouvert. */
-export const FOOTER = 76;
+const FOOTER = 76;
 
 /**
  * Écran d'un programme (lot 57a) : noir, une barre fine (retour, d'où l'on vient), un grand titre, des lignes, et le
@@ -23,6 +23,7 @@ export function PlanPage({
   faint,
   sub,
   footer,
+  notice,
   locked,
   atEnd,
   children,
@@ -36,6 +37,8 @@ export function PlanPage({
   faint?: string;
   sub?: string;
   footer?: { label: string; onPress: () => void; disabled?: boolean } | null;
+  /** Ligne au-dessus du bouton du bas (« Annuler ») */
+  notice?: ReactNode;
   /** Glisser en cours : le doigt déplace la ligne, pas la page */
   locked?: boolean;
   /** S'ouvre en bas de la page (exercices qu'on vient d'ajouter) */
@@ -80,9 +83,10 @@ export function PlanPage({
         {sub ? <Text style={[styles.sub, { color: c.textSecondary }]}>{sub}</Text> : null}
         <RevealContext.Provider value={reveal}>{children}</RevealContext.Provider>
       </KeyboardAwareScrollView>
+      {notice}
       {footer ? (
         <KeyboardStickyView offset={{ opened: insets.bottom }} style={[styles.footer, { backgroundColor: c.background, paddingBottom: Spacing.two + insets.bottom }]}>
-          <View pointerEvents="none" style={styles.fade} />
+          {notice ? null : <View pointerEvents="none" style={styles.fade} />}
           <Button label={footer.label} onPress={footer.onPress} disabled={footer.disabled} style={styles.big} />
         </KeyboardStickyView>
       ) : null}

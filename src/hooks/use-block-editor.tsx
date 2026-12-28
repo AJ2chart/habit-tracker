@@ -41,6 +41,7 @@ import {
   missedTwin,
   movesAsCopy,
   moveTarget,
+  mustDecide,
   nowHM,
   opensSession,
   parseTiles,
@@ -211,27 +212,59 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     setEditor({ mode: 'new', day: today, prefill, deload: s.deload, copyOf: s });
   };
 
-  /** Appui long sur un bloc ou une tâche (lot 52). « Fait » seulement pour ce que l'appui simple ouvre (séance, pratique). */
-  const slotPanel = (s: Slot, onToggle: () => void, onDoNow: () => void): Panel => {
+  /** « Ce soir », « Demain », « Choisir un moment » : celles qui ont lieu d'être. Après 3 reports, plus moyen de repousser (lot 54b). */
+  const moveActions = (s: Slot): PanelAction[] => {
     const now = nowHM();
     const tonight = moveTarget(s, 'soir', today, now);
     const tomorrow = moveTarget(s, 'demain', today, now);
+    const stuck = mustDecide(s, today);
+    const actions: PanelAction[] = [];
+    if (tonight) actions.push({ icon: 'lune', label: 'Ce soir', hint: tonight.start, onPress: () => void move(s, 'soir') });
+    if (tomorrow && !stuck) actions.push({ icon: 'reveil', label: 'Demain', hint: tomorrow.start || undefined, onPress: () => void move(s, 'demain') });
+    if (!s.done && !stuck) actions.push({ icon: 'calendrier', label: 'Choisir un moment', opens: true, onPress: () => pickMoment(s) });
+    return actions;
+  };
+  const postponedNote = (s: Slot) => (mustDecide(s, today) ? `Reportée ${s.postponed} fois. Tu la fais ou tu la supprimes.` : undefined);
+  const removeAction = (s: Slot, label: string, mode: RemoveMode): PanelAction => ({ icon: 'poubelle', label, danger: true, onPress: () => void remove(s, mode) });
+
+  /** Appui long sur un bloc ou une tâche (lot 52). « Fait » seulement pour ce que l'appui simple ouvre (séance, pratique). */
+  const slotPanel = (s: Slot, onToggle: () => void, onDoNow: () => void): Panel => {
     const actions: PanelAction[] = [];
     // Déplacée et non copiée, sinon le programme compterait un échec et une séance de trop.
     if (canCatchUp(data, s, today)) actions.push({ icon: 'haltere', label: 'Faire maintenant', opens: true, onPress: onDoNow });
     if (opensSession(s) || s.practice) actions.push({ icon: s.done ? 'refaire' : 'coche', label: s.done ? 'Pas fait' : 'Fait', onPress: onToggle });
-    if (tonight) actions.push({ icon: 'lune', label: 'Ce soir', hint: tonight.start, onPress: () => void move(s, 'soir') });
-    if (tomorrow) actions.push({ icon: 'reveil', label: 'Demain', hint: tomorrow.start || undefined, onPress: () => void move(s, 'demain') });
-    if (!s.done) actions.push({ icon: 'calendrier', label: 'Choisir un moment', opens: true, onPress: () => pickMoment(s) });
+    actions.push(...moveActions(s));
     actions.push({ icon: 'crayon', label: 'Modifier', opens: true, onPress: () => setEditor({ mode: 'edit', slot: s }) });
-    const del = (label: string, mode: RemoveMode): PanelAction => ({ icon: 'poubelle', label, danger: true, onPress: () => void remove(s, mode) });
+    const del = (label: string, mode: RemoveMode) => removeAction(s, label, mode);
     actions.push(
       s.ruleId
         ? { icon: 'poubelle', label: 'Supprimer', danger: true, ask: { actions: [del(s.date === today ? 'Juste aujourd’hui' : 'Juste ce jour-là', 'today'), del('Ne plus répéter', 'stop')] } }
         : del('Supprimer', 'today'),
     );
-    return { title: s.title, actions };
+    return { title: s.title, note: postponedNote(s), actions };
   };
+
+  /**
+   * Tâche en retard de « Prépare ta journée » (lot 54b) : décider quand la faire, ou la supprimer. `keep` la garde pour
+   * aujourd'hui et renvoie de quoi l'annuler.
+   */
+  const latePanel = (s: Slot, keep: () => Promise<() => Promise<void>>): Panel => ({
+    title: s.title,
+    note: postponedNote(s),
+    actions: [
+      {
+        icon: 'soleil',
+        label: 'Aujourd’hui',
+        onPress: () =>
+          void run(async () => {
+            const back = await keep();
+            setUndo({ text: 'Dans tes tâches du jour', undo: back });
+          }),
+      },
+      ...moveActions(s),
+      removeAction(s, 'Supprimer', 'today'),
+    ],
+  });
 
   /** Retirer un bloc. Une séance déjà notée (séries, durée) demande d'abord quoi faire de ce qui est noté. */
   const remove = (s: Slot, mode: RemoveMode) => {
@@ -401,7 +434,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
 
   const undoBar = undo ? (
     <UndoBar
-      tabs={tabs}
+      system={!tabs}
       item={undo}
       onDone={clearUndo}
       onUndo={() => {
@@ -411,7 +444,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     />
   ) : null;
 
-  return { editor, setEditor, editingSlot, slotPanel, remove, sheet, undoBar };
+  return { editor, setEditor, editingSlot, slotPanel, latePanel, remove, sheet, undoBar };
 }
 
 const styles = StyleSheet.create({

@@ -77,13 +77,15 @@ export function failForTests(kind: string) {
  * `?seed=programme-fini` : le même, fini samedi dernier, avec progrès, baisse et exercice fait une fois ; `?seed=programme-dernier` : en dernière semaine (à ouvrir un samedi, la dernière séance est à faire) (lot 48c).
  * `?seed=seances-libres` : 13 séances en 30 jours, sans programme (lot 48b) ; `?seed=seances-prevue` : avec une séance prévue aujourd'hui.
  * `?seed=preparer` : celles de `matin`, seules où « Prépare ta journée » n'est pas déjà fait aujourd'hui (lot 54a) ; ailleurs, le ciel propose l'activité suivante.
+ * `?seed=en-retard` : `retards`, plus une quatrième tâche en retard, « Ranger le garage » reportée 3 fois et l'assurance 2 fois ; « Prépare ta journée » est proposé (lot 54b).
  * `?seed=retards` : trois tâches en retard, trois qui ne le sont pas, et « Payer la cantine » ratée hier à 18:00, que l'appli copie en s'ouvrant (lot 53).
  * Sans paramètre, rien ne se passe.
  * N'est jamais appelé dans l'appli installée sur le téléphone.
  */
 export async function seedForTests(db: SQLiteDatabase, kind: string) {
-  await fillForTests(db, kind === 'preparer' ? 'matin' : kind);
-  if (kind !== 'preparer') await saveSettings(db, { [PREPARE_DONE_KEY]: toKey(new Date()) });
+  await fillForTests(db, kind === 'preparer' ? 'matin' : kind === 'en-retard' ? 'retards' : kind);
+  if (kind === 'en-retard') await seedPostponed(db);
+  if (kind !== 'preparer' && kind !== 'en-retard') await saveSettings(db, { [PREPARE_DONE_KEY]: toKey(new Date()) });
 }
 
 async function fillForTests(db: SQLiteDatabase, kind: string) {
@@ -885,6 +887,15 @@ async function seedRetards(db: SQLiteDatabase) {
   await addSlot(db, { date: day(-1), start: '14:00', end: '15:00', title: 'Dentiste', habitId: null, kind: 'rdv' }, data, day(-1));
   await addRule(db, { title: 'Travail', start: '08:30', end: '17:00', habitId: null, type: 'daily', days: [], from: day(-3), work: true, kind: 'tache' });
   await addSlot(db, { date: today, start: '18:30', end: '19:30', title: 'TSSR', habitId: null }, data, today);
+}
+
+async function seedPostponed(db: SQLiteDatabase) {
+  const today = toKey(new Date());
+  const postponed = (title: string, n: number) => db.runAsync('UPDATE slots SET postponed = ? WHERE title LIKE ?', n, `${title}%`);
+  await postponed('Ranger le garage', 3);
+  await postponed('Appeler l’assurance', 2);
+  const id = await addSlot(db, { date: today, title: 'Vider la cave', start: '', end: '', untimed: true, habitId: null }, await loadData(db), today);
+  await db.runAsync('UPDATE slots SET carried = 5 WHERE id = ?', id);
 }
 
 function seeded(start: number) {

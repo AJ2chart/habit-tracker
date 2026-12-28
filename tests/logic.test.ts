@@ -4492,6 +4492,32 @@ t("lot 53 : reporter ne remet pas le compteur à zéro ; placer une tâche pas e
   assert.deepEqual(r({ date: "2026-12-27", placed: true }, today), ["2026-12-27", 0]); // ratée hier, refaite aujourd'hui
 });
 
+t("lot 54b : « En retard » en montre trois, une tâche gardée pour aujourd'hui passe dans « Tâches »", () => {
+  const today = "2026-12-28";
+  const s = (id: string, carried: number, extra: Partial<L.Slot> = {}): L.Slot => ({ id, date: today, start: "", end: "", title: id, habitId: null, ruleId: null, done: false, untimed: true, carried, ...extra });
+  const split = (slots: L.Slot[], kept: string[] = []) => {
+    const { late, rest } = L.splitLate(L.withLate(slots, today, today), kept);
+    return [late.map((x) => x.slot.id).join(), rest.map((x) => x.slot.id).join()];
+  };
+  assert.deepEqual(split([s("a", 0), s("b", 1)]), ["", "a,b"]);
+  assert.deepEqual(split([s("a", 0), s("b", 4)]), ["b", "a"]);
+  const four = [s("a", 0), s("b", 4), s("c", 9), s("d", 5), s("e", 3)];
+  assert.deepEqual(split(four.slice(0, 4)), ["c,d,b", "a"]);
+  assert.deepEqual(split(four), ["c,d,b", "e,a"]); // la quatrième reste dans « Tâches »
+  assert.deepEqual(split(four, ["c"]), ["d,b,e", "c,a"]); // décidée : la suivante monte
+  // Gardées pour aujourd'hui, et pour aujourd'hui seulement.
+  const one = L.keepTask(undefined, today, "c");
+  assert.deepEqual(L.keptTasks(L.keepTask(one, today, "d"), today), ["c", "d"]);
+  assert.deepEqual(L.keptTasks(L.keepTask(one, today, "c"), today), ["c"]);
+  assert.deepEqual([L.keptTasks(one, "2026-12-29"), L.keptTasks("", today), L.keptTasks(undefined, today)], [[], [], []]);
+  assert.deepEqual(L.keptTasks(L.keepTask(one, "2026-12-29", "e"), "2026-12-29"), ["e"]);
+  // Deux reports : encore un possible ; trois : elle se fait ou se supprime.
+  assert.deepEqual([undefined, 2, 3, 4].map((postponed) => L.mustDecide(s("x", 9, { postponed }), today)), [false, false, true, true]);
+  for (const x of [{ done: true }, { date: "2026-12-29" }, { kind: "seance" as const }, { ruleId: "r" }]) assert.equal(L.mustDecide(s("x", 9, { postponed: 3, ...x }), today), false, JSON.stringify(x));
+  // Envoyée à ce soir, elle a une heure : la règle tient toujours.
+  assert.equal(L.mustDecide(s("x", 9, { postponed: 3, untimed: false, start: "19:00", end: "20:00" }), today), true);
+});
+
 t("lot 51 : l'appui simple coche une activité ordinaire ; séance, pratique, check-in et journal s'ouvrent, un jour à venir aussi", () => {
   const d = empty();
   d.slots[skyDay] = [

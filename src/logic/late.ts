@@ -26,6 +26,22 @@ export function withLate(slots: Slot[], day: DayKey, today: DayKey): { slot: Slo
   return slots.map((slot) => ({ slot, late: day === today ? lateDays(slot, today) : 0 })).sort((a, b) => b.late - a.late);
 }
 
+/** Tâches montrées à part dans « Prépare ta journée » (lot 54b) : trois au plus, pour décider sans se noyer. */
+const LATE_SHOWN = 3;
+
+/**
+ * « En retard » et « Tâches » de « Prépare ta journée » (lot 54b), à partir de la liste de `withLate` : les plus en retard
+ * à part, le reste avec les autres tâches. Une tâche gardée pour aujourd'hui (`kept`) est décidée : elle passe dans « Tâches ».
+ */
+export function splitLate<T extends { slot: Slot; late: number }>(tasks: T[], kept: string[]): { late: T[]; rest: T[] } {
+  const late = tasks.filter((t) => t.late && !kept.includes(t.slot.id)).slice(0, LATE_SHOWN);
+  return { late, rest: tasks.filter((t) => !late.includes(t)) };
+}
+
+/** Reports au bout desquels une tâche ne se repousse plus : elle se fait ou se supprime (lot 54b). */
+const MAX_POSTPONED = 3;
+export const mustDecide = (s: Slot, today: DayKey): boolean => isTask(s) && !s.done && s.date <= today && (s.postponed ?? 0) >= MAX_POSTPONED;
+
 /** Plus la tâche attend, plus son retard ressort : 0 (1 ou 2 jours), 1 (dès 3), 2 (dès 7). */
 export const lateTone = (days: number): 0 | 1 | 2 => (days >= 7 ? 2 : days >= 3 ? 1 : 0);
 

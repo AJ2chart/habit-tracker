@@ -8,6 +8,14 @@ export const PREPARE = { text: "prepare", tags: "prepare.tags", at: "prepare.at"
 /** Réglage : dernier jour où « C'est parti » a été touché ; l'écran n'est plus proposé ce jour-là. */
 export const PREPARE_DONE_KEY = "prepare_done";
 
+/** Réglage : tâches en retard gardées pour aujourd'hui (« Aujourd'hui », lot 54b), après leur jour ; un autre jour, il ne vaut plus rien. */
+export const PREPARE_KEPT_KEY = "prepare_kept";
+export function keptTasks(value: string | undefined, today: DayKey): string[] {
+  const [day, ...ids] = (value ?? "").split(" ");
+  return day === today ? ids : [];
+}
+export const keepTask = (value: string | undefined, today: DayKey, id: string): string => [today, ...new Set([...keptTasks(value, today), id])].join(" ");
+
 export interface Prepared {
   text: string;
   tags: string[];

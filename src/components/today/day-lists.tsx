@@ -15,7 +15,7 @@ import { Box } from './habit-box';
 const NUM = { fontFamily: Display.medium, fontVariant: ['tabular-nums' as const] };
 
 /** Titre de Tâches, de Notes ou de Planning (lots 51b, 54a) : petit et gris, un « + » à droite, aligné sur les heures du planning. */
-export function Head({ title, addLabel, onAdd, fold }: { title: string; addLabel: string; onAdd: () => void; fold?: { open: boolean; label: string; onPress: () => void } }) {
+export function Head({ title, addLabel, onAdd, fold }: { title: string; /** « + » à droite ; absents : pas de « + » */ addLabel?: string; onAdd?: () => void; fold?: { open: boolean; label: string; onPress: () => void } }) {
   const c = useTheme();
   const text = <Text style={[styles.kicker, { color: c.textSecondary }]}>{title}</Text>;
   return (
@@ -33,9 +33,67 @@ export function Head({ title, addLabel, onAdd, fold }: { title: string; addLabel
       ) : (
         <View style={styles.headMain}>{text}</View>
       )}
-      <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel={addLabel} style={({ pressed }) => [styles.round, pressed && { opacity: 0.6 }]}>
-        <LineIcon name="plus" size={18} color={c.textSecondary} />
+      {onAdd ? (
+        <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel={addLabel} style={({ pressed }) => [styles.round, pressed && { opacity: 0.6 }]}>
+          <LineIcon name="plus" size={18} color={c.textSecondary} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/** Coche d'une liste de tâches : cochée, une tâche s'en va et la suivante prend sa place ; un second appui trop rapide ne doit pas la cocher aussi. */
+function useTick(onToggle: (s: Slot) => void) {
+  const ticked = useRef<{ id: string; timer: ReturnType<typeof setTimeout> }>(undefined);
+  return (s: Slot) => {
+    if (ticked.current && ticked.current.id !== s.id) return;
+    clearTimeout(ticked.current?.timer);
+    ticked.current = { id: s.id, timer: setTimeout(() => (ticked.current = undefined), 400) };
+    onToggle(s);
+  };
+}
+
+/** Une tâche : sa case, son titre, « (9 j) » en rouge si elle est en retard. */
+function TaskRow({ slot: s, late, action, hint, onCheck, onPress, onMenu }: { slot: Slot; late: number; /** Ce que fait un toucher, pour le lecteur d'écran */ action: string; hint?: string; onCheck: () => void; onPress: () => void; onMenu: () => void }) {
+  const c = useTheme();
+  return (
+    <View style={rowStyles.line}>
+      <Pressable
+        onPress={onCheck}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: s.done }}
+        aria-checked={s.done}
+        accessibilityLabel={`Marquer ${s.title} comme fait`}
+        hitSlop={8}
+        style={rowStyles.icon}>
+        <Box state={s.done ? 'fait' : null} />
       </Pressable>
+      <Pressable
+        onPress={onPress}
+        onLongPress={onMenu}
+        accessibilityRole="button"
+        accessibilityLabel={`${[s.title, lateSpoken(late), 'sans horaire'].filter(Boolean).join(', ')}. ${action}`}
+        accessibilityHint={hint}
+        style={({ pressed }) => [styles.taskMain, pressed && { opacity: 0.6 }]}>
+        <Text style={[rowStyles.title, styles.taskTitle, { color: s.done ? c.textSecondary : c.text, textDecorationLine: s.done ? 'line-through' : 'none' }]}>
+          {s.title}
+          {late ? <Text style={[rowStyles.value, { color: LateColors[lateTone(late)] }]}>{`\u00a0${lateLabel(late)}`}</Text> : null}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/** « En retard » de « Prépare ta journée » (lot 54b) : la case coche, toucher la ligne demande quand la faire. Vide, rien ne s'affiche. */
+export function LateSection({ tasks, onToggle, onMenu }: { tasks: { slot: Slot; late: number }[]; onToggle: (s: Slot) => void; onMenu: (s: Slot) => void }) {
+  const toggle = useTick(onToggle);
+  if (!tasks.length) return null;
+  return (
+    <View style={styles.section}>
+      <Head title="En retard" />
+      {tasks.map(({ slot: s, late }) => (
+        <TaskRow key={s.id} slot={s} late={late} action="Choisir quand la faire" onCheck={() => toggle(s)} onPress={() => onMenu(s)} onMenu={() => onMenu(s)} />
+      ))}
     </View>
   );
 }
@@ -101,14 +159,7 @@ export function TasksSection({
   const [doneOpen, setDoneOpen] = useState(false);
   const todo = tasks.filter((t) => !t.slot.done);
   const done = tasks.filter((t) => t.slot.done);
-  // Cochée, une tâche se replie et la suivante prend sa place : un second appui trop rapide ne doit pas la cocher aussi.
-  const ticked = useRef<{ id: string; timer: ReturnType<typeof setTimeout> }>(undefined);
-  const toggle = (s: Slot) => {
-    if (ticked.current && ticked.current.id !== s.id) return;
-    clearTimeout(ticked.current?.timer);
-    ticked.current = { id: s.id, timer: setTimeout(() => (ticked.current = undefined), 400) };
-    onToggle(s);
-  };
+  const toggle = useTick(onToggle);
   const add = () => {
     const t = draft.trim();
     if (!t) return;
@@ -118,30 +169,16 @@ export function TasksSection({
   const row = ({ slot: s, late }: { slot: Slot; late: number }) => {
     const tap = checks(s);
     return (
-        <View key={s.id} style={rowStyles.line}>
-          <Pressable
-            onPress={() => toggle(s)}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: s.done }}
-            aria-checked={s.done}
-            accessibilityLabel={`Marquer ${s.title} comme fait`}
-            hitSlop={8}
-            style={rowStyles.icon}>
-            <Box state={s.done ? 'fait' : null} />
-          </Pressable>
-          <Pressable
-            onPress={() => (tap ? toggle(s) : onOpen(s))}
-            onLongPress={() => onMenu(s)}
-            accessibilityRole="button"
-            accessibilityLabel={`${[s.title, lateSpoken(late), 'sans horaire'].filter(Boolean).join(', ')}. ${!tap ? 'Ouvrir' : s.done ? 'Décocher' : 'Cocher'}`}
-            accessibilityHint="Appui long : déplacer, modifier, supprimer"
-            style={({ pressed }) => [styles.taskMain, pressed && { opacity: 0.6 }]}>
-            <Text style={[rowStyles.title, styles.taskTitle, { color: s.done ? c.textSecondary : c.text, textDecorationLine: s.done ? 'line-through' : 'none' }]}>
-              {s.title}
-              {late ? <Text style={[rowStyles.value, { color: LateColors[lateTone(late)] }]}>{`\u00a0${lateLabel(late)}`}</Text> : null}
-            </Text>
-          </Pressable>
-        </View>
+      <TaskRow
+        key={s.id}
+        slot={s}
+        late={late}
+        action={!tap ? 'Ouvrir' : s.done ? 'Décocher' : 'Cocher'}
+        hint="Appui long : déplacer, modifier, supprimer"
+        onCheck={() => toggle(s)}
+        onPress={() => (tap ? toggle(s) : onOpen(s))}
+        onMenu={() => onMenu(s)}
+      />
     );
   };
   return (
