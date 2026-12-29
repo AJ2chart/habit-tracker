@@ -35,6 +35,7 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
 - **À la fin d'un lot** : cocher le lot dans `docs/plan.md` avec sa date, et ajouter une ligne dans `docs/decisions.md` pour chaque choix tranché par l'utilisateur.
 - **Avant de coder** : lire CLAUDE.md, `docs/decisions.md` et `docs/plan.md`, puis annoncer le temps estimé et les commandes prévues, en une fois.
 - **Un point flou** : poser la question avant de coder, au lieu de supposer.
+- **Relire à charge avant CHAQUE envoi, sans qu'il le demande** (29 déc. 2026), pour un plan, un process ou un compte rendu comme pour un écran : qu'est-ce qui manque, qu'est-ce qui peut casser, qu'est-ce qui est supposé et pas vérifié ? Corriger d'abord, puis envoyer en disant ce qui reste à prouver.
 
 ## Design : la version aboutie du premier coup (demandé par l'utilisateur le 27 déc. 2026)
 - **Avis cash, d'emblée** : si le plan ou la maquette demande quelque chose que tu ne ferais pas, le dire avant de coder, avec ta proposition. Ne pas attendre que l'utilisateur pose la question.
