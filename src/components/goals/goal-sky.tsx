@@ -196,12 +196,12 @@ export function GoalsSky({ areas, area, title, onArea, onOpen, onAdd, onBack }: 
 }
 
 /** Page d'un objectif : même ciel, son étoile seule allumée. */
-export function GoalSky({ goals, id, name, sub, title, onEdit, onBack }: { goals: GoalView[]; id: string; name: string; sub: string; title: string; onEdit: () => void; onBack: () => void }) {
+export function GoalSky({ goals, id, name, sub, title, note, bad, onEdit, onBack }: { goals: GoalView[]; id: string; name: string; sub: string; title: string; note: string; bad: boolean; onEdit: () => void; onBack: () => void }) {
   return (
     <Night goals={goals} lit={id}>
       <Bar title={name} onBack={onBack} action={{ icon: 'crayon', label: 'Modifier l’objectif', onPress: onEdit }} />
       <View style={styles.now}>
-        <Title sub={sub} title={title} room={1} />
+        <Title sub={sub} title={title} note={note} bad={bad} room={1} />
       </View>
     </Night>
   );

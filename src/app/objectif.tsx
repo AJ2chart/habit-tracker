@@ -8,13 +8,13 @@ import { GoalSky } from '@/components/goals/goal-sky';
 import { LineIcon } from '@/components/line-icon';
 import { Muted, Screen } from '@/components/ui';
 import { UndoBar, type Undo } from '@/components/undo-bar';
-import { Radius } from '@/constants/theme';
+import { Display, Radius } from '@/constants/theme';
 import { addGoalAmount, addGoalStep, deleteGoalParts, setGoalRemoved, setGoalStepDone } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { agoText, etaText, forDue, GOAL_TITLE_MAX, goalAmount, goalAreas, goalMeasureLabel, goalHeading, isBest, isReading, nextSessionFor, parseGoalAmount } from '@/logic';
+import { GOAL_TITLE_MAX, goalAmount, goalAreas, goalDue, goalFacts, goalHeading, goalLate, goalMeasureLabel, goalThisMonth, isBest, isReading, nextSessionFor, parseGoalAmount } from '@/logic';
 
-/** Page d'un objectif (lot 62a) : ses étapes à cocher, ou sa courbe et « À ce rythme » ; un chiffre se note à la main s'il ne vient pas des séances. */
+/** Page d'un objectif (lot 62a) : ses étapes à cocher, ou sa courbe, ce qu'il faut et ce qui est fait (lot 62d1) ; un chiffre se note à la main s'il ne vient pas des séances. */
 export default function GoalScreen() {
   const c = useTheme();
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -74,21 +74,22 @@ export default function GoalScreen() {
   };
   const fact = (label: string, value: string, bad = false) =>
     value ? (
-      <View style={styles.fact}>
-        <Text style={[styles.text, { color: c.textSecondary }]}>{label}</Text>
+      <View key={label} style={styles.fact}>
+        <Text style={[styles.text, styles.label, { color: c.textSecondary }]}>{label}</Text>
         <Text style={[styles.text, styles.value, { color: bad ? c.miss : c.text }]}>{value}</Text>
       </View>
     ) : null;
   const steps = v.kind === 'etapes';
-  const stopped = v.trouble === 'arret';
   const reading = isReading(goal);
   const best = isBest(goal) || reading;
+  const month = goalThisMonth(v);
+  const late = goalLate(v);
   // Atteint : le vrai chiffre reste dit, il peut avoir dépassé l'objectif.
   const sub = `${goalMeasureLabel(v)}${v.done && !steps && !reading ? `\u00a0: ${goalAmount(v.current, goal.unit)}` : ''}`;
 
   return (
     <View style={[styles.flex, { backgroundColor: c.background }]}>
-      <Screen hero={<GoalSky goals={area.goals} id={goal.id} name={goal.title} sub={sub} title={goalHeading(v)} onEdit={() => setForm({ goal })} onBack={() => (router.canGoBack() ? router.back() : router.navigate('/objectifs'))} />}>
+      <Screen hero={<GoalSky goals={area.goals} id={goal.id} name={goal.title} sub={sub} title={goalHeading(v)} note={goalDue(v)} bad={v.trouble === 'date'} onEdit={() => setForm({ goal })} onBack={() => (router.canGoBack() ? router.back() : router.navigate('/objectifs'))} />}>
         {steps ? (
           <View>
             {goal.steps.map((s) => (
@@ -102,8 +103,22 @@ export default function GoalScreen() {
           <GoalCurve view={v} />
         )}
         <View>
-          {v.done ? null : stopped ? fact('Dernier progrès', v.lastProgress ? agoText(v.still) : 'aucun', true) : fact('À ce rythme', etaText(v, today), v.trouble === 'rythme')}
-          {fact('Pour', goal.due ? forDue(goal.due) : '', v.trouble === 'date')}
+          {month ? (
+            <View style={styles.month}>
+              <View style={styles.monthRow}>
+                <Text style={[styles.text, styles.label, { color: c.textSecondary }]}>Ce mois-ci</Text>
+                <Text style={[styles.text, styles.value, { color: c.text }]}>
+                  <Text style={styles.now}>{month.now}</Text>
+                  {` sur ${month.need}`}
+                </Text>
+              </View>
+              <View style={[styles.bar, styles.track, { backgroundColor: c.backgroundSelected }]}>
+                <View style={[styles.bar, { width: `${month.share * 100}%`, backgroundColor: c.text }]} />
+              </View>
+              {late ? <Text style={[styles.late, { color: c.textSecondary }]}>{late}</Text> : null}
+            </View>
+          ) : null}
+          {goalFacts(v, today).map((f) => fact(f.label, f.value, f.bad))}
           {fact('Prochaine séance', nextSessionFor(data, goal, today))}
         </View>
         {v.kind === 'seances' ? <Muted>Mesuré par tes séances. Rien à noter.</Muted> : null}
@@ -155,8 +170,15 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
   flex: { flex: 1, minWidth: 0 },
   text: { fontSize: 16, lineHeight: 21 },
+  label: { flexShrink: 0 },
   value: { flexShrink: 1, textAlign: 'right' },
   fact: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, minHeight: 48 },
+  month: { paddingTop: 6, paddingBottom: 8 },
+  monthRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 16 },
+  now: { fontFamily: Display.medium, fontSize: 24, lineHeight: 30 },
+  bar: { height: 4, borderRadius: 2 },
+  track: { marginTop: 8 },
+  late: { fontSize: 15, lineHeight: 20, marginTop: 8 },
   step: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 56 },
   round: { width: 26, height: 26, borderRadius: 13, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   add: { flexDirection: 'row', alignItems: 'flex-end', gap: 14, paddingTop: 8 },

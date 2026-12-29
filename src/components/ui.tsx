@@ -485,7 +485,9 @@ export function Sheet({
   const lift = kb ? kb + (Platform.OS === 'android' ? insets.bottom : 0) : 0;
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const offset = useRef(0);
-  useKeepFocusedInputVisible(lift, scrollRef as never, offset);
+  // Le bas fixe cache autant que le clavier, et grandit pendant la saisie (réponse de la fiche d'un objectif, lot 62d1).
+  const [foot, setFoot] = useState(0);
+  useKeepFocusedInputVisible(lift && lift + (footer ? foot : 0), scrollRef as never, offset);
   const reveal = useReveal(scrollRef, offset);
   const drag = useSharedValue(0);
   const [asking, setAsking] = useState(false);
@@ -567,7 +569,7 @@ export function Sheet({
             <RevealContext.Provider value={reveal}>{children}</RevealContext.Provider>
           </ScrollView>
           {footer ? (
-            <View style={[styles.sheetFooter, { backgroundColor: black ? c.background : undefined, paddingBottom: Spacing.three + (lift ? 0 : insets.bottom) }]}>
+            <View onLayout={(e) => setFoot(Math.round(e.nativeEvent.layout.height))} style={[styles.sheetFooter, { backgroundColor: black ? c.background : undefined, paddingBottom: Spacing.three + (lift ? 0 : insets.bottom) }]}>
               {/* Le contenu s'efface dans le noir au lieu d'être coupé net. */}
               {black ? <View pointerEvents="none" style={styles.sheetFade} /> : null}
               {footer}

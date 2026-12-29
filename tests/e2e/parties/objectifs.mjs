@@ -58,7 +58,7 @@ async function main(browser, viewport) {
   await shot('tssr');
   await page.getByTestId('composante-Finances').click();
   await title('1\u00a0500 sur 10\u00a0000\u00a0€');
-  await texts(['Trop lent\u00a0: Épargner 10 000 €'], 'du ciel de Finances');
+  await texts(['Trop lent\u00a0: Épargner 10 000 €', 'À ce rythme : 7 350 € fin 2027'], 'du ciel de Finances');
   await check(page, where.current);
   await shot('argent');
 
@@ -76,7 +76,7 @@ async function main(browser, viewport) {
   await back('Travail');
   await button(/^Marathon, /).click();
   await button('Modifier l’objectif').waitFor({ timeout: 15_000 });
-  await texts(['Plus longue sortie', 'À ce rythme', /trop tard$/, 'mars 2027'], 'de la page Marathon');
+  await texts(['Plus longue sortie', 'Pour mars 2027', '+7 km par mois', '+2 km par mois', '20 km fin mars'], 'de la page Marathon');
   await check(page, where.current);
   await shot('marathon');
   await back('Travail');
@@ -296,12 +296,114 @@ async function weight(browser, viewport) {
   await see('Départ pas compris. Écris par exemple « 75 kg ».', 'de la fiche');
   await from.fill('82');
   await see('De 82 à 75 kg. Tu notes où tu en es.', 'de la fiche');
+  // Lot 62d1 : trop vite, puis la date plus sage d'un toucher.
+  await field('Pour quand ? Facultatif').fill('janvier 2027');
+  await see('Trop rapide : tu perdrais aussi du muscle.', 'de la fiche');
+  if (!(await button('Créer').isEnabled())) report(where.current, 'fiche', 'une perte trop rapide empêche « Créer »');
+  await check(page, `${where.current} · trop rapide`);
+  await shot('fiche-trop-rapide');
+  await button('Viser février 2027').click();
+  await page.getByText('Trop rapide : tu perdrais aussi du muscle.', { exact: true }).waitFor({ state: 'detached', timeout: 15_000 }).catch(() => report(where.current, 'fiche', 'la date plus sage laisse « Trop rapide »'));
+  if ((await field('Pour quand ? Facultatif').inputValue()) !== 'février 2027') report(where.current, 'fiche', '« Viser février 2027 » ne change pas la date');
+  await field('Pour quand ? Facultatif').fill('');
+  await see('De 82 à 75 kg. Tu notes où tu en es.', 'de la fiche');
   await check(page, where.current);
   await shot('fiche-poids');
   await button('Créer').click();
   await title('Encore 7 kg');
   await see('Départ : 82 kg', 'de la page neuve');
   await check(page, `${where.current} · page neuve`);
+  await context.close();
+}
+
+/** Lot 62d1 : chaque phrase du rythme et du mois, puis la fiche qui répond, clavier ouvert. */
+async function pace(browser, viewport) {
+  const where = { current: `objectifs · ${viewport.width} · rythme` };
+  const { context, page, button, title, see, shot, fits } = await open(browser, viewport, 'objectifs-rythme', where);
+  const field = (name) => page.getByLabel(name, { exact: true }).filter({ visible: true });
+  await title('60 sur 80\u00a0kg');
+  await see('N’avance plus : Développé couché', 'du ciel');
+  await check(page, where.current);
+  await shot('rythme');
+  const pages = {
+    Sport: [
+      [/^Tractions lestées, /, ['Pour mars 2027', '+6 kg par mois', '+3,5 kg par mois', '49 kg fin mars', 'vendredi, Pull A']],
+      [/^Squat, /, ['Pour juin 2027', '+2 kg par mois', '+5 kg par mois', 'tu y es à temps']],
+      [/^Dips lestés, /, ['+1,5 kg par mois', 'Dernier progrès', 'il y a 5 semaines']],
+      [/^Soulevé de terre, /, ['Il te reste', '5 kg et 9 jours']],
+      [/^Développé couché, /, ['+3 kg par mois', 'pas fait depuis 5 semaines']],
+    ],
+    Santé: [[/^Poids, /, ['−1 kg par mois', 'à voir le 18 décembre']]],
+    Finances: [
+      [/^Épargne en retard, /, ['300 sur 650 €', '25 € de plus : il manquait 350 € depuis septembre.']],
+      [/^Épargne avec prime, /, ['300 sur 625 €', 'Octobre', '200 sur 625 €', 'En avance de', '450 €']],
+      [/^Épargne arrêtée, /, ['0 sur 625 €', '0 sur 625 €', '250 €']],
+      [/^Épargne neuve, /, ['Il te faut', '770 € par mois, dès décembre']],
+    ],
+    Perso: [[/^Lire trois gros livres, /, ['1 livre tous les 5 mois']]],
+  };
+  for (const [area, list] of Object.entries(pages)) {
+    await button(area).click();
+    for (const [i, [row, texts]] of list.entries()) {
+      where.current = `objectifs · ${viewport.width} · rythme · ${row.source.slice(1, -2)}`;
+      await button(row).click();
+      await button('Modifier l’objectif').waitFor({ timeout: 15_000 });
+      for (const x of texts) await see(x, 'de la page');
+      if (viewport.width > 400) await fits('page');
+      await check(page, where.current);
+      await shot(`rythme-${area === 'Santé' ? 'sante' : area.toLowerCase()}-${i + 1}`);
+      await button('Retour').click();
+      await button('Nouvel objectif').first().waitFor({ timeout: 15_000 });
+      await button(row).waitFor({ timeout: 15_000 });
+    }
+  }
+
+  // Le web n'a pas de clavier : on retire 45 % de la hauteur, comme `clavier`.
+  const low = Math.round(viewport.height * 0.55);
+  const overKeyboard = async (name, lines) => {
+    await page.setViewportSize({ width: viewport.width, height: low });
+    const due = field('Pour quand ? Facultatif');
+    await due.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await shot(name);
+    for (const [what, item] of [...lines.map((x) => [x, page.getByText(x, { exact: true }).filter({ visible: true })]), ['Créer', button('Créer')], ['Pour quand ?', due]]) {
+      // Visible : dans l'écran, et rien ne le recouvre en son milieu.
+      const seen = await item.evaluate((e, h) => {
+        const r = e.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + 8, r.top + r.height / 2);
+        return r.top >= 0 && r.bottom <= h + 2 && !!top && (e.contains(top) || top.contains(e));
+      }, low);
+      if (!seen) report(where.current, 'caché par le clavier', `« ${what} » n'est pas visible clavier ouvert (${low} px)`);
+    }
+    await page.setViewportSize(viewport);
+  };
+  where.current = `objectifs · ${viewport.width} · fiche, clavier ouvert`;
+  await button('Nouvel objectif').click();
+  await field('Quoi ?').waitFor({ timeout: 15_000 });
+  await shot('fiche-vide');
+  await field('Quoi ?').fill('Tractions lestées');
+  await field('Jusqu’où ? Vide si ça avance par étapes').fill('60 kg');
+  await field('Pour quand ? Facultatif').fill('mars 2027');
+  const answer = ['Il te faut +6 kg par mois. Tu fais +3,5.', 'À ce rythme : 49 kg fin mars 2027.'];
+  for (const x of answer) await see(x, 'de la fiche');
+  await check(page, where.current);
+  await shot('fiche-rythme');
+  await overKeyboard('fiche-clavier', answer);
+  await field('Quoi ?').fill('Épargne');
+  await field('Jusqu’où ? Vide si ça avance par étapes').fill('10 000 €');
+  await field('Pour quand ? Facultatif').fill('fin 2027');
+  await see('Il te faut 770 € par mois, dès décembre.', 'de la fiche');
+  await check(page, `${where.current} · épargne`);
+  await shot('fiche-epargne');
+  await field('Quoi ?').fill('Squat');
+  await field('Jusqu’où ? Vide si ça avance par étapes').fill('80 kg');
+  await see('Déjà atteint : meilleure charge, 85 kg.', 'de la fiche');
+  // Le cas le plus haut : quatre champs et trois lignes de réponse.
+  await field('Quoi ?').fill('Perdre du poids');
+  await field('Jusqu’où ? Vide si ça avance par étapes').fill('75 kg');
+  await field('Tu pars de combien ? Vide si ça s’ajoute').fill('82');
+  await field('Pour quand ? Facultatif').fill('janvier 2027');
+  await see('Trop rapide : tu perdrais aussi du muscle.', 'de la fiche');
+  await overKeyboard('fiche-clavier-poids', ['Il te faut −3 kg par mois.', 'Trop rapide : tu perdrais aussi du muscle.', 'Viser février 2027']);
   await context.close();
 }
 
@@ -411,6 +513,6 @@ export async function objectifsPass(browser) {
     await button('Nouvel objectif').first().waitFor({ timeout: 15_000 });
   }
   await context.close();
-  await together([inSession(browser, sien), inSession(browser, petit), weight(browser, sien), weight(browser, petit), five(browser, sien), five(browser, petit)]);
+  await together([inSession(browser, sien), inSession(browser, petit), weight(browser, sien), weight(browser, petit), five(browser, sien), five(browser, petit), pace(browser, sien), pace(browser, petit)]);
   await together([1, 3, 4, 5, 6].map((n) => rare(browser, petit, `objectifs-${n}`, n < 3 ? '12 sur 42\u00a0km' : '40 sur 50\u00a0kg', [])));
 }

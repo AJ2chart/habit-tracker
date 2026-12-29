@@ -5847,7 +5847,8 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
     assert.equal(L.goalView(d, goal(), today).eta, null);
     const v = (due: string | null) => L.goalView(d, goal({ due }), "2026-11-26");
     assert.equal(v(null).eta, "2026-12-24");
-    assert.deepEqual([v("2026-12-24").trouble, v("2026-12-23").trouble], [null, "rythme"]);
+    // Lot 62d1 : un jour de trop n'est plus « Trop lent » ; moins de 80 % du chemin, si.
+    assert.deepEqual([v("2026-12-24").trouble, v("2026-12-23").trouble], [null, null]);
     assert.deepEqual([L.etaText(v("2026-12-23"), "2026-11-26"), L.etaText(v(null), "2026-11-26")], ["en décembre, trop tard", "en décembre"]);
   });
 
@@ -5962,8 +5963,171 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
     assert.deepEqual([back.start, back.target, back.area, back.canSave], [82, 75, "Santé", true]);
     assert.deepEqual(L.GOAL_AREAS, ["Sport", "Santé", "Travail", "Finances", "Perso"]);
   });
+
+  // ——— Lot 62d1 : le rythme et un rouge fiable ———
+  const facts = (v: L.GoalView, day: string) => L.goalFacts(v, day).map((f) => `${f.label} : ${f.value}${f.bad ? " !" : ""}`.replace(/\u00a0/g, " "));
+  const pay = (list: [string, number][]) => list.map(([date, amount], i) => ({ id: `${i}`, date, amount }));
+  const money = (list: [string, number][], p: Partial<L.Goal> = {}) => goal({ title: "Épargne", area: "Finances", target: 10_000, unit: "€", typeId: null, due: "2027-12-31", createdOn: "2026-12-29", amounts: pay(list), ...p });
+  const see = (g: L.Goal, day: string) => L.goalView(empty(), g, day);
+
+  t("lot 62d1 : 834 € par mois, versés le 5 ou le 28, zéro jour rouge", () => {
+    for (const on of ["05", "28"]) {
+      const g = money(L.range("2027-01-01", "2027-12-31").filter((d) => d.endsWith(`-${on}`)).map((d) => [d, 834]));
+      const red = L.range("2026-12-29", "2027-12-31").filter((d) => see(g, d).trouble);
+      assert.deepEqual(red, [], `versé le ${on}`);
+    }
+  });
+
+  t("lot 62d1 : épargne, le montant du mois, le retard et l'avance", () => {
+    const month = (g: L.Goal, day: string) => { const m = L.goalThisMonth(see(g, day)); return m && `${m.now} sur ${m.need}`.replace(/\u00a0/g, " "); };
+    assert.deepEqual([facts(see(money([]), "2026-12-29"), "2026-12-29"), month(money([]), "2026-12-29")], [["Il te faut : 834 € par mois, dès janvier"], null]);
+    assert.deepEqual([month(money([["2027-01-05", 300]]), "2027-01-20"), facts(see(money([["2027-01-05", 300]]), "2027-01-20"), "2027-01-20")], ["300 sur 834 €", []]);
+    // Fin du lot : janvier s'arrête à 500, février demande 864.
+    const late = see(money([["2027-01-05", 500]]), "2027-02-02");
+    assert.deepEqual([month(late.goal, "2027-02-02"), L.goalLate(late).replace(/\u00a0/g, " "), late.trouble, facts(late, "2027-02-02")], ["0 sur 864 €", "30 € de plus : il manquait 334 € en janvier.", "rythme", []]);
+    // Un mois en cours déjà bon éteint le rouge sans attendre sa fin.
+    assert.equal(see(money([["2027-01-05", 500], ["2027-02-01", 2500]]), "2027-02-02").trouble, null);
+    const two = see(money([["2027-01-05", 500], ["2027-02-05", 800]]), "2027-03-02");
+    assert.equal(L.goalLate(two).replace(/\u00a0/g, " "), "36 € de plus : il manquait 368 € depuis janvier.");
+    // Une prime en janvier : du bonus, le montant ne descend pas, et un mois raté reste raté.
+    const bonus = (list: [string, number][], day: string) => see(money([["2027-01-20", 1500], ...list]), day);
+    assert.deepEqual([facts(bonus([], "2027-02-10"), "2027-02-10"), month(bonus([], "2027-02-10").goal, "2027-02-10")], [["Janvier : 1 500 sur 834 €", "En avance de : 666 €"], "0 sur 834 €"]);
+    const small = bonus([["2027-02-10", 200]], "2027-03-10");
+    assert.deepEqual([facts(small, "2027-03-10"), small.trouble], [["Février : 200 sur 834 € !", "En avance de : 32 €"], null]);
+    // Un mois fini sans rien : « N'avance plus », jusqu'au prochain versement.
+    const none = bonus([], "2027-03-10");
+    assert.deepEqual([none.trouble, L.goalLate(none).replace(/\u00a0/g, " ")], ["arret", "16 € de plus : il manquait 168 € depuis février."]);
+    assert.equal(bonus([["2027-03-05", 834]], "2027-03-10").trouble, null);
+    // Créé le 15 : ce mois compte ; le 16 : le suivant. Pas de rouge avant la fin du premier mois.
+    const born = (createdOn: string) => see(money([], { createdOn }), "2027-02-01");
+    assert.deepEqual([born("2027-01-15").monthly!.first, born("2027-01-15").monthly!.base, born("2027-01-15").trouble], ["2027-01-01", 834, "arret"]);
+    assert.deepEqual([born("2027-01-16").monthly!.first, born("2027-01-16").monthly!.base, born("2027-01-16").trouble], ["2027-02-01", 910, null]);
+    // Montant négatif, dernier mois (il ne reste que ce qui manque), déjà épargné à la création.
+    assert.equal(L.goalLate(see(money([["2027-01-05", 834], ["2027-01-20", -200]]), "2027-02-02")).replace(/\u00a0/g, " "), "18 € de plus : il manquait 200 € en janvier.");
+    const last = L.range("2027-01-01", "2027-11-30").filter((d) => d.endsWith("-05")).map((d): [string, number] => [d, 834]);
+    assert.equal(month(money(last), "2027-12-02"), "0 sur 826 €");
+    const had = see(money([["2026-12-29", 4000]]), "2027-01-10").monthly!;
+    assert.deepEqual([had.base, had.now, had.ahead], [500, 0, 0]);
+    // Noté le jour même, pas plus qu'un mois : c'est le versement du mois.
+    assert.equal(month(money([["2027-01-04", 834]], { createdOn: "2027-01-04" }), "2027-01-10"), "834 sur 834 €");
+    // But baissé après coup : le montant se recalcule. Date déjà dans le mois : tout ce mois-ci.
+    assert.equal(see(money([], { target: 6000 }), "2027-01-10").monthly!.base, 500);
+    assert.equal(month(money([], { due: "2026-12-31" }), "2026-12-30"), "0 sur 10 000 €");
+    // Atteint puis repris.
+    assert.deepEqual([see(money([["2027-01-05", 10_000]]), "2027-02-02").done, see(money([["2027-01-05", 10_000], ["2027-02-01", -500]]), "2027-02-02").done], [true, false]);
+    // Tout épargné dès la création, puis retiré : aucun montant infini.
+    const taken = (day: string) => see(money([["2026-12-29", 10_000], ["2027-01-10", -500]]), day);
+    assert.deepEqual([facts(taken("2027-01-20"), "2027-01-20"), month(taken("2027-02-02").goal, "2027-02-02")], [[], "0 sur 46 €"]);
+    // Sans date : un mois fini sans rien, au lieu de 28 jours.
+    const free = (list: [string, number][], day: string) => see(money(list, { due: null }), day).trouble;
+    assert.deepEqual([free([["2027-01-02", 50]], "2027-02-28"), free([["2027-01-02", 50]], "2027-03-01")], [null, "arret"]);
+    // Trois livres dans l'année : un mois vide n'est pas un retard, quatre si.
+    const books = (list: [string, number][], day: string) => see(money(list, { title: "Lire", area: "Perso", target: 3, unit: "livres" }), day);
+    assert.deepEqual([facts(books([], "2027-02-02"), "2027-02-02"), books([], "2027-04-30").trouble, books([], "2027-05-01").trouble, books([["2027-03-05", 1]], "2027-05-01").trouble], [["Il te faut : 1 livre tous les 4 mois"], null, "arret", null]);
+  });
+
+  /** Dips : 20 kg le 1er janvier, 30 kg à la mi-avril, 50 visés fin juin. */
+  const dips = (load = 30, p: Partial<L.Goal> = {}, between: [string, number][] = [["2027-02-01", 22.5], ["2027-03-10", 27.5]]) => {
+    const d = sport();
+    for (const [day, kg] of [["2027-01-01", 20], ...between, ["2027-04-15", load]] as [string, number][]) sets(d, day, "dips", [6, kg]);
+    return { d, g: goal({ createdOn: "2027-01-01", due: "2027-06-30", ...p }) };
+  };
+
+  t("lot 62d1 : « Il te faut », « Tu fais », « À ce rythme », et le rouge sous 80 % du chemin", () => {
+    const day = "2027-04-15";
+    const { d, g } = dips();
+    const v = L.goalView(d, g, day);
+    assert.deepEqual([facts(v, day), v.trouble, L.goalDue(v)], [["Il te faut : +8 kg par mois", "Tu fais : +3 kg par mois", "À ce rythme : 37 kg fin juin !"], "rythme", "Pour juin 2027"]);
+    d.goals = [g];
+    assert.deepEqual(L.goalsTitle(L.goalAreas(d, day)[0], day).note, "À ce rythme\u00a0: 37\u00a0kg fin juin");
+    // De 20 à 50, le seuil est à 44 : de chaque côté.
+    const at = (due: string) => { const x = L.goalView(d, { ...g, due }, day); return [Math.round(x.forecast! * 10) / 10, x.trouble]; };
+    assert.deepEqual([at("2027-09-07"), at("2027-09-08")], [[43.9, "rythme"], [44, null]]);
+    assert.deepEqual(facts(L.goalView(d, { ...g, due: "2028-12-31" }, day), day).at(-1), "À ce rythme : tu y es à temps");
+    // Moins de deux semaines : plus de rythme par mois. Sans date : comme avant.
+    assert.deepEqual(facts(L.goalView(d, { ...g, target: 35, due: "2027-04-24" }, day), day).slice(0, 1), ["Il te reste : 5 kg et 9 jours"]);
+    assert.deepEqual(facts(L.goalView(d, { ...g, due: day }, day), day)[0], "Il te reste : 20 kg, dernier jour");
+    assert.deepEqual(facts(L.goalView(d, { ...g, due: null }, day), day), ["À ce rythme : en novembre"]);
+    // Une date passée n'invente pas de rythme à tenir.
+    assert.deepEqual(L.goalDue(L.goalView(d, { ...g, due: "2027-04-14" }, day)), "C’était pour le 14 avril 2027");
+  });
+
+  t("lot 62d1 : pas encore de recul, exercice abandonné, séances sans progrès", () => {
+    const d = sport();
+    const g = goal({ createdOn: "2026-12-29", due: "2027-06-30" });
+    sets(d, "2026-12-29", "dips", [6, 20]);
+    const at = (day: string) => L.goalView(d, g, day);
+    assert.deepEqual([facts(at("2026-12-29"), "2026-12-29"), at("2026-12-29").trouble], [["Il te faut : +5 kg par mois", "Tu fais : à voir le 26 janvier"], null]);
+    assert.deepEqual([at("2027-01-25").trouble, facts(at("2027-01-25"), "2027-01-25")[1]], [null, "Tu fais : à voir le 26 janvier"]);
+    assert.deepEqual([at("2027-01-26").trouble, facts(at("2027-01-26"), "2027-01-26").slice(1)], ["arret", ["Tu fais : pas de dips depuis 4 semaines !"]]);
+    // Des séances, mais au même poids : le dernier progrès, pas une absence.
+    sets(d, "2027-01-20", "dips", [6, 20]);
+    assert.deepEqual(facts(at("2027-01-26"), "2027-01-26").slice(1), ["Dernier progrès : il y a 4 semaines !"]);
+    // D'anciennes séances donnent un rythme dès la création.
+    const { d: old } = dips();
+    assert.equal(facts(L.goalView(old, goal({ createdOn: "2027-04-15", due: "2027-06-30" }), "2027-04-15"), "2027-04-15")[1], "Tu fais : +3 kg par mois");
+    // Voyelle et exercice réuni.
+    d.measureTypes.push(type("abdos", "Abdos"), type("vieux", "Relevés", { mergedInto: "abdos", archived: true }));
+    assert.equal(L.goalView(d, goal({ typeId: "vieux", unit: "", createdOn: "2026-12-01" }), "2027-01-26").absent, "pas d’abdos depuis 8 semaines");
+    d.measureTypes.push(type("couche", "Développé couché"));
+    assert.equal(L.goalView(d, goal({ typeId: "couche", createdOn: "2026-12-01" }), "2027-01-26").absent, "pas fait depuis 8 semaines");
+  });
+
+  t("lot 62d1 : deux semaines de vacances ne comptent ni dans le rythme, ni dans les 28 jours", () => {
+    const { d, g } = dips();
+    const plain = L.goalView(d, g, "2027-04-15").pace!;
+    for (const day of L.range("2027-03-15", "2027-03-28")) d.daysOff[day] = "vacances";
+    const rested = L.goalView(d, g, "2027-04-15").pace!;
+    assert.equal(Math.round((rested / plain) * 90), Math.round((104 / 90) * 90)); // 104 jours, dont 14 de vacances
+    const trouble = (day: string) => L.goalView(d, g, day).trouble;
+    for (const day of L.range("2027-04-20", "2027-05-03")) d.daysOff[day] = "vacances";
+    assert.notEqual(trouble("2027-05-26"), "arret"); // 41 jours, dont 14 de vacances
+    assert.equal(trouble("2027-05-27"), "arret");
+    // Un jour off n'est pas des vacances.
+    for (const day of L.range("2027-04-20", "2027-05-03")) d.daysOff[day] = "off";
+    assert.equal(trouble("2027-05-13"), "arret");
+  });
+
+  t("lot 62d1 : ce que répond la fiche, sans jamais bloquer « Créer »", () => {
+    const day = "2026-12-29";
+    const say = (d: Data, p: Partial<L.GoalDraft>, on = day) => { const x = L.goalPlan(d, { ...L.NEW_GOAL, ...p }, null, on); assert.ok(x.canSave); return [...x.lines.map((l) => `${l.text}${l.bad ? " !" : ""}`.replace(/\u00a0/g, " ")), ...(x.wiser ? [`Viser ${x.wiser}`] : [])]; };
+    const { d } = dips();
+    const aim = { title: "Dips lestés", aim: "50 kg", due: "juin 2027" };
+    assert.deepEqual(say(d, aim, "2027-04-15"), ["Il te faut +8 kg par mois. Tu fais +3.", "À ce rythme : 37 kg fin juin 2027. !"]);
+    assert.deepEqual(say(d, { ...aim, due: "2028" }, "2027-04-15"), ["Il te faut +1 kg par mois. Tu fais +3.", "À ce rythme, tu y es à temps."]);
+    assert.deepEqual(say(d, { ...aim, aim: "30 kg" }, "2027-04-15"), ["Déjà atteint : meilleure charge, 30 kg."]);
+    assert.deepEqual(say(d, { ...aim, due: "" }, "2027-04-15"), []);
+    assert.deepEqual(say(d, aim, "2027-05-20"), ["Il te faut +15 kg par mois.", "Tu fais : pas de dips depuis 5 semaines. !"]);
+    const save = { title: "Épargne", aim: "10 000 €", due: "fin 2027" };
+    assert.deepEqual([say(empty(), save), say(empty(), save, "2027-01-10"), say(empty(), { ...save, due: "décembre 2026" }), say(empty(), { ...save, due: "janvier 2027" })], [["Il te faut 834 € par mois, dès janvier."], ["Il te faut 834 € par mois, dès ce mois-ci."], ["Il te faut 10 000 € ce mois-ci."], ["Il te faut 10 000 € en janvier."]]);
+    // Poids : 0,7 % de 82 kg par semaine, soit 7 kg en 86 jours au plus vite (25 mars).
+    const kilos = (due: string, p = {}) => say(empty(), { title: "Poids", aim: "75 kg", start: "82 kg", due, ...p });
+    assert.deepEqual(kilos("février 2027"), ["Il te faut −3,5 kg par mois.", "Trop rapide : tu perdrais aussi du muscle. !", "Viser mars 2027"]);
+    assert.deepEqual([kilos("24 mars 2027").length, kilos("25 mars 2027").length], [3, 1]);
+    assert.deepEqual(kilos("mars 2027"), ["Il te faut −2,5 kg par mois."]);
+    // Seulement un poids en kg qui baisse, dans Santé.
+    assert.equal(kilos("février 2027", { area: "Perso" }).length, 1);
+    assert.equal(kilos("février 2027", { aim: "90 kg" }).length, 1);
+  });
+
+  t("lot 62d1 : le champ en saisie reste au-dessus du bas de la feuille, qui grandit avec la réponse", () => {
+    // Invisible sur le web, qui n'a pas de clavier : le bas mesuré doit être ajouté à la hauteur cachée.
+    const ui = readFileSync(new URL("../src/components/ui.tsx", import.meta.url), "utf8");
+    assert.match(ui, /useKeepFocusedInputVisible\(lift && lift \+ \(footer \? foot : 0\)/);
+    assert.match(ui, /onLayout=\{\(e\) => setFoot\(/);
+  });
+
+  t("lot 62d1 : un poids qui baisse, jugé sur son chemin", () => {
+    const v = (list: [string, number][]) => L.goalView(empty(), goal({ title: "Poids", area: "Santé", target: 75, start: 82, typeId: null, createdOn: "2027-01-01", due: "2027-04-30", amounts: pay(list) }), "2027-03-02");
+    const good = v([["2027-02-01", 80], ["2027-03-01", 78]]);
+    assert.deepEqual([facts(good, "2027-03-02"), good.trouble], [["Il te faut : −1,5 kg par mois", "Tu fais : −2 kg par mois", "À ce rythme : tu y es à temps"], null]);
+    const slow = v([["2027-03-01", 81]]);
+    assert.deepEqual([facts(slow, "2027-03-02"), slow.trouble], [["Il te faut : −3 kg par mois", "Tu fais : −0,5 kg par mois", "À ce rythme : 80 kg fin avril !"], "rythme"]);
+    const up = v([["2027-02-20", 81], ["2027-03-01", 83]]);
+    assert.deepEqual(facts(up, "2027-03-02").slice(1), ["Tu fais : +0,5 kg par mois", "À ce rythme : 84 kg fin avril !"]);
+  });
 }
-console.log(`${passed} groupes au total (avec lots 62a, 62b et 62b bis)`);
+console.log(`${passed} groupes au total (avec lots 62a à 62d1)`);
 
 // ——— Lot 63a : Semaine, sept lignes ———
 {
