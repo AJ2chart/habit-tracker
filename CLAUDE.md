@@ -33,7 +33,7 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
 - **Une branche par lot**, supprimée après fusion. Pas de branche de sauvegarde, ni de branche créée à partir d'une autre branche.
 - **Rien sur `main` sans le « oui » de l'utilisateur.** Une fusion vaut validation.
 - **À la fin d'un lot** : cocher le lot dans `docs/plan.md` avec sa date, et ajouter une ligne dans `docs/decisions.md` pour chaque choix tranché par l'utilisateur.
-- **Avant de coder** : lire CLAUDE.md, `docs/decisions.md` et `docs/plan.md`, puis annoncer le temps estimé et les commandes prévues, en une fois.
+- **Avant de coder** : lire CLAUDE.md, `docs/decisions.md`, `docs/plan.md` et le rapport du contrôle de nuit (AGENTS.md, « Contrôle complet ou partiel »), puis annoncer le temps estimé et les commandes prévues, en une fois.
 - **Un point flou** : poser la question avant de coder, au lieu de supposer.
 - **Relire à charge avant CHAQUE envoi, sans qu'il le demande** (29 déc. 2026), pour un plan, un process ou un compte rendu comme pour un écran : qu'est-ce qui manque, qu'est-ce qui peut casser, qu'est-ce qui est supposé et pas vérifié ? Corriger d'abord, puis envoyer en disant ce qui reste à prouver.
 
