@@ -105,7 +105,7 @@ type SlotRow = {
 };
 type NotepadRow = { id: string; icon: string | null; title: string; body: string; pinned: number; created_at: string; updated_at: string };
 type JournalRow = { date: string; mood: number | null; energy: number | null; text: string };
-type GoalRow = { id: string; title: string; area: string; target: number | null; unit: string; due: string | null; type_id: string | null; created_on: string };
+type GoalRow = { id: string; title: string; area: string; target: number | null; start: number | null; unit: string; due: string | null; type_id: string | null; created_on: string };
 type GoalStepRow = { id: string; goal_id: string; title: string; done_on: string | null };
 type GoalAmountRow = { id: string; goal_id: string; date: string; amount: number };
 type SleepRow = { date: string; bed_time: string; wake_time: string; quality: number | null; awakenings: number | null };
@@ -318,7 +318,7 @@ const PARTS: Part[] = [
     tables: ['star_goals', 'goal_steps', 'goal_amounts'],
     load: async (db) => {
       const [goals, steps, amounts] = await Promise.all([
-        db.getAllAsync<GoalRow>('SELECT id, title, area, target, unit, due, type_id, created_on FROM star_goals WHERE archived = 0 ORDER BY created_at, rowid'),
+        db.getAllAsync<GoalRow>('SELECT id, title, area, target, start, unit, due, type_id, created_on FROM star_goals WHERE archived = 0 ORDER BY created_at, rowid'),
         db.getAllAsync<GoalStepRow>('SELECT id, goal_id, title, done_on FROM goal_steps ORDER BY created_at, rowid'),
         db.getAllAsync<GoalAmountRow>('SELECT id, goal_id, date, amount FROM goal_amounts ORDER BY date, created_at, rowid'),
       ]);
@@ -329,6 +329,7 @@ const PARTS: Part[] = [
             title: g.title,
             area: g.area,
             target: g.target,
+            start: g.start,
             unit: g.unit,
             due: g.due,
             typeId: g.type_id,

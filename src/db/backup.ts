@@ -3,7 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { toKey } from '@/logic';
 
 import { foldDeloadModels } from './deload';
-import { DEFAULT_CAUSES, KINDS_TO_TASKS, STOPPED_SINCE } from './schema';
+import { DEFAULT_CAUSES, KINDS_TO_TASKS, RENAMED_AREAS, STOPPED_SINCE } from './schema';
 import { inTransaction } from './serial';
 import { saveSettings } from './settings';
 
@@ -104,6 +104,8 @@ export async function restoreDatabase(db: SQLiteDatabase, dump: Dump) {
     if (dump.schemaVersion < 19 && (current?.user_version ?? 0) >= 19) await foldDeloadModels(db, toKey(new Date()));
     // Sauvegarde d'avant le lot 56b : jour d'arrêt des habitudes arrêtées, comme à la migration v28.
     if (dump.schemaVersion < 28 && (current?.user_version ?? 0) >= 28) await db.execAsync(STOPPED_SINCE);
+    // Sauvegarde d'avant le lot 62b bis : composantes d'objectifs renommées, comme à la migration v32.
+    if (dump.schemaVersion < 32 && (current?.user_version ?? 0) >= 32) await db.execAsync(RENAMED_AREAS);
   });
 }
 

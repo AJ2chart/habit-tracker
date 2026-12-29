@@ -50,15 +50,15 @@ async function main(browser, viewport) {
 
   step('autres composantes');
   // Par son nom sous le ciel, puis par sa petite constellation.
-  await button('TSSR').click();
+  await button('Travail').click();
   await title('0 sur 3');
-  await texts(['Le moins avancé\u00a0: VAE', 'Pour juin 2027', '1 sur 3 étapes'], 'du ciel de TSSR');
+  await texts(['Le moins avancé\u00a0: VAE', 'Pour juin 2027', '1 sur 3 étapes'], 'du ciel de Travail');
   if ((await stars()) !== 2) report(where.current, 'étoiles', `${await stars()} étoiles au lieu de 2`);
   await check(page, where.current);
   await shot('tssr');
-  await page.getByTestId('composante-Argent').click();
+  await page.getByTestId('composante-Finances').click();
   await title('1\u00a0500 sur 10\u00a0000\u00a0€');
-  await texts(['Trop lent\u00a0: Épargner 10 000 €'], 'du ciel d’Argent');
+  await texts(['Trop lent\u00a0: Épargner 10 000 €'], 'du ciel de Finances');
   await check(page, where.current);
   await shot('argent');
 
@@ -73,16 +73,16 @@ async function main(browser, viewport) {
   if (phone) await fits('page Dips lestés');
   await check(page, where.current);
   await shot('dips');
-  await back('TSSR');
+  await back('Travail');
   await button(/^Marathon, /).click();
   await button('Modifier l’objectif').waitFor({ timeout: 15_000 });
   await texts(['Plus longue sortie', 'À ce rythme', /trop tard$/, 'mars 2027'], 'de la page Marathon');
   await check(page, where.current);
   await shot('marathon');
-  await back('TSSR');
+  await back('Travail');
 
   step('étapes');
-  await button('TSSR').click();
+  await button('Travail').click();
   await button(/^VAE, /).click();
   const box = (name) => page.getByRole('checkbox', { name, exact: true }).filter({ visible: true });
   await box('Dossier accepté').click();
@@ -103,10 +103,10 @@ async function main(browser, viewport) {
   await shot('modifier');
   await button('Enregistrer').click();
   await title('0 sur 3 étapes');
-  await back('Argent');
+  await back('Finances');
 
   step('chiffre noté à la main');
-  await button('Argent').click();
+  await button('Finances').click();
   await button(/^Épargner 10 000 €, /).click();
   const amount = page.getByLabel('Ajouter, en €', { exact: true }).filter({ visible: true });
   await amount.fill('abc');
@@ -121,7 +121,7 @@ async function main(browser, viewport) {
   await shot('montant');
   await button(/^Annuler : /).click();
   await title('1\u00a0500 sur 10\u00a0000\u00a0€');
-  await back('Argent');
+  await back('Finances');
 
   step('huitième objectif');
   await button('Nouvel objectif').click();
@@ -199,7 +199,7 @@ async function create(browser, viewport) {
   await check(page, `${where.current} · sans étape`);
   await button('Retour').click();
   await title('À découper');
-  await check(page, `${where.current} · Autre`);
+  await check(page, `${where.current} · Perso`);
   await shot('autre');
   // Résultat noté à la main dans Sport : le meilleur compte.
   await button('Nouvel objectif').click();
@@ -218,6 +218,85 @@ async function create(browser, viewport) {
   await see('Meilleur résultat', 'de la page');
   await check(page, `${where.current} · résultat`);
   await shot('resultat');
+  await context.close();
+}
+
+/** Lot 62b bis : les cinq composantes tiennent sur une ligne, et quatre petites constellations dans le ciel. */
+async function five(browser, viewport) {
+  const where = { current: `objectifs · ${viewport.width} · cinq composantes` };
+  const { context, page, button, title, see, shot } = await open(browser, viewport, 'objectifs-cinq', where);
+  const names = ['Sport', 'Santé', 'Travail', 'Finances', 'Perso'];
+  const oneLine = async () => {
+    const tops = await Promise.all(names.map(async (n) => (await button(n).last().boundingBox())?.y));
+    if (new Set(tops).size !== 1) report(where.current, 'composantes sur deux lignes', JSON.stringify(tops));
+  };
+  await see('Santé', 'du ciel');
+  await oneLine();
+  await check(page, where.current);
+  await shot('cinq');
+  for (const [name, heading] of [['Santé', 'Encore 7 kg'], ['Perso', 'À découper']]) {
+    await page.getByTestId(`composante-${name}`).filter({ visible: true }).click();
+    await title(heading);
+    await check(page, `${where.current} · ${name}`);
+    await shot(`cinq-${name === 'Santé' ? 'sante' : 'perso'}`);
+  }
+  await button('Nouvel objectif').click();
+  await see('Dans quoi ?', 'de la fiche');
+  await oneLine();
+  await context.close();
+}
+
+/** Lot 62b bis : un chiffre qui baisse, depuis un point de départ. */
+async function weight(browser, viewport) {
+  const where = { current: `objectifs · ${viewport.width} · santé` };
+  const { context, page, button, title, see, shot } = await open(browser, viewport, 'objectifs-sante', where);
+  const field = (name) => page.getByLabel(name, { exact: true }).filter({ visible: true });
+  await see('Atteint', 'du tour de taille');
+  await check(page, where.current);
+  await shot('sante');
+  await button(/^Peser 75 kg, /).click();
+  await title('Encore 3,6 kg');
+  await see('Dernier chiffre : 78,6 kg', 'de la page');
+  await check(page, `${where.current} · page`);
+  await shot('poids');
+  await field('Où tu en es, en kg').fill('-2');
+  await button('Noter').click();
+  await see('Écris le chiffre du jour, pas ce que tu as gagné ou perdu.', 'd’un écart noté à la place du poids');
+  await field('Où tu en es, en kg').fill('82');
+  await button('Noter').click();
+  await title('Encore 7 kg');
+  await field('Où tu en es, en kg').fill('75');
+  await button('Noter').click();
+  await title('Atteint');
+  await check(page, `${where.current} · atteint`);
+  await shot('poids-atteint');
+  await button('Retour').click();
+  await button(/^Tour de bras, /).click();
+  await title('Encore 2,5 cm');
+  await check(page, `${where.current} · qui monte`);
+  await shot('bras');
+  await button('Retour').click();
+
+  where.current = `objectifs · ${viewport.width} · créer un poids`;
+  await button('Nouvel objectif').click();
+  await field('Quoi ?').fill('Perdre du poids');
+  await field('Jusqu’où ? Vide si ça avance par étapes').fill('75 kg');
+  await see('Écris d’où tu pars.', 'de la fiche');
+  if (await button('Créer').isEnabled()) report(where.current, 'départ', '« Créer » possible sans point de départ');
+  await check(page, where.current);
+  const from = field('Tu pars de combien ? Vide si ça s’ajoute');
+  await from.fill('75');
+  await see('Le départ et l’arrivée sont les mêmes.', 'de la fiche');
+  await from.fill('lourd');
+  await see('Départ pas compris. Écris par exemple « 75 kg ».', 'de la fiche');
+  await from.fill('82');
+  await see('De 82 à 75 kg. Tu notes où tu en es.', 'de la fiche');
+  await check(page, where.current);
+  await shot('fiche-poids');
+  await button('Créer').click();
+  await title('Encore 7 kg');
+  await see('Départ : 82 kg', 'de la page neuve');
+  await check(page, `${where.current} · page neuve`);
   await context.close();
 }
 
@@ -308,7 +387,7 @@ export async function objectifsPass(browser) {
   // Les noms et les nombres les plus longs, dans les quatre composantes, puis la page de chaque sorte.
   const where = { current: 'objectifs · extrême' };
   const { context, page, button, shot } = await open(browser, petit, 'extreme', where);
-  for (const [area, row] of [['Argent', /^Épargne /], ['TSSR', /^Étapes /], ['Sport', /^Record /]]) {
+  for (const [area, row] of [['Finances', /^Épargne /], ['Travail', /^Étapes /], ['Santé', /^Poids /], ['Sport', /^Record /]]) {
     where.current = `objectifs · extrême · ${area}`;
     await button(area).click();
     await button(row).waitFor({ timeout: 15_000 });
@@ -327,6 +406,6 @@ export async function objectifsPass(browser) {
     await button('Nouvel objectif').first().waitFor({ timeout: 15_000 });
   }
   await context.close();
-  await together([inSession(browser, sien), inSession(browser, petit)]);
+  await together([inSession(browser, sien), inSession(browser, petit), weight(browser, sien), weight(browser, petit), five(browser, sien), five(browser, petit)]);
   await together([1, 3, 4, 5, 6].map((n) => rare(browser, petit, `objectifs-${n}`, n < 3 ? '12 sur 42\u00a0km' : '40 sur 50\u00a0kg', [])));
 }

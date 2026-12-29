@@ -3640,10 +3640,10 @@ async function main() {
     // Un ancien objectif reste dans la base, sans apparaître.
     db.raw.exec("INSERT INTO goals (id, level, title, kind, target, period_start) VALUES ('old', 'annuel', 'Ancien', 'manual', 10, '2026-01-01')");
     const type = await addMeasureType(db as never, { name: "Dips", unit: "", kind: "nombre" });
-    const base = { title: "Dips lestés", area: "Sport", target: 50, unit: "kg", due: null, typeId: type };
+    const base = { title: "Dips lestés", area: "Sport", target: 50, start: null, unit: "kg", due: null, typeId: type };
     const dips = await saveGoal(db as never, base, "2026-12-28");
-    const vae = await saveGoal(db as never, { title: "VAE", area: "TSSR", target: null, unit: "", due: "2027-06-30", typeId: null }, "2026-12-28");
-    const money = await saveGoal(db as never, { title: "Épargner", area: "Argent", target: 10000, unit: "€", due: null, typeId: null }, "2026-12-28");
+    const vae = await saveGoal(db as never, { title: "VAE", area: "Travail", target: null, start: null, unit: "", due: "2027-06-30", typeId: null }, "2026-12-28");
+    const money = await saveGoal(db as never, { title: "Épargner", area: "Finances", target: 10000, start: null, unit: "€", due: null, typeId: null }, "2026-12-28");
     await addGoalStep(db as never, vae, "Dossier");
     await addGoalStep(db as never, vae, "Jury");
     const [dossier, jury] = (await goals())[1].steps;
@@ -3676,6 +3676,31 @@ async function main() {
     await migrate(db as never);
     assert.equal(version(db), DB_VERSION);
     assert.deepEqual([(await goals()).length, (db.raw.prepare("SELECT COUNT(*) AS n FROM goals").get() as { n: number }).n], [0, 1]);
+  });
+
+  await t("lot 62b bis : composantes renommées et point de départ, sur le téléphone et depuis une ancienne sauvegarde", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const goals = async (d = db) => (await loadData(d as never)).goals;
+    const base = { target: null, start: null, unit: "", due: null, typeId: null };
+    for (const area of ["TSSR", "Argent", "Autre", "Sport"]) await saveGoal(db as never, { ...base, title: area, area }, "2026-12-28");
+    db.raw.exec("ALTER TABLE star_goals DROP COLUMN start; PRAGMA user_version = 31;");
+    const old = JSON.parse(JSON.stringify(await dumpDatabase(db as never)));
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    const expected = [["TSSR", "Travail", null], ["Argent", "Finances", null], ["Autre", "Perso", null], ["Sport", "Sport", null]];
+    const seen = async (d = db) => (await goals(d)).map((g) => [g.title, g.area, g.start]);
+    assert.deepEqual(await seen(), expected);
+    const copy = fakeDb();
+    await migrate(copy as never);
+    await restoreDatabase(copy as never, old);
+    assert.deepEqual(await seen(copy), expected);
+    // Le départ est gardé, modifié et sauvegardé.
+    const weight = { ...base, title: "Poids", area: "Santé", target: 75, unit: "kg" };
+    const id = await saveGoal(db as never, { ...weight, start: 82 }, "2026-12-29");
+    await saveGoal(db as never, { ...weight, start: 81.5 }, "2026-12-30", id);
+    await restoreDatabase(copy as never, JSON.parse(JSON.stringify(await dumpDatabase(db as never))));
+    assert.deepEqual((await seen(copy)).at(-1), ["Poids", "Santé", 81.5]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

@@ -649,14 +649,14 @@ export async function stopRule(db: SQLiteDatabase, id: string, today: DayKey) {
 // ——— Objectifs (lot 62a) ———
 
 /** Crée l'objectif, ou modifie `id` ; ses étapes et ses chiffres notés restent. Renvoie son identifiant. */
-export async function saveGoal(db: SQLiteDatabase, g: Pick<Goal, 'title' | 'area' | 'target' | 'unit' | 'due' | 'typeId'>, today: DayKey, id?: string): Promise<string> {
-  const values = [g.title, g.area, g.target, g.unit, g.due, g.typeId];
+export async function saveGoal(db: SQLiteDatabase, g: Pick<Goal, 'title' | 'area' | 'target' | 'start' | 'unit' | 'due' | 'typeId'>, today: DayKey, id?: string): Promise<string> {
+  const values = [g.title, g.area, g.target, g.start, g.unit, g.due, g.typeId];
   if (id) {
-    await db.runAsync("UPDATE star_goals SET title = ?, area = ?, target = ?, unit = ?, due = ?, type_id = ?, updated_at = datetime('now') WHERE id = ?", ...values, id);
+    await db.runAsync("UPDATE star_goals SET title = ?, area = ?, target = ?, start = ?, unit = ?, due = ?, type_id = ?, updated_at = datetime('now') WHERE id = ?", ...values, id);
     return id;
   }
   const created = newId();
-  await db.runAsync('INSERT INTO star_goals (id, title, area, target, unit, due, type_id, created_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', created, ...values, today);
+  await db.runAsync('INSERT INTO star_goals (id, title, area, target, start, unit, due, type_id, created_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', created, ...values, today);
   return created;
 }
 

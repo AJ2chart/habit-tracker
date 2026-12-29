@@ -86,6 +86,7 @@ export function GoalForm({ target, onClose, onSaved, onRemove }: { target: GoalT
       <View style={styles.form}>
         <Input label="Quoi ?" value={d.title} onChangeText={(title) => change({ title })} placeholder="Développé couché" maxLength={GOAL_TITLE_MAX} autoFocus={!editing} />
         <Input label="Jusqu’où ? Vide si ça avance par étapes" value={d.aim} onChangeText={(aim) => change({ aim })} placeholder="100 kg" maxLength={24} autoCapitalize="none" />
+        {plan.asksStart ? <Input label="Tu pars de combien ? Vide si ça s’ajoute" value={d.start} onChangeText={(start) => change({ start })} placeholder={plan.unit === 'kg' ? '82 kg' : 'aujourd’hui'} maxLength={24} autoCapitalize="none" /> : null}
         <Input label="Pour quand ? Facultatif" value={d.due} onChangeText={(due) => change({ due })} placeholder="juin 2027" maxLength={24} autoCapitalize="none" />
         <View>
           <Text style={[styles.label, { color: c.textSecondary }]}>Dans quoi ?</Text>
@@ -185,7 +186,7 @@ const styles = StyleSheet.create({
   field: { minWidth: 0 },
   label: { fontSize: 15, lineHeight: 20 },
   input: { outlineStyle: 'solid', outlineWidth: 0, minHeight: 48, minWidth: 0, fontSize: 22, borderBottomWidth: 1, paddingHorizontal: 0, paddingVertical: 6 },
-  areas: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 24 },
+  areas: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14 },
   area: { minHeight: 44, justifyContent: 'center' },
   areaText: { fontSize: 16, borderBottomWidth: 2, paddingBottom: 3 },
   say: { fontSize: 15, lineHeight: 20 },

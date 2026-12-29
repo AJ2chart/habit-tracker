@@ -12,7 +12,7 @@ import { Radius } from '@/constants/theme';
 import { addGoalAmount, addGoalStep, deleteGoalParts, setGoalRemoved, setGoalStepDone } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { agoText, etaText, forDue, GOAL_TITLE_MAX, goalAmount, goalAreas, goalMeasureLabel, goalHeading, isBest, nextSessionFor, parseGoalAmount } from '@/logic';
+import { agoText, etaText, forDue, GOAL_TITLE_MAX, goalAmount, goalAreas, goalMeasureLabel, goalHeading, isBest, isReading, nextSessionFor, parseGoalAmount } from '@/logic';
 
 /** Page d'un objectif (lot 62a) : ses étapes à cocher, ou sa courbe et « À ce rythme » ; un chiffre se note à la main s'il ne vient pas des séances. */
 export default function GoalScreen() {
@@ -58,6 +58,7 @@ export default function GoalScreen() {
   const amount = parseGoalAmount(text);
   const addAmount = () => {
     if (amount == null) return setError('Écris un nombre, par exemple 200.');
+    if (reading && amount <= 0) return setError('Écris le chiffre du jour, pas ce que tu as gagné ou perdu.');
     Keyboard.dismiss();
     void write(async () => {
       const part = await addGoalAmount(db, goal.id, today, amount);
@@ -80,9 +81,10 @@ export default function GoalScreen() {
     ) : null;
   const steps = v.kind === 'etapes';
   const stopped = v.trouble === 'arret';
-  const best = isBest(goal);
+  const reading = isReading(goal);
+  const best = isBest(goal) || reading;
   // Atteint : le vrai chiffre reste dit, il peut avoir dépassé l'objectif.
-  const sub = `${goalMeasureLabel(v)}${v.done && !steps ? `\u00a0: ${goalAmount(v.current, goal.unit)}` : ''}`;
+  const sub = `${goalMeasureLabel(v)}${v.done && !steps && !reading ? `\u00a0: ${goalAmount(v.current, goal.unit)}` : ''}`;
 
   return (
     <View style={[styles.flex, { backgroundColor: c.background }]}>
@@ -109,7 +111,7 @@ export default function GoalScreen() {
           <View style={styles.add}>
             <View style={styles.flex}>
               <Input
-                label={steps ? 'Ajouter une étape' : best ? `Ton résultat${goal.unit ? `, en ${goal.unit}` : ''}` : `Ajouter${goal.unit ? `, en ${goal.unit}` : ''}`}
+                label={steps ? 'Ajouter une étape' : reading ? `Où tu en es${goal.unit ? `, en ${goal.unit}` : ''}` : best ? `Ton résultat${goal.unit ? `, en ${goal.unit}` : ''}` : `Ajouter${goal.unit ? `, en ${goal.unit}` : ''}`}
                 value={text}
                 onChangeText={(t) => {
                   setText(t);

@@ -61,7 +61,7 @@ export default function GoalsScreen() {
         }>
         {area ? (
           <View>
-            <View style={styles.areas}>
+            <View style={[styles.areas, areas.length > 4 && styles.many]}>
               {areas.map((a) => {
                 const on = a === area;
                 return (
@@ -106,6 +106,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
   flex: { flex: 1 },
   areas: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 26 },
+  many: { columnGap: 14 },
   area: { minHeight: 46, justifyContent: 'center' },
   areaText: { borderBottomWidth: 2, paddingBottom: 3 },
   text: { fontSize: 16, lineHeight: 21 },
