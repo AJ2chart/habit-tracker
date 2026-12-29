@@ -107,12 +107,15 @@ function routineOf(data: Data, days: DayKey[]): (s: Slot) => boolean {
   return (s) => !s.planId && (!!s.habitId || rules.has(s.ruleId ?? "") || (seen.get(name(s))?.size ?? 0) >= ROUTINE_DAYS);
 }
 
-/** Où est maintenant une tâche à heure fixe ratée : sa copie (lot 53), si elle est faite ou placée à un jour à venir. */
+/** Calée : à un jour à venir, ou aujourd'hui à une heure. Reportée par Aube, une tâche arrive aujourd'hui sans heure : elle attend encore. */
+const isPlaced = (s: Slot, today: DayKey) => s.date > today || (s.date === today && !s.untimed);
+
+/** Où est maintenant une tâche à heure fixe ratée : sa copie (lot 53), si elle est faite ou calée à un autre jour. */
 function copyDay(data: Data, s: Slot, today: DayKey): DayKey | null {
   if (!s.copied) return null;
   const root = s.copyOf ?? s.id;
   const copy = Object.values(data.slots).flat().find((x) => x.copyOf === root && x.id !== s.id && !x.copied && !x.skipped);
-  return copy && (copy.done || copy.date > today) ? copy.date : null;
+  return copy && copy.date !== s.date && (copy.done || isPlaced(copy, today)) ? copy.date : null;
 }
 
 const byTime = (a: WeekItem, b: WeekItem) => Number(!!a.slot.untimed) - Number(!!b.slot.untimed) || a.slot.start.localeCompare(b.slot.start);
@@ -183,9 +186,24 @@ export type ToPlace = { key: string; title: string } & ({ missed: WeekItem; task
 export const weekTasksOf = (data: Pick<Data, "weekTasks">, monday: DayKey, today: DayKey): WeekTask[] =>
   data.weekTasks.filter((t) => t.week === monday || (monday === mondayOf(today) && t.week < monday));
 
-/** « À caler » : les ratés de la semaine en cours, puis les tâches sans jour. Une séance déjà notée ne bouge pas : elle n'y est pas. */
+/**
+ * « À caler » : les ratés de la semaine en cours, puis les tâches sans jour. N'y sont pas : une séance déjà notée, qui ne
+ * bouge pas, et une tâche ratée dont la suite est déjà calée ou supprimée. Ratée plusieurs jours, elle n'y est qu'une fois.
+ */
 export function toPlace(data: Data, days: WeekLine[], monday: DayKey, today: DayKey): ToPlace[] {
-  const missed = monday === mondayOf(today) ? days.flatMap((d) => d.line).filter((x) => x.state === "rate" && weekStuck(data, x.slot, today) !== "notee") : [];
+  const seen = new Set<string>();
+  const waits = ({ slot, state }: WeekItem) => {
+    if (state !== "rate" || weekStuck(data, slot, today) === "notee") return false;
+    const root = slot.copyOf ?? slot.id;
+    if (seen.has(root)) return false;
+    if (slot.copied) {
+      const copy = pendingCopy(data.slots, slot);
+      if (!copy || isPlaced(copy, today)) return false;
+    }
+    seen.add(root);
+    return true;
+  };
+  const missed = monday === mondayOf(today) ? days.flatMap((d) => d.line).filter(waits) : [];
   return [
     ...missed.map((x) => ({ key: x.key, title: x.slot.title, missed: x, task: null })),
     ...weekTasksOf(data, monday, today).map((x) => ({ key: x.id, title: x.title, missed: null, task: x })),

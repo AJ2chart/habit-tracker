@@ -460,6 +460,20 @@ export async function semainePass(browser) {
     await button('Semaine précédente').click();
     await expectText(page, where, 'Planning tenu, semaine dernière', 'du ciel');
     if (await button('Ajouter une tâche de la semaine').count()) report(where.current, 'liste', 'une semaine passée a une liste à caler');
+
+    // Vu sur le téléphone : ratée lundi, calée aujourd'hui à son heure, elle restait à caler.
+    step('calée aujourd’hui');
+    await start('2026-12-31T08:30:00+01:00', 'semaine-ratee');
+    await shown(button('Caler Relire contrat, pas fait'), 'la tâche ratée dans la liste');
+    await take('Relire contrat');
+    await place('jeudi 31');
+    await until('Jeudi 31', (t) => t.includes('Relire contrat, 14:00'), 'Relire contrat pas à jeudi, à son heure');
+    await gone(button(/^Caler Relire contrat/), 'la tâche calée aujourd’hui');
+    await expectText(page, where, 'Relire contrat → jeu.', 'de la ligne de lundi');
+    await check(page, where.current);
+    await shot('calee-aujourdhui');
+    await undo('Relire contrat\u00a0: jeudi');
+    await shown(button('Caler Relire contrat, pas fait'), 'la tâche après « Annuler »');
     await context.close();
   };
 

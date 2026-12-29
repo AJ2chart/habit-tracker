@@ -3873,6 +3873,49 @@ async function main() {
     assert.deepEqual(await titles(), ["Banque", "Oubliée", "Vidange"]);
   });
 
+  await t("lot 63b : une tâche ratée recalée aujourd'hui, à une heure, quitte « À caler » (vu sur le téléphone)", async () => {
+    const [mon, tue, wed] = ["2026-12-28", "2026-12-29", "2026-12-30"];
+    const start = async () => {
+      const db = fakeDb();
+      await migrate(db as never);
+      const load = () => loadData(db as never);
+      await addSlot(db as never, { date: mon, start: "14:00", end: "15:00", title: "Stocks", habitId: null }, await load(), mon);
+      const open = (day: string) => carryOverTasks(db as never, day);
+      const list = async (day: string) => {
+        const data = await load();
+        return toPlace(data, weekView(data, mon, day).days, mon, day);
+      };
+      const line = async (day: string, i: number) => weekView(await load(), mon, day).days[i].line.map((x) => [x.state, x.to]);
+      return { db, load, open, list, line };
+    };
+    const move = async (x: Awaited<ReturnType<typeof start>>, day: string) => moveInWeek(x.db as never, await x.load(), (await x.list(day))[0].missed!.slot, day, day, "08:30");
+
+    // Calée aujourd'hui depuis la liste : elle en sort, et lundi dit où elle est.
+    const a = await start();
+    assert.equal((await a.list(tue)).length, 1);
+    const undo = await move(a, tue);
+    assert.deepEqual([(await a.list(tue)).length, await a.line(tue, 0), await a.line(tue, 1)], [0, [["recale", tue]], [["avenir", null]]]);
+    await undo();
+    assert.equal((await a.list(tue)).length, 1);
+
+    // Reportée par Aube, sans heure : elle attend encore. Une heure donnée dans Aujourd'hui : elle est calée.
+    const b = await start();
+    await b.open(mon);
+    await b.open(tue);
+    const copy = (await b.load()).slots[tue][0];
+    assert.deepEqual([copy.untimed, (await b.list(tue)).length, await b.line(tue, 0)], [true, 1, [["rate", null]]]);
+    await updateSlotBlock(b.db as never, copy.id, { start: "14:00", end: "15:00", untimed: false }, tue);
+    assert.deepEqual([(await b.list(tue)).length, await b.line(tue, 0)], [0, [["recale", tue]]]);
+
+    // Encore ratée mardi : une seule fois dans la liste ; supprimée d'ici, elle ne revient pas par l'autre jour.
+    await b.open(wed);
+    const again = await b.list(wed);
+    assert.deepEqual(again.map((x) => x.title), ["Stocks"]);
+    await removeInWeek(b.db as never, await b.load(), again[0].missed!.slot);
+    await b.open(wed);
+    assert.deepEqual([(await b.list(wed)).length, ((await b.load()).slots[wed] ?? []).length], [0, 0]);
+  });
+
   console.log(`${passed} groupes de tests base de données réussis`);
 }
 

@@ -113,6 +113,7 @@ async function fillForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'sommeil') return seedSommeil(db);
   if (kind === 'semaine') return seedSemaine(db);
   if (kind === 'semaine-chargee') return seedSemaineChargee(db);
+  if (kind === 'semaine-ratee') return seedSemaineRatee(db);
   if (kind.startsWith('objectifs')) return seedObjectifs(db, kind.slice('objectifs-'.length));
   if (kind === 'matin') return seedMatin(db);
   if (kind === 'retards') return seedRetards(db);
@@ -692,6 +693,12 @@ async function seedSemaineChargee(db: SQLiteDatabase) {
   const rule = { habitId: null, type: 'daily' as const, days: [], from: day(-7) };
   await addRule(db, { ...rule, title: 'Méditation', start: '07:00', end: '07:15' });
   await addRule(db, { ...rule, type: 'custom', days: [5], title: 'Point d’équipe', start: '09:00', end: '09:30' });
+}
+
+/** `?seed=semaine-ratee` (lot 63b) : une seule tâche, à une heure, ratée lundi. Calée aujourd'hui, elle doit quitter « À caler ». */
+async function seedSemaineRatee(db: SQLiteDatabase) {
+  const monday = mondayOf(toKey(new Date()));
+  await addSlot(db, { date: monday, start: '14:00', end: '15:00', habitId: null, title: 'Relire contrat', kind: 'tache' }, await loadData(db));
 }
 
 type GoalSeed = Parameters<typeof saveGoal>[1];
