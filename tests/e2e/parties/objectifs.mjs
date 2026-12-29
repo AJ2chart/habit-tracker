@@ -227,7 +227,12 @@ async function five(browser, viewport) {
   const { context, page, button, title, see, shot } = await open(browser, viewport, 'objectifs-cinq', where);
   const names = ['Sport', 'Santé', 'Travail', 'Finances', 'Perso'];
   const oneLine = async () => {
-    const tops = await Promise.all(names.map(async (n) => (await button(n).last().boundingBox())?.y));
+    // Lues d'un coup : une par une, elles changent pendant que la fiche glisse à l'ouverture (fausse alerte vue sur appareil ralenti).
+    for (const n of names) await button(n).last().waitFor();
+    const tops = await page.evaluate((all) => {
+      const seen = [...document.querySelectorAll('[role="button"]')].filter((e) => e.checkVisibility({ visibilityProperty: true }));
+      return all.map((n) => Math.round(seen.filter((e) => e.textContent.trim() === n).at(-1)?.getBoundingClientRect().top ?? -1));
+    }, names);
     if (new Set(tops).size !== 1) report(where.current, 'composantes sur deux lignes', JSON.stringify(tops));
   };
   await see('Santé', 'du ciel');
