@@ -5,6 +5,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import * as L from "../src/logic";
 import type { Data, NotepadNote, Slot } from "../src/logic";
 import { mergeResults, PARTS, selectParts, splitParts } from "./e2e/parties.mjs";
+import { changedBlocks } from "./migrations.mjs";
 
 let passed = 0;
 const t = (name: string, fn: () => void) => {
@@ -6227,4 +6228,17 @@ console.log(`${passed} groupes au total (avec lots 62a à 62d1)`);
     assert.ok(L.textWidth("Mercredi", 16) > L.textWidth("Mardi", 16));
   });
 }
+t("lot 66 : un bloc de base déjà publié ne change plus", () => {
+  const schema = readFileSync("src/db/schema.ts", "utf8");
+  const block = (n: number, what: string) => `  if (version < ${n}) {\n    await inTransaction(db, async () => {\n      ${what}\n    });\n  }\n`;
+  const published = block(31, "objectifs") + block(32, "départ");
+  assert.deepEqual(changedBlocks(schema, schema), []);
+  assert.deepEqual(changedBlocks(published, published + block(33, "tâches")), []);
+  // Le 63b, tel qu'il allait partir : sa version 32 à la place de celle déjà publiée.
+  assert.deepEqual(changedBlocks(published, block(31, "objectifs") + block(32, "tâches")), [32]);
+  assert.deepEqual(changedBlocks(published, block(31, "objectifs")), [32]);
+  // Le vrai fichier est bien découpé : un mot changé dans son dernier bloc se voit.
+  assert.deepEqual(changedBlocks(schema, schema.replace("CREATE TABLE IF NOT EXISTS week_tasks", "CREATE TABLE week_tasks")), [33]);
+});
+
 console.log(`${passed} groupes au total (avec lot 63a)`);
