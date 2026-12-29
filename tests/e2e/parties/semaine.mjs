@@ -1,5 +1,5 @@
 import { together } from '../lanceur.mjs';
-import { BASE, OUT, VIEWPORTS, btn, check, expectText, fiche, gotoToday, report, waitReady, watchConsole } from '../outils.mjs';
+import { BASE, OUT, VIEWPORTS, btn, check, expectText, loupe, fiche, gotoToday, report, waitReady, watchConsole } from '../outils.mjs';
 
 /**
  * Lot 63a : onglet Semaine. La semaine chargée de la maquette (un jeudi) : sept lignes sans défiler, panneau du jour, activité
@@ -376,6 +376,7 @@ export async function semainePass(browser) {
     await take('Trier photos');
     await page.getByRole('link', { name: 'Journal' }).filter({ visible: true }).first().click();
     await page.waitForURL(/\/journal/, { timeout: 15_000 });
+    await shown(loupe(page).filter({ visible: true }), 'le Journal'); // l'adresse change avant l'écran
     await page.getByRole('link', { name: 'Semaine' }).filter({ visible: true }).first().click();
     await shown(button(/^Caler Banque/), 'la liste au retour dans l’onglet');
     if (await button('Ne rien changer').count()) report(where.current, 'onglet quitté', '« quel jour ? » est encore là au retour');
