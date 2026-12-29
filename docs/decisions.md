@@ -52,7 +52,7 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code. Les
 ## Confidentialité
 - Nov. 2026 — Données très sensibles : toute la chaîne (gestion, stockage) doit être protégée. Base chiffrée sur le téléphone dès la V1.
 - Nov. 2026 — Compte, gros chantier confidentialité et déverrouillage biométrique reportés en V2, après la base de l'appli.
-- 29 nov. 2026 — Dépôt GitHub passé en privé.
+- 29 nov. 2026 — Dépôt GitHub passé en privé. (Dépassée : public, voir le 29 déc. 2026.)
 
 ## Organisation
 - 25 nov. 2026 — Contrôle béton lancé avant chaque nouvelle version Android à installer.
@@ -356,3 +356,8 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code. Les
 - 29 déc. 2026 — Lot 57e remonté juste après le 65b (accord de l'utilisateur) : c'est lui qui supprime les anciens écrans, où il s'est perdu en pleine séance ; les décors attendent.
 - 29 déc. 2026 — Lot 65a, détails choisis par Claude Code, à confirmer à l'usage : « Remettre Pull A » reste proposé jusqu'à minuit, seulement pour une séance du jour ; s'il reste une séance hors programme à faire ce jour-là, elle prend le titre et le bouton jaune, et « Remettre » devient une ligne. Une séance ajoutée à la main ou dupliquée compte dans le programme, mais pas la copie d'une séance déjà ratée ou commencée qu'on déplace (règle du lot 52) ; les copies de ce genre faites avant ce lot y entrent, car rien ne les distingue d'une séance ajoutée à la main.
 - 29 déc. 2026 — Lot 65a, suite : une séance arrêtée garde « 1 sur 5 » (exercices) dans les listes et dit « Arrêtée à 1 série sur 20 » à la fin et dans l'onglet Séances. Un poids changé en pleine série mais pas encore validé n'est retrouvé que si l'appli reste ouverte ; une fois la série validée, il l'est toujours.
+- 29 déc. 2026 — Le dépôt reste public (remplace le 29 nov.) : l'utilisateur accepte que le code et les décisions soient lisibles tant que ses données ne le sont pas (historique vérifié ce jour-là : aucune donnée ni clé trouvée) ; en public, les minutes de contrôle sont gratuites. Ne jamais y mettre une sauvegarde, une base ou une clé.
+- 29 déc. 2026 — Lot 66, tranché par l'utilisateur : contrôle partiel pour un petit correctif, complet chaque nuit et pour tout ce qui touche la base ; un défaut sur un écran non touché peut attendre le lendemain si ses données ne risquent rien.
+- 29 déc. 2026 — Lot 66 : une publication sans contrôle réussi sera bloquée ; le « oui » de l'utilisateur reste valable si une autre session publie entre-temps, sauf si les deux ont modifié le même écran ou la base.
+- 29 déc. 2026 — Lot 66 : l'alerte de nuit arrive par une notification de l'appli GitHub, plutôt qu'un message de Claude (rien à construire).
+- 29 déc. 2026 — Ordre : 65a (en cours), 66a, 66b, puis 65b : les prochains lots touchent la base, le verrou passe donc avant.

@@ -42,6 +42,8 @@ export async function enCoursPass(browser) {
       }));
       if (!free) report(where.current, 'caché', `${what} recouvert`);
     };
+    // Tractions sans charge (lot 65a) : « Poids du corps » tient la place des kilos, et ouvre le champ au toucher.
+    const kilos = () => field('Kilos').or(btn(page, 'Poids du corps. Écrire une charge'));
     const field = (name) => page.getByLabel(name, { exact: true }).filter({ visible: true }).last();
     const discY = () => page.locator('[data-pose]').filter({ visible: true }).last().evaluate((e) => {
       const disc = [...e.parentElement.children].find((x) => getComputedStyle(x).backgroundColor === 'rgb(255, 210, 63)');
@@ -63,10 +65,11 @@ export async function enCoursPass(browser) {
 
     step('clavier');
     for (const name of ['Kilos', 'Répétitions']) {
-      await field(name).click();
+      await (name === 'Kilos' ? kilos() : field(name)).click();
       await page.setViewportSize(kb);
       await page.waitForTimeout(400);
-      for (const n of ['Kilos', 'Répétitions']) await reachable(field(n), `« ${n} », champ « ${name} » ouvert`);
+      if (!(await field(name).evaluate((e) => e === document.activeElement))) report(where.current, 'clavier', `le champ « ${name} » n’a pas le clavier`);
+      for (const n of ['Kilos', 'Répétitions']) await reachable(n === 'Kilos' ? kilos() : field(n), `« ${n} », champ « ${name} » ouvert`);
       await reachable(validate, `« Valider la série », champ « ${name} » ouvert`);
       await check(page, where.current);
     }
@@ -103,7 +106,7 @@ export async function enCoursPass(browser) {
     await page.setViewportSize(kb);
     await page.waitForTimeout(400);
     await page.keyboard.type('6');
-    for (const n of ['Kilos', 'Répétitions']) await reachable(field(n), `« ${n} »`);
+    for (const n of ['Kilos', 'Répétitions']) await reachable(n === 'Kilos' ? kilos() : field(n), `« ${n} »`);
     await reachable(btn(page, 'Corriger'), '« Corriger »');
     await check(page, where.current);
     await shot('correction');
