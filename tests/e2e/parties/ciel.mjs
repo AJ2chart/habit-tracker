@@ -198,11 +198,11 @@ export async function cielPass(browser) {
     if (!(await button('Travail au bureau, 09:00 à 17:00, en cours. Cocher').count())) report(where.current, 'appui non annulé', 'deux appuis très rapprochés laissent l’activité cochée');
     // Séance et pratique : l'appui ouvre, sans rien cocher.
     await button('Pompes du matin, 07:30 à 07:45, pas fait. Ouvrir').click();
-    await page.getByRole('dialog').first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance fermée', 'toucher une séance ne l’ouvre pas'));
-    await page.waitForTimeout(600);
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(600);
-    if (!(await button('Pompes du matin, 07:30 à 07:45, pas fait. Ouvrir').count())) report(where.current, 'séance cochée', 'toucher une séance a changé son état');
+    // Lot 65b2 : elle s'ouvre dans son écran, plus dans une fiche ; la flèche ramène ici.
+    await button('Retour').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance fermée', 'toucher une séance ne l’ouvre pas'));
+    if (!page.url().includes('/programme-seance?slot=')) report(where.current, 'mauvais écran', `toucher une séance mène à ${new URL(page.url()).pathname}`);
+    await button('Retour').click();
+    await button('Pompes du matin, 07:30 à 07:45, pas fait. Ouvrir').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance cochée', 'toucher une séance a changé son état'));
 
     // La routine finie : une ligne grise, sans « faite » ni flèche.
     step('routine finie, repliée');
