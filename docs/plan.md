@@ -92,6 +92,12 @@ Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, coc
     (3) Deux sessions qui se croisent : ce qu'on rejoue, et quand repasser au complet. Un bloc de base déjà publié et modifié devient une alerte (`tests/migrations.mjs`).
     (4) Un défaut signalé se rejoue avec le geste exact de l'utilisateur avant d'être corrigé.
     Fin : un contrôle partiel passe sur GitHub avec la nouvelle vérification ; après publication, le premier contrôle de nuit laisse son rapport.
+    État au 29 déc. 2026 : proposition écrite par Claude Code sur la branche `claude/loving-keller-hjqxf1`, pas publiée. À affiner dans le chat avant, choix de l'utilisateur. À trancher :
+    (a) Partiel par défaut : un défaut dans un écran cru non concerné peut rester sur le téléphone jusqu'au lendemain. Accepté ou non ?
+    (b) Contrôle de nuit : qui prévient l'utilisateur d'une alerte ? Pour l'instant, la session suivante, en lisant le rapport ; sans session, personne.
+    (c) Deux sessions en même temps : aujourd'hui, une consigne demande de regarder si une autre contrôle déjà. Rien ne l'impose. Faut-il une seule session qui publie à la fois ?
+    (d) Qui choisit les parties d'un contrôle partiel : Claude, en cherchant les écrans qui utilisent le fichier modifié, ou un outil qui les déduit ?
+    (e) Le contrôle de nuit ne peut être essayé pour de vrai qu'une fois sur `main` : accepter de le publier d'abord, puis de juger après la première nuit ?
 - Chantier « Analyse, la marée » (cadré et maquette validée dans le chat le 27 déc. 2026). Maquette à suivre à l'identique, zone « Hors appli » du bas exclue : docs/maquettes/lot-59-analyse.html. But : dire en 2 secondes comment va l'humeur sur la période et combien de soirs ont été difficiles, au lieu d'une courbe que rien n'explique sous un titre qui change de sujet. Mise à jour à distance suffisante, base inchangée. Rien d'autre ne s'ajoute à la scène.
   - [ ] Lot 59a — Le ciel (`mood-sky.tsx`, `analysis-home.ts`).
     (1) Texte : « Ton humeur sur 30 jours » (« sur 90 jours », « depuis le début »), « 3,8 sur 5 » en grand (moyenne des soirs notés), puis les soirs difficiles (`hardDays`) : « Aucun soir difficile », « 3 soirs difficiles ». Si `commonPoints` trouve quelque chose, le premier s'ajoute : « 9 soirs difficiles, dont 6 après une nuit courte », « avec une séance sautée », « avec #étiquette ». Ses règles ne changent pas (4 soirs difficiles au moins, un sur deux) ; jamais « à cause de ». Deux lignes au plus.
