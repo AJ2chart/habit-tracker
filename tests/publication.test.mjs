@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { isApp, needsFull } from '../scripts/publication.mjs';
 
 const script = fileURLToPath(new URL('../scripts/publication.mjs', import.meta.url));
+const migrations = fileURLToPath(new URL('migrations.mjs', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'verrou-'));
 let passed = 0;
 
@@ -51,9 +52,14 @@ function depot() {
   /** Un contrôle réussi de ce qui est dans le dépôt à cet instant. */
   const controle = (kind, more = {}) =>
     artifacts.push({ name: `controle-${kind}-${run('empreinte').text.trim()}`, expired: false, workflow_run: { head_sha: git('rev-parse', 'HEAD'), repository_id: 1, head_repository_id: 1 }, ...more });
-  const publier = () => git('update-ref', 'refs/remotes/origin/version-publiee', 'HEAD');
+  const publier = (sha = git('rev-parse', 'HEAD')) => {
+    const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: dir, input: `${sha}\n`, encoding: 'utf8' }).trim();
+    const tree = execFileSync('git', ['mktree'], { cwd: dir, input: `100644 blob ${blob}\tversion.txt\n`, encoding: 'utf8' }).trim();
+    git('update-ref', 'refs/remotes/origin/version-publiee', git('commit-tree', tree, '-m', 'x'));
+  };
+  const base = () => spawnSync('node', [migrations], { cwd: dir, encoding: 'utf8' }).status === 0;
   commit({ 'src/app/note.tsx': '1', 'src/db/schema.ts': '1', 'package-lock.json': '1', 'docs/plan.md': '1', 'docs/format-programme.md': '1' });
-  return { git, write, commit, run, controle, publier };
+  return { git, write, commit, run, controle, publier, base };
 }
 const t = (name, fn) => {
   fn(depot());
@@ -203,6 +209,24 @@ t('rien de publié connu : il faut un contrôle complet', (d) => {
   assert.equal(d.run('verrou').ok, false);
   d.controle('complet');
   assert.equal(d.run('verrou').ok, true);
+});
+
+t('version publiée devenue introuvable : il faut un contrôle complet', (d) => {
+  d.publier('0'.repeat(40));
+  d.controle('partiel');
+  assert.equal(d.run('changement').go, 'oui');
+  assert.equal(d.run('verrou').ok, false);
+});
+
+t('base : comparée à ce qui est sur le téléphone, pas à main', (d) => {
+  const block = (n, what) => `  if (version < ${n}) {\n    ${what}\n  }\n`;
+  d.commit({ 'src/db/schema.ts': block(1, 'a') });
+  d.publier();
+  d.commit({ 'src/db/schema.ts': block(1, 'a') + block(2, 'b') });
+  assert.equal(d.base(), true);
+  d.commit({ 'src/db/schema.ts': block(1, 'c') });
+  d.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  assert.equal(d.base(), false);
 });
 
 t('la nuit : refait tant qu’un contrôle complet n’a pas réussi', (d) => {

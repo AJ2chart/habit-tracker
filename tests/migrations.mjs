@@ -1,10 +1,11 @@
 // Lot 66 : un bloc de base déjà publié (`if (version < N)`, src/db/schema.ts) ne change plus jamais, sinon un téléphone
 // déjà passé par là ne reçoit pas la suite. Vu au 63b : deux sessions avaient chacune écrit leur version 32.
-// Lancé par le Contrôle béton et juste avant de publier : node tests/migrations.mjs (compare à la branche version-publiee,
-// ou à main tant qu'elle n'existe pas ; les deux doivent avoir été téléchargées).
+// Lancé par le Contrôle béton et juste avant de publier : node tests/migrations.mjs (compare à la version partie sur
+// le téléphone, ou à main tant qu'on ne la connaît pas).
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { published as lastPublished } from '../scripts/publication.mjs';
 
 /** Le texte de chaque bloc, par numéro de version. */
 const blocks = (source) => new Map([...source.matchAll(/^  if \(version < (\d+)\) \{\n[\s\S]*?^  \}$/gm)].map((m) => [Number(m[1]), m[0]]));
@@ -16,13 +17,7 @@ export function changedBlocks(published, current) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const show = (branch) => execFileSync('git', ['show', `refs/remotes/origin/${branch}:src/db/schema.ts`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  let published;
-  try {
-    published = show('version-publiee');
-  } catch {
-    published = show('main');
-  }
+  const published = execFileSync('git', ['show', `${lastPublished() ?? 'refs/remotes/origin/main'}:src/db/schema.ts`], { encoding: 'utf8' });
   const current = readFileSync('src/db/schema.ts', 'utf8');
   const count = blocks(published).size;
   const changed = changedBlocks(published, current);

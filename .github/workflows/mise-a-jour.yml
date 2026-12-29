@@ -1,6 +1,6 @@
 # Publie une mise à jour à distance (EAS Update) vers l'appli installée quand l'appli a changé sur main.
 # Verrou (lot 66a, scripts/publication.mjs) : refusé si ce contenu exact n'a pas réussi son Contrôle béton. Un envoi de
-# documents ne publie rien. La branche version-publiee garde ce qui est parti sur le téléphone.
+# documents ne publie rien. La branche version-publiee garde le numéro de la version partie sur le téléphone.
 # Après un refus : contrôle, puis relancer ici (Run workflow). C'est toujours l'état actuel de main qui est publié.
 # Nécessite le secret EXPO_TOKEN (Settings → Secrets and variables → Actions).
 name: Mise à jour de l'appli
@@ -109,4 +109,12 @@ jobs:
         run: eas update --channel preview --environment preview --message "$MESSAGE" --non-interactive
 
       - name: Noter ce qui est parti (branche version-publiee)
-        run: git push -f origin HEAD:refs/heads/version-publiee
+        run: |
+          version=$(git rev-parse HEAD)
+          mkdir -p /tmp/publiee && cd /tmp/publiee
+          echo "$version" > version.txt
+          git init -q -b version-publiee
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.txt && git commit -qm "Version partie sur le téléphone"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" version-publiee

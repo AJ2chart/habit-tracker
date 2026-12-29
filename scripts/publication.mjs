@@ -1,7 +1,7 @@
 // Lot 66a : rien ne part sur le téléphone sans contrôle réussi de ce contenu exact.
 // Chaque Contrôle béton réussi laisse sur GitHub une preuve à son nom : controle-complet-<empreinte> ou
 // controle-partiel-<empreinte>. L'empreinte résume le contenu de l'appli, sans les documents : une fusion ne la change pas.
-// La branche version-publiee garde ce qui est vraiment parti sur le téléphone.
+// La branche version-publiee ne contient qu'un fichier, version.txt : le numéro de la version partie sur le téléphone.
 //   node scripts/publication.mjs empreinte        l'empreinte du dépôt
 //   node scripts/publication.mjs changement       l'appli a-t-elle changé depuis la dernière publication ?
 //   node scripts/publication.mjs verrou           refuse sans contrôle ; RAISON=… force (contrôle en panne)
@@ -11,8 +11,6 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-
-const PUBLISHED = 'refs/remotes/origin/version-publiee';
 
 /** Tout sauf les documents. Le mode d'emploi du programme compte : l'appli en contient une copie. */
 export const isApp = (path) => path === 'docs/format-programme.md' || !(path.startsWith('docs/') || path.endsWith('.md'));
@@ -53,11 +51,20 @@ const controlled = (kind) => {
   return proofs(`&name=${name}`).some((a) => a.name === name);
 };
 
-function published() {
+/** Numéro de la version partie sur le téléphone, téléchargée si besoin ; null si on ne la connaît pas ou plus. */
+export function published() {
+  const quiet = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   try {
-    return git('rev-parse', '--verify', '--quiet', PUBLISHED).trim();
+    const sha = quiet('show', 'refs/remotes/origin/version-publiee:version.txt');
+    if (!/^[0-9a-f]{40}$/.test(sha)) return null;
+    try {
+      quiet('cat-file', '-e', `${sha}^{commit}`);
+    } catch {
+      quiet('fetch', '-q', '--depth=1', 'origin', sha);
+    }
+    return sha;
   } catch {
-    return null; // jamais publié avec ce verrou
+    return null;
   }
 }
 // Comparé aux fichiers du disque : package-lock.json complété par l'installation compte aussi (bibliothèques changées).

@@ -17,7 +17,7 @@ Appli mobile (Android) de journal, de suivi d'habitudes et d'emploi du temps, av
 
 ## Mises à jour et versions
 
-- **Mise à jour à distance** : chaque modification de `main` lance `.github/workflows/mise-a-jour.yml` : rien à publier si seuls des documents ont changé, refus si ce contenu n'a pas réussi son Contrôle béton (verrou : `scripts/publication.mjs`, lot 66a), sinon TypeScript, tests, puis EAS Update sur le canal `preview`. La branche `version-publiee` garde ce qui est parti. Règle et marche à suivre après un refus : `AGENTS.md`.
+- **Mise à jour à distance** : chaque modification de `main` lance `.github/workflows/mise-a-jour.yml` : rien à publier si seuls des documents ont changé, refus si ce contenu n'a pas réussi son Contrôle béton (verrou : `scripts/publication.mjs`, lot 66a), sinon TypeScript, tests, puis EAS Update sur le canal `preview`. La branche `version-publiee` garde le numéro de la version partie. Règle et marche à suivre après un refus : `AGENTS.md`.
 - **Nouvelle version complète** (brique native ajoutée ou changée) : workflow « Nouvelle version Android » (`version-android.yml`, lancement manuel, refusé sans Contrôle béton complet réussi). Augmenter `version` dans `app.json` : les mises à jour à distance ne visent que les applis de la même version.
 
 ## Tests

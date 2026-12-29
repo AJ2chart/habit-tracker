@@ -54,7 +54,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          deja=$(gh api -X GET "repos/$GITHUB_REPOSITORY/issues" -f state=all -f creator='github-actions[bot]' -f per_page=100 --jq '[.[] | select(.title | startswith("Contrôle de nuit"))] | length')
+          deja=$(gh api -X GET "repos/$GITHUB_REPOSITORY/issues" -f state=all -f per_page=100 --jq '[.[] | select(.title | startswith("Contrôle de nuit"))] | length')
           if [ "$deja" = 0 ]; then echo essai=oui >> "$GITHUB_OUTPUT"; fi
 
       - name: Déjà contrôlé ?
