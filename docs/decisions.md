@@ -52,7 +52,7 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code. Les
 ## Confidentialité
 - Nov. 2026 — Données très sensibles : toute la chaîne (gestion, stockage) doit être protégée. Base chiffrée sur le téléphone dès la V1.
 - Nov. 2026 — Compte, gros chantier confidentialité et déverrouillage biométrique reportés en V2, après la base de l'appli.
-- 29 nov. 2026 — Dépôt GitHub passé en privé.
+- 29 nov. 2026 — Dépôt GitHub passé en privé. (Dépassée : public, voir le 29 déc. 2026.)
 
 ## Organisation
 - 25 nov. 2026 — Contrôle béton lancé avant chaque nouvelle version Android à installer.
@@ -354,3 +354,8 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code. Les
 - 29 déc. 2026 — Lot 65b : le ressenti d'un exercice suit l'exercice, jamais la ligne ; la note de séance se lit en préparant, pas sous un exercice qu'elle ne concerne pas.
 - 29 déc. 2026 — Contrôle béton : plus de contrôle complet à chaque lot (15 à 17 min, sept lancés ce jour-là pour deux lots). Partiel par défaut ; complet si le changement touche ce que tous les écrans partagent, au plus tard tous les cinq lots, et avant chaque version Android (AGENTS.md). L'utilisateur trouvait l'attente trop longue ; les seuils sont proposés par Claude Code, à confirmer à l'usage.
 - 29 déc. 2026 — Lot 57e remonté juste après le 65b (accord de l'utilisateur) : c'est lui qui supprime les anciens écrans, où il s'est perdu en pleine séance ; les décors attendent.
+- 29 déc. 2026 — Le dépôt reste public (remplace le 29 nov.) : l'utilisateur accepte que le code et les décisions soient lisibles tant que ses données ne le sont pas (historique vérifié ce jour-là : aucune donnée ni clé trouvée) ; en public, les minutes de contrôle sont gratuites. Ne jamais y mettre une sauvegarde, une base ou une clé.
+- 29 déc. 2026 — Lot 66, tranché par l'utilisateur : contrôle partiel pour un petit correctif, complet chaque nuit et pour tout ce qui touche la base ; un défaut sur un écran non touché peut attendre le lendemain si ses données ne risquent rien.
+- 29 déc. 2026 — Lot 66 : une publication sans contrôle réussi sera bloquée ; le « oui » de l'utilisateur reste valable si une autre session publie entre-temps, sauf si les deux ont modifié le même écran ou la base.
+- 29 déc. 2026 — Lot 66 : l'alerte de nuit arrive par une notification de l'appli GitHub, plutôt qu'un message de Claude (rien à construire).
+- 29 déc. 2026 — Ordre : 65a (en cours), 66a, 66b, puis 65b : les prochains lots touchent la base, le verrou passe donc avant.
