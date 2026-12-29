@@ -28,7 +28,30 @@ export async function check(page, where) {
   return found.length;
 }
 
+/**
+ * Tout panneau du bas qui s'ouvre, même sans capture (check DA, lot 65b2) : une question se pose dans le titre, et le
+ * texte gris ne colle pas à la première réponse. Joué dans la page ; la console le remonte comme une alerte.
+ */
+function watchPanels() {
+  const seen = new Set();
+  const look = () => {
+    for (const p of document.querySelectorAll('[data-testid^="panneau"]')) {
+      if (!p.checkVisibility()) continue;
+      const title = p.dataset.titre ?? '';
+      const say = (what) => !seen.has(what + title) && (seen.add(what + title), console.error(`check DA : ${what} (« ${title} »)`));
+      if (p.dataset.testid === 'panneau-question' && !/\?$/.test(title)) say('la question n’est pas dans le titre');
+      const [note, first] = p.children;
+      const label = first?.querySelector('[dir="auto"]');
+      if (label && note.getAttribute('role') !== 'button' && label.getBoundingClientRect().top - note.getBoundingClientRect().bottom < 10) say('la première réponse colle au texte');
+    }
+  };
+  const start = () => new MutationObserver(() => requestAnimationFrame(look)).observe(document, { childList: true, subtree: true });
+  if (document.documentElement) start();
+  else addEventListener('DOMContentLoaded', start);
+}
+
 export function watchConsole(page, whereRef) {
+  void page.addInitScript(watchPanels);
   page.on('console', (m) => {
     if (m.type() === 'error' || m.type() === 'warning') report(whereRef.current, `console ${m.type()}`, m.text());
   });

@@ -446,7 +446,7 @@ export function BlockEditor({
     // Occurrence d'un bloc répété, à la même date : demander « cette occurrence » ou « toutes ».
     if (!rule || moved) return onSave(finalDraft(), 'one');
     setAsk({
-      title: 'Bloc répété : modifier…',
+      title: 'Tu modifies quoi\u00a0?',
       note: '« Toutes » s’applique à partir de ce jour ; les jours passés restent tels quels.',
       actions: [
         { icon: 'calendrier', label: 'Cette occurrence', spoken: 'Cette occurrence', onPress: () => onSave(finalDraft(), 'one') },
@@ -459,7 +459,7 @@ export function BlockEditor({
     setAsk(
       editing?.ruleId
         ? {
-            title: 'Supprimer…',
+            title: 'Tu supprimes quoi\u00a0?',
             note: rule ? '« Toutes » arrête la répétition à partir de ce jour ; l’historique reste.' : undefined,
             actions: [del('Cette occurrence', 'one'), ...(rule ? [del('Toutes les suivantes', 'all')] : [])],
           }

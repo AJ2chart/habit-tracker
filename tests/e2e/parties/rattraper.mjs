@@ -33,10 +33,10 @@ export async function rattraperPass(browser) {
     return { context, page, where, seen, has, tab, touch };
   };
   const ask = async ({ page, has, where }) => {
-    await has('Jambes d’hier n’est pas faite. Tu la rattrapes\u00a0?', 'de la question');
+    await has('Rattraper Jambes\u00a0?', 'de la question');
     await page.waitForTimeout(500);
     await check(page, where.current);
-    if (await btn(page, 'Ajouter quand même').count()) report(where.current, 'deux questions', '« Séance déjà prévue » posée en plus');
+    if (await btn(page, 'Ajouter une 2ᵉ séance').count()) report(where.current, 'deux questions', '« Planifier celle déjà prévue ? » posée en plus');
   };
 
   const remove = async (vp) => {
@@ -62,7 +62,7 @@ export async function rattraperPass(browser) {
     // Séries notées : la question existante d'abord, rien n'est retiré avant la réponse.
     await touch(10, 24);
     await btn(page, 'Supprimer Pull B').click();
-    await has('Séance déjà notée', 'avant de supprimer une séance commencée');
+    await has('Garder ses séries\u00a0?', 'avant de supprimer une séance commencée');
     await page.waitForTimeout(500);
     await page.keyboard.press('Escape'); // retour : rien n'est fait
     await page.waitForTimeout(500);

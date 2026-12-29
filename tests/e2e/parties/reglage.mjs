@@ -255,7 +255,7 @@ export async function reglagePass(browser) {
     await btn(page, 'Passer le repos').or(btn(page, 'Valider la série')).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'reprise', 'écran de la séance absent'));
     await page.goto(sessionUrl);
     await btn(page, 'Supprimer la séance').click();
-    for (const t of ['Séance déjà notée', 'Garder les séries', 'Supprimer aussi les séries', /Ton programme aura une séance de moins\./]) await has(t, 'd’une séance déjà notée');
+    for (const t of ['Garder ses séries\u00a0?', 'Garder les séries', 'Supprimer aussi les séries', /Ton programme aura une séance de moins\./]) await has(t, 'd’une séance déjà notée');
     await shot('notee');
     await context.close();
   })();

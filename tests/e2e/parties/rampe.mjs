@@ -184,6 +184,9 @@ export async function rampePass(browser) {
     await wait(seen('0 jour sur 66'), 'page de l’habitude au nom long');
     await shot('long-page');
     await manage('Anticonstitutionnellementpasdutout et une habitude au nom vraiment très long, 80', 'Arrêter');
+    await button(/^Oui, arrêter /).waitFor();
+    await page.waitForTimeout(500); // le panneau finit de monter
+    await shot('arreter');
     await button(/^Oui, arrêter /).click();
     await page.waitForURL(/\/analyse-habitudes$/, { timeout: 15_000 }).catch(() => report(where.current, 'arrêter', 'le retour à la semaine ne se fait pas'));
     await gone(button(/^Anticonstitutionnellementpasdutout/), 'habitude arrêtée dans la semaine');

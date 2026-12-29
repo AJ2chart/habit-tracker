@@ -3484,6 +3484,9 @@ t("S5 : garde-fous séances (séance au bloc retiré dans l'Historique, ce qui e
   assert.equal(L.recordsLabel({ sets: 1, workout: false }), "1 série notée");
   assert.equal(L.recordsLabel({ sets: 0, workout: true }), "la durée de la séance");
   // Lot 41 : question avant « Annuler la séance ».
+  // Lot 65b2 : l'unité reste avec son nombre ; « 11 séances » n'est pas « 11 s ».
+  assert.equal(L.glued("1 × 9 à 40 kg, puis 3 × 45 s"), "1 × 9 à 40\u00a0kg, puis 3 × 45\u00a0s");
+  assert.equal(L.glued("11 séances faites. Arrêtée à 6 séries sur 17"), "11 séances faites. Arrêtée à 6 séries\u00a0sur\u00a017");
   assert.equal(L.cancelSessionLabel(1), "1 série notée sera effacée. La séance redevient prévue.");
   assert.equal(L.cancelSessionLabel(5), "5 séries notées seront effacées. La séance redevient prévue.");
   // Séance sans heure déjà prévue : ni faite, ni retirée, ni à heure fixe.
@@ -4994,8 +4997,8 @@ t("rattraper : même séance ratée depuis moins de 7 jours, la plus récente (l
   const missed = slotOf(d, "s10");
   assert.equal(L.caughtProgram(d, missed, missed.programId!), undefined);
   assert.equal(L.caughtProgram(d, missed, "b"), "b");
-  assert.equal(L.catchUpQuestion(missed, today).replace(/\u00a0/g, " "), "Pull A de vendredi n’est pas faite. Tu la rattrapes ?");
-  assert.equal(L.catchUpQuestion(slotOf(d, "s13"), today).replace(/\u00a0/g, " "), "Push-A d’hier n’est pas faite. Tu la rattrapes ?");
+  assert.equal(L.catchUpNote(missed, today).replace(/\u00a0/g, " "), "Pull A de vendredi n’est pas faite.");
+  assert.equal(L.catchUpNote(slotOf(d, "s13"), today).replace(/\u00a0/g, " "), "Push-A d’hier n’est pas faite.");
 });
 
 t("montagne : quel programme est en cours (lot 48a)", () => {

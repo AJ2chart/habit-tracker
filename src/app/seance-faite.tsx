@@ -22,6 +22,7 @@ import {
   doneLength,
   doneSets,
   doneSummary,
+  glued,
   inPlan,
   PLAN_LOSS,
   plural,
@@ -168,6 +169,7 @@ function DoneSession({ data, slot }: { data: Data; slot: HistoryItem }) {
         spoken: 'Supprimer la séance',
         danger: true,
         ask: {
+          title: `Supprimer ${slot.title}\u00a0?`,
           note: `${sets ? `${plural(sets, 'série')} ${sets > 1 ? 'effacées' : 'effacée'}, pour de bon.` : 'Elle ne comptera plus dans l’Analyse.'}${!slot.removed && inPlan(data, slot) ? ` ${PLAN_LOSS}` : ''}`,
           actions: [
             { label: 'Garder', spoken: 'Garder la séance' },
@@ -215,7 +217,7 @@ function DoneSession({ data, slot }: { data: Data; slot: HistoryItem }) {
                 <View style={styles.texts}>
                   <Text style={[styles.name, { color: dim ? c.off : c.text }]}>{x.exercise.name}</Text>
                   {/* Déplié, ses séries sont dessous : le résumé les dirait deux fois. */}
-                  {on || !summary ? null : <Text style={[styles.summary, { color: dim ? c.off : c.textSecondary }]}>{summary}</Text>}
+                  {on || !summary ? null : <Text style={[styles.summary, { color: dim ? c.off : c.textSecondary }]}>{glued(summary)}</Text>}
                 </View>
                 <LineIcon name={on ? 'haut' : 'bas'} size={20} color={dim ? c.off : c.textSecondary} />
               </Pressable>

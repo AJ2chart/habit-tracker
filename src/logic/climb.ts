@@ -113,9 +113,9 @@ export function missedTwin(data: Data, added: Pick<Slot, "date" | "programId" | 
 export const caughtProgram = (data: Data, missed: Slot, programId: string | null): string | undefined =>
   programId && modelId(data, programId) !== modelId(data, missed.programId) ? programId : undefined;
 
-/** « Pull A de vendredi n'est pas faite. Tu la rattrapes ? » */
-export const catchUpQuestion = (missed: Slot, today: DayKey): string =>
-  `${missed.title} ${missed.date === addDays(today, -1) ? "d’hier" : `de ${dayWord(missed.date, today)}`} n’est pas faite. Tu la rattrapes\u00a0?`;
+/** « Pull A de vendredi n'est pas faite. » : le constat sous la question « Rattraper Pull A ? ». */
+export const catchUpNote = (missed: Slot, today: DayKey): string =>
+  `${missed.title} ${missed.date === addDays(today, -1) ? "d’hier" : `de ${dayWord(missed.date, today)}`} n’est pas faite.`;
 
 // ——— Le sentier : même tracé que l'image `assets/images/ciel/montagne.png` (espace de 400 × 380) ———
 

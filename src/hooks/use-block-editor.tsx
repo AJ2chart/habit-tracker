@@ -230,8 +230,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
   };
   /** La même question, posée sur place dans le menu d'appui long. */
   const lossAsk = (s: Slot) => {
-    const { note, actions } = askPlanLoss(s.title, () => void doRemove(s, 'today', false));
-    return { note, actions };
+    return askPlanLoss(s.title, () => void doRemove(s, 'today', false));
   };
   const removeAction = (s: Slot, label: string, mode: RemoveMode): PanelAction => ({ icon: 'poubelle', label, danger: true, onPress: () => void remove(s, mode) });
 
@@ -246,7 +245,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     const del = (label: string, mode: RemoveMode) => removeAction(s, label, mode);
     actions.push(
       s.ruleId
-        ? { icon: 'poubelle', label: 'Supprimer', danger: true, ask: { actions: [del(s.date === today ? 'Juste aujourd’hui' : 'Juste ce jour-là', 'today'), del('Ne plus répéter', 'stop')] } }
+        ? { icon: 'poubelle', label: 'Supprimer', danger: true, ask: { title: `Supprimer ${s.title}\u00a0?`, actions: [del(s.date === today ? 'Juste aujourd’hui' : 'Juste ce jour-là', 'today'), del('Ne plus répéter', 'stop')] } }
         : { ...del('Supprimer', 'today'), ...(inPlan(data, s) && !notedSlot(s) ? { ask: lossAsk(s) } : {}) },
     );
     return { title: s.title, note: postponedNote(s), actions };
@@ -283,7 +282,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     }
     setEditor(null);
     askNext({
-      title: 'Séance déjà notée',
+      title: 'Garder ses séries\u00a0?',
       note: `« ${s.title} » a ${recordsLabel(r)}. Gardées, elles restent dans l’Analyse et l’Historique. Supprimées, la séance ne compte plus nulle part.${inPlan(data, s) ? ` ${PLAN_LOSS}` : ''}`,
       actions: [
         { label: 'Garder les séries', spoken: 'Garder les séries', onPress: () => void doRemove(s, mode, false) },
@@ -319,11 +318,11 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
         if (missed) return askNext(catchUpPanel(missed, today, () => void run(() => catchUp(db, data, missed, b)), () => void saveBlock(b, 'one', true, deload)));
         if (existing)
           return askNext({
-            title: 'Séance déjà prévue',
-            note: `« ${existing.title} » est déjà prévue ce jour-là, sans heure. La planifier à ${b.start} plutôt que d’ajouter une 2ᵉ séance ?`,
+            title: 'Planifier celle déjà prévue\u00a0?',
+            note: `« ${existing.title} » est déjà prévue ce jour-là, sans heure.`,
             actions: [
-              { label: `Planifier « ${existing.title} » à ${b.start}`, spoken: `Planifier « ${existing.title} » à ${b.start}`, onPress: () => void planExisting(b, existing) },
-              { label: 'Ajouter quand même', spoken: 'Ajouter quand même', onPress: () => void saveBlock(b, 'one', true) },
+              { label: `La planifier à ${b.start}`, spoken: `La planifier à ${b.start}`, onPress: () => void planExisting(b, existing) },
+              { label: 'Ajouter une 2ᵉ séance', spoken: 'Ajouter une 2ᵉ séance', onPress: () => void saveBlock(b, 'one', true) },
             ],
           });
       }

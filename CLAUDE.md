@@ -48,6 +48,7 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
   4. Même place et même style d'un écran à l'autre (bouton en bas, question en gras, constat en gris) ?
   5. Rien de collé, de coupé ou qui défile ? Le clavier ouvert ne cache rien ?
   Corriger d'abord, puis envoyer avec le verdict en une ligne : ce qui a été corrigé, ce qui n'a pas pu être vérifié.
+  **Planche obligatoire** (lot 65b2, le check avait été annoncé sans être fini) : `node scripts/planche.mjs e2e-out planche [filtre]` rassemble les captures des parties touchées ; ouvrir **chaque** page, en 360 et 393 px, avant de dire que la DA est bonne ou de demander à publier. Un écran touché sans capture en reçoit une dans le contrôle visuel ; un écran pas regardé est annoncé « pas vu ». « 0 alerte » ne vaut pas check DA.
 - **Un défaut vu se corrige avant l'envoi** ; il ne se présente pas comme « acceptable » et ne fait pas l'objet d'un aller-retour de plus.
 - **Ordre** : captures de la vraie appli, validation de l'utilisateur, puis publication si les contrôles sont sans alerte.
 

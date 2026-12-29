@@ -40,7 +40,7 @@ export async function gardesPass(browser) {
   const row23 = page.getByRole('button', { name: /^Séance course et force, 18:00 à 18:45(, [a-zé0-9 ,]+)?\. Ouvrir$/ });
   await longPress(page, row23);
   await page.getByRole('button', { name: 'Supprimer : Séance course et force' }).click();
-  await expect('Séance déjà notée', 'du titre de la question');
+  await expect('Garder ses séries\u00a0?', 'du titre de la question');
   await expect('« Séance course et force » a 1 série notée et la durée de la séance. Gardées, elles restent dans l’Analyse et l’Historique. Supprimées, la séance ne compte plus nulle part.', 'de la question');
   if (!(await row23.count())) report(where.current, 'retiré trop tôt', 'le bloc a été retiré avant la réponse à la question');
   await check(page, where.current);
@@ -97,19 +97,19 @@ export async function gardesPass(browser) {
   const untimedRows = () => page.getByRole('button', { name: /, sans horaire\. (Cocher|Ouvrir)$/ }).count();
   const untimedBefore = await untimedRows();
   await addSession('Séance en double');
-  await expect('Séance déjà prévue', 'du titre de la question');
-  await expect(/^« [\s\S]+ » est déjà prévue ce jour-là, sans heure\. La planifier à \d\d:\d\d plutôt que d’ajouter une 2ᵉ séance \?$/, 'de la question');
+  await expect('Planifier celle déjà prévue\u00a0?', 'du titre de la question');
+  await expect(/^« [\s\S]+ » est déjà prévue ce jour-là, sans heure\.$/, 'de la question');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/garde-deja-prevue.png` });
-  await page.getByRole('button', { name: /^Planifier « [\s\S]+ » à \d\d:\d\d$/ }).click();
+  await page.getByRole('button', { name: /^La planifier à \d\d:\d\d$/ }).click();
   await page.waitForTimeout(1200);
   if (await page.getByRole('button', { name: /^Séance en double, / }).count()) report(where.current, 'séance ajoutée', '« Planifier » a ajouté une 2ᵉ séance');
   if ((await untimedRows()) !== untimedBefore - 1) report(where.current, 'non planifiée', 'la séance sans heure n’a pas reçu l’heure choisie');
-  // « Ajouter quand même » : la 2ᵉ séance est bien ajoutée.
+  // « Ajouter une 2ᵉ séance » : la 2ᵉ séance est bien ajoutée.
   await addSession('Séance en double');
-  await page.getByRole('button', { name: 'Ajouter quand même' }).click();
+  await page.getByRole('button', { name: 'Ajouter une 2ᵉ séance' }).click();
   await page.waitForTimeout(1200);
-  if (!(await page.getByRole('button', { name: /^Séance en double, \d\d:\d\d à \d\d:\d\d(, [a-zé0-9 ,]+)?\. Ouvrir$/ }).count())) report(where.current, 'séance non ajoutée', '« Ajouter quand même » n’ajoute pas la séance');
+  if (!(await page.getByRole('button', { name: /^Séance en double, \d\d:\d\d à \d\d:\d\d(, [a-zé0-9 ,]+)?\. Ouvrir$/ }).count())) report(where.current, 'séance non ajoutée', '« Ajouter une 2ᵉ séance » n’ajoute pas la séance');
 
   // d) Double toucher sur « Valider la série » (pas de repos entre les deux) : confirmation demandée.
   where.current = 'Garde-fous · double toucher';

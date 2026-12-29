@@ -585,6 +585,7 @@ export default function SessionScreen() {
               spoken: 'Annuler la séance',
               danger: true,
               ask: {
+                title: 'Annuler la séance\u00a0?',
                 note: cancelSessionLabel(sets),
                 actions: [
                   { label: 'Garder', spoken: 'Garder la séance' },

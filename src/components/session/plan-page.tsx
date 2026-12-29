@@ -7,6 +7,7 @@ import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { Button, RevealContext, useReveal } from '@/components/ui';
 import { Display, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { glued } from '@/logic';
 
 /** Hauteur du bouton du bas et de ses marges : un champ s'arrête au-dessus, clavier ouvert. */
 const FOOTER = 76;
@@ -107,7 +108,7 @@ export function PlanTitle({ title, faint, sub }: { title?: string; faint?: strin
           {faint ? <Text style={{ color: c.off }}>{` ${faint}`}</Text> : null}
         </Text>
       ) : null}
-      {sub ? <Text style={[styles.sub, { color: c.textSecondary }]}>{sub}</Text> : null}
+      {sub ? <Text style={[styles.sub, { color: c.textSecondary }]}>{glued(sub)}</Text> : null}
     </>
   );
 }

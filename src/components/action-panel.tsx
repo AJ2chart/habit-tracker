@@ -21,8 +21,8 @@ export type PanelAction = {
   danger?: boolean;
   /** Ouvre une autre fenêtre : le panneau se ferme d'abord */
   opens?: boolean;
-  /** Question posée dans le panneau avant d'agir, à la place de `onPress` */
-  ask?: { note?: string; actions: PanelAction[] };
+  /** Question posée dans le panneau avant d'agir, à la place de `onPress` ; son titre est la question (« Supprimer Pull A ? ») */
+  ask?: { title: string; note?: string; actions: PanelAction[] };
   onPress?: () => void;
 };
 export type Panel = { title: string; note?: string; actions: PanelAction[] };
@@ -58,12 +58,15 @@ export function ActionPanel({ panel, onClose }: { panel: Panel | null; onClose: 
     if (a.opens) setTimeout(() => a.onPress?.(), CLOSE_MS);
     else a.onPress?.();
   };
+  const page = ask ?? shown;
+  /** Sans icône, c'est une question : le contrôle visuel vérifie que son titre la pose. */
+  const question = !!ask || !!page?.actions.every((a) => !a.icon);
   return (
-    <Sheet visible={!!panel} onClose={onClose} title={shown?.title ?? ''} light onBack={ask ? () => setAsk(null) : undefined}>
-      <View>
-        {(ask ?? shown)?.note ? <Muted>{(ask ?? shown)!.note}</Muted> : null}
-        {(ask ?? shown)?.actions.map((a) => (
-          <ActionRow key={a.label} action={a} title={shown?.title ?? ''} apart={!!a.danger && !ask && !!shown?.actions.some((x) => !x.danger)} onPress={() => press(a)} />
+    <Sheet visible={!!panel} onClose={onClose} title={page?.title ?? ''} light onBack={ask ? () => setAsk(null) : undefined}>
+      <View testID={question ? 'panneau-question' : 'panneau'} {...{ dataSet: { titre: page?.title ?? '' } }}>
+        {page?.note ? <Muted>{page.note}</Muted> : null}
+        {page?.actions.map((a) => (
+          <ActionRow key={a.label} action={a} title={shown?.title ?? ''} apart={!!a.danger && !question && !!page.actions.some((x) => !x.danger)} onPress={() => press(a)} />
         ))}
       </View>
     </Sheet>
@@ -89,7 +92,7 @@ function ActionRow({ action, title, apart, onPress }: { action: PanelAction; tit
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 52 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 52, paddingVertical: 12 },
   apart: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 6, paddingTop: 6, minHeight: 58 },
   tall: { minHeight: 64 },
   texts: { flex: 1, minWidth: 0 },

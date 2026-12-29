@@ -211,6 +211,7 @@ export async function sheetsPass(browser, data) {
     for (const t of ['Cette occurrence', 'Toutes les suivantes'])
       if (!(await page.getByRole('button', { name: t }).count())) report(where.current, 'choix absent', `« ${t} » non proposé à l’enregistrement d’un bloc répété`);
     await check(page, `${where.current} · cette occurrence ou toutes`);
+    await page.screenshot({ path: `${OUT}/bloc-repete-question.png` });
     await page.keyboard.press('Escape'); // referme le panneau, pas la fiche
     await page.waitForTimeout(500);
     // Date changée (ligne « Quand ») : l'occurrence quittera la répétition (texte affiché).

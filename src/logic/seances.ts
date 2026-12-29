@@ -198,6 +198,9 @@ export function recordsLabel(r: { sets: number; workout: boolean }): string {
   return [sets, r.workout ? "la durée de la séance" : ""].filter(Boolean).join(" et ");
 }
 
+/** Pour l'affichage : « 40 kg » et « sur 17 » restent d'un seul tenant, jamais « kg » seul à la ligne. */
+export const glued = (text: string): string => text.replace(/(\d) (?=(?:kg|km|m|min|h|s)(?!\p{L}))/gu, "$1\u00a0").replace(/ sur (?=\d)/g, "\u00a0sur\u00a0");
+
 /** Question avant « Annuler la séance » (lot 41). */
 export function cancelSessionLabel(sets: number): string {
   return `${sets > 1 ? `${sets} séries notées seront effacées` : "1 série notée sera effacée"}. La séance redevient prévue.`;

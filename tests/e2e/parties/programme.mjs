@@ -226,7 +226,7 @@ export async function programmePass(browser) {
     await evening.waitFor({ timeout: 60_000 });
     await longPress(page, title);
     await del.click();
-    await has('Séance déjà notée', 'avant de supprimer une séance commencée');
+    await has('Garder ses séries\u00a0?', 'avant de supprimer une séance commencée');
     await page.waitForTimeout(400);
     await check(page, `${where.current} · question`);
     await btn(page, 'Supprimer aussi les séries').click();

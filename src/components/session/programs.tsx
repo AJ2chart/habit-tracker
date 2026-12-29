@@ -77,6 +77,7 @@ export function PlansList({
         spoken: 'Retirer ce programme',
         danger: true,
         ask: {
+          title: 'Retirer ce programme\u00a0?',
           note: 'Ses séances à venir quittent le planning. Les séances déjà faites restent.',
           actions: [{ icon: 'poubelle', label: 'Retirer', spoken: 'Retirer', danger: true, onPress: () => void onRemovePlan(p.id) }],
         },

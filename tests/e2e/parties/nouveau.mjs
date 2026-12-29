@@ -213,7 +213,7 @@ export async function nouveauPass(browser) {
     await tap('Oui, supprimer Pull C'); // séance du programme : « une séance de moins » (lot 65a)
     await tap('Dimanche 29 novembre, ajouter une séance');
     await tap('Reprendre Jambes');
-    await has('Jambes d’hier n’est pas faite. Tu la rattrapes\u00a0?', 'avant d’ajouter');
+    await has('Rattraper Jambes\u00a0?', 'avant d’ajouter');
     await shot('rattraper');
     await page.keyboard.press('Escape'); // retour : la question se referme, rien n'est ajouté
     await has('Quel type de séance ?', 'une fois la question refermée');
