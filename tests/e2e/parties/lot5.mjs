@@ -27,8 +27,8 @@ export async function lot5Pass(browser) {
   await page.goto(`${BASE}/?seed=empty`);
   await waitReady(page);
   await page.goto(`${BASE}/semaine`);
-  await page.getByText('Planning tenu', { exact: true }).waitFor({ timeout: 60_000 });
-  for (const t of ['Pas encore', 'Rien de prévu.', 'Bilan à écrire', 'Objectifs']) await expectText(page, where, t, 'de la Semaine vide');
+  await page.getByText('En plus du quotidien', { exact: true }).waitFor({ timeout: 60_000 });
+  for (const t of ['Rien de prévu', 'Rien de spécial', 'Objectifs']) await expectText(page, where, t, 'de la Semaine vide');
   await check(page, `${where.current} · Semaine`);
   await page.goto(`${BASE}/analyse`);
   await page.getByText(ANALYSIS, { exact: true }).waitFor({ timeout: 60_000 });
