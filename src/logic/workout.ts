@@ -83,6 +83,13 @@ export function sessionPosition(p: Program, counts: number[], chosen: ChosenExer
 export const openExercisesAfter = (p: Program, counts: number[], current: number): number[] =>
   p.exercises.flatMap((e, i) => (i !== current && counts[i] < e.sets ? [i] : []));
 
+/** Séries notées de l'exercice `ex`, dans l'ordre ; présent deux fois, il prend les siennes après celles du premier. */
+export function exerciseSets<T extends { typeId: string }>(p: Program, counts: number[], ex: number, noted: T[]): T[] {
+  const typeId = p.exercises[ex].measureTypeId;
+  const before = p.exercises.reduce((n, e, i) => (i < ex && e.measureTypeId === typeId ? n + counts[i] : n), 0);
+  return noted.filter((m) => m.typeId === typeId).slice(before, before + counts[ex]);
+}
+
 /** Exercices finis sur prévus : « 5 sur 7 » ; '' quand tout est fait. */
 export function shareLabel(sets: number[], counts: number[]): string {
   const full = sets.filter((n, i) => counts[i] >= n).length;

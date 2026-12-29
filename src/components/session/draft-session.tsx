@@ -9,7 +9,7 @@ import { PlanPage } from '@/components/session/plan-page';
 import { TimeRow } from '@/components/time-field';
 import { newId } from '@/db/repo';
 import { useTheme } from '@/hooks/use-theme';
-import { checkProgramDraft, draftChanged, findExercise, lastTime, moveItem, sessionExerciseType, type Data, type DayKey, type ExerciseDraft } from '@/logic';
+import { checkProgramDraft, comingLoad, draftChanged, findExercise, lastTime, moveItem, sessionExerciseType, type Data, type DayKey, type ExerciseDraft } from '@/logic';
 
 /** « Abandonner / Continuer » (lot 57) : quitter une saisie en cours. */
 export const abandonPanel = (title: string, note: string, onYes: () => void): Panel => ({
@@ -169,6 +169,7 @@ export function DraftSession({
           onDragChange={setDragging}
           onAdd={() => setPicks([])}
           lastOf={(d) => lastTime(data, { id: '', date: today, programId: from ?? null }, d)}
+          loadOf={(d) => comingLoad(data, { id: '', date: today, programId: from ?? null }, d)}
         />
         {message ? (
           <Text style={[styles.error, { color: c.miss }]} accessibilityRole="alert">

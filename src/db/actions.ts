@@ -57,6 +57,7 @@ import {
 } from '@/logic';
 
 import { foldDeloadModels, refreshDeload, writeDeloadWeeks } from './deload';
+import { joinPlan } from './plan-join';
 import { freezePastSessions } from './merge';
 import { newId, parsePauses } from './repo';
 import { inTransaction, serial } from './serial';
@@ -161,6 +162,8 @@ export async function addSlot(
   s: { date: DayKey; start: string; end: string; title: string; habitId: string | null; note?: string } & BlockFields,
   data: Data,
   today: DayKey = toKey(new Date()),
+  /** Séance d'un programme : elle lui revient (lot 65a) ; false pour une copie, qui reste à part */
+  join = true,
 ) {
   const done = s.habitId ? isChecked(data, s.date, s.habitId) : false;
   const id = newId();
@@ -182,6 +185,7 @@ export async function addSlot(
     s.note ?? '',
     s.date > today ? 1 : 0, // créée pour un autre jour : prévue exprès (lot 53)
   );
+  if (join && s.programId) await inTransaction(db, () => joinPlan(db, id));
   return id;
 }
 
@@ -265,6 +269,7 @@ export async function updateSlotBlock(
   const [start, end] = patch.untimed ? ['', ''] : [patch.start ?? null, patch.end ?? null];
   const rem = has('reminderMin') ? reminder(patch.reminderMin) : null;
   await inTransaction(db, async () => {
+    const repeated = !!(await db.getFirstAsync('SELECT 1 FROM slots WHERE id = ? AND rule_id IS NOT NULL', id));
     if (patch.date) {
       const cur = await db.getFirstAsync<{ date: string; rule_id: string | null; title: string; carried: number; origin: string | null; placed: number; postponed: number }>(
         'SELECT date, rule_id, title, carried, origin, placed, postponed FROM slots WHERE id = ?',
@@ -331,11 +336,13 @@ export async function updateSlotBlock(
       const cur = await db.getFirstAsync<{ plan_id: string | null }>('SELECT plan_id FROM slots WHERE id = ?', id);
       if (cur?.plan_id) await refreshDeload(db, cur.plan_id);
     }
+    // Lot 65a : une autre séance choisie, ou un autre jour. Sortie d'une répétition, elle reste hors programme.
+    if (!repeated && (patch.programId || patch.date)) await joinPlan(db, id);
   });
 }
 
 /** Copie d'un bloc le même jour (bloc ponctuel, pas coché, sans report). Renvoie l'identifiant de la copie. */
-export async function duplicateSlot(db: SQLiteDatabase, slot: Slot, data: Data, ruleNote = '') {
+export async function duplicateSlot(db: SQLiteDatabase, slot: Slot, data: Data, ruleNote = '', join = true) {
   return addSlot(
     db,
     {
@@ -354,6 +361,8 @@ export async function duplicateSlot(db: SQLiteDatabase, slot: Slot, data: Data, 
       note: slot.note || ruleNote,
     },
     data,
+    undefined,
+    join,
   );
 }
 
@@ -373,7 +382,7 @@ export async function moveSlot(db: SQLiteDatabase, slot: Slot, to: MoveTarget, c
     await updateSlotBlock(db, twin.id, { ...to }, today);
     return null;
   }
-  const id = await duplicateSlot(db, { ...slot, ...to }, data, slotNote(data, slot));
+  const id = await duplicateSlot(db, { ...slot, ...to }, data, slotNote(data, slot), false);
   await linkCopy(db, id, slot, to.date, today);
   if (slot.deload) await markDeload(db, id);
   return id;
@@ -616,13 +625,20 @@ export async function updateRule(db: SQLiteDatabase, id: string, r: Omit<Recurri
 }
 
 /**
- * Retire un bloc « juste aujourd'hui » (glisser vers la gauche). Un bloc répété reste en base,
- * marqué retiré, pour que la répétition ne le recrée pas ; un bloc unique est supprimé.
+ * Retire un bloc « juste aujourd'hui » (glisser vers la gauche). Un bloc répété reste en base, marqué retiré, pour que
+ * la répétition ne le recrée pas ; une séance du programme supprimée le jour même aussi, pour pouvoir la remettre à sa
+ * place (`putBack`, lot 65a) ; un autre bloc unique est supprimé.
  */
-export async function skipSlot(db: SQLiteDatabase, slot: { id: string; ruleId: string | null }) {
-  if (!slot.ruleId) return deleteSlot(db, slot.id);
-  await db.runAsync("UPDATE slots SET skipped = 1, updated_at = datetime('now') WHERE id = ?", slot.id);
+export async function skipSlot(db: SQLiteDatabase, slot: { id: string; ruleId: string | null }, today: DayKey = toKey(new Date())) {
+  const skip = "UPDATE slots SET skipped = 1, updated_at = datetime('now') WHERE id = ?";
+  if (slot.ruleId) return void (await db.runAsync(skip, slot.id));
+  const kept = await db.runAsync(`${skip} AND kind = 'seance' AND plan_id IS NOT NULL AND routine_step IS NULL AND date = ?`, slot.id, today);
+  if (!kept.changes) await deleteSlot(db, slot.id);
 }
+
+/** « Remettre Pull A » : la séance supprimée revient telle quelle ; cochée mais sans plus rien de noté, elle est à refaire. */
+export const putBack = (db: SQLiteDatabase, slotId: string) =>
+  db.runAsync("UPDATE slots SET skipped = 0, done = CASE WHEN id IN (SELECT slot_id FROM workouts) THEN done ELSE 0 END, updated_at = datetime('now') WHERE id = ?", slotId);
 
 /**
  * « Ne plus répéter » : la répétition s'arrête à partir de ce jour (les blocs à venir non faits

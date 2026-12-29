@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { ActionPanel, type Panel } from '@/components/action-panel';
+import { ActionPanel, askPlanLoss, type Panel } from '@/components/action-panel';
 import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { shiftTime, TimeWheels } from '@/components/time-field';
 import { SkyBand } from '@/components/today/sky';
@@ -45,6 +45,8 @@ import {
   type Slot,
   type TileId,
   type TileSettings,
+  inPlan,
+  slotRecords,
 } from '@/logic';
 
 /** Semaine du jour choisi, du lundi au dimanche */
@@ -461,7 +463,9 @@ export function BlockEditor({
             note: rule ? '« Toutes » arrête la répétition à partir de ce jour ; l’historique reste.' : undefined,
             actions: [del('Cette occurrence', 'one'), ...(rule ? [del('Toutes les suivantes', 'all')] : [])],
           }
-        : { title: 'Supprimer ce bloc ?', actions: [del('Oui, supprimer', 'one')] },
+        : editing && inPlan(data, editing) && !slotRecords(data, editing.id).sets
+          ? askPlanLoss(editing.title, () => onDelete('one'))
+          : { title: 'Supprimer ce bloc ?', actions: [del('Oui, supprimer', 'one')] },
     );
   };
 

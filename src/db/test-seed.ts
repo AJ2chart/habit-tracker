@@ -954,7 +954,9 @@ async function seedProgramme(db: SQLiteDatabase, weeks: number, before = 2, prog
   const pull = past.filter((s) => s.title === 'Pull A' && !failed.includes(past.indexOf(s))).at(-1);
   if (pull) await setWorkoutNote(db, pull.id, 'Prise plus large aux tractions.');
   if (before >= weeks) return;
-  await addSlot(db, { date: today, start: '18:20', end: '18:50', habitId: null, kind: 'seance', title: 'Séance libre du soir', programId: past[0]?.programId ?? null }, await loadData(db));
+  // D'un modèle à part : une séance du programme ajoutée à la main lui reviendrait (lot 65a).
+  const apart = await saveProgram(db, { name: 'Séance libre du soir', exercises: [{ name: 'Pompes', kind: 'reps', sets: 3, target: 20, restSec: 90 }] });
+  await addSlot(db, { date: today, start: '18:20', end: '18:50', habitId: null, kind: 'seance', title: 'Séance libre du soir', programId: apart }, await loadData(db));
 }
 
 /** `?seed=programme-regle` (lot 57a) : trois Pull A à venir (aujourd'hui, samedi, la semaine suivante), une réglée à part, une variante. */

@@ -15,7 +15,7 @@ import { Display, MaxContentWidth, Spacing } from '@/constants/theme';
 import { keepFreeSession, setWorkoutNote, setWorkoutRpe, WORKOUT_NOTE_MAX } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDuration, isFreeSession, plural, sinceLast, totalSets, type Data, type Program, type Slot } from '@/logic';
+import { formatDuration, isFreeSession, plural, sinceLast, stoppedAt, totalSets, type Data, type Program, type Slot } from '@/logic';
 
 /** Champ et « Enregistrer », avant d'être mesurés. */
 const WRITING_ROOM = 185;
@@ -30,7 +30,7 @@ const TEXTS = {
 } as const;
 
 /**
- * Fin de séance (lot 58d). Complète : bras levés, jour levé. Finie avant la fin : assis, le soleil à sa hauteur, « 5 sur 7 ».
+ * Fin de séance (lot 58d). Complète : bras levés, jour levé. Finie avant la fin : assis, le soleil à sa hauteur, « Arrêtée à 1 série sur 20 ».
  * Dessous, ce qui a bougé depuis la dernière fois, le ressenti et la note, facultatifs.
  */
 export function SessionEnd({ data, slot, program, share, sets, onResume }: {
@@ -143,8 +143,8 @@ export function SessionEnd({ data, slot, program, share, sets, onResume }: {
         share={part}
         rise={null}
         sun={share ? sunAt(part) : SUN_UP}
-        sub={[workout?.durationSec != null ? formatDuration(Math.max(1, Math.round(workout.durationSec / 60))) : '', plural(sets, 'série')].filter(Boolean).join(', ')}
-        title={`${program.name}, ${share || 'faite'}`}
+        sub={[share ? stoppedAt(sets, totalSets(program)) : '', workout?.durationSec != null ? formatDuration(Math.max(1, Math.round(workout.durationSec / 60))) : '', share ? '' : plural(sets, 'série')].filter(Boolean).join(', ')}
+        title={share ? program.name : `${program.name}, faite`}
         typing={!!writing}
         onBack={() => (writing ? close() : back())}
       />

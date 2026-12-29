@@ -175,6 +175,8 @@ export async function reglagePass(browser) {
     // Supprimée depuis son écran : la semaine la retire, « Annuler » la remet.
     where.current = `Réglage · supprimer · ${vp.width}`;
     await btn(page, 'Supprimer la séance').click();
+    await has('Ton programme aura une séance de moins.', 'avant de supprimer');
+    await btn(page, 'Oui, supprimer Pull B').click();
     await has('Supprimé', 'après la suppression');
     if (await row(/^Pull B, Vendredi 4 décembre/).count()) report(where.current, 'séance gardée', 'la séance supprimée est encore dans la semaine');
     await shot('supprimer');
@@ -253,7 +255,7 @@ export async function reglagePass(browser) {
     await btn(page, 'Passer le repos').or(btn(page, 'Valider la série')).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'reprise', 'écran de la séance absent'));
     await page.goto(sessionUrl);
     await btn(page, 'Supprimer la séance').click();
-    for (const t of ['Séance déjà notée', 'Garder les séries', 'Supprimer aussi les séries']) await has(t, 'd’une séance déjà notée');
+    for (const t of ['Séance déjà notée', 'Garder les séries', 'Supprimer aussi les séries', /Ton programme aura une séance de moins\./]) await has(t, 'd’une séance déjà notée');
     await shot('notee');
     await context.close();
   })();

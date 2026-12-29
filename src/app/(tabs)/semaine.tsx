@@ -18,7 +18,7 @@ import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
-import { addDays, fromKey, mondayOf, nowHM, plural, slotRecords, toPlace, waitingToday, weekday, weekRange, weekRelative, weekStuck, weekTasksOf, weekView, WEEK_TASKS_MAX, type Data, type DayKey, type Slot, type ToPlace } from '@/logic';
+import { addDays, fromKey, mondayOf, nowHM, plural, slotRecords, toPlace, waitingToday, weekday, weekRange, weekRelative, weekStuck, weekTasksOf, weekView, WEEK_TASKS_MAX, type Data, type DayKey, type Slot, type ToPlace, inPlan } from '@/logic';
 
 const SOFT = '#D5D1C7';
 /** Ligne « Bilan écrit », sous l'image. */
@@ -120,8 +120,8 @@ export default function WeekScreen() {
   const dayName = (to: DayKey) => `${fromKey(to).toLocaleDateString('fr-FR', { weekday: 'long' })}${mondayOf(to) > current && monday === current ? ' prochain' : ''}`;
   const onRemove = (s: Slot) => {
     const r = slotRecords(data, s.id);
-    // Des séries notées : la question d'Aujourd'hui (les garder ou non) se pose d'abord.
-    if (r.sets || r.workout) return later(() => void remove(s, 'today'));
+    // Des séries notées, ou une séance du programme : la question d'Aujourd'hui se pose d'abord.
+    if (r.sets || r.workout || inPlan(data, s)) return later(() => void remove(s, 'today'));
     void act(`${short(s.title)}\u00a0: supprimé`, () => removeInWeek(db, data, s));
   };
 

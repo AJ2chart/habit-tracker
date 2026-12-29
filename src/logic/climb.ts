@@ -2,7 +2,7 @@
 import { addDays, fromKey, plural } from "./dates";
 import { exerciseKey } from "./exercises";
 import { planWeekOf } from "./program-sheet";
-import { doneSummary, doneTitle, estimateMinutes, isDeloadSession, isFreeSession, lastSets, modelId, sessionDone, sessionProgram } from "./seances";
+import { doneSummary, estimateMinutes, isDeloadSession, isFreeSession, lastSets, modelId, sessionDone, sessionProgram, stoppedLabel } from "./seances";
 import { formatDuration } from "./sleep";
 import type { Data, DayKey, Plan, Slot } from "./types";
 import { exerciseSummary, formatLoad } from "./workout";
@@ -239,19 +239,44 @@ export interface ClimbHead {
   slot: Slot | null;
   /** La séance est à faire aujourd'hui : bouton jaune */
   start: boolean;
+  /** Séance du programme supprimée aujourd'hui, à remettre (lot 65a) */
+  back?: Slot;
 }
 
-/** Titre de l'onglet, soleil à sa place : la séance du jour, ou la prochaine un jour de repos. */
-export function climbHead(data: Data, climb: Climb, today: DayKey): ClimbHead {
+/**
+ * Titre de l'onglet, soleil à sa place : la séance du jour, ou la prochaine un jour de repos. Jamais « Repos aujourd'hui »
+ * s'il reste une séance à faire hors programme (`beside`), ni si celle du jour vient d'être supprimée (`removed`).
+ */
+export function climbHead(data: Data, climb: Climb, today: DayKey, beside: Slot[] = [], removed: Slot[] = []): ClimbHead {
   const { next } = climb;
   if (!next) return { title: heldLabel(climb), sub: "Programme fini, séances tenues", slot: null, start: false };
   if (next.date === today) return { title: next.title, sub: plannedLine(data, next), slot: next, start: true };
+  const after = `Prochaine\u00a0: ${next.title}, ${slotWhen(next, today)}`;
   const done = climb.sessions[climb.current];
   if (done.slot.date === today) {
-    const word = done.state === "faite" ? "Faite" : "Échec";
-    return { title: doneTitle(data, done.slot), sub: `${word}. Prochaine\u00a0: ${next.title}, ${slotWhen(next, today)}`, slot: done.slot, start: false };
+    // Arrêtée avant la fin : la phrase est plus longue, et la prochaine a déjà sa ligne sous le parcours.
+    const stopped = done.state === "faite" ? stoppedLabel(data, done.slot) : "";
+    return { title: done.slot.title, sub: stopped || `${done.state === "faite" ? "Faite" : "Échec"}. ${after}`, slot: done.slot, start: false };
   }
+  const todo = beside.find((s) => !sessionDone(data, s) && !data.sessionFails[today]?.includes(s.id));
+  if (todo) return { title: todo.title, sub: plannedLine(data, todo) || "Prévue aujourd’hui", slot: todo, start: true };
+  const back = removed.find((s) => s.planId === climb.plan.id);
+  if (back) return { title: `${back.title} supprimée`, sub: "Pas de séance aujourd’hui", slot: null, start: false, back };
   return { title: next.title, sub: `Repos aujourd’hui. ${capital(slotWhen(next, today))}`, slot: next, start: false };
+}
+
+/** Séance d'un programme gardé, hors routine : la supprimer lui en retire une (lot 65a). */
+export const inPlan = (data: Pick<Data, "imports">, s: Slot): boolean => s.kind === "seance" && !!s.planId && !s.routineStep && data.imports.some((p) => p.id === s.planId && !p.removed);
+export const PLAN_LOSS = "Ton programme aura une séance de moins.";
+
+/** Séances du programme supprimées aujourd'hui, à remettre à leur place ; pas si une séance du même type est déjà là. */
+export function removedToday(data: Data, today: DayKey): Slot[] {
+  const here = new Set((data.slots[today] ?? []).filter((s) => s.kind === "seance" && !s.routineStep).map((s) => sessionType(data, s)));
+  return (data.skipped[today] ?? []).filter((s) => {
+    if (s.ruleId || !inPlan(data, s) || here.has(sessionType(data, s))) return false;
+    here.add(sessionType(data, s)); // supprimée deux fois : proposée une fois
+    return true;
+  });
 }
 
 /** « Samedi 5 décembre » */
@@ -259,8 +284,10 @@ export const longDay = (day: DayKey): string => capital(fromKey(day).toLocaleDat
 
 const STATE_WORD = { faite: "faite", echec: "échec", avenir: "à venir" } as const;
 /** « Samedi 5 décembre, échec » : sous-titre de la séance choisie sur le sentier. */
-export const climbSub = (s: ClimbSession): string =>
-  `${longDay(s.slot.date)}, ${STATE_WORD[s.state]}`;
+export const climbSub = (data: Data, s: ClimbSession): string => {
+  const stopped = s.state === "faite" ? stoppedLabel(data, s.slot) : "";
+  return `${longDay(s.slot.date)}, ${stopped ? stopped.charAt(0).toLowerCase() + stopped.slice(1) : STATE_WORD[s.state]}`;
+};
 
 /** Pour un échec : ses causes et la note du soir (« Que changes-tu demain ? »), notées dans le journal ; null = pas noté. */
 export function failNotes(data: Data, s: Slot): { causes: string | null; decision: string | null } {
@@ -282,7 +309,7 @@ export function nextAim(data: Data, s: Slot): { typeId: string; name: string; la
     const last = doneSummary(e, sets);
     const load = e.load ? ` à ${formatLoad(e.load)}` : "";
     // Même charge des deux côtés : la dire une fois suffit, la ligne reste courte.
-    const aim = load && last.endsWith(load) ? exerciseSummary(e).replace(load, "") : exerciseSummary(e);
+    const aim = load && sets.every((m) => (m.load ?? 0) === e.load) ? exerciseSummary(e).replace(load, "") : exerciseSummary(e);
     return { typeId: e.measureTypeId, name: e.name, last, aim: isDeloadSession(s, program) && !e.setsByHand ? `deload\u00a0: ${aim}` : `vise ${aim}` };
   }
   return null;

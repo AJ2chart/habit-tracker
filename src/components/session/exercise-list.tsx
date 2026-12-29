@@ -7,7 +7,7 @@ import { SortableList } from '@/components/sortable-list';
 import { Muted } from '@/components/ui';
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { draftSummary, type ExerciseDraft } from '@/logic';
+import { draftSummary, keepLoad, loadOrigin, withLoad, type ExerciseDraft, type ProposedLoad } from '@/logic';
 
 export type RowDraft = Picked & { key: string };
 
@@ -24,6 +24,7 @@ export function ExerciseList({
   onDragChange,
   onAdd,
   lastOf,
+  loadOf,
 }: {
   rows: RowDraft[];
   /** Exercice déplié */
@@ -36,6 +37,8 @@ export function ExerciseList({
   onAdd: () => void;
   /** « Dernière fois » d'un exercice ; '' si jamais fait */
   lastOf: (d: ExerciseDraft) => string;
+  /** Charge que la séance proposera (lot 65a) ; null : rien à montrer */
+  loadOf: (d: ExerciseDraft) => ProposedLoad | null;
 }) {
   const c = useTheme();
   const { height } = useWindowDimensions();
@@ -52,7 +55,9 @@ export function ExerciseList({
         renderItem={(r, _i, handle, lifted) => {
           const on = open === r.key;
           const dim = open != null && !on;
-          const summary = draftSummary(r.d);
+          const load = loadOf(r.d);
+          const d = withLoad(r.d, load);
+          const summary = draftSummary(d);
           return (
             <View style={lifted && styles.lifted}>
               <View style={[styles.row, { minHeight: Math.min(68, Math.max(56, height * 0.082)) }]}>
@@ -77,10 +82,11 @@ export function ExerciseList({
               </View>
               {on ? (
                 <ExerciseSettings
-                  draft={r.d}
+                  draft={d}
+                  origin={load ? loadOrigin(load) : ''}
                   last={lastOf(r.d)}
                   fresh={r.fresh}
-                  onChange={(d) => onRows(rows.map((x) => (x.key === r.key ? { ...x, d } : x)))}
+                  onChange={(next) => onRows(rows.map((x) => (x.key === r.key ? { ...x, d: keepLoad(r.d, next) } : x)))}
                   onRemove={() => {
                     onRows(rows.filter((x) => x.key !== r.key));
                     onOpen(null);

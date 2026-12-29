@@ -5,7 +5,7 @@ import { formatDuration } from "./sleep";
 import { exerciseKey } from "./exercises";
 import { setLabel } from "./live-set";
 import { formatClock, formatSeconds } from "./timer";
-import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, fillSets, opensSession, parseCount, parseDecimal, parseDuration, shareLabel, slotMeasures } from "./workout";
+import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, fillSets, LOAD_TOUCHED, opensSession, parseCount, parseDecimal, parseDuration, shareLabel, slotMeasures, sumSets } from "./workout";
 import type { Data, DayKey, Exercise, Measure, Plan, Program, Slot, Workout } from "./types";
 
 const isSession = (s: Slot) => s.kind === "seance" && !s.skipped;
@@ -23,19 +23,39 @@ function setValue(kind: Exercise["kind"], v: number): string {
   return String(v);
 }
 
+type SetRow = Pick<Measure, "value" | "load"> & { seconds?: number | null };
+
+/** Séries consécutives à la même charge ; une charge absente vaut 0. */
+export function loadGroups<T extends Pick<Measure, "load">>(sets: T[]): { load: number; sets: T[] }[] {
+  const groups: { load: number; sets: T[] }[] = [];
+  for (const m of sets) {
+    const load = m.load ?? 0;
+    const last = groups.at(-1);
+    if (last?.load === load) last.sets.push(m);
+    else groups.push({ load, sets: [m] });
+  }
+  return groups;
+}
+
 /**
- * Ce qui a été fait pour un exercice : séries identiques « 4 × 8 à 70 kg », sinon « 8, 8, 7, 6 à 70 kg »
- * (charge la plus lourde ; une seule série : « 1 × 8 à 70 kg », car « 8 à 70 kg » se lirait comme un intervalle) ; « — » si aucune série notée.
+ * Ce qui a été fait pour un exercice, une partie par charge, dans l'ordre (lot 65a) : « 4 × 8 à 70 kg », « 8, 8, 7, 6 à
+ * 70 kg », « 3 × 10 à 39 kg, puis 10 à 45 kg ». Une seule série : « 1 × 8 », car « 8 » ou « 8 à 70 kg » se lirait mal ;
+ * une durée ou une distance reste seule (« 5,25 km en 27:18 »). « — » si aucune série notée.
  */
-export function doneSummary(e: Pick<Exercise, "kind">, sets: (Pick<Measure, "value" | "load"> & { seconds?: number | null })[]): string {
+export function doneSummary(e: Pick<Exercise, "kind">, sets: SetRow[]): string {
   if (!sets.length) return "—";
-  // Distance : le temps mis, s'il est noté (« 5,25 km en 27:18 »).
-  const vals = sets.map((m) => setValue(e.kind, m.value) + (e.kind === "distance" && m.seconds ? ` en ${formatClock(m.seconds)}` : ""));
-  const same = vals.every((v) => v === vals[0]);
-  const load = Math.max(0, ...sets.map((m) => m.load ?? 0));
-  const alone = vals.length === 1 && !(load && e.kind === "reps");
-  const base = same ? (alone ? vals[0] : `${vals.length} × ${vals[0]}`) : vals.join(", ");
-  return load ? `${base} à ${formatLoad(load)}` : base;
+  const reps = e.kind === "reps";
+  // Distance : le temps mis, s'il est noté.
+  const text = (m: SetRow) => setValue(e.kind, m.value) + (e.kind === "distance" && m.seconds ? ` en ${formatClock(m.seconds)}` : "");
+  const groups = reps ? loadGroups(sets) : [{ load: 0, sets }];
+  return groups
+    .map((g, i) => {
+      const vals = g.sets.map(text);
+      const alone = vals.length === 1 && (!reps || i > 0);
+      const base = alone ? vals[0] : vals.every((v) => v === vals[0]) ? `${vals.length} × ${vals[0]}` : vals.join(", ");
+      return g.load ? `${base} à ${formatLoad(g.load)}` : groups.length > 1 ? `${base} sans poids` : base;
+    })
+    .join(", puis ");
 }
 
 /** Séries à faire ce jour-là : le nombre réglé à la main (lot 57f), sinon une de moins en semaine allégée (au moins 1). */
@@ -68,19 +88,32 @@ export function doneExercises(data: Data, s: Slot): { name: string; summary: str
   return program.exercises.map((e) => ({ name: e.name, summary: doneSummary(e, measures.filter((m) => m.typeId === e.measureTypeId)) }));
 }
 
+/** Séries prévues et faites, exercice par exercice, d'une séance faite ; null si le prévu ou les séries manquent. */
+function plannedAndDone(data: Data, s: Slot): { sets: number[]; counts: number[] } | null {
+  const planned = data.workouts.find((w) => w.slotId === s.id)?.planned;
+  if (!planned?.length || !sessionDone(data, s)) return null;
+  const noted = (data.measures[s.date] ?? []).filter((m) => m.slotId === s.id).map((m) => m.typeId);
+  if (!noted.length) return null;
+  // Exercice réuni avec un autre depuis : ses séries ont changé de type.
+  const now = new Map(data.measureTypes.map((t) => [t.id, t.mergedInto ?? t.id]));
+  return { sets: planned.map((e) => e.sets), counts: fillSets(planned.map((e) => ({ typeId: now.get(e.typeId) ?? e.typeId, sets: e.sets })), noted) };
+}
+
 /**
  * Séance finie avant la fin (lot 58b) : « 5 sur 7 », exercices finis sur prévus ce jour-là. '' si elle est complète, pas
  * faite, sans série notée, ou d'avant le lot 33 (prévu inconnu).
  */
 export function partialLabel(data: Data, s: Slot): string {
-  const planned = data.workouts.find((w) => w.slotId === s.id)?.planned;
-  if (!planned?.length || !sessionDone(data, s)) return "";
-  const noted = (data.measures[s.date] ?? []).filter((m) => m.slotId === s.id).map((m) => m.typeId);
-  if (!noted.length) return "";
-  // Exercice réuni avec un autre depuis : ses séries ont changé de type.
-  const now = new Map(data.measureTypes.map((t) => [t.id, t.mergedInto ?? t.id]));
-  return shareLabel(planned.map((e) => e.sets), fillSets(planned.map((e) => ({ typeId: now.get(e.typeId) ?? e.typeId, sets: e.sets })), noted));
+  const x = plannedAndDone(data, s);
+  return x ? shareLabel(x.sets, x.counts) : "";
 }
+
+/** « Arrêtée à 1 série sur 20 » (lot 65a) : une séance finie avant la fin ne se lit pas comme une réussite. '' sinon. */
+export function stoppedLabel(data: Data, s: Slot): string {
+  const x = plannedAndDone(data, s);
+  return x && shareLabel(x.sets, x.counts) ? stoppedAt(sumSets(x.counts), sumSets(x.sets)) : "";
+}
+export const stoppedAt = (done: number, total: number) => `Arrêtée à ${plural(done, "série")} sur ${total}`;
 
 /** « Push A, 5 sur 7 » : nom d'une séance faite, qui n'est jamais montrée comme complète si elle ne l'est pas. */
 export const doneTitle = (data: Data, s: Slot): string => [s.title, partialLabel(data, s)].filter(Boolean).join(", ");
@@ -202,7 +235,7 @@ const sessionKey = (data: Pick<Data, "programs">, programId: string | null | und
  * la plus récente où cet exercice a des séries (séance finie ou non), dans l'ordre où elles ont été faites. [] si aucune.
  * Une séance libre (lot P3b) n'a pas de « même séance » : c'est la dernière fois que l'exercice a été fait, où que ce soit.
  */
-export function lastSets(data: Data, s: Pick<Slot, "id" | "date" | "programId">, typeId: string | null | undefined): Measure[] {
+export function lastSets(data: Pick<Data, "programs" | "workouts" | "measures">, s: Pick<Slot, "id" | "date" | "programId">, typeId: string | null | undefined): Measure[] {
   if (!typeId) return [];
   const model = modelId(data, s.programId);
   const key = sessionKey(data, s.programId);
@@ -223,7 +256,7 @@ export function lastSets(data: Data, s: Pick<Slot, "id" | "date" | "programId">,
  * dernière fois. Réglée pour cette séance seulement, elle tient jusqu'à elle, même si une autre est faite entre-temps ;
  * réglée pour toutes, elle vaut pour la prochaine, et la suivante repart de ce qui a été fait. `last` : `lastSets`.
  */
-export function loadByHand(data: Pick<Data, "workouts" | "measures">, s: Slot, e: Pick<Exercise, "kind" | "loadSet" | "measureTypeId">, last: Pick<Measure, "date" | "time">[]): boolean {
+export function loadByHand(data: Pick<Data, "workouts" | "measures">, s: Pick<Slot, "id" | "programId">, e: Pick<Exercise, "kind" | "loadSet" | "measureTypeId">, last: Pick<Measure, "date" | "time">[]): boolean {
   const at = e.loadSet;
   if (e.kind !== "reps" || !at) return false;
   if (at !== "seance") return !last.some((m) => `${m.date} ${m.time}` >= at);
@@ -231,14 +264,43 @@ export function loadByHand(data: Pick<Data, "workouts" | "measures">, s: Slot, e
   return !data.workouts.some((w) => w.slotId !== s.id && w.programId === s.programId && (data.measures[w.date] ?? []).some((m) => m.slotId === w.slotId && m.typeId === e.measureTypeId));
 }
 
-/**
- * Charge préremplie pour la série `set` (lot 20) : celle de la même série la dernière fois ; sinon celle de la série
- * d'avant aujourd'hui (une charge saisie n'est pas perdue à la série suivante) ; sinon la charge prévue du modèle.
- * `byHand` (lot 57b) : la charge prévue a été réglée à la main, la dernière fois ne compte pas.
- */
-export function startLoad(last: Pick<Measure, "load">[], set: number, todayPrevious: number | null, planned: number | null | undefined, byHand = false): number {
-  return (byHand ? null : last[set]?.load) ?? todayPrevious ?? planned ?? 0;
+/** Charge proposée pour une série, et d'où elle vient quand ce n'est pas celle de la dernière fois. */
+export interface ProposedLoad {
+  load: number;
+  /** « programme » : réglée en préparant ; « avant » : changée à une série de cette séance ; '' : rien à expliquer */
+  from: "" | "programme" | "avant";
 }
+
+/**
+ * Charge proposée pour la série qui suit `noted`, les séries déjà notées de cet exercice dans la séance (lots 20 et 65a).
+ * Tant que rien ne change : la charge réglée en préparant (`byHand`), sinon celle de la même série la dernière fois (sans
+ * charge compris), sinon celle de la série d'avant, sinon la charge prévue. Dès qu'une série a été notée à une autre
+ * charge que celle proposée, la dernière notée reste pour les suivantes, zéro compris. Tout se déduit des séries
+ * notées : séance quittée puis reprise, ou série corrigée, le résultat est le même. `justSet` : la charge vient d'être
+ * réglée par « Modifier la séance », elle passe aussi avant la série d'avant.
+ */
+export function proposedLoad({ last, noted, planned, byHand, justSet }: { last: Pick<Measure, "load">[]; noted: Pick<Measure, "load">[]; planned: number | null | undefined; byHand?: boolean; justSet?: boolean }): ProposedLoad {
+  const kg = (i: number) => noted[i]?.load ?? 0;
+  const base = (i: number) => (byHand ? (planned ?? 0) : last[i] ? (last[i].load ?? 0) : i > 0 ? kg(i - 1) : (planned ?? 0));
+  const i = noted.length;
+  const changed = !justSet && noted.some((_, k) => kg(k) !== base(k));
+  const load = changed ? kg(i - 1) : base(i);
+  const same = !last[i] || load === (last[i].load ?? 0);
+  return { load, from: same ? "" : changed ? "avant" : "programme" };
+}
+
+/** Charge que la séance proposera pour cet exercice : la même partout, de la préparation à la série. */
+export function nextLoad(data: Pick<Data, "workouts" | "measures" | "programs">, s: Pick<Slot, "id" | "date" | "programId">, e: Pick<Exercise, "kind" | "load" | "loadSet" | "measureTypeId">): ProposedLoad {
+  const last = lastSets(data, s, e.measureTypeId);
+  const noted = slotMeasures(data.measures[s.date] ?? [], s.id).filter((m) => m.typeId === e.measureTypeId);
+  return proposedLoad({ last, noted, planned: e.load, byHand: loadByHand(data, s, e, last), justSet: e.loadSet === LOAD_TOUCHED });
+}
+
+/** Exercices d'une séance à faire, avec la charge qu'elle proposera au lieu de la charge prévue. */
+export const withNextLoads = (data: Data, s: Slot, p: Program): Program => ({ ...p, exercises: p.exercises.map((e) => (e.kind === "reps" ? { ...e, load: nextLoad(data, s, e).load || null } : e)) });
+
+/** « Réglé dans ton programme » : d'où vient la charge affichée ; '' quand c'est celle de la dernière fois. */
+export const loadOrigin = (p: ProposedLoad): string => ({ "": "", programme: "Réglé dans ton programme", avant: "Ton poids de la série d’avant" })[p.from];
 
 /** Ligne grise d'une série : « Dernière fois : 8 à 70 kg » (la même série la dernière fois) ; '' si elle n'existait pas. */
 export function lastSetLabel(e: Pick<Exercise, "kind">, last: (Pick<Measure, "value" | "load"> & { seconds?: number | null })[], set: number): string {

@@ -2,7 +2,7 @@ import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { BackHandler, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { ActionPanel, type Panel } from '@/components/action-panel';
+import { ActionPanel, askPlanLoss, type Panel } from '@/components/action-panel';
 import { LineIcon } from '@/components/line-icon';
 import { ExerciseChoice, type Picked } from '@/components/session/exercise-choice';
 import { ExerciseList, type RowDraft } from '@/components/session/exercise-list';
@@ -20,9 +20,11 @@ import {
   byHand,
   changedBeyondSets,
   checkProgramDraft,
+  comingLoad,
   comingSessions,
   draftChanged,
   formatDayShort,
+  inPlan,
   isDeloadSession,
   lastTime,
   lightDraft,
@@ -39,6 +41,7 @@ import {
   setsChanged,
   slotHour,
   slotNote,
+  slotRecords,
   timeAt,
   weekdayName,
   type Data,
@@ -309,6 +312,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
           onDragChange={setDragging}
           onAdd={() => setPicks([])}
           lastOf={(d) => lastTime(data, slot, d)}
+          loadOf={(d) => comingLoad(data, slot, d)}
         />
         {error ? (
           <Text style={[styles.error, { color: c.miss }]} accessibilityRole="alert">
@@ -325,8 +329,15 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
         {running ? null : (
           <Pressable
             onPress={() => {
-              removeOnReturn(slot);
-              leave();
+              const go = () => {
+                removeOnReturn(slot);
+                leave();
+              };
+              // Déjà notée : la question des séries, au retour, prévient aussi pour le programme.
+              const r = slotRecords(data, slot.id);
+              if (r.sets || r.workout || !inPlan(data, slot)) return go();
+              Keyboard.dismiss();
+              setPanel(askPlanLoss(slot.title, go));
             }}
             accessibilityRole="button"
             style={({ pressed }) => [styles.remove, pressed && { opacity: 0.6 }]}>

@@ -5,7 +5,7 @@ import { LineIcon } from '@/components/line-icon';
 import { Button, Sheet } from '@/components/ui';
 import { Display, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { inSentence, setFields, setFieldText, stepSetField, typeSetField, type DoneSet, type Exercise, type SetField } from '@/logic';
+import { BODYWEIGHT, inSentence, setFields, setFieldText, stepSetField, typeSetField, type DoneSet, type Exercise, type SetField } from '@/logic';
 
 /** Hauteur d'une ligne ; l'écran compte dessus pour garder les deux visibles, clavier ouvert. */
 export const NUMBER_ROW = 66;
@@ -49,6 +49,7 @@ export function SetNumbers({ exercise, weighted, value, onChange, time, onTyping
         <NumberRow
           key={f.key}
           field={f}
+          none={f.key === 'load' && !value.load ? BODYWEIGHT : ''}
           text={setFieldText(exercise, f.key, value)}
           onType={(t) => {
             const next = typeSetField(exercise, f.key, value, t);
@@ -62,14 +63,16 @@ export function SetNumbers({ exercise, weighted, value, onChange, time, onTyping
   );
 }
 
-function NumberRow({ field, text, onType, onStep, onTyping }: { field: SetField; text: string; onType: (t: string) => void; onStep: (dir: 1 | -1) => void; onTyping: (on: boolean) => void }) {
+function NumberRow({ field, none, text, onType, onStep, onTyping }: { field: SetField; /** À zéro, écrit à la place du nombre : « Poids du corps » (lot 65a) */ none: string; text: string; onType: (t: string) => void; onStep: (dir: 1 | -1) => void; onTyping: (on: boolean) => void }) {
   const c = useTheme();
   const { width, height } = useWindowDimensions();
   const small = height < SMALL.screen;
   const row = small ? SMALL.row : NUMBER_ROW;
   /** Texte en train d'être tapé ; null : la valeur retenue. Une saisie illisible s'efface en quittant le champ. */
   const [draft, setDraft] = useState<string | null>(null);
-  const shown = draft ?? text;
+  /** « Poids du corps » touché : le champ s'ouvre, vide */
+  const [opened, setOpened] = useState(false);
+  const shown = draft ?? (none ? '' : text);
   // Le chiffre et son unité tiennent toujours entre − et +, petit écran compris.
   const room = Math.min(width, 440) - 48 - 100 - field.unit.length * 11 - 8;
   const chars = Math.max(1, shown.length) * 0.64 + 0.12;
@@ -78,6 +81,7 @@ function NumberRow({ field, text, onType, onStep, onTyping }: { field: SetField;
     <Pressable
       onPress={() => {
         setDraft(null);
+        setOpened(false);
         onStep(dir);
       }}
       accessibilityRole="button"
@@ -86,11 +90,24 @@ function NumberRow({ field, text, onType, onStep, onTyping }: { field: SetField;
       <LineIcon name={dir > 0 ? 'plus' : 'moins'} size={28} color="#D5D1C7" />
     </Pressable>
   );
+  if (none && !opened && draft == null)
+    return (
+      <View style={[styles.row, { height: row }]}>
+        <View style={[styles.step, styles.minus]} />
+        <Pressable onPress={() => setOpened(true)} accessibilityRole="button" accessibilityLabel={`${none}. Écrire une charge`} style={({ pressed }) => [styles.none, pressed && styles.pressed]}>
+          <Text style={[styles.noneText, { color: c.text }]} maxFontSizeMultiplier={1.1} numberOfLines={1} adjustsFontSizeToFit>
+            {none}
+          </Text>
+        </Pressable>
+        {button(1)}
+      </View>
+    );
   return (
     <View style={[styles.row, { height: row }]}>
       {button(-1)}
       <View style={styles.middle}>
         <TextInput
+          autoFocus={opened}
           value={shown}
           onChangeText={(t) => {
             setDraft(t);
@@ -99,6 +116,7 @@ function NumberRow({ field, text, onType, onStep, onTyping }: { field: SetField;
           onFocus={() => onTyping(true)}
           onBlur={() => {
             setDraft(null);
+            setOpened(false);
             onTyping(false);
           }}
           onSubmitEditing={() => Keyboard.dismiss()}
@@ -185,6 +203,8 @@ const styles = StyleSheet.create({
   minus: { marginLeft: -16 },
   plus: { marginRight: -16 },
   number: { padding: 0, textAlign: 'right', fontFamily: Display.medium, letterSpacing: -1.5, borderBottomWidth: 2, includeFontPadding: false, outlineStyle: 'solid', outlineWidth: 0, flexShrink: 0 },
+  none: { flex: 1, minWidth: 0, height: 60, alignItems: 'center', justifyContent: 'center' },
+  noneText: { fontFamily: Display.medium, fontSize: 26, lineHeight: 34, letterSpacing: -0.4 },
   unit: { fontSize: 20, flexShrink: 0 },
   pressed: { opacity: 0.5 },
   error: { fontSize: 14, lineHeight: 20 },

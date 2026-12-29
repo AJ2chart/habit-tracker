@@ -3,13 +3,14 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { toKey } from '@/logic';
 
 import { foldDeloadModels } from './deload';
+import { joinPlan } from './plan-join';
 import { inTransaction } from './serial';
 
 /**
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 33;
+export const DB_VERSION = 34;
 
 /** Lot 62b bis : anciens noms des composantes d'objectifs, à la migration v32 et en restaurant une sauvegarde d'avant. */
 export const RENAMED_AREAS = `
@@ -692,6 +693,14 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
         );
         PRAGMA user_version = 33;
       `);
+    });
+  }
+
+  if (version < 34) {
+    // Lot 65a : les séances ajoutées à la main avec une séance du programme en cours lui reviennent.
+    await inTransaction(db, async () => {
+      await joinPlan(db);
+      await db.execAsync('PRAGMA user_version = 34;');
     });
   }
 

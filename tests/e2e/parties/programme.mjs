@@ -182,7 +182,7 @@ export async function programmePass(browser) {
   const restDay = async (vp, seed, count, hint) => {
     const { context, page, has, none, where } = await open(vp, seed, '2026-11-29', `Programme · repos · ${seed} · ${vp.width}`);
     const home = async (after) => {
-      for (const t of ['Push A', 'Repos aujourd’hui. Demain 07:00', 'séance 19 sur 24', 'Exercices prévus', count, hint, 'Séance libre du soir', 'Historique', 'Composer une séance']) await has(t, after);
+      for (const t of ['Push A', 'Repos aujourd’hui. Demain 07:00', 'séance 19 sur 24', 'Exercices prévus', count, hint, 'Historique', 'Composer une séance']) await has(t, after);
       for (const t of [/^Dernière fois/, 'Revenir à aujourd’hui']) await none(t, after);
     };
     const opened = async (after) => {
@@ -193,6 +193,49 @@ export async function programmePass(browser) {
       await btn(page, 'Revenir à aujourd’hui').click();
       await home(after);
     };
+    // Une séance hors programme reste à faire (lot 65a) : elle a le titre et le bouton, jamais « Repos aujourd'hui ».
+    for (const t of ['Séance libre du soir', '18:20, 10 min, 1 exercice', 'Commencer', 'séance 19 sur 24', 'Prochaine\u00a0: Push A', 'demain 07:00']) await has(t, 'avec une séance hors programme');
+    await none(/Repos aujourd’hui/, 'avec une séance à faire');
+    await none('Exercices prévus', 'avec une séance à faire');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/${seed}-hors-programme-${vp.width}.png` });
+
+    // Appui long sur son titre : le menu d'Aujourd'hui, « Supprimer » et son « Annuler ».
+    where.current = `Programme · supprimer une séance du jour · ${seed} · ${vp.width}`;
+    const evening = btn(page, /^(Commencer|Reprendre) Séance libre du soir$/, false);
+    const title = btn(page, 'Séance libre du soir');
+    const gone = async (after) => evening.waitFor({ state: 'detached', timeout: 10_000 }).catch(() => report(where.current, 'séance en trop', `la séance est encore là ${after}`));
+    const del = btn(page, 'Supprimer : Séance libre du soir');
+    await longPress(page, title);
+    await del.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'menu absent', 'l’appui long n’ouvre pas le menu'));
+    for (const t of ['Fait', 'Choisir un moment', 'Modifier', 'Supprimer']) await has(t, 'du menu');
+    if (!page.url().includes('/seances')) report(where.current, 'toucher au relâcher', `relâcher l’appui long a ouvert ${page.url()}`);
+    await page.waitForTimeout(400);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/${seed}-repos-menu-${vp.width}.png` });
+    await del.click();
+    await btn(page, 'Annuler : Supprimé').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'bandeau absent', 'pas de « Annuler » après « Supprimer »'));
+    await gone('après « Supprimer »');
+    await check(page, `${where.current} · bandeau`);
+    await btn(page, 'Annuler : Supprimé').click();
+    await evening.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance absente', '« Annuler » ne la remet pas'));
+    // L'appui simple ouvre toujours la séance. Une série notée : la question avant de supprimer.
+    await evening.click();
+    await btn(page, 'Valider la série').click({ timeout: 30_000 });
+    await btn(page, 'Passer le repos').waitFor({ timeout: 20_000 });
+    await page.goto(`${BASE}/seances`);
+    await evening.waitFor({ timeout: 60_000 });
+    await longPress(page, title);
+    await del.click();
+    await has('Séance déjà notée', 'avant de supprimer une séance commencée');
+    await page.waitForTimeout(400);
+    await check(page, `${where.current} · question`);
+    await btn(page, 'Supprimer aussi les séries').click();
+    await gone('après « Supprimer aussi les séries »');
+    await page.waitForTimeout(400);
+
+    // Plus rien aujourd'hui : un vrai jour de repos.
+    where.current = `Programme · repos · ${seed} · ${vp.width}`;
     await home('un jour de repos');
     if ((await yellowButtons(page)).length) report(where.current, 'boutons jaunes', 'un bouton jaune un jour de repos');
     const last = await btn(page, 'Composer une séance').boundingBox();
@@ -230,37 +273,6 @@ export async function programmePass(browser) {
     await opened('après « Exercices prévus »');
     await back('après la ligne');
 
-    // Appui long sur la séance hors programme : le menu d'Aujourd'hui, « Supprimer » et son « Annuler ».
-    where.current = `Programme · supprimer une séance du jour · ${seed} · ${vp.width}`;
-    const evening = btn(page, 'Commencer Séance libre du soir');
-    const gone = async (after) => evening.waitFor({ state: 'detached', timeout: 10_000 }).catch(() => report(where.current, 'séance en trop', `la séance est encore là ${after}`));
-    const del = btn(page, 'Supprimer : Séance libre du soir');
-    await longPress(page, evening);
-    await del.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'menu absent', 'l’appui long n’ouvre pas le menu'));
-    for (const t of ['Fait', 'Choisir un moment', 'Modifier', 'Supprimer']) await has(t, 'du menu');
-    if (!page.url().includes('/seances')) report(where.current, 'toucher au relâcher', `relâcher l’appui long a ouvert ${page.url()}`);
-    await page.waitForTimeout(400);
-    await check(page, where.current);
-    await page.screenshot({ path: `${OUT}/${seed}-repos-menu-${vp.width}.png` });
-    await del.click();
-    await btn(page, 'Annuler : Supprimé').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'bandeau absent', 'pas de « Annuler » après « Supprimer »'));
-    await gone('après « Supprimer »');
-    await check(page, `${where.current} · bandeau`);
-    await btn(page, 'Annuler : Supprimé').click();
-    await evening.waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance absente', '« Annuler » ne la remet pas'));
-    // L'appui simple ouvre toujours la séance. Une série notée : la question avant de supprimer.
-    await evening.click();
-    await btn(page, 'Valider la série').click({ timeout: 30_000 });
-    await btn(page, 'Passer le repos').waitFor({ timeout: 20_000 });
-    await page.goto(`${BASE}/seances`);
-    await evening.waitFor({ timeout: 60_000 });
-    await longPress(page, evening);
-    await del.click();
-    await has('Séance déjà notée', 'avant de supprimer une séance commencée');
-    await page.waitForTimeout(400);
-    await check(page, `${where.current} · question`);
-    await btn(page, 'Supprimer aussi les séries').click();
-    await gone('après « Supprimer aussi les séries »');
     await context.close();
   };
 

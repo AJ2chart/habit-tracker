@@ -11,7 +11,7 @@ import { EditSessionSheet } from '@/components/session/edit-session-sheet';
 import { SessionSheet } from '@/components/session/session-sheet';
 import { TilePanel } from '@/components/session/tile-panel';
 import { Muted, Screen } from '@/components/ui';
-import { ensureOccurrences, saveWorkoutEdit, setSlotDone, updateSlotBlock } from '@/db/actions';
+import { ensureOccurrences, putBack, saveWorkoutEdit, setSlotDone, updateSlotBlock } from '@/db/actions';
 import { saveSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
@@ -43,6 +43,7 @@ import {
   plural,
   presetScreen,
   reliefCount,
+  removedToday,
   serializeTiles,
   sessionDone,
   sessionHistory,
@@ -144,6 +145,10 @@ export function SessionsHome({ planId }: { planId?: string }) {
   const view = async (s: Slot) => {
     if (!openPlanned(data, { ...s, id: await realId(s) }, today)) setSheetId(s.id);
   };
+  const restore = async (s: Slot) => {
+    await putBack(db, s.id);
+    await reload();
+  };
   const move = async (s: Slot) => setEditor({ mode: 'edit', slot: { ...s, id: await realId(s) } });
   const slotMenu = async (slot: Slot) => {
     const s = { ...slot, id: await realId(slot) };
@@ -214,7 +219,10 @@ export function SessionsHome({ planId }: { planId?: string }) {
   };
   const index = find(chosen);
   const detail = index == null ? null : find(settled);
-  const head = climb ? climbHead(data, climb, today) : freeHead(data, today);
+  /** Séances du jour hors programme : la première à faire prend le titre un jour sans séance du programme (lot 65a) */
+  const outside = climb ? besideClimb(todays, climb) : [];
+  const removed = planId == null ? removedToday(data, today) : [];
+  const head = climb ? climbHead(data, climb, today, outside, removed) : freeHead(data, today);
   const pick = index == null ? null : sessions[index];
   const shown = pick ?? sessions.find((s) => s.slot.id === head.slot?.id);
   const several = !!shown && sessions.filter((s) => s.type === shown.type).length > 1;
@@ -230,7 +238,9 @@ export function SessionsHome({ planId }: { planId?: string }) {
   const next = climb?.next;
   /** Séance du jour faite ou notée ✕ : son détail s'affiche sans toucher le sentier, puis la prochaine (lot 48d). */
   const over = climb && !review && sessions[current].state !== 'avenir' ? sessions[current] : null;
-  const planned = rest && next ? plannedExercises(data, next) : null;
+  /** Le titre montre autre chose que la prochaine séance du programme : elle a sa ligne */
+  const nextLine = !!next && (!!over || (rest && head.slot?.id !== next.id));
+  const planned = rest && next && !nextLine ? plannedExercises(data, next) : null;
   const aim = next && !over && !rest ? nextAim(data, next) : null;
   // Une séance de la routine du matin reste dans l'Historique, mais n'est pas nommée ici (lot 44a).
   const history = sessionHistory(data);
@@ -239,7 +249,9 @@ export function SessionsHome({ planId }: { planId?: string }) {
   const redo = climb ? undefined : lastToRedo(data);
   const coming = comingPlan(data, today);
   // Séances du jour que le titre ne montre pas : hors programme, ou une autre que la première à faire.
-  const beside = climb ? besideClimb(todays, climb) : todays.filter((s) => s.id !== head.slot?.id);
+  const beside = (climb ? outside : todays).filter((s) => s.id !== head.slot?.id);
+  /** Séance du programme supprimée aujourd'hui : elle se remet à sa place, d'un toucher */
+  const backLines = removed.filter((s) => s.id !== head.back?.id).map((s) => <ClimbLine key={s.id} icon="refaire" label={`Remettre ${s.title}`} value="supprimée" onPress={() => void restore(s)} />);
   const freeLine = <ClimbLine icon="plus" label="Composer une séance" onPress={compose} />;
 
   const details = (s: (typeof sessions)[number]) => (
@@ -275,24 +287,26 @@ export function SessionsHome({ planId }: { planId?: string }) {
           onPick={choose}
           follow={follow}
           onFollow={setFollow}
-          onMenu={!climb && !pick && head.slot ? () => void slotMenu(head.slot!) : undefined}
-          title={pick ? doneTitle(data, pick.slot) : head.title}
-          sub={pick ? climbSub(pick) : head.sub}
+          onMenu={!pick && head.slot && (!climb || outside.some((s) => s.id === head.slot?.id)) ? () => void slotMenu(head.slot!) : undefined}
+          title={pick ? pick.slot.title : head.title}
+          sub={pick ? climbSub(data, pick) : head.sub}
           same={type}
-          low={!!climb && !review && !canStart}
+          low={!!climb && !review && !canStart && !head.back}
           onSame={several ? () => setSame(!same) : undefined}
           button={
             pick
               ? { label: review ? 'Revenir au bilan' : 'Revenir à aujourd’hui', onPress: () => choose(null), back: true }
               : canStart
                 ? { label: goLabel, accessibilityLabel: `${goLabel} ${head.title}`, onPress: () => void start(head.slot!) }
-                : climb
-                  ? review && planId == null
-                    ? coming
-                      ? { label: 'Voir la suite', accessibilityLabel: `Voir la suite, commence ${dayWord(coming.start, today)}`, onPress: () => router.push({ pathname: '/programme-semaine', params: { plan: coming.id } }) }
-                      : { label: 'Choisir la suite', onPress: () => router.push('/nouveau-programme') }
-                    : null
-                  : { label: 'Composer', accessibilityLabel: 'Composer une séance libre', onPress: compose }
+                : head.back
+                  ? { label: `Remettre ${head.back.title}`, onPress: () => void restore(head.back!) }
+                  : climb
+                    ? review && planId == null
+                      ? coming
+                        ? { label: 'Voir la suite', accessibilityLabel: `Voir la suite, commence ${dayWord(coming.start, today)}`, onPress: () => router.push({ pathname: '/programme-semaine', params: { plan: coming.id } }) }
+                        : { label: 'Choisir la suite', onPress: () => router.push('/nouveau-programme') }
+                      : null
+                    : { label: 'Composer', accessibilityLabel: 'Composer une séance libre', onPress: compose }
           }
         />
       }>
@@ -323,6 +337,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
                 />
               );
             })}
+            {backLines}
             {review ? (
               <PlanReviewLines data={data} review={review} list={list} onList={setList} />
             ) : climb ? (
@@ -330,7 +345,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
                 {aim ? (
                   <ClimbLine icon="progres" label={aim.name} hint={`Dernière fois ${aim.last}`} value={aim.aim} onPress={() => router.push({ pathname: '/analyse-exercice', params: { exercice: aim.typeId, periode: 'all' } })} />
                 ) : null}
-                {over && next ? <ClimbLine icon="haltere" label={`Prochaine\u00a0: ${next.title}`} value={slotWhen(next, today)} onPress={() => choose(sessions.findIndex((s) => s.slot.id === next.id))} /> : null}
+                {next && nextLine ? <ClimbLine icon="haltere" label={`Prochaine\u00a0: ${next.title}`} value={slotWhen(next, today)} onPress={() => choose(sessions.findIndex((s) => s.slot.id === next.id))} /> : null}
                 <ClimbLine icon="calendrier" label="Programme" value={`semaine ${climb.week} sur ${climb.weeks}`} onPress={() => router.push({ pathname: '/programme-semaine', params: { plan: climb.plan.id } })} />
               </>
             ) : (

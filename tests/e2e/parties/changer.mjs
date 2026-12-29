@@ -106,7 +106,7 @@ export async function changerPass(browser) {
     await check(page, `${where.current} · menu`);
     await shot('menu');
     await btn(page, 'Finir maintenant').click();
-    await see('Pull A, 1 sur 5', 'à la fin');
+    await see(/^Arrêtée à \d+ séries? sur 17/, 'à la fin');
     await gone(page.locator('[data-pose="win"]'), 'une séance pas finie est fêtée, bras levés');
     await page.waitForTimeout(400);
     await check(page, where.current);
@@ -121,12 +121,12 @@ export async function changerPass(browser) {
     await validate.waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'fin affichée', 'à la fin du repos, la séance reprise ne revient pas à la série'));
     await options();
     await btn(page, 'Finir maintenant').click();
-    await see('Pull A, 1 sur 5', 'finie de nouveau');
+    await see(/^Arrêtée à \d+ séries? sur 17/, 'finie de nouveau');
     await btn(page, 'Terminer').click();
 
     step('Séances');
     await btn(page, 'Reprendre Pull A').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'bouton absent', '« Reprendre » absent dans Séances'));
-    await see('Pull A, 1 sur 5', 'dans Séances');
+    await see(/^Arrêtée à \d+ séries? sur 17/, 'dans Séances');
     await check(page, where.current);
     await shot('seances');
     await btn(page, 'Reprendre Pull A').click();

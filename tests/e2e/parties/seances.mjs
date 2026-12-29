@@ -36,7 +36,7 @@ export async function seancesPass(browser) {
   const editBtn = page.getByRole('button', { name: 'Modifier la séance faite Séance course et force' }).filter({ visible: true }).first();
   // Lundi 23 : au jour 27 du relief ; deux séances ce jour-là, « course et force » à 18:00 est la première.
   await page.mouse.click(((16 + (27 - 0.15) * 11.4) * VIEWPORTS.petit.width) / 400, 104 + 185);
-  await visible('Lundi 23 novembre, faite').first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance non choisie', 'toucher le relief ne montre pas la séance de lundi'));
+  await visible('Lundi 23 novembre, arrêtée à 1 série sur 4').first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance non choisie', 'toucher le relief ne montre pas la séance de lundi'));
   await visible('Squat').first().waitFor({ timeout: 10_000 }).catch(() => {}); // le détail attend l'arrêt du doigt
   await expect('Squat', 'du détail de la séance faite');
   await expect(/^1 × 8 à \d+(,\d+)? kg$/, 'des séries faites (« 1 × 8 à 70 kg »)');

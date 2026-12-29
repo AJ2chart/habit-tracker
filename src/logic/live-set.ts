@@ -45,6 +45,9 @@ export function setFields(e: Counted, weighted: boolean): SetField[] {
     : [{ key: "value", label: "Secondes", unit: "s", less: "5 secondes de moins", more: "5 secondes de plus", decimal: false }];
 }
 
+/** Sans charge (lot 65a) : écrit à la place du nombre ; « + » ajoute du lest, toucher le texte ouvre le clavier. */
+export const BODYWEIGHT = "Poids du corps";
+
 /** Texte d'un nombre dans son champ : « 62,5 », « 27:18 » ; vide pour un temps pas noté. */
 export function setFieldText(e: Counted, key: keyof DoneSet, v: DoneSet): string {
   if (key === "load") return decimalInput(v.load);

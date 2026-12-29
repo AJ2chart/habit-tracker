@@ -50,6 +50,8 @@ export async function rattraperPass(browser) {
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/rattraper-supprimer-${vp.width}.png` });
     await del.click();
+    await has('Ton programme aura une séance de moins.', 'avant de supprimer');
+    await btn(page, 'Oui, supprimer Jambes').click();
     await has('séance 14 sur 23', 'après « Supprimer »');
     await btn(page, 'Annuler : Supprimé').waitFor({ timeout: 10_000 });
     await page.waitForTimeout(1000); // le soleil a fini de bouger, le bandeau est là

@@ -8,7 +8,7 @@ import { deleteSessionRecords, saveWorkoutEdit, skipSlot } from '@/db/actions';
 import { Spacing } from '@/constants/theme';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { doneLength, doneTitle, formatDayShort, sessionHistory, type HistoryItem, type Slot } from '@/logic';
+import { doneLength, doneTitle, formatDayShort, inPlan, PLAN_LOSS, sessionHistory, type HistoryItem, type Slot } from '@/logic';
 
 /**
  * Historique des séances (S1b) : liste simple des séances faites, la plus récente d'abord (date, nom, durée,
@@ -79,7 +79,7 @@ export default function HistoryScreen() {
           {open.removed ? <Muted>Son bloc a été retiré du planning, mais elle compte encore dans l’Analyse.</Muted> : null}
           {confirmDelete ? (
             <View style={styles.confirm}>
-              <Muted>Ses séries, sa durée et son ressenti sont effacés : elle ne compte plus dans l’Analyse.</Muted>
+              <Muted>Ses séries, sa durée et son ressenti sont effacés : elle ne compte plus dans l’Analyse.{!open.removed && data && inPlan(data, open) ? ` ${PLAN_LOSS}` : ''}</Muted>
               <Row>
                 <Button label="Annuler" variant="ghost" onPress={() => setConfirmDelete(false)} style={styles.flex} />
                 <Button

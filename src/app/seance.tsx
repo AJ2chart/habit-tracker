@@ -27,6 +27,7 @@ import {
   countdownAlarm,
   countdownProgress,
   DOUBLE_TAP_MS,
+  exerciseSets,
   exerciseTypeOf,
   formatClock,
   formatPace,
@@ -37,6 +38,7 @@ import {
   lastSetLabel,
   lastSets,
   loadByHand,
+  loadOrigin,
   nextSetText,
   nowHM,
   openExercisesAfter,
@@ -44,6 +46,7 @@ import {
   planSummary,
   poseOf,
   previousNote,
+  proposedLoad,
   remainingSec,
   restAfter,
   RETEX_MAX,
@@ -58,14 +61,16 @@ import {
   slotMeasures,
   slotRecords,
   startCountdown,
-  startLoad,
   sumSets,
   totalSets,
+  withNextLoads,
   type ChosenExercise,
   type Countdown,
   type DoneSet,
   type Exercise,
+  type Measure,
   type Program,
+  type ProposedLoad,
   type Slot,
 } from '@/logic';
 import { hasExactAlarmPermission, requestExactAlarmPermission } from '@/notifications/reminders';
@@ -97,8 +102,8 @@ export default function SessionScreen() {
   const slot: Slot | undefined = data && slotId ? Object.values(data.slots).flat().find((s) => s.id === slotId) : undefined;
   const program: Program | undefined = data && slot ? sessionProgram(data, slot) : undefined;
 
-  /** Séries validées par exercice ; null tant que les données ne sont pas chargées (reprise d'après les mesures déjà notées). */
-  const [counts, setCounts] = useState<number[] | null>(null);
+  /** Séries validées par exercice juste après une validation, avant la relecture des données ; `key` : l'état d'avant */
+  const [ahead, setAhead] = useState<{ key: string; counts: number[] } | null>(null);
   /** Exercice choisi dans « Tu fais quoi ? », ou celui de la dernière série validée ici ; null à l'ouverture */
   const [chosen, setChosen] = useState<ChosenExercise | null>(null);
   /** Séance finie avant la fin et reprise ; `ended` : finie ici, « Reprendre » reste proposé même passé minuit */
@@ -153,14 +158,13 @@ export default function SessionScreen() {
   const { height } = useWindowDimensions();
   const [room, setRoom] = useState(height);
 
-  // Les données arrivent après le premier rendu (et reviennent de l'écran Intervalles) : la reprise est recalculée.
-  // Séance modifiée en route (« Modifier la séance ») : aussi.
+  // Séries validées par exercice, d'après ce qui est noté : la séance reprend là où elle s'était arrêtée, même modifiée en
+  // route (« Modifier la séance »). null tant que les données ne sont pas chargées.
   const measures = data && slotId ? slotMeasures(Object.values(data.measures).flat(), slotId) : [];
   const measuresKey = data ? measures.length : -1;
-  useOnChange(`${slotId}|${program?.id}|${measuresKey}|${program?.exercises.map((e) => `${e.id}:${e.sets}`).join()}`, () => {
-    if (!program || !slot || !data) return setCounts(null);
-    setCounts(setsByExercise(program, measures, slot.id));
-  });
+  const countsKey = `${slotId}|${program?.id}|${measuresKey}|${program?.exercises.map((e) => `${e.id}:${e.sets}`).join()}`;
+  const counts = !program || !slot ? null : ahead?.key === countsKey ? ahead.counts : setsByExercise(program, measures, slot.id);
+  const setCounts = (list: number[]) => setAhead({ key: countsKey, counts: list });
   // Séance finie puis reprise : la durée s'allonge du temps passé depuis la reprise ou la série d'avant.
   const since = useRef(0);
   useEffect(() => {
@@ -171,33 +175,42 @@ export default function SessionScreen() {
   /** Exercice de la dernière série notée : celle qu'on corrige, et là où la séance reprend à l'ouverture. */
   const notedHere = noted && noted.count === done && program ? program.exercises.findIndex((e) => e.id === noted.exercise) : -1;
   const lastEx = notedHere >= 0 ? notedHere : program && slot ? lastNotedExercise(program, measures, slot.id) : null;
-  const pos = program && counts?.length === program.exercises.length ? sessionPosition(program, counts, chosen ?? (lastEx === null ? null : program.exercises[lastEx])) : null;
+  const pos = program && counts ? sessionPosition(program, counts, chosen ?? (lastEx === null ? null : program.exercises[lastEx])) : null;
   const ex = program && pos ? program.exercises[pos.ex] : undefined;
   /** Séries du même exercice à la dernière séance du même nom (lot 20) : charge préremplie et ligne grise. */
   const last = data && slot && ex ? lastSets(data, slot, ex.measureTypeId) : [];
   /** Charge réglée à la main en préparant (lot 57b), qui passe avant la dernière fois ; '' sinon. */
   const hand = data && slot && ex && loadByHand(data, slot, ex, last) ? String(ex.load ?? 0) : '';
-  const shownHand = useRef({ type: '', hand: '' });
+  /** Exercice à l'écran et sa charge réglée ; `changed` : la série où elle vient de changer, pendant la séance */
+  const [shownHand, setShownHand] = useState({ type: '', hand: '', changed: -1 });
+  /**
+   * Charge proposée pour la prochaine série (lot 65a), d'après celles déjà notées pour cet exercice ; `corrected` : la
+   * dernière, corrigée à l'instant. La série tout juste validée compte sans attendre la relecture des données.
+   */
+  const propose = (at = shownHand, corrected?: DoneSet): ProposedLoad => {
+    if (!program || !counts || !ex || !pos || ex.kind !== 'reps') return { load: 0, from: '' };
+    const list: Pick<Measure, 'load'>[] = exerciseSets(program, counts, pos.ex, measures);
+    const fresh = corrected ?? (notedHere === pos.ex ? noted!.set : undefined);
+    const sets = fresh ? [...list.slice(0, pos.set - 1), fresh] : list;
+    return proposedLoad({ last, noted: sets, planned: ex.load, byHand: !!hand, justSet: !!hand && at.changed === pos.set });
+  };
   /** « Annuler la série » (lot 26) : réalisé retiré de la base, remis à l'écran au retour sur cette série. */
   const restored = useRef<DoneSet | null>(null);
-  useOnChange(pos ? `${program?.id}-${pos.ex}-${pos.set}-${hand}` : '', () => {
+  // La charge suit l'exercice, pas sa place (lot 65a) : déplacé, remplacé ou ajouté avant, celui à l'écran est relu.
+  const twin = program && ex && pos ? program.exercises.slice(0, pos.ex).filter((e) => e.measureTypeId === ex.measureTypeId).length : 0;
+  useOnChange(ex && pos ? [slotId, ex.measureTypeId ?? ex.id, twin, ex.kind, ex.target, pos.set, hand].join('|') : '', () => {
     if (!ex || !pos) return;
     // Changée pendant la séance (« Modifier la séance ») : elle passe aussi avant la série d'avant.
     const type = ex.measureTypeId ?? '';
-    const sameEx = shownHand.current.type === type;
-    const changed = sameEx && shownHand.current.hand !== hand;
-    shownHand.current = { type, hand };
+    const changed = shownHand.type === type && shownHand.hand !== hand;
+    const at = { type, hand, changed: changed ? pos.set : shownHand.type === type ? shownHand.changed : -1 };
+    setShownHand(at);
     if (restored.current) {
       setVal(restored.current);
       restored.current = null;
       return;
     }
-    // Charge de la série d'avant : celle qu'on vient de valider (l'écran n'attend pas la relecture des données) ; à la
-    // reprise d'une séance, la dernière série notée.
-    const before = measures.filter((m) => m.typeId === ex.measureTypeId);
-    // Exercice repris après un autre (lot 58b) : la charge à l'écran est celle de l'autre, elle ne compte pas.
-    const previous = pos.set > 0 && !changed ? (sameEx && val.load) || (before[before.length - 1]?.load ?? null) : null;
-    setVal({ ...planned(ex), load: ex.kind === 'reps' ? startLoad(last, pos.set, previous, ex.load, !!hand) : 0 });
+    setVal({ ...planned(ex), load: propose(at).load });
   });
 
   // Une seule autorisation demandée, au début. La notification de fin reste programmée en quittant l'écran :
@@ -431,7 +444,7 @@ export default function SessionScreen() {
     await save(async () => {
       await correctSet(db, fix.id, v);
       setNoted({ count: done ?? 0, set: v, exercise: fixedEx!.id });
-      if (ex.kind === 'reps' && pos.set > 0 && fixedEx === ex) setVal({ ...val, load: startLoad(last, pos.set, v.load || null, ex.load, !!hand) });
+      if (ex.kind === 'reps' && fixedEx === ex) setVal({ ...val, load: propose(shownHand, v).load });
       setFix(null);
       await reload();
     }, 'La série n’a pas pu être corrigée. Réessaie.');
@@ -516,6 +529,11 @@ export default function SessionScreen() {
       <Text style={[styles.line, { color: c.text }]}>{goal.text}</Text>
     </View>
   ) : null;
+  /** D'où vient la charge affichée, tant qu'elle est celle proposée et qu'elle n'est pas celle de la dernière fois (lot 65a). */
+  const proposed = propose();
+  const origin = val.load === proposed.load ? loadOrigin(proposed) : '';
+  /** Les exercices tels que la séance les proposera, pour « À venir » et « Tu fais quoi ? » */
+  const coming = withNextLoads(data, slot, program);
   const weighted = !!ex.load || last.some((m) => !!m.load);
   /** Note de la dernière fois : à l'ouverture seulement, avant la première série (lot 48a). */
   const lastNote = done === 0 ? previousNote(data, slot) : '';
@@ -565,7 +583,7 @@ export default function SessionScreen() {
     ],
   };
 
-  const upcomingRows = <UpcomingRows program={program} counts={counts} ranks={allNext ? upcoming : upcoming.slice(0, 2)} oneLine={!allNext} onPick={pickNext ? goTo : undefined} />;
+  const upcomingRows = <UpcomingRows program={coming} counts={counts} ranks={allNext ? upcoming : upcoming.slice(0, 2)} oneLine={!allNext} onPick={pickNext ? goTo : undefined} />;
   const upcomingTitle = <Text style={[styles.line, { color: c.textSecondary }]}>À venir</Text>;
 
   return (
@@ -687,6 +705,11 @@ export default function SessionScreen() {
                 ) : (
                   <>
                     <SetNumbers exercise={ex} weighted={weighted} value={val} onChange={setVal} time={last[pos.set]?.seconds} onTyping={setTyping} />
+                    {origin && !typing ? (
+                      <Text style={[styles.under, styles.origin, { color: c.text }]} numberOfLines={1}>
+                        {origin}
+                      </Text>
+                    ) : null}
                     {reached ? (
                       <View style={styles.reachedSet}>{reached}</View>
                     ) : (
@@ -746,7 +769,7 @@ export default function SessionScreen() {
       )}
 
       <FixSheet fix={fix} busy={busy} error={error} onClose={() => setFix(null)} onSave={(v) => void saveFix(v)} onDelete={() => void undo()} />
-      <ExerciseSwitch visible={listOpen} program={program} counts={counts} current={pos.ex} onPick={goTo} onClose={() => setListOpen(false)} />
+      <ExerciseSwitch visible={listOpen} program={coming} counts={counts} current={pos.ex} onPick={goTo} onClose={() => setListOpen(false)} />
       <ActionPanel panel={menuOpen ? menu : null} onClose={() => setMenuOpen(false)} />
       <ActionPanel panel={askLeave ? leavePanel : null} onClose={() => setAskLeave(false)} />
     </Animated.View>
@@ -798,6 +821,7 @@ const styles = StyleSheet.create({
   reachedSet: { alignItems: 'center', marginTop: 6 },
   star: { width: 18, height: 18 },
   under: { fontSize: 15, lineHeight: 20, textAlign: 'center', marginTop: 6 },
+  origin: { marginBottom: -4 },
   interval: { fontFamily: Display.medium, fontSize: 80, lineHeight: 90, letterSpacing: -2, textAlign: 'center', fontVariant: ['tabular-nums'] },
   veil: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 52, backgroundImage: 'linear-gradient(180deg, rgba(11,11,12,0) 0%, rgba(11,11,12,0.85) 85%)' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },

@@ -87,7 +87,7 @@ export async function lenteurPass(browser) {
   where.current = 'Base lente · Finir maintenant';
   await saving(); // « Commencer la séance » : l'annulation a bien effacé les séries, dont celle qui s'enregistrait
   await btn(page, 'Finir maintenant').click();
-  await page.getByText('Pull A, 1 sur 5').or(page.getByText(/sur 10$/)).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'toucher ignoré', '« Finir maintenant » touché pendant l’enregistrement d’une série ne finit pas la séance'));
+  await page.getByText(/^Arrêtée à \d+ séries? sur 17/).or(page.getByText(/sur 10$/)).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'toucher ignoré', '« Finir maintenant » touché pendant l’enregistrement d’une série ne finit pas la séance'));
   await page.screenshot({ path: `${OUT}/lenteur-fin.png` });
   await context.close();
 }

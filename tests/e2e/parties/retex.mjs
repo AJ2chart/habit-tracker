@@ -152,7 +152,7 @@ export async function retexPass(browser) {
     await gone(page.getByText('Ton retex, pour tout l’exercice'), 'le retex des tractions s’affiche au rowing');
     await btn(page, 'Options de la séance').click();
     await btn(page, 'Finir maintenant').click();
-    await see('Pull A, 1 sur 5', 'à la fin');
+    await see(/^Arrêtée à \d+ séries? sur 17/, 'à la fin');
     await btn(page, 'Terminer').click();
 
     step('séance suivante');

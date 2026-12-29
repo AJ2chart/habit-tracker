@@ -90,8 +90,9 @@ import {
   openRoutineSession,
   attachDoneBlocks,
   setRoutineStepDone,
+  putBack,
 } from "../src/db/actions";
-import { addDays, toPlace, waitingToday, weekView, planWorkbook, readPlanFile, sheetRecap, checkProgramDraft, sessionDrafts, stepField, type ExerciseDraft, habitDraft, habitPlan, NEW_HABIT, type HabitDraft, buildNewPlan, EMPTY_WEEK, newTimes, placeSession, typicalWeek, NEW_EXERCISE, canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, lateDays, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { climbOf, removedToday, toPlace, waitingToday, weekView, planWorkbook, readPlanFile, sheetRecap, checkProgramDraft, sessionDrafts, stepField, type ExerciseDraft, habitDraft, habitPlan, NEW_HABIT, type HabitDraft, buildNewPlan, EMPTY_WEEK, newTimes, placeSession, typicalWeek, NEW_EXERCISE, canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, lateDays, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, nextLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
@@ -1849,7 +1850,7 @@ async function main() {
     await setSlotDone(db as never, data.slots["2026-12-07"].find((x) => x.id === first)!, true);
     data = await loadData(db as never);
     const done = data.slots["2026-12-07"].find((x) => x.id === first)!;
-    assert.deepEqual(doneExercises(data, done), [{ name: "Développé couché", summary: "8, 7, 6 à 62,5 kg" }]);
+    assert.deepEqual(doneExercises(data, done), [{ name: "Développé couché", summary: "1 × 8 à 60 kg, puis 7, 6 à 62,5 kg" }]);
     // Push A suivante (modèle d'origine) : les séries de la dernière fois, kg compris.
     const next = await slot("2026-12-10");
     data = await loadData(db as never);
@@ -2411,8 +2412,7 @@ async function main() {
       const data = await load();
       const s = Object.values(data.slots).flat().find((x) => x.id === id)!;
       const e = data.programs.find((p) => p.id === s.programId)!.exercises[0];
-      const last = lastSets(data, s, e.measureTypeId);
-      return startLoad(last, 0, null, e.load, loadByHand(data, s, e, last));
+      return nextLoad(data, s, e).load;
     };
     await doIt(past, 57.5);
     // Pas touchée : la dernière fois, même si le prévu change par ailleurs.
@@ -3941,6 +3941,139 @@ async function main() {
     const copy = (await load()).slots[wed][0];
     await updateSlotBlock(db as never, copy.id, { date: thu, untimed: true }, wed);
     assert.deepEqual([(await see(wed)).list, (await see(wed)).mon], [[], [["recale", thu]]]);
+  });
+
+  // ——— Lot 65a ———
+  /** Programme de 2 semaines à partir du lundi 14 déc. 2026 : Pull A le lundi, Push A le jeudi. */
+  const twoWeeks = async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const r = parseProgram(
+      JSON.stringify({
+        version: 1, nom: "Force", semaines: 2,
+        modeles: ["Pull A", "Push A"].map((nom, i) => ({ id: `m${i}`, nom, exercices: [{ nom: i ? "Dips" : "Tractions", mode: "reps", series: 4, reps: 8, repos: 90 }] })),
+        seances: [1, 2].flatMap((semaine) => [{ semaine, jour: "lundi", modele: "m0", heure: "07:00" }, { semaine, jour: "jeudi", modele: "m1", heure: "07:00" }]),
+      }),
+    );
+    if (!r.ok) throw new Error(r.errors.join(" "));
+    const plan = await importPlan(db as never, r.program, "2026-12-14");
+    const load = () => loadData(db as never);
+    const pull = (await load()).programs.find((p) => p.name === "Pull A")!.id;
+    const block = { start: "18:00", end: "19:00", title: "Pull A", habitId: null, kind: "seance" as const, programId: pull };
+    const add = async (date: string, x = {}) => addSlot(db as never, { ...block, date, ...x }, await load());
+    const find = async (id: string) => Object.values((await load()).slots).flat().find((s) => s.id === id);
+    const planOf = (id: string) => (db.raw.prepare("SELECT plan_id FROM slots WHERE id = ?").get(id) as { plan_id: string | null }).plan_id;
+    return { db, plan, load, pull, add, find, planOf };
+  };
+
+  await t("lot 65a : une séance ajoutée à la main rejoint le programme en cours, pas avant, pas après, pas s'il est retiré", async () => {
+    const { db, plan, load, pull, add, find, planOf } = await twoWeeks();
+    const [before, first, last, after] = [await add("2026-12-13"), await add("2026-12-15"), await add("2026-12-27"), await add("2026-12-28")];
+    assert.deepEqual([before, first, last, after].map(planOf), [null, plan, plan, null]);
+    const climb = climbOf(await load(), "2026-12-15")!;
+    assert.deepEqual([climb.sessions.length, climb.sessions.filter((s) => s.type === climb.sessions[0].type).length], [6, 4]); // sa place, au bon type
+    // Hors programme : autre bloc, séance sans modèle, séance libre d'un modèle à lui.
+    const own = await saveProgram(db as never, { name: "Mobilité", exercises: [{ name: "Planche", kind: "duree", sets: 2, target: 45, restSec: 60 }] });
+    assert.deepEqual([planOf(await add("2026-12-15", { kind: "rdv" })), planOf(await add("2026-12-15", { programId: null })), planOf(await add("2026-12-15", { programId: own }))], [null, null, null]);
+    // Déplacée dans les dates du programme, ou un modèle du programme choisi ensuite.
+    await updateSlotBlock(db as never, after, { date: "2026-12-26" }, "2026-12-15");
+    assert.equal(planOf(after), plan);
+    const other = await add("2026-12-16", { programId: null });
+    await updateSlotBlock(db as never, other, { programId: pull }, "2026-12-15");
+    assert.equal(planOf(other), plan);
+    // Une copie posée pour refaire une séance passée reste à part.
+    const copy = await moveSlot(db as never, (await find(first))!, { date: "2026-12-18", start: "18:00", end: "19:00", untimed: false }, true, await load(), "2026-12-17");
+    if (copy) assert.equal(planOf(copy), null);
+    db.raw.prepare("UPDATE program_plans SET removed = 1").run();
+    assert.equal(planOf(await add("2026-12-15")), null);
+  });
+
+  await t("lot 65a : migration v34 et vieille sauvegarde, la Pull A du 29 déc. reprend son point sans toucher à ses séries", async () => {
+    const { db, plan, load, pull, planOf } = await twoWeeks();
+    // Son cas : séance recréée à la main et faite ; à côté, une répétition, une étape de routine et une séance retirée.
+    const row = (id: string, x: Record<string, string | number | null> = {}) => {
+      const v = { id, date: "2026-12-22", start_time: "07:00", end_time: "08:00", title: "Pull A", kind: "seance", program_id: pull, done: 1, ...x };
+      db.raw.prepare(`INSERT INTO slots (${Object.keys(v).join(", ")}) VALUES (${Object.keys(v).map(() => "?").join(", ")})`).run(...Object.values(v));
+    };
+    row("main");
+    db.raw.exec("PRAGMA foreign_keys = OFF");
+    row("regle", { rule_id: "r" });
+    row("routine", { routine_step: "x" });
+    row("retiree", { skipped: 1 });
+    const typeId = (await load()).programs.find((p) => p.id === pull)!.exercises[0].measureTypeId!;
+    await startWorkout(db as never, { id: "main", date: "2026-12-22", programId: pull }, 0);
+    await addMeasures(db as never, [27, 27, 32, 32].map((load, i) => ({ date: "2026-12-22", typeId, value: i < 2 ? 10 : 8, time: `07:1${i}`, slotId: "main", load })));
+    await finishWorkout(db as never, "main", 60_000);
+    const sets = () => JSON.stringify(db.raw.prepare("SELECT * FROM measures ORDER BY id").all());
+    const kept = sets();
+    const dump = { ...(await dumpDatabase(db as never)), schemaVersion: 33 };
+    const check = async () => {
+      assert.deepEqual(["main", "regle", "routine", "retiree"].map(planOf), [plan, null, null, null]);
+      assert.equal((db.raw.prepare("SELECT plan_id FROM workouts WHERE slot_id = 'main'").get() as { plan_id: string }).plan_id, plan);
+      assert.equal(sets(), kept);
+      const data = await load();
+      const done = climbOf(data, "2026-12-23")!.sessions.find((s) => s.slot.id === "main")!;
+      assert.equal(done.state, "faite");
+      assert.equal(doneExercises(data, done.slot)[0].summary, "2 × 10 à 27 kg, puis 2 × 8 à 32 kg");
+    };
+    db.raw.exec("PRAGMA user_version = 33");
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    await check();
+    await restoreDatabase(db as never, dump);
+    await check();
+  });
+
+  await t("lot 65a : séance du programme supprimée le jour même, remise à sa place avec ses séries", async () => {
+    const { db, load, find } = await twoWeeks();
+    const today = "2026-12-21";
+    const s = (await load()).slots[today][0];
+    await skipSlot(db as never, s, today);
+    assert.equal(await find(s.id), undefined);
+    assert.deepEqual(removedToday(await load(), today).map((x) => x.id), [s.id]);
+    assert.equal(climbOf(await load(), today)!.sessions.length, 3); // une de moins
+    await putBack(db as never, s.id);
+    assert.deepEqual([(await find(s.id))?.start, climbOf(await load(), today)!.sessions.length, removedToday(await load(), today).length], ["07:00", 4, 0]);
+    // Un autre jour, ou hors programme : supprimée pour de bon.
+    const later = (await load()).slots["2026-12-24"][0];
+    await skipSlot(db as never, later, today);
+    assert.equal(db.raw.prepare("SELECT COUNT(*) AS n FROM slots WHERE id = ?").get(later.id)!.n, 0);
+  });
+
+  await t("lot 65a : la charge suit l'exercice (déplacé, remplacé, ajouté avant), séance quittée puis reprise", async () => {
+    const { db, load, pull } = await twoWeeks();
+    const ex = (name: string) => ({ name, kind: "reps" as const, sets: 4, target: 8, restSec: 90 });
+    await saveProgram(db as never, { id: pull, name: "Pull A", exercises: [ex("Tractions"), ex("Curl")] } as never);
+    const type = (data: Awaited<ReturnType<typeof load>>, name: string) => data.measureTypes.find((m) => m.name === name)!.id;
+    const [past] = (await load()).slots["2026-12-14"];
+    const note = async (id: string, date: string, name: string, kg: number | null, n: number) => {
+      const typeId = type(await load(), name);
+      await addMeasures(db as never, Array.from({ length: n }, (_, i) => ({ date, typeId, value: 8, time: `07:${name === "Curl" ? 3 : 1}${i}`, slotId: id, load: kg ?? undefined })));
+    };
+    await startWorkout(db as never, { id: past.id, date: past.date, programId: past.programId! }, 0);
+    await note(past.id, past.date, "Tractions", null, 4);
+    await note(past.id, past.date, "Curl", 27, 4);
+    await finishWorkout(db as never, past.id, 60_000);
+    const [now] = (await load()).slots["2026-12-21"];
+    /** « Tractions 0, Curl 27 » : ce que la séance propose pour chaque exercice, relu de la base. */
+    const seen = async () => {
+      const data = await load();
+      const s = data.slots["2026-12-21"].find((x) => x.id === now.id)!;
+      return sessionProgram(data, s)!.exercises.map((e) => `${e.name} ${nextLoad(data, s, e).load}`).join(", ");
+    };
+    const change = (names: string[]) => saveProgramForSlot(db as never, now.id, { name: "Pull A", exercises: names.map(ex) });
+    assert.equal(await seen(), "Tractions 0, Curl 27");
+    await change(["Curl", "Tractions"]);
+    assert.equal(await seen(), "Curl 27, Tractions 0");
+    await change(["Rowing", "Curl", "Tractions"]);
+    assert.equal(await seen(), "Rowing 0, Curl 27, Tractions 0");
+    // Deux séries de curl à 32, puis l'exercice change de place : 32 reste au curl, et à lui seul.
+    await startWorkout(db as never, { id: now.id, date: now.date, programId: now.programId! }, 0);
+    await note(now.id, now.date, "Curl", 32, 2);
+    await change(["Tractions", "Curl"]);
+    assert.equal(await seen(), "Tractions 0, Curl 32");
+    await change(["Tractions", "Oiseau"]);
+    assert.equal(await seen(), "Tractions 0, Oiseau 0");
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

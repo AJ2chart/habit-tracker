@@ -79,7 +79,7 @@ export async function sessionPass(browser) {
   await page.getByRole('button', { name: 'Commencer la séance' }).click();
   await validate.waitFor({ timeout: 30_000 });
   where.current = 'Séance · série';
-  for (const t of ['Pompes', 'Exercice 1 sur 3, série 1 sur 4', 'kg de lest', /^Ensuite\s+Gainage$/]) await has(t, 'en série');
+  for (const t of ['Pompes', 'Exercice 1 sur 3, série 1 sur 4', 'Poids du corps', /^Ensuite\s+Gainage$/]) await has(t, 'en série');
   await number('Répétitions', '15', 'en série');
   // Liste des exercices pendant la séance (« Ensuite ») : l'exercice en cours est marqué.
   where.current = 'Séance · liste des exercices';
@@ -387,7 +387,7 @@ export async function sessionPass(browser) {
   await page.goto(`${BASE}/historique`);
   await page.getByRole('button', { name: /^mer\. 25 nov\., Séance course et force/ }).filter({ visible: true }).first().click({ timeout: 30_000 });
   await has(/^AUJOURD'HUI · FAITE$/, 'de la carte de l’Historique');
-  await has(/^8, 7 à 72,5 kg$/, 'dans la carte de l’Historique (charges)');
+  await has(/^1 × 8 à 72,5 kg, puis 7 à 62,5 kg$/, 'dans la carte de l’Historique (charges)');
   await has(/^5,25 km en 27:18$/, 'dans la carte de l’Historique (distance)');
   await has(/· ressenti 7\/10$/, 'dans la carte de l’Historique (ressenti)');
 

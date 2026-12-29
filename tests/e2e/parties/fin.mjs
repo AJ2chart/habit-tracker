@@ -136,7 +136,7 @@ export async function finPass(browser) {
     await exercise(4);
     await btn(page, 'Options de la séance').click();
     await btn(page, 'Finir maintenant').click();
-    await see('Pull A, 1 sur 5', 'à la fin');
+    await see(/^Arrêtée à \d+ séries? sur 17/, 'à la fin');
     await see('Pareil. Ni mieux, ni moins bien.', 'quand rien n’a bougé');
     await pose('sit');
     await gone(page.locator('[data-pose="win"]'), 'bras levés pour une séance pas finie');

@@ -7,7 +7,7 @@ import { planUpcoming } from "./plan-times";
 import type { PlanWeek } from "./plan-weeks";
 import { sessionStarted } from "./relief";
 import { draftChanged } from "./sheet-close";
-import { doneSummary, isFreeSession, lastSets, modelId, partialLabel, sessionDone, sessionProgram } from "./seances";
+import { doneSummary, isFreeSession, lastSets, modelId, nextLoad, partialLabel, sessionDone, sessionProgram, type ProposedLoad } from "./seances";
 import type { Data, DayKey, ExerciseKind, ExerciseType, Measure, Program, Slot } from "./types";
 import {
   byHand,
@@ -241,6 +241,22 @@ export function lastTime(data: Data, s: Pick<Slot, "id" | "date" | "programId">,
   const sets = lastDoneSets(data, s, findExercise(data.measureTypes, d.name, d.kind)?.id);
   return sets.length ? doneSummary(d, sets) : "";
 }
+
+/**
+ * Charge que la séance proposera pour cet exercice (lot 65a, `nextLoad`) : la préparation la montre au lieu de la
+ * charge prévue. null : pas de charge à montrer (durée, distance).
+ */
+export function comingLoad(data: Data, s: Pick<Slot, "id" | "date" | "programId">, d: Pick<ExerciseDraft, "name" | "kind" | "load" | "loadSet">): ProposedLoad | null {
+  if (d.kind !== "reps") return null;
+  return nextLoad(data, s, { kind: d.kind, load: readField(d, "load", d.load), loadSet: d.loadSet, measureTypeId: findExercise(data.measureTypes, d.name, d.kind)?.id ?? null });
+}
+
+/** Brouillon tel qu'il est montré : avec la charge que la séance proposera. */
+export const withLoad = (d: ExerciseDraft, p: ProposedLoad | null): ExerciseDraft => (p ? { ...d, load: p.load ? decimalInput(p.load) : "" } : d);
+
+/** Réglage fait sur le brouillon montré (`withLoad`) : tant que la charge n'est pas touchée, celle du programme ne change pas. */
+export const keepLoad = (before: ExerciseDraft, next: ExerciseDraft): ExerciseDraft =>
+  next.loadSet === LOAD_TOUCHED || next.kind !== before.kind ? next : { ...next, load: before.load };
 
 // ——— « Ajouter un exercice » ———
 

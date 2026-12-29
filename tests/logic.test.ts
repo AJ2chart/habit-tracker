@@ -2807,9 +2807,16 @@ t("lot 23c : notes du bloc-notes dans « Notes du jour »", () => {
 t("S1 : ce qui a été fait par exercice (séries identiques ou non, charge, durée, distance)", () => {
   const reps = { kind: "reps" as const };
   assert.equal(L.doneSummary(reps, [{ value: 8, load: 70 }, { value: 8, load: 70 }, { value: 8, load: 70 }, { value: 8, load: 70 }]), "4 × 8 à 70 kg");
-  assert.equal(L.doneSummary(reps, [{ value: 8, load: 70 }, { value: 8, load: 70 }, { value: 7, load: 70 }, { value: 6, load: 67.5 }]), "8, 8, 7, 6 à 70 kg");
+  assert.equal(L.doneSummary(reps, [{ value: 8, load: 70 }, { value: 8, load: 70 }, { value: 7, load: 70 }, { value: 6, load: 67.5 }]), "8, 8, 7 à 70 kg, puis 6 à 67,5 kg");
+  // Lot 65a : une partie par charge, dans l'ordre (le curl du 29 déc. se lisait « 10, 10, 8, 8 à 32 kg »).
+  const at = (...sets: [number, number | null][]) => L.doneSummary(reps, sets.map(([value, load]) => ({ value, load })));
+  assert.equal(at([10, 39], [10, 39], [10, 39], [10, 45]), "3 × 10 à 39 kg, puis 10 à 45 kg");
+  assert.equal(at([10, 27], [10, 27], [8, 32], [8, 32]), "2 × 10 à 27 kg, puis 2 × 8 à 32 kg");
+  assert.equal(at([8, null], [7, null], [7, 0], [6, null]), "8, 7, 7, 6");
+  assert.equal(at([8, null], [8, null], [6, 10]), "2 × 8 sans poids, puis 6 à 10 kg");
+  assert.equal(at([8, 40], [8, 50], [8, 40]), "1 × 8 à 40 kg, puis 8 à 50 kg, puis 8 à 40 kg");
   assert.equal(L.doneSummary(reps, [{ value: 12 }, { value: 12 }, { value: 12 }]), "3 × 12");
-  assert.equal(L.doneSummary(reps, [{ value: 10 }]), "10");
+  assert.equal(L.doneSummary(reps, [{ value: 8 }]), "1 × 8");
   assert.equal(L.doneSummary({ kind: "duree" }, [{ value: 45 }, { value: 40 }]), "45 s, 40 s");
   assert.equal(L.doneSummary({ kind: "distance" }, [{ value: 5250 }]), "5,25 km");
   assert.equal(L.doneSummary({ kind: "distance" }, [{ value: 5250, seconds: 1638 }]), "5,25 km en 27:18");
@@ -2884,15 +2891,20 @@ t("lot 20 : séries de la dernière séance du même nom (Push A), charge prére
   assert.deepEqual(L.lastSets(d, today, "dc").map((x) => x.load), [65, null]);
   // Charge : même série la dernière fois, sinon la série d'avant aujourd'hui, sinon le modèle, sinon rien.
   const last = L.lastSets(d, today, "dc");
-  assert.equal(L.startLoad(last, 0, null, 50), 65);
-  assert.equal(L.startLoad(last, 1, 70, 50), 70); // sans charge la dernière fois : celle de la série d'avant
-  assert.equal(L.startLoad(last, 2, 70, 50), 70); // série qui n'existait pas la dernière fois
-  assert.equal(L.startLoad([], 0, null, 50), 50);
-  assert.equal(L.startLoad([], 0, null, null), 0);
-  // Lot 57b : réglée à la main, la charge prévue passe avant la dernière fois ; la série d'avant la suit ensuite.
-  assert.equal(L.startLoad(last, 0, null, 62.5, true), 62.5);
-  assert.equal(L.startLoad(last, 1, 60, 62.5, true), 60);
-  assert.equal(L.startLoad(last, 0, null, null, true), 0);
+  const kg = (n: number, planned: number | null, byHand = false, noted: number[] = []) => {
+    const p = L.proposedLoad({ last: n < 0 ? [] : last, noted: noted.map((load) => ({ load })), planned, byHand });
+    return [p.load, p.from];
+  };
+  assert.deepEqual(kg(0, 50), [65, ""]);
+  assert.deepEqual(kg(0, 50, false, [65]), [0, ""]); // sans charge la dernière fois à cette série : pareil
+  assert.deepEqual(kg(0, 50, false, [70]), [70, "avant"]); // changée : elle reste pour les suivantes
+  assert.deepEqual(kg(0, 50, false, [70, 70]), [70, ""]); // série qui n'existait pas la dernière fois : rien à comparer
+  assert.deepEqual(kg(-1, 50), [50, ""]);
+  assert.deepEqual(kg(-1, null), [0, ""]);
+  // Lot 57b : réglée à la main, la charge prévue passe avant la dernière fois.
+  assert.deepEqual(kg(0, 62.5, true), [62.5, "programme"]);
+  assert.deepEqual(kg(0, 62.5, true, [60]), [60, "avant"]);
+  assert.deepEqual(kg(0, null, true), [0, "programme"]);
   const byHand = (loadSet?: string, x = {}) => L.loadByHand(d, { ...today, programId: "copie" }, { kind: "reps", measureTypeId: "dc", loadSet, ...x }, last);
   const done = `${last[0].date} ${last[0].time}`;
   assert.deepEqual([byHand(), byHand("seance"), byHand("2000-01-01 00:00"), byHand(done), byHand("2099-01-01 00:00"), byHand("seance", { kind: "duree" })], [false, true, false, false, true, false]);
@@ -2904,6 +2916,33 @@ t("lot 20 : séries de la dernière séance du même nom (Push A), charge prére
   assert.equal(L.lastSetLabel({ kind: "duree" }, [{ value: 45, load: null }], 0), "Dernière fois : 45 s"); // comme la carte de la séance
   assert.equal(L.lastSetLabel({ kind: "distance" }, [{ value: 5250, load: null, seconds: 1638 }], 0), "Dernière fois : 5,25 km en 27:18");
   assert.equal(L.lastSetLabel({ kind: "intervalles" }, [{ value: 600, load: null }], 0), "");
+});
+
+t("Lot 65a : charge proposée, série après série", () => {
+  const load = (kg: number) => ({ load: kg });
+  /** Charges proposées pour 4 séries ; `change` : ce qui est mis à la main à certaines séries. */
+  const run = (last: number[], change: Record<number, number> = {}, x: { planned?: number; byHand?: boolean } = {}) => {
+    const noted: { load: number }[] = [];
+    const out: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      out.push(L.proposedLoad({ last: last.map(load), noted, planned: x.planned, byHand: x.byHand }).load);
+      noted.push(load(change[i] ?? out[i]));
+    }
+    return out;
+  };
+  assert.deepEqual(run([39, 39, 39, 45]), [39, 39, 39, 45]); // sans changement, rien ne bouge
+  assert.deepEqual(run([39, 39, 39, 45], { 1: 41 }), [39, 39, 41, 41]); // changée : elle reste
+  assert.deepEqual(run([27, 27, 27, 27], { 0: 0 }), [27, 0, 0, 0]); // remise à zéro : un vrai choix
+  assert.deepEqual(run([27, 27, 27, 27], { 0: 32, 2: 27 }), [27, 32, 32, 27]);
+  assert.deepEqual(run([0, 0, 0, 0], { 0: 10 }), [0, 10, 10, 10]); // lest ajouté
+  assert.deepEqual(run([], {}, { planned: 40 }), [40, 40, 40, 40]);
+  assert.deepEqual(run([27, 27], { 1: 30 }, { planned: 25, byHand: true }), [25, 25, 30, 30]);
+  // « Corriger la dernière série » : la série corrigée compte, dans les deux sens.
+  const after = (noted: number[]) => L.proposedLoad({ last: [27, 27, 27].map(load), noted: noted.map(load), planned: null });
+  assert.deepEqual([after([32]), after([27])], [{ load: 32, from: "avant" }, { load: 27, from: "" }]);
+  // Réglée en pleine séance par « Modifier la séance » : elle passe avant la série d'avant.
+  assert.deepEqual(L.proposedLoad({ last: [27, 27].map(load), noted: [load(30)], planned: 20, byHand: true, justSet: true }), { load: 20, from: "programme" });
+  assert.deepEqual(["", "programme", "avant"].map((from) => L.loadOrigin({ load: 1, from } as L.ProposedLoad)), ["", "Réglé dans ton programme", "Ton poids de la série d’avant"]);
 });
 
 t("Lot 58a : pose du bonhomme d'après le nom, sinon d'après le type", () => {
@@ -4995,7 +5034,43 @@ t("montagne : titre du jour, d'un jour de repos et au drapeau (lot 48a)", () => 
   assert.deepEqual([at("2026-11-22").title, at("2026-11-22").sub, at("2026-11-22").slot], ["1 sur 12", "Programme fini, séances tenues", null]);
   const c = L.climbOf(d, "2026-11-22")!;
   assert.equal(c.current, 12);
-  assert.equal(L.climbSub(c.sessions[1]), "Mardi 10 novembre, échec");
+  assert.equal(L.climbSub(d, c.sessions[1]), "Mardi 10 novembre, échec");
+});
+
+t("montagne : séance hors programme, supprimée ou arrêtée, le jour même (lot 65a)", () => {
+  const d = climbData(12);
+  const rest = "2026-11-15"; // dimanche : rien au programme
+  const free = { ...slotOf(d, "s0"), id: "libre", date: rest, title: "Séance libre", planId: null, start: "18:00" } as Slot;
+  const head = (beside: Slot[], removed: Slot[] = []) => L.climbHead(d, L.climbOf(d, rest)!, rest, beside, removed);
+  // Jamais « Repos aujourd'hui » s'il reste une séance à faire ; faite ou en échec, elle ne prend plus le titre.
+  assert.deepEqual([head([free]).title, head([free]).start], ["Séance libre", true]);
+  assert.match(head([{ ...free, done: true }]).sub, /^Repos aujourd’hui/);
+  d.sessionFails = { [rest]: ["libre"] };
+  assert.match(head([free]).sub, /^Repos aujourd’hui/);
+  // Supprimée aujourd'hui : à remettre, sauf si la même est déjà là, si c'était une répétition ou si le programme est retiré.
+  const day = "2026-11-10";
+  const gone = { ...slotOf(d, "s1"), skipped: true } as Slot;
+  d.slots[day] = [];
+  d.skipped = { [day]: [gone, { ...gone, id: "encore" }, { ...gone, id: "rep", programId: "a", ruleId: "r" }, { ...gone, id: "hors", programId: "a", planId: null }] } as Data["skipped"];
+  assert.deepEqual(L.removedToday(d, day).map((s) => s.id), ["s1"]);
+  const back = L.climbHead(d, L.climbOf(d, day)!, day, [], L.removedToday(d, day));
+  assert.deepEqual([back.title, back.back?.id, back.start, back.sub], ["Push-A supprimée", "s1", false, "Pas de séance aujourd’hui"]);
+  d.slots[day] = [{ ...gone, id: "neuf", skipped: false }];
+  assert.deepEqual(L.removedToday(d, day), []);
+  d.slots[day] = [];
+  assert.deepEqual(L.removedToday({ ...d, imports: [{ ...d.imports[0], removed: true }] }, day), []);
+  assert.deepEqual([L.inPlan(d, gone), L.inPlan(d, free), L.inPlan(d, { ...gone, routineStep: "x" })], [true, false, false]);
+  // Arrêtée à 1 série sur 7 : dit au titre et dans le parcours, mais comptée faite.
+  const s = slotOf(d, "s0");
+  s.done = true;
+  d.workouts = [{ id: "w", slotId: "s0", date: s.date, programId: "a", planId: "p", durationSec: 600, rpe: null, planned: [{ typeId: "t", sets: 4 }, { typeId: "u", sets: 3 }] }] as unknown as Data["workouts"];
+  d.measures = { [s.date]: [{ id: "m", date: s.date, typeId: "t", value: 8, time: "07:10", slotId: "s0", load: null }] } as unknown as Data["measures"];
+  assert.equal(L.stoppedLabel(d, s), "Arrêtée à 1 série sur 7");
+  const c = L.climbOf(d, s.date)!;
+  assert.deepEqual([c.sessions[0].state, L.climbSub(d, c.sessions[0])], ["faite", "Lundi 9 novembre, arrêtée à 1 série sur 7"]);
+  assert.equal(L.climbHead(d, c, s.date).sub, "Arrêtée à 1 série sur 7");
+  d.workouts[0].planned = [{ typeId: "t", sets: 1 }] as never;
+  assert.equal(L.stoppedLabel(d, s), ""); // complète
 });
 
 t("montagne : jour de repos, la séance du soleil s'ouvre et ses exercices sont annoncés (lot 61)", () => {

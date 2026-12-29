@@ -5,6 +5,7 @@ import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { Muted, Sheet } from '@/components/ui';
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { PLAN_LOSS } from '@/logic';
 
 export type PanelAction = {
   /** Absente quand le panneau pose une question (« Tu changes quoi ? ») */
@@ -25,6 +26,16 @@ export type PanelAction = {
   onPress?: () => void;
 };
 export type Panel = { title: string; note?: string; actions: PanelAction[] };
+
+/** Question avant de supprimer une séance du programme (lot 65a) : rien ne part sans la réponse. */
+export const askPlanLoss = (title: string, onYes: () => void): Panel => ({
+  title: `Supprimer ${title}\u00a0?`,
+  note: PLAN_LOSS,
+  actions: [
+    { label: 'Garder', spoken: 'Garder la séance' },
+    { label: 'Supprimer', spoken: `Oui, supprimer ${title}`, danger: true, onPress: onYes },
+  ],
+});
 
 /** Temps laissé à une fenêtre pour se fermer avant que la suivante s'ouvre. */
 const CLOSE_MS = 350;

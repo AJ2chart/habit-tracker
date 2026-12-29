@@ -16,12 +16,13 @@ const KINDS: { kind: ExerciseKind; label: string }[] = [
 const TARGET: Record<ExerciseKind, string> = { reps: 'Répétitions', duree: 'Durée', distance: 'Distance (km)', intervalles: '' };
 
 /** Réglages d'un exercice, dépliés sous sa ligne (lot 57a) : la dernière fois, puis chaque nombre avec − et +, ou au clavier. */
-export function ExerciseSettings({ draft: d, last, fresh, onChange, onRemove }: { draft: ExerciseDraft; last: string; /** Créé à l'instant : on choisit comment il se compte */ fresh?: boolean; onChange: (d: ExerciseDraft) => void; onRemove: () => void }) {
+export function ExerciseSettings({ draft: d, origin, last, fresh, onChange, onRemove }: { draft: ExerciseDraft; /** « Réglé dans ton programme », si la charge n'est pas celle de la dernière fois */ origin?: string; last: string; /** Créé à l'instant : on choisit comment il se compte */ fresh?: boolean; onChange: (d: ExerciseDraft) => void; onRemove: () => void }) {
   const c = useTheme();
   const step = (field: DraftField, label: string) => <Stepper key={`${field}${d.kind}`} draft={d} field={field} label={label} onChange={onChange} />;
   return (
     <Unfold style={styles.box}>
       {fresh ? <TextTabs label="Se compte en" items={KINDS.map((k) => ({ key: k.kind, label: k.label }))} value={d.kind} onPick={(k) => onChange(setDraftKind(d, k))} /> : null}
+      {origin ? <Text style={[styles.last, styles.origin, { color: c.text }]}>{origin}</Text> : null}
       {last ? <Text style={[styles.last, { color: c.textSecondary }]}>{`Dernière fois : ${last}`}</Text> : null}
       {d.week?.light ? <Text style={[styles.last, { color: c.textSecondary }]}>{`Semaine normale : ${plural(d.week.normal, 'série')}`}</Text> : null}
       {d.kind === 'intervalles' ? (
@@ -109,6 +110,7 @@ export function TextTabs<K extends string>({ label, items, value, onPick, spread
 const styles = StyleSheet.create({
   box: { paddingLeft: 34, paddingBottom: 18 },
   last: { fontSize: 14, lineHeight: 20, marginBottom: 4 },
+  origin: { marginBottom: 0 },
   line: { flexDirection: 'row', alignItems: 'center', minHeight: 52 },
   label: { flex: 1, minWidth: 0, fontSize: 16 },
   step: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

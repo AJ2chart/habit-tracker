@@ -32,7 +32,7 @@ export function SessionCard({ data, slot, today, onEdit }: { data: Data; slot: S
               <Text style={[styles.lineName, { color: c.text }]} numberOfLines={2}>
                 {l.name}
               </Text>
-              <Text style={[styles.lineValue, { color: c.textSecondary }]} numberOfLines={2}>
+              <Text style={[styles.lineValue, { color: c.textSecondary }]} numberOfLines={3}>
                 {l.summary}
               </Text>
             </View>
@@ -59,9 +59,9 @@ const styles = StyleSheet.create({
   title: { fontSize: 24, fontWeight: '500', marginTop: 4 },
   length: { fontSize: 16, fontWeight: '600', marginTop: 2 },
   lines: { marginTop: Spacing.two },
-  line: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.three, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth },
-  lineName: { fontSize: 15, flexShrink: 1 },
-  lineValue: { fontSize: 15, flexShrink: 1, textAlign: 'right' },
+  line: { gap: 2, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth },
+  lineName: { fontSize: 15 },
+  lineValue: { fontSize: 15, lineHeight: 20 },
   note: { marginTop: Spacing.two, fontStyle: 'italic' },
   action: { marginTop: Spacing.three },
 });

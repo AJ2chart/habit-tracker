@@ -5,7 +5,7 @@ import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { Button } from '@/components/ui';
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { doneExercises, doneLength, exerciseSummary, failNotes, opensSession, sessionProgram, setsDoneForSlot, slotNote, TILE_IDS, TILE_NAMES, defaultPreset, presetHint, type ClimbSession, type Data, type TileId, type TileSettings } from '@/logic';
+import { doneExercises, doneLength, exerciseSummary, failNotes, opensSession, sessionProgram, setsDoneForSlot, slotNote, TILE_IDS, TILE_NAMES, defaultPreset, presetHint, withNextLoads, type ClimbSession, type Data, type TileId, type TileSettings } from '@/logic';
 
 /** Une ligne sous le ciel (lot 48a) : icône, nom, précision dessous, valeur à droite. Sans `onPress`, simple information. */
 export function ClimbLine({
@@ -127,8 +127,8 @@ export function ClimbDetail({
   } else {
     const length = state === 'faite' ? doneLength(data, slot) : '';
     if (length) lines.push(<ClimbLine key="duree" icon="chrono" label={length} />);
-    const list = state === 'faite' ? doneExercises(data, slot) : (program?.exercises ?? []).map((e) => ({ name: e.name, summary: exerciseSummary(e) }));
-    lines.push(...list.map((l, i) => <ClimbLine key={i} icon="haltere" label={l.name} value={l.summary} />));
+    const list = state === 'faite' ? doneExercises(data, slot) : (program ? withNextLoads(data, slot, program).exercises : []).map((e) => ({ name: e.name, summary: exerciseSummary(e) }));
+    lines.push(...list.map((l, i) => <ClimbLine key={i} icon="haltere" label={l.name} {...(state === 'faite' && l.summary !== '—' ? { hint: l.summary } : { value: l.summary })} />));
     const next = state === 'faite' ? data.workouts.find((w) => w.slotId === slot.id)?.note : '';
     if (next) lines.push(<ClimbLine key="note" icon="crayon" label="Note de séance" value={next} />);
     if (state === 'faite' && opensSession(slot)) {

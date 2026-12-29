@@ -3,6 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { toKey } from '@/logic';
 
 import { foldDeloadModels } from './deload';
+import { joinPlan } from './plan-join';
 import { DEFAULT_CAUSES, KINDS_TO_TASKS, RENAMED_AREAS, STOPPED_SINCE } from './schema';
 import { inTransaction } from './serial';
 import { saveSettings } from './settings';
@@ -107,6 +108,8 @@ export async function restoreDatabase(db: SQLiteDatabase, dump: Dump) {
     if (dump.schemaVersion < 28 && (current?.user_version ?? 0) >= 28) await db.execAsync(STOPPED_SINCE);
     // Sauvegarde d'avant le lot 62b bis : composantes d'objectifs renommées, comme à la migration v32.
     if (dump.schemaVersion < 32 && (current?.user_version ?? 0) >= 32) await db.execAsync(RENAMED_AREAS);
+    // Sauvegarde d'avant le lot 65a : séances ajoutées à la main rendues à leur programme, comme à la migration v34.
+    if (dump.schemaVersion < 34 && (current?.user_version ?? 0) >= 34) await joinPlan(db);
   });
 }
 

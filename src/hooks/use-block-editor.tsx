@@ -7,7 +7,7 @@ import { BlockEditor, type BlockDraft, type EditorTarget, type EditScope } from 
 import { CatchUpSheet } from '@/components/session/catch-up-sheet';
 import type { RemoveMode } from '@/components/today/activity-parts';
 import { UndoBar, type Undo } from '@/components/undo-bar';
-import type { Panel, PanelAction } from '@/components/action-panel';
+import { ActionPanel, askPlanLoss, type Panel, type PanelAction } from '@/components/action-panel';
 import { Button, Muted, Sheet } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import {
@@ -57,6 +57,8 @@ import {
   type MoveTo,
   type Slot,
   dayRoutine,
+  inPlan,
+  PLAN_LOSS,
   isMorningEntryDone,
   parseMorningSettings,
   skyState,
@@ -120,6 +122,7 @@ export const catchUp = (db: SQLiteDatabase, data: Data, missed: Slot, b: Pick<Bl
 
 /** Séance à supprimer dès que l'écran d'avant réapparaît (lot 57a) : la question et « Annuler » s'y affichent. */
 let removeNext: Slot | null = null;
+/** `s` : la question « une séance de moins » a déjà été posée sur son écran. */
 export const removeOnReturn = (s: Slot) => {
   removeNext = s;
 };
@@ -158,6 +161,8 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
   const c = useTheme();
   /** S5 : bloc Séance déjà noté à retirer — on demande s'il faut effacer aussi ses séries */
   const [askRemove, setAskRemove] = useState<{ slot: Slot; mode: RemoveMode; label: string } | null>(null);
+  /** Lot 65a : séance du programme à supprimer, « une séance de moins » */
+  const [loss, setLoss] = useState<Panel | null>(null);
   /** S5 : nouvelle séance à heure fixe un jour qui a déjà une séance sans heure — on propose de planifier celle-ci */
   const [askPlan, setAskPlan] = useState<{ draft: BlockDraft; existing: Slot } | null>(null);
 
@@ -225,6 +230,15 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     return actions;
   };
   const postponedNote = (s: Slot) => (mustDecide(s, today) ? `Reportée ${s.postponed} fois. Tu la fais ou tu la supprimes.` : undefined);
+  const notedSlot = (s: Slot) => {
+    const r = slotRecords(data, s.id);
+    return !!r.sets || r.workout;
+  };
+  /** La même question, posée sur place dans le menu d'appui long. */
+  const lossAsk = (s: Slot) => {
+    const { note, actions } = askPlanLoss(s.title, () => void doRemove(s, 'today', false));
+    return { note, actions };
+  };
   const removeAction = (s: Slot, label: string, mode: RemoveMode): PanelAction => ({ icon: 'poubelle', label, danger: true, onPress: () => void remove(s, mode) });
 
   /** Appui long sur un bloc ou une tâche (lot 52). « Fait » seulement pour ce que l'appui simple ouvre (séance, pratique). */
@@ -239,7 +253,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     actions.push(
       s.ruleId
         ? { icon: 'poubelle', label: 'Supprimer', danger: true, ask: { actions: [del(s.date === today ? 'Juste aujourd’hui' : 'Juste ce jour-là', 'today'), del('Ne plus répéter', 'stop')] } }
-        : del('Supprimer', 'today'),
+        : { ...del('Supprimer', 'today'), ...(inPlan(data, s) && !notedSlot(s) ? { ask: lossAsk(s) } : {}) },
     );
     return { title: s.title, note: postponedNote(s), actions };
   };
@@ -266,10 +280,13 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     ],
   });
 
-  /** Retirer un bloc. Une séance déjà notée (séries, durée) demande d'abord quoi faire de ce qui est noté. */
-  const remove = (s: Slot, mode: RemoveMode) => {
+  /** Retirer un bloc. Séance déjà notée : quoi faire de ses séries ? Séance du programme : prévenir (`asked` : c'est fait). */
+  const remove = (s: Slot, mode: RemoveMode, asked = false) => {
     const r = s.kind === 'seance' ? slotRecords(data, s.id) : { sets: 0, workout: false };
-    if (!r.sets && !r.workout) return doRemove(s, mode, false);
+    if (!r.sets && !r.workout) {
+      if (asked || !inPlan(data, s)) return doRemove(s, mode, false);
+      return setLoss(askPlanLoss(s.title, () => void doRemove(s, mode, false)));
+    }
     setEditor(null);
     // La feuille du bloc, ou le menu d'appui long, se ferme avant que la question s'ouvre (deux fenêtres à la suite).
     setTimeout(() => setAskRemove({ slot: s, mode, label: recordsLabel(r) }), 350);
@@ -279,7 +296,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
   const focused = useIsFocused();
   useEffect(() => {
     const s = focused && app.data ? takeRemoval() : null;
-    if (s) void remove(s, 'today');
+    if (s) void remove(s, 'today', true);
   });
 
   /** Enregistre l'éditeur (`writeBlock`). */
@@ -317,7 +334,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
   const deleteBlock = (scope: EditScope) => {
     const s = editingSlot;
     if (!s) return;
-    void remove(s, scope === 'all' ? 'stop' : 'today');
+    void remove(s, scope === 'all' ? 'stop' : 'today', true);
   };
 
   const duplicateBlock = () => {
@@ -345,7 +362,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     <>
       {askRemove ? (
         <Sheet visible onClose={() => setAskRemove(null)} title="Séance déjà notée">
-          <Muted>{`« ${askRemove.slot.title} » a ${askRemove.label}. Gardées, elles restent dans l’Analyse et l’Historique. Supprimées, la séance ne compte plus nulle part.`}</Muted>
+          <Muted>{`« ${askRemove.slot.title} » a ${askRemove.label}. Gardées, elles restent dans l’Analyse et l’Historique. Supprimées, la séance ne compte plus nulle part.${inPlan(data, askRemove.slot) ? ` ${PLAN_LOSS}` : ''}`}</Muted>
           <View style={styles.col}>
             <Button
               label="Supprimer aussi les séries"
@@ -368,6 +385,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
           </View>
         </Sheet>
       ) : null}
+      <ActionPanel panel={loss} onClose={() => setLoss(null)} />
       {askCatchUp ? (
         <CatchUpSheet
           missed={askCatchUp.missed}

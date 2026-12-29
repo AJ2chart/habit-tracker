@@ -12,6 +12,7 @@ import { bilanPass } from './parties/bilan.mjs';
 import { blocNotesPass } from './parties/blocnotes.mjs';
 import { objectifsPass } from './parties/objectifs.mjs';
 import { changerPass } from './parties/changer.mjs';
+import { chargesPass } from './parties/charges.mjs';
 import { checkInOubliePass } from './parties/checkin.mjs';
 import { cielPass } from './parties/ciel.mjs';
 import { clavierPass } from './parties/clavier.mjs';
@@ -111,6 +112,7 @@ const RUN = {
   relief: reliefPass,
   encours: enCoursPass,
   changer: changerPass,
+  charges: chargesPass,
   retex: retexPass,
   fin: finPass,
   annuler: annulerPass,
