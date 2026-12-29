@@ -163,6 +163,15 @@ export async function chargesPass(browser) {
     await has('pas fait', 'pour un exercice laissé');
     await has('1 × 8 à 5 kg, 1 × 8 à 7,5 kg', 'sous le nom, une partie par charge');
     await shot('arretee-onglet');
+    // Avec une note : sous la durée et les deux boutons, au-dessus des exercices.
+    await btn(page, 'Modifier la séance faite Pull A').click();
+    await btn(page, 'Ajouter une note').click();
+    await page.getByLabel('Bien dormi ? Mal quelque part ?', { exact: true }).filter({ visible: true }).fill('Épaule droite qui tire dès la deuxième série : arrêtée avant de me faire mal, reprendre plus léger la prochaine fois.');
+    await btn(page, 'Enregistrer').click();
+    await row(/^Note de séance : Épaule/).waitFor();
+    await page.goto(`${BASE}/seances`);
+    await has(/^Note\s: Épaule droite/, 'd’une séance arrêtée');
+    await shot('arretee-note');
 
     await start(false);
     step('préparation');

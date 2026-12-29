@@ -324,8 +324,11 @@ export async function programmePass(browser) {
   // Lot 65b3 : la séance la plus chargée (deux charges au curl, ressenti, longue note) tient aussi sans défiler.
   const loadedToday = async (vp) => {
     const { context, page, has, where } = await open(vp, 'programme-machines-fait', '2026-11-25', `Programme · séance faite chargée · ${vp.width}`);
-    for (const t of ['53 min, ressenti 8 sur 10', '2 × 10 à 27 kg, 2 × 8 à 32 kg', '10, 12, 12, 12', /^Dos bien engagé/]) await has(t, 'd’une séance faite chargée');
+    for (const t of ['53 min, ressenti 8 sur 10', '2 × 10 à 27 kg, 2 × 8 à 32 kg', '10, 12, 12, 12', /^Note\s: Dos bien engagé/]) await has(t, 'd’une séance faite chargée');
     const [last, extra] = [await btn(page, 'Composer une séance').boundingBox(), await btn(page, 'Commencer Séance libre du soir').boundingBox()];
+    // La note suit la durée, au-dessus des exercices : dessous, elle passait pour l'un d'eux.
+    const [said, first] = [await page.getByText(/^Note\s: Dos bien/).filter({ visible: true }).boundingBox(), await page.getByText('Tractions', { exact: true }).filter({ visible: true }).last().boundingBox()];
+    if (said.y + said.height + 8 > first.y) report(where.current, 'note collée', `la note finit à ${Math.round(said.y + said.height)} px, les exercices commencent à ${Math.round(first.y)} px`);
     const end = Math.round(last.y + last.height - extra.height);
     if (vp === VIEWPORTS.telephone && end > 713) report(where.current, 'écran trop long', `« Composer une séance » finit à ${end} px (713 au plus)`);
     await check(page, where.current);
@@ -336,7 +339,7 @@ export async function programmePass(browser) {
   const doneToday = async (vp) => {
     const { context, page, has, none, where } = await open(vp, 'programme-fait', '2026-11-25', `Programme · séance faite · ${vp.width}`);
     const home = async (after) => {
-      for (const t of ['séance 15 sur 24', 'Pull A', '35 min', 'Tractions', '3 × 11 à 12 kg', 'Prise plus large aux tractions.', 'Faite. Prochaine\u00a0: Push B, demain 07:00', 'Stretching', 'Méditation', 'Fractionné', 'Programme', 'Historique', 'Composer une séance']) await has(t, after);
+      for (const t of ['séance 15 sur 24', 'Pull A', '35 min', 'Tractions', '3 × 11 à 12 kg', 'Note\u00a0: Prise plus large aux tractions.', 'Faite. Prochaine\u00a0: Push B, demain 07:00', 'Stretching', 'Méditation', 'Fractionné', 'Programme', 'Historique', 'Composer une séance']) await has(t, after);
       await none('Revenir à aujourd’hui', after);
       await none('Commencer', after);
     };

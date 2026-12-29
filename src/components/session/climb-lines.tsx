@@ -152,8 +152,6 @@ export function ClimbDetail({
   } else {
     const list = state === 'faite' ? doneExercises(data, slot) : (program ? withNextLoads(data, slot, program).exercises : []).map((e) => ({ name: e.name, summary: exerciseSummary(e) }));
     if (list.length) lines.push(<ExercisePairs key="exercices" list={list} />);
-    const next = state === 'faite' ? data.workouts.find((w) => w.slotId === slot.id)?.note : '';
-    if (next) lines.push(<ClimbLine key="note" icon="crayon" tight lines={2} label={next} onPress={onEdit} accessibilityLabel={`Note de séance : ${next}`} />);
     if (state === 'faite' && opensSession(slot)) {
       if (onResume) buttons.push(ghost('Reprendre', onResume, `Reprendre ${slot.title}`));
       buttons.push(ghost('Modifier', onEdit, `Modifier la séance faite ${slot.title}`));
@@ -162,15 +160,26 @@ export function ClimbDetail({
   }
   if (note) lines.push(<ClimbLine key="bloc" icon="crayon" label={note} />);
   if (state === 'faite') {
-    // Durée et boutons sur une même ligne, en haut : jamais coupés au bord de l'écran, quel que soit le nombre d'exercices (lot 65b3).
+    // Durée, note et boutons en haut : jamais coupés au bord de l'écran, quel que soit le nombre d'exercices. La note suit le
+    // ressenti, en gris : sous les exercices, elle passait pour l'un d'eux (lot 65b3).
     const length = doneLength(data, slot);
+    const said = data.workouts.find((w) => w.slotId === slot.id)?.note;
+    const words = said ? (
+      <Pressable onPress={onEdit} accessibilityRole="button" accessibilityLabel={`Note de séance : ${said}`} style={({ pressed }) => [onResume ? styles.noteBelow : styles.note, pressed && styles.pressed]}>
+        {length && !onResume ? <Text style={[styles.exercise, { color: c.text }]}>{length}</Text> : null}
+        <Text style={[styles.hint, { color: c.textSecondary }]} numberOfLines={2}>
+          {`Note\u00a0: ${said.replace(/\s+/g, ' ').trim()}`}
+        </Text>
+      </Pressable>
+    ) : null;
     return (
       <>
         <View style={styles.head}>
-          {length ? <Text style={[styles.length, { color: c.text }]}>{length}</Text> : null}
-          <View style={[styles.actions, !length && styles.half]}>{buttons}</View>
+          {words && !onResume ? words : length ? <Text style={[styles.length, { color: c.text }]}>{length}</Text> : null}
+          <View style={[styles.actions, !length && (!words || !!onResume) && styles.half]}>{buttons}</View>
         </View>
-        {lines}
+        {onResume ? words : null}
+        <View style={styles.done}>{lines}</View>
       </>
     );
   }
@@ -206,9 +215,13 @@ const styles = StyleSheet.create({
   half: { flexGrow: 1 },
   short: { flexGrow: 1, paddingHorizontal: 16 },
   // Petit écran et deux boutons : ils passent sous la durée.
-  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, minHeight: 44, paddingBottom: 4 },
+  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, minHeight: 44, paddingTop: 4, paddingBottom: 4 },
   length: { flexGrow: 1, flexShrink: 1, flexBasis: 88, fontSize: 16, lineHeight: 20 },
   actions: { flexDirection: 'row', gap: 8 },
+  note: { flexGrow: 1, flexShrink: 1, flexBasis: 160, minHeight: 44, justifyContent: 'center', gap: 2 },
+  noteBelow: { minHeight: 44, justifyContent: 'center' },
+  // Les exercices respirent : la place vient de la note, montée à côté de « Modifier ».
+  done: { paddingTop: 4, paddingBottom: 8, gap: 6 },
   pair: { flexDirection: 'row', gap: 16, paddingVertical: 2 },
   exercise: { fontSize: 16, lineHeight: 20 },
   remove: { minHeight: 44, alignSelf: 'center', paddingHorizontal: 16, justifyContent: 'center' },
