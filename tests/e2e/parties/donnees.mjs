@@ -48,8 +48,8 @@ async function alignedRows(page, where) {
   if (m.heads[0].font !== m.heads[1].font || m.heads[0].left !== m.heads[1].left) report(where.current, 'titres différents', JSON.stringify(m.heads));
 }
 
-// ——— Passage visuel : toutes les combinaisons ———
-export async function visualPass(browser, data) {
+/** Ouvre l'appli sur ces données de test. */
+async function start(browser, data) {
   const context = await browser.newContext({ viewport: VIEWPORTS.telephone, locale: 'fr-FR', timezoneId: 'Europe/Paris' });
   const page = await context.newPage();
   const where = { current: `${data} : chargement` };
@@ -57,26 +57,35 @@ export async function visualPass(browser, data) {
   await page.clock.setFixedTime(new Date(MORNING));
   await page.goto(`${BASE}/?seed=${data}`);
   await waitReady(page);
+  return { context, page, where };
+}
 
-  for (const [vp, size] of Object.entries(VIEWPORTS)) {
-    await page.setViewportSize(size);
-    for (const scheme of SCHEMES) {
-      await page.emulateMedia({ colorScheme: scheme });
-      for (const [name, route] of Object.entries(ROUTES)) {
-        const times = name === 'aujourdhui' ? { matin: MORNING, soir: EVENING } : { matin: MORNING };
-        for (const [moment, time] of Object.entries(times)) {
-          where.current = `${data} · ${vp} · ${scheme} · ${name}${name === 'aujourdhui' ? ` · ${moment}` : ''}`;
-          await page.clock.setFixedTime(new Date(time));
-          await page.goto(`${BASE}${route}`);
-          await page.waitForLoadState('networkidle');
-          await page.waitForTimeout(500);
-          if (name === 'aujourdhui') await openFolds(page);
-          await check(page, where.current);
-          await page.screenshot({ path: `${OUT}/${data}-${vp}-${scheme}-${name}${name === 'aujourdhui' ? `-${moment}` : ''}.png`, fullPage: true });
-        }
+// ——— Passage visuel : tous les écrans, clair et sombre ; une partie par taille d'écran (lot 66b1) ———
+export async function visualPass(browser, data, vp) {
+  const { context, page, where } = await start(browser, data);
+  await page.setViewportSize(VIEWPORTS[vp]);
+  for (const scheme of SCHEMES) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [name, route] of Object.entries(ROUTES)) {
+      const times = name === 'aujourdhui' ? { matin: MORNING, soir: EVENING } : { matin: MORNING };
+      for (const [moment, time] of Object.entries(times)) {
+        where.current = `${data} · ${vp} · ${scheme} · ${name}${name === 'aujourdhui' ? ` · ${moment}` : ''}`;
+        await page.clock.setFixedTime(new Date(time));
+        await page.goto(`${BASE}${route}`);
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(500);
+        if (name === 'aujourdhui') await openFolds(page);
+        await check(page, where.current);
+        await page.screenshot({ path: `${OUT}/${data}-${vp}-${scheme}-${name}${name === 'aujourdhui' ? `-${moment}` : ''}.png`, fullPage: true });
       }
     }
   }
+  await context.close();
+}
+
+// ——— Feuilles, fiches et textes propres à ces données ———
+export async function sheetsPass(browser, data) {
+  const { context, page, where } = await start(browser, data);
   // Feuilles (fenêtres qui montent du bas) : ouvrir celles d'Aujourd'hui au petit écran.
   await page.setViewportSize(VIEWPORTS.petit);
   await page.emulateMedia({ colorScheme: 'dark' });

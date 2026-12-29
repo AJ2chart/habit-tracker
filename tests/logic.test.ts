@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import * as L from "../src/logic";
 import type { Data, NotepadNote, Slot } from "../src/logic";
-import { mergeResults, PARTS, selectParts, splitParts } from "./e2e/parties.mjs";
+import { machineCount, mergeResults, PARTS, selectParts, splitParts } from "./e2e/parties.mjs";
 import { changedBlocks } from "./migrations.mjs";
+import { declarations } from "./e2e/couverture.mjs";
 
 let passed = 0;
 const t = (name: string, fn: () => void) => {
@@ -5834,6 +5835,15 @@ t("contrôle visuel : aucune partie oubliée, aucune machine en panne passée so
   assert.deepEqual(shares.flat().sort(), [...all].sort());
   assert.deepEqual(splitParts(["a", "b", "c", "d"], 2, { a: 90, b: 50, c: 30, d: 20 }), [["a"], ["b", "c", "d"]]);
   assert.deepEqual(splitParts(["a"], 3, {}), [["a"], [], []]);
+  // Lot 66b1 : assez de machines pour finir vite, jamais plus que de parties ni que dix.
+  assert.equal(machineCount(["a"], { a: 900 }), 1);
+  assert.equal(machineCount(["a", "b"], { a: 100, b: 100 }), 2);
+  assert.equal(machineCount(["a", "b"], { a: 20, b: 30 }), 1);
+  const seconds = JSON.parse(readFileSync("tests/e2e/durees.json", "utf8"));
+  assert.equal(machineCount(all, seconds), 10);
+  assert.deepEqual(all.filter((n: string) => !(n in seconds)), [], "partie sans durée mesurée : tests/e2e/durees.json");
+  assert.deepEqual(selectParts("extreme").length, 5);
+  assert.deepEqual(selectParts("extreme-petit"), ["extreme-petit"]);
   // Toute fonction de partie écrite dans tests/e2e/parties est bien lancée.
   const visual = readFileSync("tests/e2e/visual.mjs", "utf8");
   const run = visual.slice(visual.indexOf("const RUN = {"));
@@ -5847,6 +5857,13 @@ t("contrôle visuel : aucune partie oubliée, aucune machine en panne passée so
   assert.deepEqual(kinds(mergeResults(["a", "b"], [ran("1", "a")])), ["partie non contrôlée"]);
   assert.deepEqual(kinds(mergeResults(["a"], [ran("1", "a"), ran("2", "a")])), ["partie en double"]);
   assert.deepEqual(kinds(mergeResults(["a"], [ran("1", "a")], { lint: "failure", tests: "" })), ["vérification du code", "vérification du code"]);
+});
+t("lot 66b1 : la carte du contrôle nomme chaque morceau d'un fichier", () => {
+  const text = 'import a from "a";\nexport const x = 1, y = () => x;\nexport function f() {}\ntype T = 1;\nexport default function Ecran() {}\ncallNow();\n';
+  const found = declarations("src/a.tsx", text);
+  assert.deepEqual(found.map((d) => d.name), ["x", "y", "f", "T", "Ecran", "(hors fonction)"]);
+  assert.equal(text.slice(found[2].start, found[2].end), "export function f() {}");
+  assert.deepEqual(declarations("src/b.ts", "export default () => 1;").map((d) => d.name), ["(hors fonction)"]);
 });
 console.log(`${passed} groupes au total (avec le contrôle visuel)`);
 

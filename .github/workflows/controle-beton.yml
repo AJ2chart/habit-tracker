@@ -1,7 +1,7 @@
 # Contrôle béton : toutes les vérifications automatiques, lancées à la main (complet ou partiel : voir AGENTS.md), et
 # complet chaque nuit sur main si l'appli a changé depuis le dernier contrôle complet (lot 66).
-# Le code est vérifié sur une machine, le contrôle visuel réparti sur quatre autres (tests/e2e/parties.mjs), puis un
-# seul rapport réunit tout. Rien ne s'arrête à la première panne ; le contrôle échoue à la fin s'il reste une alerte,
+# Le code est vérifié sur une machine, le contrôle visuel réparti sur dix autres au plus (tests/e2e/parties.mjs), puis un
+# seul rapport réunit tout. Un partiel ouvre toujours chaque écran une fois (partie « tour »). Rien ne s'arrête à la première panne ; le contrôle échoue à la fin s'il reste une alerte,
 # si une partie n'a pas tourné ou si une machine est tombée en panne.
 # Rapport : branche controle-beton-rapport ; le dernier complet reste aussi sur controle-complet-rapport ; toutes les
 # captures : artefacts « machine-N » de l'exécution. Un contrôle réussi laisse une preuve à l'empreinte de ce contenu :
@@ -29,7 +29,8 @@ permissions:
 
 env:
   CI: 1
-  ONLY: ${{ inputs.parties }}
+  ONLY: ${{ inputs.parties && format('{0},tour', inputs.parties) || '' }}
+  COUVERTURE: ${{ inputs.parties && '' || '1' }}
 
 jobs:
   # La nuit : rien à refaire si ce contenu a déjà réussi un contrôle complet. À la main : toujours.
@@ -39,6 +40,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       go: ${{ steps.nuit.outputs.go || 'oui' }}
+      machines: ${{ steps.machines.outputs.machines }}
       essai: ${{ inputs.essai || steps.essai.outputs.essai == 'oui' }}
     steps:
       - uses: actions/checkout@v5
@@ -63,6 +65,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/publication.mjs nuit
+
+      - name: Combien de machines ?
+        id: machines
+        run: node tests/e2e/parties.mjs machines | tee -a "$GITHUB_OUTPUT"
 
   code:
     name: Code
@@ -155,7 +161,7 @@ jobs:
           path: e2e-out/
 
   visuel:
-    name: Visuel ${{ matrix.machine }}/4
+    name: Visuel ${{ matrix.machine }}
     needs: utile
     if: needs.utile.outputs.go == 'oui'
     runs-on: ubuntu-latest
@@ -163,7 +169,7 @@ jobs:
     strategy:
       fail-fast: false # une machine en panne n'arrête pas les autres
       matrix:
-        machine: [1, 2, 3, 4]
+        machine: ${{ fromJSON(needs.utile.outputs.machines) }}
     steps:
       - uses: actions/checkout@v5
 
@@ -182,20 +188,20 @@ jobs:
 
       - name: Exporter et servir la version web
         run: |
-          npx expo export -p web > web.log 2>&1 || { cat web.log; exit 1; }
+          npx expo export -p web --no-minify --source-maps > web.log 2>&1 || { cat web.log; exit 1; }
           node tests/e2e/serve.mjs dist >> web.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:8081 > /dev/null && break; sleep 1; done
 
       - name: Contrôle visuel (débordements, textes, erreurs, interactions)
         env:
-          MACHINE: ${{ matrix.machine }}/4
+          MACHINE: ${{ matrix.machine }}
         run: node tests/e2e/visual.mjs
 
       - name: Garder les résultats et les captures
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: machine-${{ matrix.machine }}
+          name: machine-${{ strategy.job-index }}
           path: |
             e2e-out/
             web.log
@@ -230,9 +236,9 @@ jobs:
         run: |
           mkdir -p /tmp/rapport/captures
           cp e2e-out/* recu/code/*.txt /tmp/rapport/ 2>/dev/null || true
-          for n in 1 2 3 4; do
-            cp "recu/machine-$n/web.log" "/tmp/rapport/web-$n.log" 2>/dev/null || true
-            cp "recu/machine-$n"/e2e-out/{panne-*,*-telephone-dark-*,*-petit-light-*,*feuille*}.png /tmp/rapport/captures/ 2>/dev/null || true
+          for d in recu/machine-*; do
+            cp "$d/web.log" "/tmp/rapport/web-${d##*-}.log" 2>/dev/null || true
+            cp "$d"/e2e-out/{panne-*,*-telephone-dark-*,*-petit-light-*,*feuille*}.png /tmp/rapport/captures/ 2>/dev/null || true
           done
           echo "$GITHUB_SHA" > /tmp/rapport/version.txt
           cd /tmp/rapport

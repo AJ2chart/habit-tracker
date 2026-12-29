@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { followDatabase } from './base.mjs';
+import { namesOf, recordCoverage } from './couverture.mjs';
 import { runParts } from './lanceur.mjs';
 import { OUT, setSink } from './outils.mjs';
 import { issueLines, PARTS, selectParts, splitParts } from './parties.mjs';
@@ -16,7 +17,7 @@ import { chargesPass } from './parties/charges.mjs';
 import { checkInOubliePass } from './parties/checkin.mjs';
 import { cielPass } from './parties/ciel.mjs';
 import { clavierPass } from './parties/clavier.mjs';
-import { visualPass } from './parties/donnees.mjs';
+import { sheetsPass, visualPass } from './parties/donnees.mjs';
 import { enCoursPass } from './parties/encours.mjs';
 import { enRetardPass } from './parties/enretard.mjs';
 import { etoilesPass } from './parties/etoiles.mjs';
@@ -63,18 +64,33 @@ import { sommeilPass } from './parties/sommeil.mjs';
 import { sportPass } from './parties/sport.mjs';
 import { suiviPass } from './parties/suivi.mjs';
 import { tachesPass } from './parties/taches.mjs';
+import { tourPass } from './parties/tour.mjs';
 import { voltPass } from './parties/volt.mjs';
 import { widgetPass } from './parties/widget.mjs';
 
 // Navigateur en UTF-8 quelle que soit la machine : sans cela, Chrome remplace un nom de fichier accentué
 // (« Prépa 10 km.xlsx ») par « download » et le contrôle de l'export donnerait une fausse alerte (vu au lot P2a).
-const launch = async () => followDatabase(await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } }));
+let seen = new Map(); // fonctions exécutées par la partie en cours (COUVERTURE=1)
+const launch = async () => {
+  const browser = followDatabase(await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } }));
+  seen = new Map();
+  return process.env.COUVERTURE ? recordCoverage(browser, seen) : browser;
+};
 
 // Une fonction par partie (dossier tests/e2e/parties) ; l'ordre et les groupes sont dans tests/e2e/parties.mjs.
 const RUN = {
   selftest: selfTest,
-  empty: (browser) => visualPass(browser, 'empty'),
-  extreme: (browser) => visualPass(browser, 'extreme'),
+  tour: tourPass,
+  'empty-feuilles': (browser) => sheetsPass(browser, 'empty'),
+  'empty-petit': (browser) => visualPass(browser, 'empty', 'petit'),
+  'empty-maquette': (browser) => visualPass(browser, 'empty', 'maquette'),
+  'empty-telephone': (browser) => visualPass(browser, 'empty', 'telephone'),
+  'empty-tablette': (browser) => visualPass(browser, 'empty', 'tablette'),
+  'extreme-feuilles': (browser) => sheetsPass(browser, 'extreme'),
+  'extreme-petit': (browser) => visualPass(browser, 'extreme', 'petit'),
+  'extreme-maquette': (browser) => visualPass(browser, 'extreme', 'maquette'),
+  'extreme-telephone': (browser) => visualPass(browser, 'extreme', 'telephone'),
+  'extreme-tablette': (browser) => visualPass(browser, 'extreme', 'tablette'),
   lot5: lot5Pass,
   humeur: humeurPass,
   sport: sportPass,
@@ -87,7 +103,8 @@ const RUN = {
   partage: partagePass,
   liste: listePass,
   widget: widgetPass,
-  instants: aujourdhuiPass,
+  'instants-maquette': (browser) => aujourdhuiPass(browser, 'maquette'),
+  'instants-petit': (browser) => aujourdhuiPass(browser, 'petit'),
   ciel: cielPass,
   checkin: checkInOubliePass,
   habitudes: habitudesPass,
@@ -139,6 +156,7 @@ if (names.join() !== Object.keys(RUN).join()) throw new Error('Les parties de vi
 const [machine, machines] = (process.env.MACHINE ?? '1/1').split('/').map(Number);
 const seconds = JSON.parse(readFileSync(new URL('./durees.json', import.meta.url), 'utf8'));
 const mine = splitParts(selectParts(process.env.ONLY), machines, seconds)[machine - 1];
+const coverage = {};
 const { parts, issues } = await runParts(
   mine.map((name) => ({
     name,
@@ -152,6 +170,10 @@ const { parts, issues } = await runParts(
     out: OUT,
     onEnd: (r) => {
       const last = r.parts.at(-1);
+      if (process.env.COUVERTURE) {
+        coverage[last.name] = namesOf(seen);
+        writeFileSync(`${OUT}/couverture.json`, JSON.stringify(coverage));
+      }
       console.log(`${last.name} : ${last.seconds} s, ${last.alerts} alerte(s)`);
       writeFileSync(`${OUT}/resultat.json`, JSON.stringify({ machine: String(machine), ...r }, null, 2));
     },
