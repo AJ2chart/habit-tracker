@@ -3,8 +3,11 @@
 # Le code est vérifié sur une machine, le contrôle visuel réparti sur quatre autres (tests/e2e/parties.mjs), puis un
 # seul rapport réunit tout. Rien ne s'arrête à la première panne ; le contrôle échoue à la fin s'il reste une alerte,
 # si une partie n'a pas tourné ou si une machine est tombée en panne.
-# Rapport : branche controle-beton-rapport ; le dernier complet reste aussi sur controle-complet-rapport ; toutes les captures : artefacts « machine-N » de l'exécution.
+# Rapport : branche controle-beton-rapport ; le dernier complet reste aussi sur controle-complet-rapport ; toutes les
+# captures : artefacts « machine-N » de l'exécution. Un contrôle réussi laisse une preuve à l'empreinte de ce contenu :
+# sans elle, rien ne se publie (scripts/publication.mjs, lot 66a).
 name: Contrôle béton
+run-name: ${{ github.event_name == 'schedule' && 'Contrôle de nuit' || inputs.parties && format('Contrôle partiel ({0})', inputs.parties) || 'Contrôle complet' }}
 
 on:
   workflow_dispatch:
@@ -12,38 +15,54 @@ on:
       parties:
         description: Seulement ces parties du contrôle visuel (ex. fin,retex) ; vide = contrôle complet
         default: ''
+      essai:
+        description: Essai de l'alerte (un test échoue exprès, le téléphone de l'utilisateur doit sonner)
+        type: boolean
+        default: false
   schedule:
     - cron: '17 1 * * *' # 1 h 17 UTC : 2 h 17 à Paris l'hiver, 3 h 17 l'été
 
 permissions:
   contents: write
+  actions: read
+  issues: read
 
 env:
   CI: 1
   ONLY: ${{ inputs.parties }}
 
 jobs:
-  # La nuit : rien à faire si seuls des documents ont changé depuis le dernier contrôle complet. À la main : toujours.
+  # La nuit : rien à refaire si ce contenu a déjà réussi un contrôle complet. À la main : toujours.
   utile:
     name: Utile ?
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      go: ${{ steps.go.outputs.go }}
+      go: ${{ steps.nuit.outputs.go || 'oui' }}
+      essai: ${{ inputs.essai || steps.essai.outputs.essai == 'oui' }}
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
 
-      - id: go
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      # Fin du lot 66a : la toute première nuit, un test échoue exprès, pour voir l'alerte arriver. À retirer ensuite.
+      - name: Première nuit ?
+        id: essai
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          go=oui
-          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            last=$(git show origin/controle-complet-rapport:version.txt 2>/dev/null || true)
-            if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null && git diff --quiet "$last" HEAD -- . ':!docs' ':!*.md'; then go=non; fi
-          fi
-          echo "Dernier contrôle complet : ${last:-non cherché ou aucun} ; à lancer : $go"
-          echo "go=$go" >> "$GITHUB_OUTPUT"
+          deja=$(gh api -X GET "repos/$GITHUB_REPOSITORY/issues" -f state=all -f creator='github-actions[bot]' -f per_page=100 --jq '[.[] | select(.title | startswith("Contrôle de nuit"))] | length')
+          if [ "$deja" = 0 ]; then echo essai=oui >> "$GITHUB_OUTPUT"; fi
+
+      - name: Déjà contrôlé ?
+        id: nuit
+        if: github.event_name == 'schedule' && steps.essai.outputs.essai != 'oui'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/publication.mjs nuit
 
   code:
     name: Code
@@ -52,7 +71,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
-      bilan: lint=${{ steps.lint.outcome }} tsc=${{ steps.tsc.outcome }} doctor=${{ steps.doctor.outcome }} tests=${{ steps.unit.outcome }} base-publiee=${{ steps.migrations.outcome }}
+      bilan: lint=${{ steps.lint.outcome }} tsc=${{ steps.tsc.outcome }} doctor=${{ steps.doctor.outcome }} tests=${{ steps.unit.outcome }} base-publiee=${{ steps.migrations.outcome }} ${{ steps.essai.outcome == 'failure' && 'essai-voulu=failure' || '' }}
+      empreinte: ${{ steps.empreinte.outputs.empreinte }}
     steps:
       - uses: actions/checkout@v5
 
@@ -64,6 +84,18 @@ jobs:
       - name: Installer les dépendances
         run: npm install --no-audit --no-fund
 
+      - name: Empreinte de ce contenu
+        id: empreinte
+        run: |
+          empreinte=$(node scripts/publication.mjs empreinte)
+          echo "empreinte=$empreinte" >> "$GITHUB_OUTPUT"
+
+      - name: Essai de l'alerte (échoue exprès)
+        id: essai
+        if: needs.utile.outputs.essai == 'true'
+        continue-on-error: true
+        run: echo "Test qui échoue exprès, pour essayer l'alerte. L'appli n'a rien."; exit 1
+
       - name: Lint (zéro alerte)
         id: lint
         continue-on-error: true
@@ -71,17 +103,6 @@ jobs:
           mkdir -p e2e-out
           npx expo lint --max-warnings 0 2>&1 | tee e2e-out/lint.txt
           exit ${PIPESTATUS[0]}
-
-      - name: Enregistrer la configuration du lint si elle vient d'être créée
-        if: github.event_name != 'schedule' # la nuit, rien ne s'écrit sur main
-        run: |
-          git add -A eslint.config.js package.json package-lock.json 2>/dev/null || true
-          if ! git diff --cached --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Configuration du lint (expo lint)"
-            git pull --rebase -q && git push
-          fi
 
       - name: TypeScript
         id: tsc
@@ -97,9 +118,8 @@ jobs:
         run: |
           mkdir -p e2e-out
           set -o pipefail
-          git fetch -q --depth=1 origin main
-          git show FETCH_HEAD:src/db/schema.ts > /tmp/schema-publie.ts
-          node tests/migrations.mjs /tmp/schema-publie.ts src/db/schema.ts 2>&1 | tee e2e-out/base-publiee.txt
+          git fetch -q --depth=1 origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/version-publie*:refs/remotes/origin/version-publie*'
+          node tests/migrations.mjs 2>&1 | tee e2e-out/base-publiee.txt
 
       - name: Diagnostic Expo (expo-doctor)
         id: doctor
@@ -125,7 +145,7 @@ jobs:
         run: |
           mkdir -p e2e-out
           set -o pipefail
-          { npx --yes tsx tests/logic.test.ts && npx --yes tsx tests/db.test.ts && npx --yes tsx tests/backup.test.ts && bash scripts/test-widgets.sh && bash scripts/compile-widgets-android.sh; } 2>&1 | tee e2e-out/tests.txt
+          { npx --yes tsx tests/logic.test.ts && npx --yes tsx tests/db.test.ts && npx --yes tsx tests/backup.test.ts && node tests/publication.test.mjs && bash scripts/test-widgets.sh && bash scripts/compile-widgets-android.sh; } 2>&1 | tee e2e-out/tests.txt
 
       - name: Garder les résultats
         if: always()
@@ -226,3 +246,37 @@ jobs:
 
       - name: Bilan
         run: test "${{ steps.commun.outcome }}" = success
+
+      # Seulement si tout a réussi : c'est cette preuve que cherchent mise-a-jour.yml et version-android.yml.
+      - name: Preuve du contrôle réussi
+        uses: actions/upload-artifact@v6
+        with:
+          name: controle-${{ inputs.parties && 'partiel' || 'complet' }}-${{ needs.code.outputs.empreinte }}
+          path: e2e-out/rapport.md
+          if-no-files-found: error
+          retention-days: 90
+
+  # La nuit, personne ne regarde : un ticket mentionne l'utilisateur, et l'appli GitHub fait sonner son téléphone.
+  # (L'alerte automatique de GitHub irait au dernier qui a modifié l'horaire, pas forcément à lui.)
+  alerte:
+    name: Alerte
+    needs: [utile, code, visuel, rapport]
+    if: always() && (github.event_name == 'schedule' || inputs.essai) && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Prévenir l'utilisateur
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITRE: ${{ github.event_name == 'schedule' && 'Contrôle de nuit' || 'Essai de l’alerte' }}
+          TEXTE: >-
+            ${{ needs.utile.outputs.essai == 'true'
+            && 'essai voulu : un test a échoué exprès. Si c’est la seule alerte du rapport, l’appli n’a rien.'
+            || 'le contrôle de cette nuit a échoué. Ouvre une session Claude Code sur Aube : elle lira le rapport et corrigera.' }}
+          LIEN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$TITRE du $(date -u +%d/%m/%Y) : alerte" -f body="@$GITHUB_REPOSITORY_OWNER $TEXTE
+
+          Détail : $LIEN" --jq .html_url

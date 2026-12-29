@@ -18,7 +18,7 @@ const machines = results
   .sort((a, b) => a.machine.localeCompare(b.machine))
   .map((r) => `- Machine ${r.machine} : ${(r.parts.reduce((sum, p) => sum + p.seconds, 0) / 60).toFixed(1)} min`);
 const parts = [...done].sort((a, b) => b.seconds - a.seconds).map((p) => `- ${p.name} : ${p.seconds} s, ${p.alerts} alerte(s), machine ${p.machine}`);
-const title = only ? `# Contrôle PARTIEL (${only}) : suffit pour publier seulement dans les cas prévus par AGENTS.md` : '# Contrôle béton complet';
+const title = only ? `# Contrôle PARTIEL (${only}) : le verrou dit s'il suffit pour publier` : '# Contrôle béton complet';
 const text = [
   title,
   process.env.SOURCE ?? '',

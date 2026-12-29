@@ -1,5 +1,7 @@
-# Publie une mise à jour à distance (EAS Update) vers l'appli installée
-# à chaque modification de la branche main.
+# Publie une mise à jour à distance (EAS Update) vers l'appli installée quand l'appli a changé sur main.
+# Verrou (lot 66a, scripts/publication.mjs) : refusé si ce contenu exact n'a pas réussi son Contrôle béton. Un envoi de
+# documents ne publie rien. La branche version-publiee garde ce qui est parti sur le téléphone.
+# Après un refus : contrôle, puis relancer ici (Run workflow). C'est toujours l'état actuel de main qui est publié.
 # Nécessite le secret EXPO_TOKEN (Settings → Secrets and variables → Actions).
 name: Mise à jour de l'appli
 
@@ -7,30 +9,76 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      sans_controle:
+        description: Forcer sans contrôle, seulement si le contrôle est en panne et avec le « oui » de l'utilisateur. Écrire la raison ; vide = normal
+        default: ''
 
 permissions:
   contents: write
+  actions: read
+
+# Une publication à la fois : deux en même temps pourraient arriver dans le mauvais ordre.
+concurrency:
+  group: mise-a-jour
 
 jobs:
+  changement:
+    name: L'appli a changé ?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.changement.outputs.go }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - id: changement
+        run: node scripts/publication.mjs changement
+
   update:
+    name: Publier
+    needs: changement
+    if: needs.changement.outputs.go == 'oui' || inputs.sans_controle
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
 
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
 
-      - uses: expo/expo-github-action@v8
-        with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
-
       - name: Installer les dépendances
         # npm install (et non npm ci) : ajoute les nouvelles dépendances pures JavaScript
         # déclarées dans package.json, même si package-lock.json n'a pas pu être mis à jour.
         run: npm install --no-audit --no-fund
+
+      - name: Verrou (un contrôle réussi de ce contenu exact)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RAISON: ${{ inputs.sans_controle }}
+        run: node scripts/publication.mjs verrou
+
+      - name: Blocs de base déjà publiés, intacts
+        run: node tests/migrations.mjs
+
+      - name: Message de la mise à jour
+        run: |
+          {
+            echo "MESSAGE<<FIN_DU_MESSAGE"
+            git log -1 --format=%s
+            echo "FIN_DU_MESSAGE"
+          } >> "$GITHUB_ENV"
 
       - name: Enregistrer package-lock.json s'il a changé
         # Garde le fichier de versions à jour pour les fabrications de l'appli (npm ci).
@@ -52,7 +100,13 @@ jobs:
           NODE_OPTIONS=--disable-warning=ExperimentalWarning npx --yes tsx tests/db.test.ts
           NODE_OPTIONS=--disable-warning=ExperimentalWarning npx --yes tsx tests/backup.test.ts
 
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
       - name: Publier la mise à jour
-        env:
-          MESSAGE: ${{ github.event.head_commit.message || 'Mise à jour manuelle' }}
         run: eas update --channel preview --environment preview --message "$MESSAGE" --non-interactive
+
+      - name: Noter ce qui est parti (branche version-publiee)
+        run: git push -f origin HEAD:refs/heads/version-publiee

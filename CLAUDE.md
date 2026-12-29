@@ -20,8 +20,8 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
 <!-- FIN bloc commun -->
 
 ## Propre à Carnet d'aube
-- **Un push sur `main` publie** : il déclenche une mise à jour à distance sur le téléphone de l'utilisateur (`mise-a-jour.yml`). Il faut donc son accord avant chaque push sur `main`.
-- **Contrôle béton obligatoire avant chaque nouvelle version Android** (`version-android.yml`).
+- **Un push sur `main` publie** : il déclenche une mise à jour à distance sur le téléphone de l'utilisateur (`mise-a-jour.yml`), refusée si ce contenu n'a pas réussi son Contrôle béton (AGENTS.md, « Contrôle complet ou partiel »). Il faut son accord avant chaque push sur `main`, documents compris.
+- **Contrôle béton complet obligatoire avant chaque nouvelle version Android** (`version-android.yml`).
 - **Données très sensibles** (journal intime, humeur, sommeil) : elles restent chiffrées sur le téléphone. Ne jamais les envoyer vers un service extérieur, les écrire en clair (journaux, fichiers de debug) ni affaiblir le chiffrement sans en parler d'abord à l'utilisateur.
 - Base : ne jamais modifier un bloc de migration déjà publié (`src/db/schema.ts`) ; ajouter une nouvelle version.
 - Les données de test (`?seed=extreme`, `?seed=empty`) ne servent que sur la version web, jamais sur le téléphone.

@@ -1,10 +1,15 @@
 # Fabrique une nouvelle version installable Android (APK) dans le cloud d'Expo.
 # À lancer à la main (onglet Actions → « Nouvelle version Android » → Run workflow),
 # seulement quand une brique native a été ajoutée ; sinon, les mises à jour à distance suffisent.
+# Verrou (lot 66a) : refusé si ce contenu exact n'a pas réussi un Contrôle béton complet.
 name: Nouvelle version Android
 
 on:
   workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   build:
@@ -16,6 +21,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      - name: Verrou (un contrôle complet réussi de ce contenu exact)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/publication.mjs verrou-android
 
       - uses: expo/expo-github-action@v8
         with:
