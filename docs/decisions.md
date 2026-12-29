@@ -353,8 +353,5 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code. Les
 - 29 déc. 2026 — Lot 65a : il commence au poids prévu puis monte en baissant les reps, pour savoir s'il peut augmenter la fois d'après ; le résumé doit donc garder chaque charge. Aube n'augmente jamais un poids toute seule.
 - 29 déc. 2026 — Lot 65b : le ressenti d'un exercice suit l'exercice, jamais la ligne ; la note de séance se lit en préparant, pas sous un exercice qu'elle ne concerne pas.
 - 29 déc. 2026 — Contrôle béton : plus de contrôle complet à chaque lot (15 à 17 min, sept lancés ce jour-là pour deux lots). Partiel par défaut ; complet si le changement touche ce que tous les écrans partagent, au plus tard tous les cinq lots, et avant chaque version Android (AGENTS.md). L'utilisateur trouvait l'attente trop longue ; les seuils sont proposés par Claude Code, à confirmer à l'usage.
-<<<<<<< HEAD
 - 29 déc. 2026 — Lot 66, demandé par l'utilisateur (« il y a des process qui ne vont pas ») : la règle ci-dessus, relue, se contredisait avec le README et comptait des lots que personne ne compte. « Tous les cinq lots » devient un contrôle complet automatique la nuit ; deux lots qui touchent la base repassent au complet une fois réunis ; un défaut signalé se rejoue avec le geste exact de l'utilisateur avant d'être corrigé.
-=======
 - 29 déc. 2026 — Lot 57e remonté juste après le 65b (accord de l'utilisateur) : c'est lui qui supprime les anciens écrans, où il s'est perdu en pleine séance ; les décors attendent.
->>>>>>> origin/main
