@@ -3916,6 +3916,33 @@ async function main() {
     assert.deepEqual([(await b.list(wed)).length, ((await b.load()).slots[wed] ?? []).length], [0, 0]);
   });
 
+  await t("lot 63b : une tâche sans heure reportée, puis transformée en activité d'aujourd'hui, quitte « À caler » (vu sur le téléphone)", async () => {
+    const [mon, tue, wed, thu] = ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"];
+    const db = fakeDb();
+    await migrate(db as never);
+    const load = () => loadData(db as never);
+    const see = async (day: string) => {
+      const data = await load();
+      const { days, pct } = weekView(data, mon, day);
+      return { list: toPlace(data, days, mon, day).map((x) => x.title), mon: days[0].line.map((x) => [x.state, x.to]), pct };
+    };
+    // La migration pose « reporter à partir de » au vrai jour où le test tourne.
+    db.raw.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('carry_from', '2026-12-01'), ('missed_from', '2026-12-01')");
+    const id = await addSlot(db as never, { date: mon, start: "", end: "", untimed: true, title: "Stocks", habitId: null }, await load(), mon);
+    await carryOverTasks(db as never, tue);
+    assert.deepEqual(await see(tue), { list: ["Stocks"], mon: [["rate", null]], pct: 0 });
+    assert.equal((await load()).slots[tue][0].id, id); // la tâche elle-même a changé de jour, sans copie
+    // Une heure donnée dans sa fiche : calée ; lundi reste raté dans le pourcentage.
+    await updateSlotBlock(db as never, id, { kind: "tache", untimed: false, start: "14:00", end: "15:00" }, tue);
+    assert.deepEqual(await see(tue), { list: [], mon: [["recale", tue]], pct: 0 });
+    // Ratée aussi mardi : à caler, une seule fois ; calée jeudi, les deux jours disent où elle est.
+    await carryOverTasks(db as never, wed);
+    assert.deepEqual([(await see(wed)).list, (await see(wed)).mon], [["Stocks"], [["rate", null]]]);
+    const copy = (await load()).slots[wed][0];
+    await updateSlotBlock(db as never, copy.id, { date: thu, untimed: true }, wed);
+    assert.deepEqual([(await see(wed)).list, (await see(wed)).mon], [[], [["recale", thu]]]);
+  });
+
   console.log(`${passed} groupes de tests base de données réussis`);
 }
 

@@ -695,10 +695,15 @@ async function seedSemaineChargee(db: SQLiteDatabase) {
   await addRule(db, { ...rule, type: 'custom', days: [5], title: 'Point d’équipe', start: '09:00', end: '09:30' });
 }
 
-/** `?seed=semaine-ratee` (lot 63b) : une seule tâche, à une heure, ratée lundi. Calée aujourd'hui, elle doit quitter « À caler ». */
+/**
+ * `?seed=semaine-ratee` (lot 63b), un jeudi : une tâche à une heure, ratée lundi, à caler ; et une tâche sans heure, reportée
+ * depuis lundi, à qui on a donné une heure aujourd'hui : déjà calée.
+ */
 async function seedSemaineRatee(db: SQLiteDatabase) {
   const monday = mondayOf(toKey(new Date()));
   await addSlot(db, { date: monday, start: '14:00', end: '15:00', habitId: null, title: 'Relire contrat', kind: 'tache' }, await loadData(db));
+  const late = await addSlot(db, { date: addDays(monday, 3), start: '10:00', end: '11:00', habitId: null, title: 'Relancer Léa', kind: 'tache' }, await loadData(db));
+  await db.runAsync('UPDATE slots SET carried = 3, carried_from = ? WHERE id = ?', monday, late);
 }
 
 type GoalSeed = Parameters<typeof saveGoal>[1];

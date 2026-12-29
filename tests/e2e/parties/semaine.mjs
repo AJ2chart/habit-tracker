@@ -466,6 +466,9 @@ export async function semainePass(browser) {
     step('calée aujourd’hui');
     await start('2026-12-31T08:30:00+01:00', 'semaine-ratee');
     await shown(button('Caler Relire contrat, pas fait'), 'la tâche ratée dans la liste');
+    // Sans heure, reportée depuis lundi, puis mise à 10:00 aujourd'hui : déjà calée.
+    await listIs('déjà calée', ['Relire contrat, pas fait']);
+    await expectText(page, where, 'Relancer Léa → jeu.', 'de la ligne de lundi');
     await take('Relire contrat');
     await place('jeudi 31');
     await until('Jeudi 31', (t) => t.includes('Relire contrat, 14:00'), 'Relire contrat pas à jeudi, à son heure');

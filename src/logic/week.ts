@@ -136,10 +136,11 @@ export function weekView(data: Data, monday: DayKey, today: DayKey): { pct: numb
         return { key: slot.id, slot, day, state: slot.done ? "fait" : to ? "recale" : missed ? "rate" : "avenir", to };
       });
     const gone = day < today ? elsewhere.filter((x) => x.from <= day && day < x.to && x.slot.date !== day) : [];
-    // Une tâche en attente aujourd'hui n'est pas recalée : c'est Aube qui la reporte chaque matin.
+    // Une tâche en attente aujourd'hui n'est pas recalée : c'est Aube qui la reporte chaque matin. Avec une heure, elle l'est.
     const past = gone.map(({ slot }): WeekItem => {
-      const waiting = isTask(slot) && !slot.done && slot.date <= today;
-      return { key: `${slot.id}-${day}`, slot, day, state: waiting ? "rate" : "recale", to: waiting ? null : slot.date };
+      const waiting = isTask(slot) && !slot.done && !isPlaced(slot, today);
+      const to = waiting ? copyDay(data, slot, today) : slot.date;
+      return { key: `${slot.id}-${day}`, slot, day, state: to ? "recale" : "rate", to };
     });
     // Copie d'une tâche dont le jour raté est dans la semaine : cette ligne-là la montre déjà.
     const first = new Set(gone.filter((x) => (day === x.from || day === monday) && !(x.slot.copyOf && x.from > monday)).map((x) => x.slot.id));
