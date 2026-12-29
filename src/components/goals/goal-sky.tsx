@@ -32,8 +32,8 @@ const SPOTS = [
 const SPOTS_FULL = [
   [350, 80],
   [350, 142],
-  [272, 146],
-  [272, 200],
+  [260, 146],
+  [260, 200],
 ];
 
 type Point = [number, number];
