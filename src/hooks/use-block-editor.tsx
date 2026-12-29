@@ -432,8 +432,9 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     </>
   );
 
-  const undoBar = undo ? (
+  const bar = (inline: boolean) => undo ? (
     <UndoBar
+      inline={inline}
       system={!tabs}
       item={undo}
       onDone={clearUndo}
@@ -444,7 +445,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     />
   ) : null;
 
-  return { editor, setEditor, editingSlot, slotPanel, latePanel, remove, sheet, undoBar, setUndo };
+  return { editor, setEditor, editingSlot, slotPanel, latePanel, remove, sheet, undoBar: bar(false), undoLine: bar(true), setUndo };
 }
 
 const styles = StyleSheet.create({

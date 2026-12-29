@@ -1,8 +1,10 @@
-import type { SQLiteDatabase } from 'expo-sqlite';
+import type { SQLiteBindValue, SQLiteDatabase } from 'expo-sqlite';
 
-import { deleteSlot, ensureOccurrences, moveSlot, setFailCause, setSessionState, setSlotDone, skipSlot } from '@/db/actions';
+import { addSlot, deleteSlot, ensureOccurrences, moveSlot, setFailCause, setSessionState, setSlotDone, skipSlot } from '@/db/actions';
+import { newId } from '@/db/repo';
+import { inTransaction } from '@/db/serial';
 import { undoable } from '@/db/undo';
-import { addDays, fromKey, isTask, pendingCopy, weekMove, type Data, type DayKey, type Slot, type WeekItem } from '@/logic';
+import { addDays, fromKey, isTask, pendingCopy, weekMove, type Data, type DayKey, type Slot, type WeekItem, type WeekTask } from '@/logic';
 
 type Back = () => Promise<void>;
 
@@ -59,3 +61,42 @@ export async function removeInWeek(db: SQLiteDatabase, data: Data, slot: Slot): 
     if (copy) await deleteSlot(db, copy.id);
   });
 }
+
+// ——— Tâches sans jour (lot 63b) ———
+
+export async function addWeekTask(db: SQLiteDatabase, week: DayKey, title: string, id = newId()) {
+  await db.runAsync('INSERT INTO week_tasks (id, week, title) VALUES (?, ?, ?)', id, week, title);
+}
+
+/** Change ou retire une tâche sans jour ; `action` renvoie l'identifiant du bloc créé à la place. « Annuler » la remet à sa place dans la liste. */
+async function fromList(db: SQLiteDatabase, task: WeekTask, action: () => Promise<string | void>): Promise<Back> {
+  const row = await db.getFirstAsync<Record<string, SQLiteBindValue>>('SELECT rowid AS rowid, * FROM week_tasks WHERE id = ?', task.id);
+  let slot: string | void;
+  await inTransaction(db, async () => {
+    slot = await action();
+  });
+  return () =>
+    inTransaction(db, async () => {
+      if (slot) await db.runAsync('DELETE FROM slots WHERE id = ?', slot);
+      if (!row) return;
+      const cols = Object.keys(row);
+      await db.runAsync(`INSERT OR REPLACE INTO week_tasks (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, ...Object.values(row));
+    });
+}
+
+const leave = (db: SQLiteDatabase, task: WeekTask) => db.runAsync('DELETE FROM week_tasks WHERE id = ?', task.id);
+
+/** Cale une tâche au jour `day`, sans heure : elle quitte la liste et arrive dans Aujourd'hui, ce jour-là. `done` : faite. */
+export const placeWeekTask = (db: SQLiteDatabase, data: Data, task: WeekTask, day: DayKey, today: DayKey, done = false): Promise<Back> =>
+  fromList(db, task, async () => {
+    const id = await addSlot(db, { date: day, start: '', end: '', untimed: true, title: task.title, habitId: null, kind: 'tache' }, data, today);
+    if (done) await db.runAsync('UPDATE slots SET done = 1 WHERE id = ?', id);
+    await leave(db, task);
+    return id;
+  });
+
+/** La garde sans jour, dans une autre semaine. */
+export const postponeWeekTask = (db: SQLiteDatabase, task: WeekTask, week: DayKey): Promise<Back> =>
+  fromList(db, task, async () => void (await db.runAsync('UPDATE week_tasks SET week = ? WHERE id = ?', week, task.id)));
+
+export const removeWeekTask = (db: SQLiteDatabase, task: WeekTask): Promise<Back> => fromList(db, task, async () => void (await leave(db, task)));

@@ -54,6 +54,12 @@ export async function clavierPass(browser) {
       await page.goto(`${BASE}/semaine?bilan=1&t=1`);
       return page.getByLabel('Que changes-tu la semaine prochaine ?', { exact: true });
     }],
+    // Lot 63b : le champ de « À caler », entre l'image et les jours ; « Ajouter » reste au-dessus du clavier.
+    ['tâche de la semaine', '2026-11-25T20:10:00', null, async (page) => {
+      await page.goto(`${BASE}/semaine`);
+      await btn(page, 'Ajouter une tâche de la semaine').click({ timeout: 60_000 });
+      return page.getByLabel('Nouvelle tâche de la semaine', { exact: true });
+    }],
     // Lot 24 : fiche ouverte par le « + » des habitudes, par-dessus le journal ; le champ et « Ajouter » restent au-dessus du clavier.
     ['Nouvelle habitude', '2026-11-25T20:10:00', 'Journal', async (page) => {
       await openNewHabitFull(page);
@@ -90,6 +96,7 @@ export async function clavierPass(browser) {
     if (!(await visibleIn(loc))) report(where.current, 'champ sous le clavier', `« ${name} » est caché par le clavier simulé (${kb.height} px visibles, bas du champ à ${(await loc.boundingBox().then((b) => b && b.y + b.height))?.toFixed(1)} px)`);
     if (name === 'Nouvelle habitude' && !(await visibleIn(btn(page, 'Commencer'))))
       report(where.current, 'bouton sous le clavier', `« Commencer » est caché par le clavier simulé (${kb.height} px visibles)`);
+    if (name === 'tâche de la semaine' && !(await visibleIn(btn(page, 'Ajouter')))) report(where.current, 'bouton sous le clavier', '« Ajouter » est caché par le clavier simulé');
     // Lot 45a1 : « Enregistrer » reste sous la note, au-dessus du clavier, sans la recouvrir.
     if (name === 'note du journal') {
       const save = page.getByRole('button', { name: 'Enregistrer ce soir', exact: true });

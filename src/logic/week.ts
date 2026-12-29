@@ -1,12 +1,12 @@
 // Onglet Semaine : « Planning tenu » (lot 47), puis sept lignes qui ne montrent que ce qui sort de la routine (lot 63a).
-import { addDays, range } from "./dates";
-import { isTask, mustDecide } from "./late";
+import { addDays, mondayOf, range } from "./dates";
+import { isTask, mustDecide, pendingCopy } from "./late";
 import { movesAsCopy } from "./move";
 import { planBalance } from "./planning";
 import { plannedOccurrences } from "./recurring";
 import { slotRecords } from "./seances";
 import { fold } from "./search";
-import type { Data, DayKey, Slot } from "./types";
+import type { Data, DayKey, Slot, WeekTask } from "./types";
 
 /** passe : jour fini ; vide : rien de prévu, ce jour-là ou aujourd'hui. */
 export type WeekPlanState = "passe" | "aujourdhui" | "avenir" | "vide";
@@ -166,6 +166,36 @@ export function weekStuck(data: Data, s: Slot, today: DayKey): Stuck {
 export function weekMove(data: Pick<Data, "sessionFails" | "workouts">, s: Slot, today: DayKey, now: string): "copie" | "trace" | "simple" {
   if (!movesAsCopy(data, s, today, now)) return "simple";
   return isTask(s) ? "copie" : "trace";
+}
+
+// ——— À caler cette semaine (lot 63b) ———
+
+/** Tâches sans jour, au plus ; les ratés ne comptent pas. */
+export const WEEK_TASKS_MAX = 6;
+
+/** Une activité à caler : un raté de la semaine, ou une tâche qui n'a pas encore de jour. */
+export type ToPlace = { key: string; title: string } & ({ missed: WeekItem; task: null } | { missed: null; task: WeekTask });
+
+/**
+ * Tâches sans jour de la semaine affichée. Celles des semaines passées restent dans la semaine en cours : en attendant le
+ * point du dimanche (lot 62c), qui demandera quoi en faire, aucune ne doit se perdre.
+ */
+export const weekTasksOf = (data: Pick<Data, "weekTasks">, monday: DayKey, today: DayKey): WeekTask[] =>
+  data.weekTasks.filter((t) => t.week === monday || (monday === mondayOf(today) && t.week < monday));
+
+/** « À caler » : les ratés de la semaine en cours, puis les tâches sans jour. Une séance déjà notée ne bouge pas : elle n'y est pas. */
+export function toPlace(data: Data, days: WeekLine[], monday: DayKey, today: DayKey): ToPlace[] {
+  const missed = monday === mondayOf(today) ? days.flatMap((d) => d.line).filter((x) => x.state === "rate" && weekStuck(data, x.slot, today) !== "notee") : [];
+  return [
+    ...missed.map((x) => ({ key: x.key, title: x.slot.title, missed: x, task: null })),
+    ...weekTasksOf(data, monday, today).map((x) => ({ key: x.id, title: x.title, missed: null, task: x })),
+  ];
+}
+
+/** Le bloc à cocher aujourd'hui pour une tâche ratée qui attend encore ; null : elle se coche au jour raté (« C'était fait »). */
+export function waitingToday(data: Data, x: WeekItem, today: DayKey): Slot | null {
+  const live = pendingCopy(data.slots, x.slot) ?? x.slot;
+  return isTask(live) && live.date === today && !live.done ? live : null;
 }
 
 // ——— Deux rangées par ligne ———

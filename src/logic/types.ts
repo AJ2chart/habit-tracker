@@ -385,6 +385,14 @@ export interface Cause {
   settledOn: DayKey | null;
 }
 
+/** Tâche « à caler » : une semaine, pas encore de jour (lot 63b). */
+export interface WeekTask {
+  id: string;
+  /** Lundi de sa semaine */
+  week: DayKey;
+  title: string;
+}
+
 export interface Data {
   habits: Habit[];
   /** date → ids des habitudes cochées ce jour-là */
@@ -405,6 +413,8 @@ export interface Data {
   journal: Record<DayKey, JournalEntry>;
   goals: Goal[];
   reviews: Record<DayKey, WeeklyReview>;
+  /** Tâches d'une semaine sans jour, dans l'ordre de l'ajout (base v32) */
+  weekTasks: WeekTask[];
   /** date du réveil → nuit */
   sleep: Record<DayKey, SleepEntry>;
   /** date → matin (énergie, priorité, réponses) */

@@ -91,13 +91,13 @@ import {
   attachDoneBlocks,
   setRoutineStepDone,
 } from "../src/db/actions";
-import { addDays, weekView, planWorkbook, readPlanFile, sheetRecap, checkProgramDraft, sessionDrafts, stepField, type ExerciseDraft, habitDraft, habitPlan, NEW_HABIT, type HabitDraft, buildNewPlan, EMPTY_WEEK, newTimes, placeSession, typicalWeek, NEW_EXERCISE, canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, lateDays, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { addDays, toPlace, waitingToday, weekView, planWorkbook, readPlanFile, sheetRecap, checkProgramDraft, sessionDrafts, stepField, type ExerciseDraft, habitDraft, habitPlan, NEW_HABIT, type HabitDraft, buildNewPlan, EMPTY_WEEK, newTimes, placeSession, typicalWeek, NEW_EXERCISE, canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, lateDays, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
 import { loadData } from "../src/db/repo";
 import { undoable } from "../src/db/undo";
-import { doneInWeek, moveInWeek, removeInWeek } from "../src/db/week";
+import { addWeekTask, doneInWeek, moveInWeek, placeWeekTask, postponeWeekTask, removeInWeek, removeWeekTask } from "../src/db/week";
 import { mergeExercises, undoMerge } from "../src/db/merge";
 import { databaseKey, KeyLostError, openFailure, swapBase } from "../src/db/rescue";
 import { DB_VERSION, migrate } from "../src/db/schema";
@@ -3755,6 +3755,95 @@ async function main() {
     await removeInWeek(db as never, await load(), (await item(1, "Équipe")).slot);
     assert.ok(!(await line(1)).some((x) => x.startsWith("Équipe")));
     assert.equal((await load()).rules[0].until ?? null, null);
+  });
+
+  await t("lot 63b : une tâche sans jour se cale, se fait, se reporte, se retire, et « Annuler » la remet à sa place", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const load = () => loadData(db as never);
+    const [mon, next, today] = ["2026-12-28", "2027-01-04", "2026-12-31"];
+    for (const title of ["Vidange", "Photos", "Box"]) await addWeekTask(db as never, mon, title);
+    const list = async (from = db) => (await loadData(from as never)).weekTasks.map((x) => `${x.title} ${x.week}`);
+    const slots = async () => Object.values((await load()).slots).flat();
+    const task = async (title: string) => (await load()).weekTasks.find((x) => x.title === title)!;
+    const start = await list();
+    assert.deepEqual(start, [`Vidange ${mon}`, `Photos ${mon}`, `Box ${mon}`]);
+    assert.equal((await slots()).length, 0);
+    assert.equal(weekView(await load(), mon, today).pct, null); // sans jour, elle ne compte nulle part
+
+    // Calée samedi : elle n'existe plus qu'à ce jour, sans heure, prévue exprès (pas un report).
+    const back = await placeWeekTask(db as never, await load(), await task("Photos"), "2027-01-02", today);
+    assert.deepEqual(await list(), [`Vidange ${mon}`, `Box ${mon}`]);
+    assert.deepEqual((await slots()).map((s) => [s.title, s.date, s.untimed, s.done, s.placed, s.kind]), [["Photos", "2027-01-02", true, false, true, "tache"]]);
+    await back();
+    assert.deepEqual([await list(), (await slots()).length], [start, 0]);
+    // Faite : cochée aujourd'hui.
+    const redo = await placeWeekTask(db as never, await load(), await task("Vidange"), today, today, true);
+    assert.deepEqual((await slots()).map((s) => [s.title, s.date, s.done]), [["Vidange", today, true]]);
+    await redo();
+    // Semaine prochaine, sans jour ; puis supprimée.
+    const later = await postponeWeekTask(db as never, await task("Box"), next);
+    assert.deepEqual(await list(), [`Vidange ${mon}`, `Photos ${mon}`, `Box ${next}`]);
+    await later();
+    const undo = await removeWeekTask(db as never, await task("Vidange"));
+    assert.deepEqual(await list(), [`Photos ${mon}`, `Box ${mon}`]);
+    await undo();
+    assert.deepEqual([await list(), (await slots()).length], [start, 0]);
+
+    // Sauvegarde du lot, puis sauvegarde d'avant (v31), qui n'a pas la table : la liste est vide, le reste est là.
+    await addSlot(db as never, { date: today, start: "18:00", end: "19:00", title: "Labo", habitId: null }, await load(), today);
+    const dump = JSON.parse(JSON.stringify(await dumpDatabase(db as never)));
+    const copy = fakeDb();
+    await migrate(copy as never);
+    await restoreDatabase(copy as never, dump);
+    assert.deepEqual(await list(copy), start);
+    delete dump.tables.week_tasks;
+    await restoreDatabase(copy as never, { ...dump, schemaVersion: 31 });
+    assert.deepEqual([await list(copy), Object.keys((await loadData(copy as never)).slots)], [[], [today]]);
+    // Base du téléphone, d'avant le lot : la table arrive, le reste ne bouge pas.
+    db.raw.exec("DROP TABLE week_tasks; PRAGMA user_version = 31;");
+    await migrate(db as never);
+    assert.equal(version(db), DB_VERSION);
+    assert.deepEqual([await list(), (await slots()).map((s) => s.title)], [[], ["Labo"]]);
+  });
+
+  await t("lot 63b : la liste « À caler », un raté calé ou fait en sort", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const load = () => loadData(db as never);
+    const [mon, today] = ["2026-12-28", "2026-12-31"];
+    const k = (i: number) => addDays(mon, i);
+    const add = async (i: number, title: string, extra: Record<string, unknown> = {}) => addSlot(db as never, { date: k(i), start: "18:00", end: "19:00", title, habitId: null, ...extra }, await load(), k(i));
+    const pull = await add(1, "Pull", { kind: "seance" });
+    const push = await add(2, "Push", { kind: "seance" });
+    await startWorkout(db as never, { id: push, date: k(2), programId: null }, new Date(`${k(2)}T18:00`).getTime()); // commencée : elle ne bouge plus
+    const banque = await add(3, "Banque", { untimed: true, start: "", end: "" });
+    db.raw.prepare("UPDATE slots SET carried = 3 WHERE id = ?").run(banque);
+    await add(4, "Labo");
+    await addWeekTask(db as never, k(-7), "Oubliée");
+    await addWeekTask(db as never, mon, "Vidange");
+    await addWeekTask(db as never, k(7), "Janvier");
+    const items = async (week = mon) => {
+      const data = await load();
+      return toPlace(data, weekView(data, week, today).days, week, today);
+    };
+    const titles = async (week?: string) => (await items(week)).map((x) => x.title);
+    // Ratés d'abord ; la tâche de la semaine passée ne se perd pas ; une tâche ratée plusieurs jours n'y est qu'une fois.
+    assert.deepEqual(await titles(), ["Banque", "Pull", "Oubliée", "Vidange"]);
+    assert.deepEqual([await titles(k(7)), await titles(k(14))], [["Janvier"], []]);
+    // Raté recalé samedi : il garde son heure et quitte la liste.
+    const session = (await items()).find((x) => x.title === "Pull")!;
+    assert.equal(waitingToday(await load(), session.missed!, today), null);
+    await moveInWeek(db as never, await load(), session.missed!.slot, k(5), today, "12:00");
+    assert.deepEqual([await titles(), (await load()).slots[k(5)].map((s) => [s.id, s.start])], [["Banque", "Oubliée", "Vidange"], [[pull, "18:00"]]]);
+    // Fait dans Aujourd'hui, ou d'ici : coché aujourd'hui, et disparu de la liste.
+    const late = (await items())[0].missed!;
+    const waiting = waitingToday(await load(), late, today)!;
+    assert.equal(waiting.id, banque);
+    const undo = await doneInWeek(db as never, await load(), { ...late, slot: waiting, day: today });
+    assert.deepEqual([await titles(), (await load()).slots[today].map((s) => [s.title, s.done])], [["Oubliée", "Vidange"], [["Banque", true]]]);
+    await undo();
+    assert.deepEqual(await titles(), ["Banque", "Oubliée", "Vidange"]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

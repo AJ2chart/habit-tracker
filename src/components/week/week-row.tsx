@@ -23,6 +23,8 @@ const ICON = 17;
 const GAP = 6;
 const TEXT = 16;
 const HOUR = 14;
+/** Place du « + » quand on cale une tâche. */
+const PLUS = 30;
 
 /** Hauteur d'une ligne : deux rangées d'activités, et un peu d'air quand il y a la place. */
 export const ROW_MIN = 52;
@@ -32,7 +34,7 @@ export const ROW_MAX = 60;
  * Une ligne de la Semaine (lot 63a) : le jour, puis ses activités sur deux rangées au plus. Toute la ligne ouvre le jour.
  * Les rangées sont calculées (`fitLine`), jamais laissées au retour à la ligne : Android ne les couperait pas comme le web.
  */
-export function WeekRow({ line, index, today, height, onPress }: { line: WeekLine; index: number; today: string; height: number; onPress: () => void }) {
+export function WeekRow({ line, index, today, height, placing, onPress }: { line: WeekLine; index: number; today: string; height: number; /** On cale une tâche : ce jour peut la recevoir, ou non */ placing?: 'oui' | 'non'; onPress: () => void }) {
   const c = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const color = line.day === today ? c.accent : c.textSecondary;
@@ -47,22 +49,24 @@ export function WeekRow({ line, index, today, height, onPress }: { line: WeekLin
   const { rows, hidden } = fitLine(
     parts.map((p) => 2 * PAD + (p.icon ? ICON + GAP : 0) + textWidth(p.text, TEXT * fontScale) + (p.hour ? GAP + textWidth(p.hour, HOUR * fontScale) : 0)),
     parts.map((p) => p.item.state),
-    Math.min(width, MaxContentWidth) - LEFT - DAY - RIGHT,
+    Math.min(width, MaxContentWidth) - LEFT - DAY - RIGHT - (placing === 'oui' ? PLUS : 0),
     more,
   );
   const say = (x: WeekItem) => [x.slot.title, x.slot.untimed ? '' : x.slot.start, x.to ? `recalé à ${longDay(x.to).toLowerCase()}` : STATES[x.state]].filter(Boolean).join(', ');
   return (
     <Pressable
       onPress={onPress}
+      disabled={placing === 'non'}
       accessibilityRole="button"
-      accessibilityLabel={`${longDay(line.day)} : ${line.line.map(say).join(' ; ') || 'rien de spécial'}. Ouvrir le jour`}
-      style={({ pressed }) => [styles.row, { height, borderTopColor: c.backgroundElement }, pressed && styles.pressed]}>
+      accessibilityState={{ disabled: placing === 'non' }}
+      accessibilityLabel={placing ? `Caler à ${longDay(line.day).toLowerCase()}` : `${longDay(line.day)} : ${line.line.map(say).join(' ; ') || 'rien de spécial'}. Ouvrir le jour`}
+      style={({ pressed }) => [styles.row, { height, borderTopColor: c.backgroundElement }, placing === 'non' && styles.off, pressed && styles.pressed]}>
       <View style={styles.day}>
         <Text style={[styles.letter, { color }]}>{DAY_LETTERS[index]}</Text>
         <Text style={[styles.number, { color }]}>{Number(line.day.slice(8))}</Text>
       </View>
       <View style={styles.rows}>
-        {rows.length ? null : <Text style={[styles.empty, { color: c.textSecondary }]}>Rien de spécial</Text>}
+        {rows.length || placing ? null : <Text style={[styles.empty, { color: c.textSecondary }]}>Rien de spécial</Text>}
         {rows.map((r, n) => (
           <View key={n} style={styles.line}>
             {r.map((i) => {
@@ -81,12 +85,14 @@ export function WeekRow({ line, index, today, height, onPress }: { line: WeekLin
           </View>
         ))}
       </View>
+      {placing === 'oui' ? <LineIcon name="plus" size={20} color={c.accent} /> : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
+  off: { opacity: 0.35 },
   row: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, paddingLeft: LEFT, paddingRight: RIGHT },
   day: { width: DAY, alignItems: 'center' },
   letter: { fontSize: 14, lineHeight: 18 },

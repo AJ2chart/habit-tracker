@@ -31,6 +31,7 @@ import type {
   SleepEntry,
   Slot,
   WeeklyReview,
+  WeekTask,
 } from '@/logic';
 
 /** Identifiant unique, sans dépendance native. */
@@ -348,6 +349,10 @@ const PARTS: Part[] = [
         reviews[r.week_start] = { weekStart: r.week_start, good: r.good, hard: r.hard, change: r.change } satisfies WeeklyReview;
       return { reviews };
     },
+  },
+  {
+    tables: ['week_tasks'],
+    load: async (db) => ({ weekTasks: await db.getAllAsync<WeekTask>('SELECT id, week, title FROM week_tasks ORDER BY created_at, rowid') }),
   },
   {
     tables: ['sleep_entries'],

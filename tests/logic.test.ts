@@ -13,7 +13,7 @@ const t = (name: string, fn: () => void) => {
   console.log("ok -", name);
 };
 
-const empty = (): Data => ({ habits: [], checks: {}, checkTimes: {}, fails: {}, sessionFails: {}, failCauses: {}, causes: [], rules: [], slots: {}, journal: {}, goals: [], reviews: {}, sleep: {}, morning: {}, plans: {}, notes: {}, routineChecks: {}, routineDays: {}, daysOff: {}, measureTypes: [], measures: {}, skipped: {}, programs: [], categories: [], workouts: [], imports: [], notepad: [] });
+const empty = (): Data => ({ habits: [], checks: {}, checkTimes: {}, fails: {}, sessionFails: {}, failCauses: {}, causes: [], rules: [], slots: {}, journal: {}, goals: [], reviews: {}, weekTasks: [], sleep: {}, morning: {}, plans: {}, notes: {}, routineChecks: {}, routineDays: {}, daysOff: {}, measureTypes: [], measures: {}, skipped: {}, programs: [], categories: [], workouts: [], imports: [], notepad: [] });
 
 t("dates", () => {
   assert.equal(L.mondayOf("2026-11-23"), "2026-11-23"); // lundi
@@ -2643,7 +2643,7 @@ console.log(`${passed} groupes au total (avec fluidité)`);
 // Fluidité, lot F3 : rappels et widgets reprogrammés seulement si une donnée qui les concerne a changé.
 t("changements qui concernent les rappels", () => {
   assert.equal(L.affectsReminders(["measures"]), false);
-  assert.equal(L.affectsReminders(["workouts", "program_exercises", "program_plans", "star_goals", "goal_steps", "goal_amounts", "weekly_reviews", "notepad_notes", "routine_days", "habit_fails", "session_fails", "fail_causes", "causes"]), false);
+  assert.equal(L.affectsReminders(["workouts", "program_exercises", "program_plans", "star_goals", "goal_steps", "goal_amounts", "weekly_reviews", "week_tasks", "notepad_notes", "routine_days", "habit_fails", "session_fails", "fail_causes", "causes"]), false);
   for (const t of ["slots", "recurring_rules", "habit_checks", "habits", "journal_entries", "sleep_entries", "morning_entries", "day_plans", "day_notes", "days_off", "categories", "measure_types", "settings", "programs", "routine_checks", "jour", "*"])
     assert.equal(L.affectsReminders(["measures", t]), true, t);
   assert.equal(L.affectsReminders([]), false);

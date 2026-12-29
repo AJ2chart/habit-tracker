@@ -9,7 +9,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 31;
+export const DB_VERSION = 32;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -661,6 +661,21 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
           created_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
         PRAGMA user_version = 31;
+      `);
+    });
+  }
+
+  if (version < 32) {
+    // Lot 63b : tâches d'une semaine sans jour (« À caler cette semaine »). Calée, une tâche devient un bloc et quitte cette table.
+    await inTransaction(db, async () => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS week_tasks (
+          id TEXT PRIMARY KEY NOT NULL,
+          week TEXT NOT NULL,
+          title TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        PRAGMA user_version = 32;
       `);
     });
   }

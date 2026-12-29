@@ -4,7 +4,8 @@ import { BASE, OUT, VIEWPORTS, btn, check, expectText, fiche, gotoToday, report,
 /**
  * Lot 63a : onglet Semaine. La semaine chargée de la maquette (un jeudi) : sept lignes sans défiler, panneau du jour, activité
  * recalée en deux touches, « C'était fait », supprimer, « Annuler », activités qui ne bougent pas. Puis la semaine du lot 47 :
- * semaines passée et suivante, bilan écrit, relu, et ouvert depuis Aujourd'hui le dimanche.
+ * semaines passée et suivante, bilan écrit, relu, et ouvert depuis Aujourd'hui le dimanche. Lot 63b : « À caler », une tâche
+ * ou un raté calé en deux touches, fait, reporté, supprimé, le champ « + » et ses six tâches au plus.
  */
 export async function semainePass(browser) {
   const phone = { width: 393, height: 763 }; // 713 utiles + 50 de barre d'onglets
@@ -277,5 +278,190 @@ export async function semainePass(browser) {
     await context.close();
   };
 
-  await together([phone, VIEWPORTS.petit].flatMap((v) => [loaded(v), review(v)]));
+  const list = async (viewport) => {
+    const { context, page, where, step, button, shown, gone, same, shot, title, row, start } = await open(viewport, 'semaine-liste');
+    const until = async (name, test, what) => {
+      for (let i = 0; i < 50; i++) {
+        if (test((await row(name).getAttribute('aria-label').catch(() => '')) ?? '')) return;
+        await page.waitForTimeout(100);
+      }
+      report(where.current, what, `${name} : ${await row(name).getAttribute('aria-label').catch(() => 'absent')}`);
+    };
+    const whole = button(/de plus\. Voir toute la liste$/);
+    /** Touche une tâche, dans la liste ou dans la liste entière. */
+    const take = async (name) => {
+      const it = button(new RegExp(`^Caler ${name}`));
+      if (!(await it.count())) await whole.click();
+      await it.last().click();
+      await shown(button('Ne rien changer'), `« quel jour ? » pour ${name}`);
+      await gone(page.getByRole('heading', { name: /^À caler/ }), 'la liste entière');
+    };
+    const undo = async (text) => {
+      await button(`Annuler : ${text}`).click({ timeout: 15_000 }).catch(() => report(where.current, 'annuler', `« Annuler : ${text} » absent`));
+      await shown(page.getByText('À caler cette semaine', { exact: true }).filter({ visible: true }), 'le titre de la liste après « Annuler »');
+    };
+    /** Toutes les tâches de la liste, dans l'ordre. */
+    const all = async () => {
+      const more = await whole.count();
+      if (more) {
+        await whole.click();
+        await page.waitForTimeout(500);
+      }
+      const names = await button(/^Caler /).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label').slice(6)));
+      if (more) {
+        await page.mouse.click(20, 20);
+        await page.waitForTimeout(500);
+      }
+      return [...new Set(names)];
+    };
+    /** La liste se relit un instant après l'action : on attend qu'elle dise ce qui est attendu. */
+    const listIs = async (what, want) => {
+      let got;
+      for (let i = 0; i < 10; i++) {
+        got = await all();
+        if (JSON.stringify(got) === JSON.stringify(want)) return;
+        await page.waitForTimeout(300);
+      }
+      same(what, got, want);
+    };
+    const place = (day) => button(new RegExp(`^Caler à ${day}`)).click();
+    const fits = async () => {
+      const measure = () => page.evaluate(() => Math.round(Math.max(...[...document.querySelectorAll('[role=button][aria-label$="Ouvrir le jour"], [role=button][aria-label^="Caler à"]')].map((e) => e.getBoundingClientRect().bottom)) - (document.querySelector('[role=tablist], nav')?.getBoundingClientRect().top ?? innerHeight)));
+      let over = await measure();
+      for (let i = 0; over > 1 && i < 20; i++) {
+        await page.waitForTimeout(100);
+        over = await measure();
+      }
+      if (over > 1) report(where.current, 'écran qui défile', `dimanche dépasse de ${over} px`);
+    };
+    const start4 = ['Banque, pas fait', 'Appeler Paul, pas fait', 'Pull A, pas fait', 'Cadeau Paul', 'Trier photos', 'Résilier box', 'Comparer les assurances de la voiture et de la moto'];
+
+    step('liste');
+    await start('2026-12-31T17:30:00+01:00', 'semaine-chargee');
+    await title('47\u00a0%');
+    await shown(page.getByText('À caler cette semaine', { exact: true }).filter({ visible: true }), 'le titre de la liste');
+    await fits();
+    await whole.click();
+    await shown(page.getByText('raté mardi', { exact: true }), '« raté mardi » dans la liste entière');
+    await page.waitForTimeout(500);
+    await check(page, where.current);
+    await shot('entiere');
+    await page.mouse.click(20, 20);
+    await gone(page.getByText('raté mardi', { exact: true }), 'la liste entière');
+    await listIs('tâches', start4);
+
+    // Toucher la tâche puis le jour : rien ne bouge sous le doigt, les jours passés sont éteints.
+    step('caler');
+    const top = async (l) => Math.round((await l.boundingBox())?.y ?? 0);
+    const before = await top(row('Samedi 2'));
+    await take('Cadeau Paul');
+    await expectText(page, where, 'Cadeau Paul', 'de la tâche touchée');
+    await expectText(page, where, ': quel jour ?', 'de la tâche touchée');
+    if (!(await button(/^Caler à mercredi 30/).isDisabled())) report(where.current, 'jour passé', 'mercredi peut recevoir une tâche');
+    if (Math.abs((await top(button(/^Caler à samedi 2/))) - before) > 1) report(where.current, 'lignes qui bougent', `samedi passe de ${before} à ${await top(button(/^Caler à samedi 2/))} px`);
+    await fits();
+    await check(page, where.current);
+    await shot('quel-jour');
+    await button('Ne rien changer').click();
+    await listIs('rien changé', start4);
+    await take('Cadeau Paul');
+    await place('samedi 2');
+    await until('Samedi 2', (t) => t.includes('Cadeau Paul'), 'Cadeau Paul pas à samedi');
+    if (await button('Voir toute la journée').count()) report(where.current, 'panneau', 'caler une tâche a aussi ouvert le jour');
+    await shown(button('Annuler : Cadeau Paul\u00a0: samedi'), '« Annuler » à la place du titre');
+    await check(page, `${where.current} · fait`);
+    await shot('annuler');
+    await listIs('calée, elle quitte la liste', start4.filter((x) => x !== 'Cadeau Paul'));
+    // Quitter l'onglet oublie la tâche touchée.
+    await take('Trier photos');
+    await page.getByRole('link', { name: 'Journal' }).filter({ visible: true }).first().click();
+    await page.waitForURL(/\/journal/, { timeout: 15_000 });
+    await page.getByRole('link', { name: 'Semaine' }).filter({ visible: true }).first().click();
+    await shown(button(/^Caler Banque/), 'la liste au retour dans l’onglet');
+    if (await button('Ne rien changer').count()) report(where.current, 'onglet quitté', '« quel jour ? » est encore là au retour');
+    // Un raté garde son heure et sa trace.
+    await take('Pull A');
+    if (await button('Semaine prochaine').count()) report(where.current, 'séance', 'une séance ne change pas de semaine');
+    await place('dimanche 3');
+    await until('Dimanche 3', (t) => t.includes('Pull A, 18:00'), 'Pull A pas à dimanche');
+    await undo('Pull A\u00a0: dimanche');
+    await until('Dimanche 3', (t) => !t.includes('Pull A'), 'Pull A encore à dimanche');
+
+    step('actions');
+    await take('Trier photos');
+    await button('C’est fait').click();
+    await until('Jeudi 31', (t) => t.includes('Trier photos, fait'), 'Trier photos pas faite aujourd’hui');
+    await undo('Trier photos\u00a0: fait');
+    await until('Jeudi 31', (t) => !t.includes('Trier photos'), 'Trier photos encore à jeudi');
+    await take('Appeler Paul');
+    await expectText(page, where, ': reportée 3 fois', 'd’une tâche qui ne se reporte plus');
+    if (await button('Semaine prochaine').count()) report(where.current, 'reportée 3 fois', 'elle peut encore changer de semaine');
+    if (!(await button(/^Caler à samedi 2/).isDisabled())) report(where.current, 'reportée 3 fois', 'elle peut encore changer de jour');
+    await check(page, `${where.current} · reportée 3 fois`);
+    await button('C’est fait').click();
+    await until('Jeudi 31', (t) => t.includes('Appeler Paul, fait'), 'Appeler Paul pas faite aujourd’hui');
+    await undo('Appeler Paul\u00a0: fait');
+    await until('Jeudi 31', (t) => t.includes('Appeler Paul') && !t.includes('Appeler Paul, fait'), 'Appeler Paul encore faite');
+    await take('Résilier box');
+    await button('Supprimer').click();
+    await undo('Résilier box\u00a0: supprimé');
+    await listIs('annuler', start4.filter((x) => x !== 'Cadeau Paul'));
+    // Un raté passe à la semaine prochaine sur un jour ; une tâche sans jour, telle quelle.
+    await take('Banque');
+    await button('Semaine prochaine').click();
+    await expectText(page, where, 'En plus du quotidien, semaine prochaine', 'pour choisir le jour');
+    await shown(button('Cette semaine'), '« Cette semaine »');
+    await fits();
+    await check(page, `${where.current} · semaine prochaine`);
+    await shot('semaine-prochaine');
+    await place('mardi 5');
+    await undo('Banque\u00a0: mardi prochain');
+    await until('Lundi 28', (t) => t.includes('Banque, pas fait'), 'Banque pas revenue');
+    await take('Trier photos');
+    await button('Semaine prochaine').click();
+    await shown(button('Annuler : Trier photos\u00a0: semaine prochaine'), '« Annuler »');
+    await button('Semaine suivante').click();
+    await shown(button('Caler Trier photos'), 'Trier photos dans la semaine prochaine');
+    await fits();
+    await check(page, `${where.current} · suivante`);
+    await shot('suivante');
+
+    step('ajouter');
+    await button('Semaine suivante').click();
+    await shown(page.getByText('Tout est calé', { exact: true }).filter({ visible: true }), '« Tout est calé »');
+    await button('Ajouter une tâche de la semaine').click();
+    const field = page.getByLabel('Nouvelle tâche de la semaine', { exact: true });
+    await shown(field, 'le champ');
+    await field.press('Enter'); // vide : il se ferme
+    await gone(field, 'le champ vide après Entrée');
+    await button('Ajouter une tâche de la semaine').click();
+    for (const [i, name] of ['Mal-de-tête #été', 'Vidange', 'Colis', 'Banque', 'Lampe', 'Vélo'].entries()) {
+      await field.fill(name);
+      if (i % 2) await button('Ajouter').click();
+      else await field.press('Enter');
+      if (i < 5) await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Nouvelle tâche de la semaine' && !document.activeElement.value, null, { timeout: 15_000 }).catch(() => report(where.current, 'champ', `il ne reste pas ouvert et vide après « ${name} »`));
+      if (i === 2) {
+        await check(page, `${where.current} · champ`);
+        await shot('champ');
+      }
+    }
+    await gone(field, 'le champ après la sixième tâche');
+    await button('Ajouter une tâche de la semaine').click();
+    await expectText(page, where, '6 au plus. Cale ou supprime d’abord.', 'à la septième tâche');
+    await check(page, `${where.current} · six`);
+    await shot('six');
+    await listIs('six tâches', ['Mal-de-tête #été', 'Vidange', 'Colis', 'Banque', 'Lampe', 'Vélo']);
+    await fits();
+
+    // Une semaine passée n'a pas de liste.
+    step('semaine passée');
+    await button(/Revenir à cette semaine$/).click();
+    await shown(button(/^Caler Banque/), 'la liste de cette semaine');
+    await button('Semaine précédente').click();
+    await expectText(page, where, 'Planning tenu, semaine dernière', 'du ciel');
+    if (await button('Ajouter une tâche de la semaine').count()) report(where.current, 'liste', 'une semaine passée a une liste à caler');
+    await context.close();
+  };
+
+  await together([phone, VIEWPORTS.petit].flatMap((v) => [loaded(v), review(v), list(v)]));
 }

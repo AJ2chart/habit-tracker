@@ -47,6 +47,7 @@ import {
   updateSlotBlock,
 } from './actions';
 import { BACKUP_TABLES } from './backup';
+import { addWeekTask } from './week';
 import { DEFAULT_CAUSES } from './schema';
 import { KeyLostError } from './rescue';
 import { loadData } from './repo';
@@ -656,7 +657,7 @@ async function seedSemaine(db: SQLiteDatabase) {
 
 /**
  * `?seed=semaine-chargee` (lot 63a), un jeudi : la semaine chargée de la maquette, 26 activités, et chaque cas du panneau :
- * séance ratée puis recalée, tâche reportée depuis lundi, reportée trois fois, séance commencée, répétitions.
+ * tâches à caler, séance ratée puis recalée, tâche reportée depuis lundi, reportée trois fois, séance commencée, répétitions.
  */
 async function seedSemaineChargee(db: SQLiteDatabase) {
   const monday = mondayOf(toKey(new Date()));
@@ -678,12 +679,14 @@ async function seedSemaineChargee(db: SQLiteDatabase) {
     [6, '', 'Préparer repas', 'tache'],
   ];
   for (const [i, start, title, kind, done] of week) await add(i, start, title, kind, done);
-  await db.runAsync('UPDATE slots SET carried = 3 WHERE id = ?', await add(3, '', 'Appeler Paul', 'tache'));
+  await db.runAsync('UPDATE slots SET carried = 3, postponed = 3 WHERE id = ?', await add(3, '', 'Appeler Paul', 'tache'));
   await db.runAsync('UPDATE slots SET placed = 1, postponed = 3 WHERE id = ?', await add(3, '', 'Renouveler l’assurance habitation', 'tache'));
   await db.runAsync('UPDATE slots SET carried = 1, carried_from = ? WHERE id = ?', day(2), await add(6, '10:00', 'Pull B', 'seance'));
   // Commencée puis laissée : ses séries sont notées, elle ne se déplace pas.
   const push = await add(3, '17:00', 'Push B', 'seance');
   await startWorkout(db, { id: push, date: day(3), programId: null }, fromKey(day(3)).getTime() + 16 * 3600_000);
+  // Lot 63b : quatre tâches à caler, dont une de la semaine dernière et un nom long.
+  for (const [week, title] of [[-7, 'Cadeau Paul'], [0, 'Trier photos'], [0, 'Résilier box'], [0, 'Comparer les assurances de la voiture et de la moto']] as const) await addWeekTask(db, day(week), title);
   const rule = { habitId: null, type: 'daily' as const, days: [], from: day(-7) };
   await addRule(db, { ...rule, title: 'Méditation', start: '07:00', end: '07:15' });
   await addRule(db, { ...rule, type: 'custom', days: [5], title: 'Point d’équipe', start: '09:00', end: '09:30' });

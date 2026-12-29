@@ -23,6 +23,7 @@ export const BACKUP_TABLES = [
   'goal_steps',
   'goal_amounts',
   'weekly_reviews',
+  'week_tasks',
   'sleep_entries',
   'morning_entries',
   'day_plans',
