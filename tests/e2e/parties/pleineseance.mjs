@@ -121,6 +121,13 @@ export async function pleineSeancePass(browser) {
     await shot('repos-serre');
     await btn(page, 'Voir tous les exercices à venir').click();
     await has('Gainage', 'dans la suite dépliée');
+    // Tout tient, le ciel se réduit. Avant, la prochaine série était coupée en deux sous le ciel, ou le chrono par elle.
+    await still(seen('Série 2 sur 4, tractions').last(), 'la suite dépliée');
+    const clockBox = await seen(/^\d:\d\d$/).first().boundingBox();
+    const nextBox = await seen('Série 2 sur 4, tractions').last().boundingBox();
+    if (!clockBox || !nextBox || clockBox.y + clockBox.height > nextBox.y + 1) report(where.current, 'chrono coupé', `le chrono finit à ${clockBox && Math.round(clockBox.y + clockBox.height)}, la prochaine série commence à ${nextBox && Math.round(nextBox.y)}`);
+    await none('Retex, tractions', 'dans la suite dépliée');
+    await shot('suite-depliee');
     await page.evaluate(() => localStorage.removeItem('aube-alarmes-refusees'));
     await skip.click();
 

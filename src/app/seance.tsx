@@ -80,13 +80,18 @@ const REST_STEP = 15;
 /** Sous le ciel, clavier ouvert : la ligne « Dernière fois », puis le bouton et ses marges. */
 const LAST_LINE = 34;
 const FOOT = 88;
+/** Au repos, le ciel garde au moins la place du chrono. */
+const CLOCK_SKY = 164;
 const BODY_TOP = 6;
 /** Air gardé autour des chiffres quand le ciel cède sa place. */
 const AIR = 12;
 /** Suite du repos : titre « À venir », une ligne d'exercice, ou la ligne seule qui les remplace quand la place manque. */
-const NEXT_TITLE = 20;
+const NEXT_TITLE = 30;
 const NEXT_ROW = 46;
 const NEXT_LINE = 44;
+/** « À venir » au complet : le dernier exercice passe au-dessus du dégradé. */
+const WHOLE_END = 36;
+const WHOLE_TOP = 10;
 /** Retex : libellé, champ de trois lignes et « Enregistrer », avant d'être mesurés. */
 const RETEX_ROOM = 185;
 
@@ -257,9 +262,11 @@ export default function SessionScreen() {
     if (part !== 'middle' || !typing) setHeights((old) => (old[part] === h ? old : { ...old, [part]: h }));
   };
   const numbers = ex && !atRest ? setFields(ex, true).length * NUMBER_ROW + LAST_LINE : 0;
-  const shown = typing ? 0 : BODY_TOP + (atRest ? heights.rest + NEXT_LINE : heights.top + heights.middle + heights.end + AIR);
+  // « À venir » déplié : le ciel cède la place, sinon la prochaine série passait à moitié dessous.
+  const nextRoom = allNext && program && counts && pos ? WHOLE_TOP + NEXT_TITLE + openExercisesAfter(program, counts, pos.ex).length * NEXT_ROW + WHOLE_END : NEXT_LINE;
+  const shown = typing ? 0 : BODY_TOP + (atRest ? heights.rest + nextRoom : heights.top + heights.middle + heights.end + AIR);
   const need = writing ? writingRoom + insets.bottom : Math.max(numbers, shown) + FOOT + insets.bottom;
-  const lowest = LIVE_SKY_MIN + insets.top;
+  const lowest = (atRest && !writing ? CLOCK_SKY : LIVE_SKY_MIN) + insets.top;
   const still = !!fix; // le clavier de la correction, posée par-dessus, ne fait pas bouger l'écran
   const skyHeight = useDerivedValue(() => Math.min(full, Math.max(lowest, room - need - (still ? 0 : Math.abs(keyboard.height.get())))));
   const lifted = useAnimatedStyle(() => ({ paddingBottom: insets.bottom + (still ? 0 : Math.abs(keyboard.height.get())) }));
@@ -600,7 +607,7 @@ export default function SessionScreen() {
   };
 
   const upcomingRows = <UpcomingRows program={coming} counts={counts} ranks={upcoming.slice(0, fits)} oneLine={!allNext} onPick={pickNext ? goTo : undefined} />;
-  const upcomingTitle = <Text style={[styles.line, { color: c.textSecondary }]}>À venir</Text>;
+  const upcomingTitle = <Text style={[styles.line, styles.nextTitle, allNext && styles.wholeTitle, { color: c.textSecondary }]}>À venir</Text>;
 
   return (
     <Animated.View onLayout={(e) => setRoom(e.nativeEvent.layout.height)} style={[styles.page, { backgroundColor: c.background }, lifted]}>
@@ -629,7 +636,7 @@ export default function SessionScreen() {
         <PhraseEditor label={`Retex, ${inSentence(writing.exercise)}`} placeholder="Une phrase pour la prochaine fois" what="le retex" text={writing.text} max={RETEX_MAX} canSave={rewritten && !busy} error={error} onChange={(text) => setWriting((w) => w && { ...w, text })} onSave={() => void saveRetex()} onClose={closeRetex} onHeight={setWritingRoom} />
       ) : (
         <>
-        <ScrollView style={styles.flex} contentContainerStyle={[styles.body, typing && styles.close, allNext && atRest && styles.whole]} onContentSizeChange={() => allNext && atRest && scroll.current?.scrollToEnd()} ref={scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <ScrollView style={styles.flex} contentContainerStyle={[styles.body, typing && styles.close, allNext && atRest && styles.whole]} ref={scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {atRest ? (
             <>
               <View onLayout={measure('rest')}>
@@ -640,13 +647,14 @@ export default function SessionScreen() {
                 {next.times}
               </Text>
               {reached ?? (goal.text ? <Text style={[styles.line, { color: c.textSecondary }]}>{goal.text}</Text> : null)}
-              {resting && inexact ? (
+              {/* « À venir » déplié : la prochaine série et la liste, le reste revient en repliant. */}
+              {resting && inexact && !allNext ? (
                 <Pressable onPress={() => void requestExactAlarmPermission().then((ok) => setInexact(!ok))} accessibilityRole="button" accessibilityLabel="Autoriser les alarmes pour un bip de fin à l’heure" style={({ pressed }) => [styles.row, styles.alarm, pressed && styles.pressed]}>
                   <LineIcon name="reveil" size={22} color={c.textSecondary} />
                   <Text style={[styles.rowText, styles.soft]}>Bip à l’heure même en veille : autoriser les alarmes</Text>
                 </Pressable>
               ) : null}
-              {fixedEx && lastNoted ? (
+              {fixedEx && lastNoted && !allNext ? (
                 <Pressable onPress={() => void openFix()} accessibilityRole="button" accessibilityLabel={`Corriger la série ${fixedSet} de ${fixedEx.name}, ${setLabel(fixedEx, lastNoted)}`} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
                   <LineIcon name="coche" size={22} color={c.textSecondary} />
                   <Text style={[styles.rowText, styles.soft]} numberOfLines={2}>
@@ -655,7 +663,7 @@ export default function SessionScreen() {
                   <Text style={[styles.rowEnd, { color: c.textSecondary }]}>{setLabel(fixedEx, lastNoted)}</Text>
                 </Pressable>
               ) : null}
-              {fixedEx?.measureTypeId ? (
+              {fixedEx?.measureTypeId && !allNext ? (
                 <Pressable onPress={() => openRetex(fixedEx)} accessibilityRole="button" accessibilityLabel={`Retex, ${inSentence(fixedEx.name)}`} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
                   <LineIcon name="crayon" size={22} color={c.textSecondary} />
                   <Text style={[styles.rowText, styles.soft]} numberOfLines={2}>
@@ -827,8 +835,7 @@ const styles = StyleSheet.create({
   foot: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', gap: 10, paddingHorizontal: Spacing.four, paddingTop: 10, paddingBottom: 22 },
   // Clavier ouvert : les chiffres et le bouton se serrent.
   close: { paddingTop: 0 },
-  // « À venir » au complet : le dernier exercice passe au-dessus du dégradé.
-  whole: { paddingBottom: 36 },
+  whole: { paddingBottom: WHOLE_END },
   footClose: { paddingTop: 4, paddingBottom: 10 },
   footFade: { position: 'absolute', left: 0, right: 0, top: -36, height: 36, backgroundImage: 'linear-gradient(180deg, rgba(11,11,12,0) 0%, #0B0B0C 100%)' },
   soft: { color: '#D5D1C7' },
@@ -843,6 +850,8 @@ const styles = StyleSheet.create({
   retexHint: { fontSize: 14, lineHeight: 19 },
   rowEnd: { flexShrink: 0, fontSize: 16 },
   alarm: { marginTop: 8 },
+  nextTitle: { marginTop: NEXT_TITLE - 20 },
+  wholeTitle: { marginTop: NEXT_TITLE - 20 + WHOLE_TOP },
   nextLine: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: NEXT_LINE },
   middle: { marginVertical: 'auto' },
   reached: { flexDirection: 'row', alignItems: 'center', gap: 8 },

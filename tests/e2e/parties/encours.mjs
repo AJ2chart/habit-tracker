@@ -100,6 +100,8 @@ export async function enCoursPass(browser) {
     await shot('a-venir');
 
     step('correction');
+    // Liste dépliée : la série notée revient en repliant (lot 65b1).
+    await btn(page, 'Réduire les exercices à venir').click();
     await fix('Corriger la série 1 de Tractions, 7 reps').click();
     await page.waitForTimeout(400);
     await field('Répétitions').click();

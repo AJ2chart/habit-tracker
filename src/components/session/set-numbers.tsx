@@ -14,6 +14,9 @@ const BIG = 58;
 const SMALL = { screen: 700, row: 58, number: 50 };
 const LEAVE_MS = 180;
 const UNIT_GAP = 8;
+/** Écart visible entre le nombre et son unité, le même pour « 12,5 kg » et « 8 reps ». */
+const UNIT_AIR = 12;
+const TIGHT = 1.5;
 /** Ligne d'écriture d'un chiffre (Space Grotesk) sous le milieu de son champ, en part de sa taille ; et celle de l'unité sous son haut. */
 const DIGIT_BASE = 0.346;
 const UNIT_BASE = 19;
@@ -84,6 +87,8 @@ function NumberRow({ field, none, text, onType, onStep, onTyping }: { field: Set
   // Largeur de chaque signe, en part de sa taille : la virgule et le 1 sont plus étroits, l'unité doit rester près du nombre.
   const chars = Math.max(0.64, [...shown].reduce((w, s) => w + (s === '1' ? 0.45 : /\d/.test(s) ? 0.64 : 0.3), 0)) + 0.12;
   const size = Math.min(small ? SMALL.number : BIG, room / chars);
+  // Largeur vraiment dessinée (le champ, lui, a de la marge) : l'unité se pose à la même distance de tous les nombres.
+  const drawn = [...(shown || '–')].reduce((w, s) => w + (s === '1' ? 0.435 : s === ',' || s === ':' ? 0.275 : 0.61) * size - TIGHT, 0);
   const button = (dir: 1 | -1) => (
     <Pressable
       onPress={() => {
@@ -139,7 +144,7 @@ function NumberRow({ field, none, text, onType, onStep, onTyping }: { field: Set
           style={[styles.number, { color: c.text, fontSize: size, height: row - 2, width: size * chars, borderBottomColor: draft == null ? 'transparent' : c.text }]}
         />
         {/* Posée sur la ligne du chiffre : chiffres et unités n'ont pas la même hauteur de lettre, on la calcule. */}
-        <View pointerEvents="none" style={[styles.unitBox, { marginLeft: (size * chars) / 2 + UNIT_GAP, top: row / 2 + size * DIGIT_BASE - UNIT_BASE }]}>
+        <View pointerEvents="none" style={[styles.unitBox, { marginLeft: drawn / 2 + UNIT_AIR, top: row / 2 + size * DIGIT_BASE - UNIT_BASE }]}>
           <Text style={[styles.unit, { color: c.textSecondary }]} allowFontScaling={false} numberOfLines={1}>
             {unit}
           </Text>
@@ -217,7 +222,7 @@ const styles = StyleSheet.create({
   step: { width: 60, height: 60, alignItems: 'center', justifyContent: 'center' },
   minus: { marginLeft: -16 },
   plus: { marginRight: -16 },
-  number: { padding: 0, textAlign: 'center', fontFamily: Display.medium, letterSpacing: -1.5, borderBottomWidth: 2, includeFontPadding: false, outlineStyle: 'solid', outlineWidth: 0, flexShrink: 0 },
+  number: { padding: 0, textAlign: 'center', fontFamily: Display.medium, letterSpacing: -TIGHT, borderBottomWidth: 2, includeFontPadding: false, outlineStyle: 'solid', outlineWidth: 0, flexShrink: 0 },
   none: { flex: 1, minWidth: 0, height: 60, alignItems: 'center', justifyContent: 'center' },
   noneText: { fontFamily: Display.medium, fontSize: 26, lineHeight: 34, letterSpacing: -0.4 },
   unitBox: { position: 'absolute', left: '50%' },
