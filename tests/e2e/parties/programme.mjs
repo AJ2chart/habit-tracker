@@ -92,7 +92,8 @@ export async function programmePass(browser) {
     // Lu dans la page à chaque image, puis une fois le geste fini : le lire d'ici entre deux crans ralentissait le doigt, et
     // l'appli le croyait arrêté sur une machine lente (vu au lot 64b).
     const seen = await page.evaluate(() => window.__detail());
-    if (seen.left) report(where.current, 'détail trop tôt', `le détail a changé pendant le geste (plus long arrêt du doigt : ${seen.pause} ms)`);
+    // Doigt simulé arrêté 200 ms ou plus (`REST_MS`, sessions-home.tsx) sur une machine très lente : montrer le détail est alors normal (lot 65b3).
+    if (seen.left && seen.pause < 200) report(where.current, 'détail trop tôt', `le détail a changé pendant le geste (plus long arrêt du doigt : ${seen.pause} ms)`);
     await page.mouse.up();
     await has('Développé militaire', 'une fois le doigt arrêté (séance 10)');
 
@@ -360,6 +361,12 @@ export async function programmePass(browser) {
     if (Math.abs((await sky()) - before) > 1) report(where.current, 'page qui bouge', 'choisir une séance change la hauteur du ciel');
     const back = btn(page, 'Revenir à aujourd’hui');
     const area = await back.boundingBox();
+    // Ciel raccourci : il reste à l'écart des noms des semaines (vu au lot 65b3 : à 7 px de S2).
+    const word = await page.getByText('Revenir à aujourd’hui', { exact: true }).filter({ visible: true }).boundingBox();
+    for (const w of await page.getByText(/^S\d+$/).filter({ visible: true }).all()) {
+      const b = await w.boundingBox();
+      if (b.x < word.x + word.width + 8 && b.x + b.width + 8 > word.x && b.y < word.y + word.height && b.y + b.height > word.y) report(where.current, 'collé', `« Revenir à aujourd’hui » touche « ${await w.innerText()} »`);
+    }
     if (area.height < 44) report(where.current, 'zone de toucher', `« Revenir à aujourd’hui » : ${area.height} px de haut (44 au moins)`);
     if ((await back.evaluate((n) => getComputedStyle(n).backgroundColor)) !== 'rgba(0, 0, 0, 0)') report(where.current, 'fond en trop', '« Revenir à aujourd’hui » a un fond');
     await check(page, `${where.current} · autre séance`);

@@ -161,7 +161,7 @@ export async function chargesPass(browser) {
     if (last.y + last.height - extra.height > 713) report(where.current, 'écran trop long', `« Composer une séance » finit à ${Math.round(last.y + last.height - extra.height)} px (713 au plus)`);
     if (Math.abs(again.y - edit.y) > 1) report(where.current, 'boutons', '« Reprendre » et « Modifier » ne sont pas sur la même ligne');
     await has('pas fait', 'pour un exercice laissé');
-    await has('1 × 8 à 5 kg, puis 8 à 7,5 kg', 'sous le nom, une partie par charge');
+    await has('1 × 8 à 5 kg, 1 × 8 à 7,5 kg', 'sous le nom, une partie par charge');
     await shot('arretee-onglet');
 
     await start(false);

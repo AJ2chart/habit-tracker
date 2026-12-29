@@ -22,7 +22,6 @@ import {
   doneLength,
   doneSets,
   doneSummary,
-  glued,
   inPlan,
   isWeighted,
   lastSets,
@@ -39,6 +38,7 @@ import {
   type HistoryItem,
   type Measure,
   type WorkoutEdit,
+  unbroken,
 } from '@/logic';
 
 const leave = () => (router.canGoBack() ? router.back() : router.navigate('/seances'));
@@ -219,7 +219,7 @@ function DoneSession({ data, slot }: { data: Data; slot: HistoryItem }) {
                 <View style={styles.texts}>
                   <Text style={[styles.name, { color: dim ? c.off : c.text }]}>{x.exercise.name}</Text>
                   {/* Déplié, ses séries sont dessous : le résumé les dirait deux fois. */}
-                  {on || !summary ? null : <Text style={[styles.summary, { color: dim ? c.off : c.textSecondary }]}>{glued(summary)}</Text>}
+                  {on || !summary ? null : <Text style={[styles.summary, { color: dim ? c.off : c.textSecondary }]}>{unbroken(summary)}</Text>}
                 </View>
                 <LineIcon name={on ? 'haut' : 'bas'} size={20} color={dim ? c.off : c.textSecondary} />
               </Pressable>

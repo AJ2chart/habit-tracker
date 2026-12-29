@@ -377,7 +377,7 @@ export async function sessionPass(browser) {
   await page.getByRole('button', { name: /^Mercredi 25 novembre, Séance course et force/ }).filter({ visible: true }).first().click({ timeout: 30_000 });
   await btn(page, 'Options de la séance faite').waitFor({ timeout: 15_000 });
   await has('Mercredi 25 novembre', 'de la séance de l’Historique');
-  await has(/^1 × 8 à 72,5\skg, puis 7 à 62,5\skg$/, 'dans la séance de l’Historique (charges)');
+  await has(/^1\s×\s8\sà\s72,5\skg, puis 7\sà\s62,5\skg$/, 'dans la séance de l’Historique (charges)');
   await has(/^5,25\skm en 27:18$/, 'dans la séance de l’Historique (distance)');
   await has(/, ressenti 7 sur 10$/, 'dans la séance de l’Historique (ressenti)');
 

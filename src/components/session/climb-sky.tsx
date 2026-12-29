@@ -302,7 +302,7 @@ export function ClimbSky({
         <View style={styles.button} pointerEvents="box-none">
           <View style={styles.buttonIn} pointerEvents="box-none">
           {button.back ? (
-            <Pressable onPress={button.onPress} accessibilityRole="button" style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
+            <Pressable onPress={button.onPress} accessibilityRole="button" style={({ pressed }) => [styles.back, room === 'faite' && styles.backLow, pressed && styles.pressed]}>
               <Text style={[styles.backText, { color: c.text }]}>{button.label}</Text>
             </Pressable>
           ) : (
@@ -351,6 +351,8 @@ const styles = StyleSheet.create({
   buttonIn: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 24 },
   go: { minHeight: 52, borderRadius: Radius.big },
   back: { minHeight: 44, alignSelf: 'center', paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
+  // Ciel raccourci : tout en bas, à l'écart des noms des semaines (lot 65b3).
+  backLow: { justifyContent: 'flex-end' },
   backText: { fontSize: 16 },
   pressed: { opacity: 0.6 },
 });

@@ -201,8 +201,11 @@ export function recordsLabel(r: { sets: number; workout: boolean }): string {
 /** Pour l'affichage : « 40 kg » et « sur 17 » restent d'un seul tenant, jamais « kg » seul à la ligne. */
 export const glued = (text: string): string => text.replace(/(\d) (?=(?:kg|km|m|min|h|s)(?!\p{L}))/gu, "$1\u00a0").replace(/ sur (?=\d)/g, "\u00a0sur\u00a0");
 
-/** Résumé d'un exercice sur une demi-largeur (lot 65b3) : sans « puis », et jamais coupé au milieu de « 2 × 8 à 32 kg ». */
-export const pairSummary = (summary: string): string => (summary === "—" ? "pas fait" : glued(summary).replace(/, puis /g, ", ").replace(/ ([×à]) /g, "\u00a0$1\u00a0"));
+/** Résumé d'un exercice, jamais coupé au milieu de « 2 × 8 à 32 kg » (lot 65b3). */
+export const unbroken = (summary: string): string => glued(summary).replace(/ ([×à]) /g, "\u00a0$1\u00a0");
+
+/** Résumé d'un exercice sur une demi-largeur (lot 65b3) : sans « puis », chaque charge avec son nombre de séries. */
+export const pairSummary = (summary: string): string => (summary === "—" ? "pas fait" : unbroken(summary.replace(/, puis (?=\d+ à)/g, ", 1 × ").replace(/, puis /g, ", ")));
 
 /** Largeur des deux colonnes d'exercices : égales, sauf si un long résumé tient sur une ligne grâce à la place libre de l'autre colonne. */
 export function pairColumns(list: { name: string; summary: string }[]): [number, number] {

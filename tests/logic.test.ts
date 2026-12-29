@@ -3043,6 +3043,7 @@ t("lot 65b3 : deux colonnes d'exercices, plus large du côté du long résumé q
   const e = (name: string, summary: string) => ({ name, summary });
   const pull = [e("Pull-ups", "4 × 8"), e("Tirage vertical", "4 × 8 à 45 kg"), e("Tirage horizontal", "4 × 8 à 45 kg"), e("Curl biceps", "2 × 10 à 27 kg, puis 2 × 8 à 32 kg"), e("Back extension", "10, 12, 12, 12")];
   assert.equal(L.pairSummary(pull[3].summary), "2\u00a0×\u00a010\u00a0à\u00a027\u00a0kg, 2\u00a0×\u00a08\u00a0à\u00a032\u00a0kg");
+  assert.equal(L.pairSummary("1 × 8 à 5 kg, puis 8 à 7,5 kg"), "1\u00a0×\u00a08\u00a0à\u00a05\u00a0kg, 1\u00a0×\u00a08\u00a0à\u00a07,5\u00a0kg"); // une seule série : son nombre est écrit
   assert.equal(L.pairSummary("—"), "pas fait");
   assert.deepEqual(L.pairColumns(pull), [2, 3]);
   assert.deepEqual(L.pairColumns([pull[3], pull[0]]), [3, 2]);
