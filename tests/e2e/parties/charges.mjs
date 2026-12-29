@@ -1,5 +1,5 @@
 import { together } from '../lanceur.mjs';
-import { BASE, MORNING, OUT, VIEWPORTS, btn, check, feel, longPress, numberIs, report, waitReady, watchConsole } from '../outils.mjs';
+import { BASE, MORNING, OUT, VIEWPORTS, btn, check, feel, felt, longPress, numberIs, report, waitReady, watchConsole } from '../outils.mjs';
 
 /**
  * Lot 65a, à 360 et 393 px : la charge suit l'exercice, pas sa place ; « Poids du corps », lest, saisie au clavier ; une
@@ -166,7 +166,8 @@ export async function chargesPass(browser) {
     // Avec un ressenti et une note : la ligne la plus longue.
     await line.click();
     await row(/^Durée et ressenti/).click();
-    await feel(page, 7);
+    // Le panneau peut encore monter au premier toucher (vu au ralenti : 10 noté au lieu de 7).
+    for (let i = 0; i < 5 && (await felt(page)) !== '7 sur 10'; i++) await feel(page, 7);
     await btn(page, 'Enregistrer').click();
     await row(/^Durée et ressenti : .*ressenti 7 sur 10/).waitFor();
     await btn(page, 'Ajouter une note').click();
