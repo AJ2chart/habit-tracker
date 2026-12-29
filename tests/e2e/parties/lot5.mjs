@@ -1,4 +1,4 @@
-import { ANALYSIS, BASE, JOURNAL_SEARCH, MORNING, OUT, VIEWPORTS, check, expectText, gotoToday, loupe, openAnalysis, openJournalSearch, report, unfoldAnalysis, waitReady, watchConsole } from '../outils.mjs';
+import { ANALYSIS, BASE, JOURNAL_SEARCH, MORNING, OUT, VIEWPORTS, btn, check, expectText, gotoToday, loupe, openAnalysis, openJournalSearch, report, unfoldAnalysis, waitReady, watchConsole } from '../outils.mjs';
 
 // ——— Lot 5 : Semaine, Analyse, Journal (détail du jour, filtres, curseur, recherche) ———
 const DETAIL_BTN = /\. Ouvrir le détail du jour$/;
@@ -62,57 +62,42 @@ export async function lot5Pass(browser) {
   await expectText(page, where, '0 sur 30', 'du ciel du Journal vide');
   await check(page, `${where.current} · Journal`);
 
-  // b) Données extrêmes. Semaine : soleil → deux lignes → détail (aujourd'hui, jour à venir, semaines suivante et précédentes).
+  // b) Données extrêmes. Semaine (lot 63a) : le panneau de chaque jour, cette semaine, la suivante et les deux d'avant.
   where.current = 'lot 5 · Semaine';
   await page.goto(`${BASE}/?seed=extreme`);
   await waitReady(page);
   await gotoToday(page);
   await page.goto(`${BASE}/semaine`);
   await page.getByText('Planning tenu', { exact: true }).waitFor({ timeout: 60_000 });
-  const openDay = async (name) => {
-    await page.getByRole('button', { name: new RegExp(`^${name} : `) }).filter({ visible: true }).click();
-    await page.getByRole('button', { name: new RegExp(`^${name}\\. .*Ouvrir le détail du jour$`) }).filter({ visible: true }).click();
+  const everyDay = async (what) => {
+    where.current = `lot 5 · Semaine · ${what}`;
+    await check(page, where.current);
+    await page.getByRole('button', { name: /^Lundi .+ Ouvrir le jour$/ }).filter({ visible: true }).click();
+    const facts = [];
+    for (let i = 0; i < 7; i++) {
+      await page.getByRole('button', { name: 'Voir toute la journée' }).filter({ visible: true }).waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(500);
+      await check(page, `${where.current} · jour ${i + 1}`);
+      facts.push(...(await page.getByText(/^(Nuit|Humeur|Habitudes) /).filter({ visible: true }).allInnerTexts()));
+      if (i < 6) await btn(page, 'Jour suivant').click();
+    }
+    if (!(await btn(page, 'Jour suivant').isDisabled())) report(where.current, 'bouton', '« › » reste actif le dimanche');
+    await page.mouse.click(20, 20);
+    await page.getByRole('button', { name: 'Voir toute la journée' }).first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => report(where.current, 'fenêtre restée ouverte', 'toucher le voile ne ferme pas le jour'));
+    return facts;
   };
-  await openDay('Mercredi 25 novembre');
-  await checkDaySheet(page, where, 'aujourd’hui', ['Journal non rempli.', 'Prévue, pas faite']);
-  await openDay('Dimanche 29 novembre');
-  await checkDaySheet(page, where, 'jour à venir', ['Pas de check-in ce jour-là.', 'Aucune']);
+  await everyDay('en cours');
   await page.getByRole('button', { name: 'Semaine suivante' }).click();
-  await page.getByText('Planning tenu, semaine prochaine', { exact: true }).waitFor({ timeout: 15_000 });
-  for (const t of ['À venir', 'Bilan à venir']) await expectText(page, where, t, 'de la semaine suivante');
-  await check(page, `${where.current} suivante`);
-  await openDay('Lundi 30 novembre');
-  await checkDaySheet(page, where, 'séance prévue à venir', ['Prévue']);
+  await page.getByText(/, semaine prochaine$/).filter({ visible: true }).waitFor({ timeout: 15_000 });
+  await everyDay('suivante');
   await page.getByRole('button', { name: /Revenir à cette semaine$/ }).click();
   await page.getByText('Planning tenu', { exact: true }).waitFor({ timeout: 15_000 });
-  await page.getByRole('button', { name: 'Semaine précédente' }).click();
-  await page.getByText('Planning tenu, semaine dernière', { exact: true }).waitFor({ timeout: 15_000 });
-  where.current = 'lot 5 · Semaine précédente';
-  // Lot 37 : l'énergie du soir (plus demandée) ne reste que dans le détail d'un jour. Lot 47 : l'énergie du matin aussi.
-  if (await page.getByText(/Énergie/).filter({ visible: true }).count()) report(where.current, 'reste de l’énergie', 'l’énergie est encore affichée dans la Semaine');
-  await check(page, where.current);
-  await openDay('Lundi 16 novembre');
-  await page.getByText('CHECK-IN DU MATIN', { exact: true }).last().waitFor({ timeout: 15_000 }).catch(() => {});
-  if ((await page.getByText('Énergie', { exact: true }).filter({ visible: true }).count()) < 2) report(where.current, 'énergie du soir perdue', 'l’énergie du soir déjà notée n’est plus dans le détail du jour');
-  await checkDaySheet(page, where, 'jour avec énergie du soir');
-  await page.getByRole('button', { name: 'Semaine précédente' }).click();
-  await page.getByText('Planning tenu, il y a 2 semaines', { exact: true }).waitFor({ timeout: 15_000 });
-  where.current = 'lot 5 · Semaine d’il y a 2 semaines';
-  // Les constats de l'ancienne carte sont dans la ligne du jour : chaque jour est touché.
-  const facts = [];
-  for (const sun of await page.getByRole('button', { name: /^\S+ \d+ novembre : / }).filter({ visible: true }).all()) {
-    await sun.click();
-    facts.push(await page.getByRole('button', { name: /Ouvrir le détail du jour$/ }).filter({ visible: true }).getAttribute('aria-label'));
-    await check(page, `${where.current} · ${facts.at(-1).split('.')[0]}`);
+  for (const t of ['semaine dernière', 'il y a 2 semaines']) {
+    await page.getByRole('button', { name: 'Semaine précédente' }).click();
+    await page.getByText(`Planning tenu, ${t}`, { exact: true }).waitFor({ timeout: 15_000 });
+    const facts = await everyDay(t);
+    for (const f of [/^Nuit \d/, /^Humeur (super|bien|bof|basse|difficile|neutre|moyen)/, /^Habitudes \d+ sur \d+/]) if (!facts.some((x) => f.test(x))) report(where.current, 'texte absent', `« ${f} » absent des jours : ${facts.join(' | ')}`);
   }
-  if (facts.length !== 7) report(where.current, 'soleils', `${facts.length} jours à toucher au lieu de 7`);
-  for (const f of [/Nuit de .+, puis une soirée difficile\./, /Bonne nuit \(.+\) et une soirée (super|bien)\./]) if (!facts.some((x) => f.test(x))) report(where.current, 'texte absent', `« ${f} » absent des jours : ${facts.join(' | ')}`);
-  // Une étiquette touchée dans le détail ouvre le Journal sur sa recherche.
-  await openDay('Lundi 9 novembre');
-  await page.getByText('ÉTIQUETTES', { exact: true }).waitFor({ timeout: 15_000 });
-  await page.getByText('#travail', { exact: true }).last().click();
-  await page.waitForTimeout(1200);
-  if ((await page.getByLabel(JOURNAL_SEARCH).inputValue().catch(() => '')) !== '#travail') report(where.current, 'étiquette sans effet', 'toucher #travail dans le détail du jour n’ouvre pas le Journal sur « #travail »');
 
   // c) Analyse : ciel et facteurs, périodes, lignes (lot 49), jours difficiles, curseur glissé (sans toucher au relâcher), sport.
   where.current = 'lot 5 · Analyse';

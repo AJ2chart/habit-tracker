@@ -28,7 +28,7 @@ export async function partagePass(browser) {
   const before = await loads();
   if (!before) report(where.current, 'mesure absente', 'aucun repère « aube:loadData » : le test des relectures ne vérifierait rien');
   for (const [href, ready] of [
-    ['/semaine', page.getByText('Planning tenu', { exact: true })],
+    ['/semaine', page.getByText(/^(Planning tenu|En plus du quotidien)$/)],
     ['/analyse', page.getByText(ANALYSIS, { exact: true })],
     ['/journal', loupe(page)],
     ['/', page.getByRole('button', { name: 'Écrire une note' }).first()],

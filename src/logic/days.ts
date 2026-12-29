@@ -104,17 +104,6 @@ export function compactDuration(min: number): string {
 
 // ——— Constat d'un jour (Semaine) ———
 
-const NIGHT = (min: number) => compactDuration(min).replace("h", " h ").replace(/ $/, "").replace("'", " min");
-
-/** Constat d'un jour (règles simples) : nuit de moins de 6 h puis humeur du soir ≤ 2, ou nuit de 7 h et plus puis humeur ≥ 4 ; sinon la nuit courte seule. */
-export function dayFinding(d: Pick<DaySummary, "sleepMin" | "mood">): string | null {
-  if (d.sleepMin == null) return null;
-  const night = NIGHT(d.sleepMin);
-  if (d.sleepMin < SHORT_NIGHT_MIN) return isHardMood(d.mood) ? `Nuit de ${night}, puis une soirée difficile` : `Nuit de ${night}`;
-  if (d.mood != null && d.mood >= 3 && d.sleepMin >= 7 * 60) return `Bonne nuit (${night}) et une soirée ${d.mood === 4 ? "super" : "bien"}`;
-  return null;
-}
-
 // ——— Analyse : période ———
 
 export type Period = "30" | "90" | "all";

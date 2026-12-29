@@ -1,80 +1,68 @@
 import type { ReactNode } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { longDay } from '@/components/day/day-detail';
-import { Gradients, MaxContentWidth } from '@/constants/theme';
+import { UNDO_BAR } from '@/components/undo-bar';
+import { MaxContentWidth } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { sunHeight, type WeekColumn, type WeekPlanDay } from '@/logic';
 
-/** Hauteurs de la maquette (docs/maquettes/lot-45-tous-les-onglets.html) : ciel, collines, course des soleils. */
-const HEIGHT = 300;
-const HILLS = 96;
-const SUNS = 130;
-const SUN = 28;
-const EMPTY = 14;
+/** Hauteur de l'image quand la place ne manque pas, et la moindre : la barre et le titre tiennent encore. */
+export const WEEK_SKY = 300;
+export const WEEK_SKY_MIN = 140;
+/** Dessin de la maquette (docs/maquettes/lot-63-semaine.html), posé sur le bas de l'image ; le bas se fond dans le noir. */
+const BASE_W = 400;
+const BASE_H = 308;
+const FADE = 40;
+/** Le marcheur, de lundi à dimanche : ses pieds dans le dessin, et sa taille (`scripts/images-semaine.mjs`). */
+const PLACES = [
+  [208.3, 291.7, 0.72],
+  [194.4, 284.8, 0.65],
+  [192.4, 278.5, 0.58],
+  [202.9, 272.4, 0.51],
+  [217.5, 266.4, 0.45],
+  [224.4, 260.5, 0.39],
+  [219.8, 254.6, 0.34],
+];
 
-const spoken = (d: WeekPlanDay) =>
-  d.state === 'vide' ? 'rien de prévu' : d.state === 'avenir' ? 'à venir' : `planning tenu à ${d.pct} %${d.state === 'aujourdhui' ? ' pour l’instant' : ''}`;
-
-/** Le soleil d'un jour. `selected` : anneau clair autour ; aujourd'hui, un anneau jaune le remplace quand un autre jour est choisi. */
-function Sun({ d, selected }: { d: WeekPlanDay; selected: boolean }) {
-  const c = useTheme();
-  const outline = d.state === 'vide' || d.state === 'avenir';
-  const size = d.state === 'vide' ? EMPTY : SUN;
-  // À venir : à mi-hauteur, sans rien annoncer ; vide : sur l'horizon.
-  const up = d.state === 'avenir' ? sunHeight(50) : d.pct == null ? 0 : sunHeight(d.pct);
-  const ring = selected ? c.text : d.state === 'aujourdhui' ? c.accent : null;
-  const ringSize = size + 10;
-  return (
-    <View style={[styles.sunBox, { bottom: up * (SUNS - SUN) }]}>
-      {ring ? <View style={{ position: 'absolute', width: ringSize, height: ringSize, borderRadius: ringSize, borderWidth: 2, borderColor: ring }} /> : null}
-      <View
-        style={{
-          width: size,
-          height: size,
-          borderRadius: size,
-          backgroundColor: outline ? undefined : d.low ? c.miss : c.accent,
-          borderWidth: outline ? 1.5 : 0,
-          borderColor: d.state === 'avenir' ? '#D5D1C7' : c.textSecondary,
-        }}
-      />
-    </View>
-  );
-}
-
-/** Ciel de la Semaine (lot 47) : un soleil par jour, d'autant plus haut que le planning du jour est tenu. */
-export function WeekSky({ bar, title, days, selected, onSelect }: { bar: ReactNode; title: ReactNode; days: WeekColumn[]; selected: string; onSelect: (day: string) => void }) {
+/**
+ * Paysage de la Semaine (lot 63a) : une vallée, un chemin qui monte vers le soleil et un marcheur. Aucune donnée, sauf le
+ * jour : `walker` va de 0 (lundi, en bas) à 6 (dimanche, sur la crête), null pour une semaine à venir. Rien ne bouge.
+ * `note` : la ligne « Annuler », posée sur le bas de l'image pour ne cacher aucun jour.
+ */
+export function WeekSky({ height, walker, bar, title, note }: { height: number; walker: number | null; bar: ReactNode; title: ReactNode; note: ReactNode }) {
   const c = useTheme();
   const { top } = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const full = height + top;
+  const k = Math.max(width / BASE_W, full / BASE_H);
+  const left = (width - BASE_W * k) / 2;
+  const place = walker == null ? null : PLACES[walker];
+  // Le temps de la ligne « Annuler », un marcheur qu'elle couperait en deux disparaît.
+  const at = place && note && (BASE_H - place[1]) * k < UNDO_BAR ? null : place;
   return (
-    <View style={{ height: HEIGHT + top, backgroundColor: c.background, backgroundImage: Gradients.skyDay }}>
-      <Image source={require('@/assets/images/ciel/collines.png')} resizeMode="stretch" style={styles.hills} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+    <View style={{ height: full, backgroundColor: c.background }}>
+      <View {...{ dataSet: { decor: 'ciel' } }} style={[StyleSheet.absoluteFill, styles.clip]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Image source={require('@/assets/images/ciel/semaine-vallee.jpg')} style={{ position: 'absolute', left, bottom: 0, width: BASE_W * k, height: BASE_H * k }} />
+        {at ? (
+          <Image
+            source={require('@/assets/images/ciel/marcheur-dos.png')}
+            style={{ position: 'absolute', left: left + (at[0] - 14 * at[2]) * k, bottom: (BASE_H - at[1] - 18 * at[2]) * k, width: 30 * at[2] * k, height: 66 * at[2] * k }}
+          />
+        ) : null}
+        <View style={[styles.fade, { height: FADE * k }]} />
+      </View>
       <View style={[styles.content, { paddingTop: top }]}>
         {bar}
         {title}
-        <View style={styles.suns}>
-          {days.map((d) => (
-            <Pressable
-              key={d.day}
-              onPress={() => onSelect(d.day)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: d.day === selected }}
-              accessibilityLabel={`${longDay(d.day)} : ${spoken(d)}`}
-              style={styles.sunCol}>
-              <Sun d={d} selected={d.day === selected} />
-            </Pressable>
-          ))}
-        </View>
       </View>
+      {note ? <View style={[styles.note, { backgroundColor: c.background }]}>{note}</View> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  hills: { position: 'absolute', left: 0, right: 0, bottom: 0, width: '100%', height: HILLS },
-  content: { flex: 1, width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 24 },
-  suns: { position: 'absolute', left: 24, right: 24, bottom: 34, height: SUNS, flexDirection: 'row' },
-  sunCol: { flex: 1 },
-  sunBox: { position: 'absolute', left: 0, right: 0, height: SUN, alignItems: 'center', justifyContent: 'center' },
+  clip: { overflow: 'hidden' },
+  fade: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundImage: 'linear-gradient(180deg, rgba(11,11,12,0) 0%, #0B0B0C 100%)' },
+  content: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 24 },
+  note: { position: 'absolute', left: 0, right: 0, bottom: 0 },
 });

@@ -1,223 +1,179 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { DayDetailSheet, longDay, useQuestionLabels } from '@/components/day/day-detail';
 import { LineIcon } from '@/components/line-icon';
 import { SkyTitle } from '@/components/today/sky';
 import { Screen, Sheet } from '@/components/ui';
+import { DayPanel } from '@/components/week/day-panel';
 import { WeekReview } from '@/components/week/week-review';
-import { WeekSky } from '@/components/week/week-sky';
-import { Display, MoodColors, MoodLabels } from '@/constants/theme';
+import { ROW_MAX, ROW_MIN, WeekRow } from '@/components/week/week-row';
+import { WEEK_SKY, WEEK_SKY_MIN, WeekSky } from '@/components/week/week-sky';
 import { saveReview } from '@/db/actions';
+import { doneInWeek, moveInWeek, removeInWeek, weekSlot } from '@/db/week';
 import { useAppData } from '@/hooks/use-app-data';
+import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
-import { addDays, formatDuration, mondayOf, SHORT_NIGHT_MIN, weekRange, weekRelative, weekView, type WeekColumn } from '@/logic';
+import { addDays, fromKey, mondayOf, nowHM, plural, slotRecords, weekday, weekRange, weekRelative, weekView, type Data, type DayKey, type Slot } from '@/logic';
 
-const DAY_LETTERS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
-const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const clock = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
-const SESSIONS = { faite: 'faite', echec: 'échec', prevue: 'prévue' } as const;
+const SOFT = '#D5D1C7';
+/** Ligne « Bilan écrit », sous l'image. */
+const REVIEW = 44;
+/** Le panneau se ferme avant que la fiche s'ouvre (deux fenêtres à la suite). */
+const CLOSE_MS = 350;
+const NAME_MAX = 24;
+const short = (s: string) => (s.length > NAME_MAX ? `${s.slice(0, NAME_MAX).trimEnd()}…` : s);
 
-/** Une ligne de la grille, alignée sous les soleils : son titre, puis une case par jour. */
-function Line({ title, columns, cell }: { title: ReactNode; columns: WeekColumn[]; cell: (d: WeekColumn) => { spoken: string; node: ReactNode } }) {
-  const c = useTheme();
-  return (
-    <View>
-      {typeof title === 'string' ? <Text style={[styles.rowTitle, { color: c.textSecondary }]}>{title}</Text> : title}
-      <View style={styles.row}>
-        {columns.map((d) => {
-          const { spoken, node } = cell(d);
-          return (
-            <View key={d.day} accessible accessibilityLabel={`${longDay(d.day)} : ${spoken}`} style={styles.cell}>
-              {node}
-            </View>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
-
-/** Onglet Semaine (lot 47) : un soleil par jour, ce qui l'explique dessous, puis le jour choisi en deux lignes. */
+/** Onglet Semaine (lot 63a) : un paysage calme, « Planning tenu », puis sept lignes ; toucher un jour l'ouvre et permet de recaler. */
 export default function WeekScreen() {
   const c = useTheme();
-  const { db, data, today, reload } = useAppData();
-  const questions = useQuestionLabels(db, data);
+  const app = useAppData();
+  const { db, today, reload } = app;
+  const { top } = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
+  const { setEditor, remove, sheet, undoBar, setUndo } = useBlockEditor();
   const params = useLocalSearchParams<{ bilan?: string; t?: string }>();
   /** Lundi de la semaine affichée ; null : la semaine en cours */
-  const [week, setWeek] = useState<string | null>(null);
-  /** Jour choisi ; null : aujourd'hui, ou le lundi d'une autre semaine */
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [detail, setDetail] = useState<string | null>(null);
+  const [week, setWeek] = useState<DayKey | null>(null);
+  /** Jour ouvert dans le panneau */
+  const [day, setDay] = useState<DayKey | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  /** Hauteur de l'écran sans la barre d'onglets */
+  const [room, setRoom] = useState(0);
   // « Bilan de la semaine à écrire › Faire » (Aujourd'hui) ouvre directement le bilan de la semaine en cours.
   useOnChange(`${params.bilan ?? ''}|${params.t ?? ''}`, () => {
     if (!params.bilan) return;
     setWeek(null);
-    setChosen(null);
+    setDay(null);
     setReviewOpen(true);
   });
 
-  if (!data) return <Screen title="Semaine" subtitle="Chargement…" />;
+  if (!app.data) return <Screen title="Semaine" subtitle="Chargement…" />;
+  const data: Data = app.data;
 
-  const monday = week ?? mondayOf(today);
-  const isCurrent = monday === mondayOf(today);
-  const future = monday > today;
-  const show = (m: string | null) => {
-    setWeek(m === mondayOf(today) ? null : m);
-    setChosen(null);
-  };
-  const { pct, columns } = weekView(data, monday, today);
-  const selected = columns.find((d) => d.day === (chosen ?? (isCurrent ? today : monday))) ?? columns[0];
-  const range = weekRange(monday);
-  const relative = isCurrent ? '' : weekRelative(monday, today);
+  const current = mondayOf(today);
+  const monday = week ?? current;
+  const show = (m: DayKey) => setWeek(m === current ? null : m);
+  const { pct, days } = weekView(data, monday, today);
+  const relative = monday === current ? '' : `, ${weekRelative(monday, today)}`;
+  const ahead = days.flatMap((d) => d.line).filter((x) => x.state === 'avenir').length;
   const review = data.reviews[monday];
-  const dayTitle = capitalize(longDay(selected.day).split(' ')[0]);
+  const written = !!review && [review.good, review.hard, review.change].some((x) => x.trim());
 
-  const text = (value: string, bad = false) => <Text style={[styles.num, { color: bad ? c.miss : value === '–' ? c.textSecondary : c.text }]}>{value}</Text>;
-  /** Pas noté : « – » ; un jour à venir n'a rien à montrer. */
-  const none = (d: WeekColumn) => ({ spoken: d.day > today ? 'à venir' : 'pas noté', node: d.day > today ? null : text('–') });
+  // Tout tient sans défiler : les lignes prennent leur place, l'image se contente du reste.
+  const free = room - top - (written ? REVIEW : 0);
+  const row = Math.round(Math.min(ROW_MAX * fontScale, Math.max(ROW_MIN * fontScale, (free - WEEK_SKY) / 7)));
+  const sky = room ? Math.min(WEEK_SKY, Math.max(WEEK_SKY_MIN, free - 7 * row)) : WEEK_SKY;
+
+  /** Fait l'action, ferme le panneau, et propose de l'annuler sous l'image. */
+  const act = async (text: string, action: () => Promise<() => Promise<void>>) => {
+    setDay(null);
+    const undo = await action();
+    await reload();
+    setUndo({ text, undo });
+  };
+  const later = (open: () => void) => {
+    setDay(null);
+    setTimeout(open, CLOSE_MS);
+  };
+  const dayName = (to: DayKey) => `${fromKey(to).toLocaleDateString('fr-FR', { weekday: 'long' })}${mondayOf(to) > current && monday === current ? ' prochain' : ''}`;
+  const onRemove = (s: Slot) => {
+    const r = slotRecords(data, s.id);
+    // Des séries notées : la question d'Aujourd'hui (les garder ou non) se pose d'abord.
+    if (r.sets || r.workout) return later(() => void remove(s, 'today'));
+    void act(`${short(s.title)}\u00a0: supprimé`, () => removeInWeek(db, data, s));
+  };
 
   const bar = (
     <View style={styles.bar}>
       <Pressable onPress={() => show(addDays(monday, -7))} accessibilityRole="button" accessibilityLabel="Semaine précédente" style={({ pressed }) => [styles.arrow, styles.arrowLeft, pressed && styles.pressed]}>
-        <LineIcon name="gauche" size={20} color="#D5D1C7" />
+        <LineIcon name="gauche" size={20} color={SOFT} />
       </Pressable>
       <Pressable
-        onPress={() => show(null)}
-        disabled={isCurrent}
+        onPress={() => show(current)}
+        disabled={monday === current}
         accessibilityRole="button"
-        accessibilityLabel={isCurrent ? `${range}, cette semaine` : `${range}, ${relative}. Revenir à cette semaine`}
+        accessibilityLabel={monday === current ? `${weekRange(monday)}, cette semaine` : `${weekRange(monday)}${relative}. Revenir à cette semaine`}
         style={({ pressed }) => [styles.date, pressed && styles.pressed]}>
-        <Text style={styles.dateText}>{range}</Text>
+        <Text style={styles.barText} numberOfLines={1}>
+          {weekRange(monday)}
+        </Text>
       </Pressable>
-      <Pressable onPress={() => show(addDays(monday, 7))} accessibilityRole="button" accessibilityLabel="Semaine suivante" style={({ pressed }) => [styles.arrow, styles.arrowRight, pressed && styles.pressed]}>
-        <LineIcon name="droite" size={20} color="#D5D1C7" />
+      <Pressable onPress={() => show(addDays(monday, 7))} accessibilityRole="button" accessibilityLabel="Semaine suivante" style={({ pressed }) => [styles.arrow, pressed && styles.pressed]}>
+        <LineIcon name="droite" size={20} color={SOFT} />
+      </Pressable>
+      <Pressable onPress={() => router.navigate('/objectifs')} accessibilityRole="button" style={({ pressed }) => [styles.goals, pressed && styles.pressed]}>
+        <Text style={styles.barText}>Objectifs</Text>
       </Pressable>
     </View>
   );
+  const title =
+    pct != null ? (
+      <SkyTitle sub={`Planning tenu${relative}`} title={`${pct}\u00a0%`} />
+    ) : monday < current ? (
+      <SkyTitle sub={`Planning tenu${relative}`} title="Rien de prévu" />
+    ) : (
+      <SkyTitle sub={`En plus du quotidien${relative}`} title={ahead ? plural(ahead, 'activité') : 'Rien de prévu'} />
+    );
 
   return (
-    <Screen
-      hero={
-        <WeekSky
-          bar={bar}
-          title={<SkyTitle sub={relative ? `Planning tenu, ${relative}` : 'Planning tenu'} title={pct != null ? `${pct}\u00a0%` : future ? 'À venir' : isCurrent ? 'Pas encore' : 'Rien de prévu'} />}
-          days={columns}
-          selected={selected.day}
-          onSelect={setChosen}
-        />
-      }>
-      <View>
-        <View style={styles.row}>
-          {columns.map((d, i) => {
-            const color = d.day === selected.day ? c.text : d.day === today ? c.accent : c.textSecondary;
-            return (
-              <View key={d.day} style={styles.cell}>
-                <Text style={[styles.letter, { color }]}>{DAY_LETTERS[i]}</Text>
-                <Text style={[styles.dayNum, { color }]}>{Number(d.day.slice(8))}</Text>
-              </View>
-            );
-          })}
-        </View>
-        <Line
-          title="Séance"
-          columns={columns}
-          cell={(d) => ({
-            spoken: `séance ${d.session ? SESSIONS[d.session] : 'aucune'}`,
-            node: d.session === 'faite' ? <LineIcon name="coche" size={18} color={c.text} /> : d.session === 'echec' ? <LineIcon name="croix" size={18} color={c.miss} /> : null,
-          })}
-        />
-        <Line
-          title="Nuit"
-          columns={columns}
-          cell={(d) => (d.sleepMin == null ? none(d) : { spoken: `nuit de ${formatDuration(d.sleepMin)}`, node: text(clock(d.sleepMin), d.sleepMin < SHORT_NIGHT_MIN) })}
-        />
-        <Line
-          title={
-            <Pressable onPress={() => router.navigate('/analyse-habitudes')} hitSlop={{ top: 12, bottom: 12, left: 10, right: 20 }} accessibilityRole="button" accessibilityLabel="Habitudes. Ouvrir le suivi" style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
-              <Text style={[styles.rowTitle, { color: c.text }]}>Habitudes</Text>
-              <LineIcon name="droite" size={15} color={c.text} />
-            </Pressable>
-          }
-          columns={columns}
-          cell={(d) =>
-            d.habits
-              ? { spoken: `habitudes ${d.habits.done} sur ${d.habits.total}${d.habits.failed ? `, ${d.habits.failed} en échec` : ''}`, node: text(`${d.habits.done}/${d.habits.total}`, d.habits.failed > 0) }
-              : none(d)
-          }
-        />
-        <Line
-          title="Humeur du soir"
-          columns={columns}
-          cell={(d) =>
-            d.mood != null
-              ? { spoken: `humeur ${MoodLabels[d.mood].toLowerCase()}`, node: <View style={[styles.mood, { backgroundColor: MoodColors[d.mood] }]} /> }
-              : { spoken: d.day > today ? 'à venir' : 'soir pas écrit', node: d.day > today ? null : <View style={[styles.mood, styles.moodEmpty, { borderColor: c.textSecondary }]} /> }
-          }
-        />
-      </View>
+    <View style={styles.flex} onLayout={(e) => setRoom(e.nativeEvent.layout.height)}>
+      <Screen fit hero={<WeekSky height={sky} walker={monday > current ? null : monday < current ? 6 : (weekday(today) + 6) % 7} bar={bar} title={title} note={undoBar} />}>
+        {written ? (
+          <Pressable onPress={() => setReviewOpen(true)} accessibilityRole="button" style={({ pressed }) => [styles.review, pressed && styles.pressed]}>
+            <LineIcon name="crayon" size={18} color={c.textSecondary} />
+            <Text style={[styles.reviewText, { color: c.textSecondary }]}>Bilan écrit</Text>
+          </Pressable>
+        ) : null}
+        {days.map((d, i) => (
+          <WeekRow key={d.day} line={d} index={i} today={today} height={row} onPress={() => setDay(d.day)} />
+        ))}
+      </Screen>
 
-      <Pressable onPress={() => setDetail(selected.day)} accessibilityRole="button" accessibilityLabel={`${longDay(selected.day)}. ${selected.fact} Ouvrir le détail du jour`} style={({ pressed }) => [styles.day, pressed && styles.pressed]}>
-        <View style={styles.dayText}>
-          <Text style={[styles.dayTitle, { color: c.text }]}>{selected.pct != null ? `${dayTitle}, ${selected.pct}\u00a0%` : dayTitle}</Text>
-          <Text style={[styles.fact, { color: c.textSecondary }]} numberOfLines={2}>
-            {selected.fact}
-          </Text>
-        </View>
-        <LineIcon name="droite" size={20} color={c.textSecondary} />
-      </Pressable>
-
-      <View style={styles.duo}>
-        <Pressable onPress={() => setReviewOpen(true)} accessibilityRole="button" style={({ pressed }) => [styles.half, pressed && styles.pressed]}>
-          <LineIcon name="crayon" size={20} color={c.textSecondary} />
-          <Text style={[styles.halfText, { color: c.text }]}>{future ? 'Bilan à venir' : review?.change.trim() ? 'Bilan écrit' : 'Bilan à écrire'}</Text>
-        </Pressable>
-        <Pressable onPress={() => router.navigate('/objectifs')} accessibilityRole="button" style={({ pressed }) => [styles.half, pressed && styles.pressed]}>
-          <LineIcon name="objectif" size={20} color={c.textSecondary} />
-          <Text style={[styles.halfText, { color: c.text }]}>Objectifs</Text>
-        </Pressable>
-      </View>
-
+      <DayPanel
+        data={data}
+        days={days}
+        day={day}
+        today={today}
+        onDay={setDay}
+        onClose={() => setDay(null)}
+        onMove={(x, to) => void act(`${short(x.slot.title)}\u00a0: ${dayName(to)}`, () => moveInWeek(db, data, x.slot, to, today, nowHM()))}
+        onDone={(x) => void act(`${short(x.slot.title)}\u00a0: fait`, () => doneInWeek(db, data, x))}
+        onEdit={(s) =>
+          later(() =>
+            void weekSlot(db, data, s).then(async (slot) => {
+              await reload();
+              setEditor({ mode: 'edit', slot, timed: !slot.done && slot.date >= today });
+            }),
+          )
+        }
+        onRemove={onRemove}
+        onAdd={(d) => later(() => setEditor({ mode: 'new', day: d }))}
+        onOpenDay={(d) => {
+          setDay(null);
+          router.navigate({ pathname: '/', params: { day: d, t: String(Date.now()) } });
+        }}
+      />
       <Sheet visible={reviewOpen} onClose={() => setReviewOpen(false)} title="Bilan de la semaine">
-        <WeekReview
-          weekStart={monday}
-          review={review}
-          previous={data.reviews[addDays(monday, -7)]}
-          future={future}
-          onSave={(f) => void saveReview(db, monday, f).then(reload)}
-        />
+        <WeekReview weekStart={monday} review={review} previous={data.reviews[addDays(monday, -7)]} readOnly={monday < current} onSave={(f) => void saveReview(db, monday, f).then(reload)} />
       </Sheet>
-      <DayDetailSheet data={data} day={detail} questions={questions} onClose={() => setDetail(null)} />
-    </Screen>
+      {sheet}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   pressed: { opacity: 0.6 },
-  bar: { flexDirection: 'row', alignItems: 'center', minHeight: 44, marginTop: 14 },
+  bar: { flexDirection: 'row', alignItems: 'center', minHeight: 44, marginTop: 8 },
   arrow: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
   // La flèche s'aligne sur la marge de l'écran, sa zone de toucher déborde dans la marge.
   arrowLeft: { marginLeft: -12 },
-  arrowRight: { marginRight: -12 },
-  date: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  dateText: { fontSize: 16, color: '#D5D1C7' },
-  row: { flexDirection: 'row', minHeight: 28, alignItems: 'center' },
-  cell: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  letter: { fontSize: 14, lineHeight: 18 },
-  dayNum: { fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'] },
-  rowTitle: { fontSize: 14, lineHeight: 18, marginTop: 4 },
-  link: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 2 },
-  num: { fontFamily: Display.medium, fontSize: 14, lineHeight: 18 },
-  mood: { width: 18, height: 18, borderRadius: 9 },
-  moodEmpty: { borderWidth: 1.5 },
-  day: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64 },
-  dayText: { flex: 1, gap: 2 },
-  dayTitle: { fontSize: 17, lineHeight: 23, fontWeight: '500' },
-  fact: { fontSize: 15, lineHeight: 20 },
-  duo: { flexDirection: 'row', gap: 12 },
-  half: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
-  halfText: { fontSize: 16, flexShrink: 1 },
+  date: { flexShrink: 1, minHeight: 44, justifyContent: 'center' },
+  barText: { fontSize: 16, lineHeight: 21, color: SOFT },
+  goals: { marginLeft: 'auto', minHeight: 44, justifyContent: 'center', paddingLeft: 12 },
+  review: { flexDirection: 'row', alignItems: 'center', gap: 10, height: REVIEW, paddingHorizontal: 24 },
+  reviewText: { fontSize: 15, lineHeight: 20 },
 });

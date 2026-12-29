@@ -157,15 +157,15 @@ export async function timedPass(browser, slow) {
 
   // d) Bilan de la semaine tapé puis feuille fermée aussitôt : il doit être gardé.
   where.current = `interactions ${tag} · bilan de la semaine`;
-  // Navigation par les onglets (comme sur le téléphone), pas par rechargement de la page.
-  await page.getByRole('link', { name: 'Semaine' }).first().click();
+  // Depuis le lot 63a, un bilan vide ne s'ouvre que par le lien d'Aujourd'hui, le dimanche ; écrit, il a sa ligne.
+  await page.goto(`${BASE}/semaine?bilan=1&t=1`);
   const good = page.getByLabel("Qu'as-tu bien fait ?");
-  const openReview = async () => {
-    await page.getByRole('button', { name: 'Bilan à écrire', exact: true }).filter({ visible: true }).click({ timeout: 30_000 });
-    await good.first().waitFor({ timeout: 15_000 });
+  const openReview = async (first = false) => {
+    if (!first) await page.getByRole('button', { name: 'Bilan écrit', exact: true }).filter({ visible: true }).click({ timeout: 30_000 });
+    await good.first().waitFor({ timeout: 60_000 });
     await page.waitForTimeout(500); // fin de la montée de la feuille
   };
-  await openReview();
+  await openReview(true);
   await good.first().fill('Revue tapée vite');
   await page.mouse.click(20, 20);
   await good.first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => report(where.current, 'feuille non fermée', 'toucher le voile ne ferme pas le bilan'));

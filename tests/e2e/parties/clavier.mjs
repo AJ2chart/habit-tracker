@@ -49,10 +49,9 @@ export async function clavierPass(browser) {
       await btn(page, 'Commencer Pull A').click({ timeout: 60_000 });
       return page.getByLabel('Répétitions', { exact: true });
     }],
-    // Lot 47 : dernier champ du bilan, dans sa feuille (onglet Semaine).
+    // Dernier champ du bilan, dans sa feuille (onglet Semaine), ouverte comme depuis Aujourd'hui.
     ['bilan de la semaine', '2026-11-25T20:10:00', null, async (page) => {
-      await page.goto(`${BASE}/semaine`);
-      await page.getByRole('button', { name: 'Bilan à écrire', exact: true }).filter({ visible: true }).click({ timeout: 60_000 });
+      await page.goto(`${BASE}/semaine?bilan=1&t=1`);
       return page.getByLabel('Que changes-tu la semaine prochaine ?', { exact: true });
     }],
     // Lot 24 : fiche ouverte par le « + » des habitudes, par-dessus le journal ; le champ et « Ajouter » restent au-dessus du clavier.
