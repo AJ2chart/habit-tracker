@@ -135,10 +135,12 @@ export interface JournalEntry {
 export interface Goal {
   id: string;
   title: string;
-  /** Composante : Sport, TSSR, Argent, Autre (`GOAL_AREAS`) */
+  /** Composante : Sport, Santé, Travail, Finances, Perso (`GOAL_AREAS`) */
   area: string;
   /** Chiffre visé, dans `unit` ; null = par étapes */
   target: number | null;
+  /** Point de départ (base v32) : chaque chiffre noté dit alors où on en est (82, puis 79 kg), en montant ou en descendant ; null = les chiffres s'ajoutent */
+  start: number | null;
   /** « kg », « km », « € »… ; '' = des répétitions, ou un simple nombre */
   unit: string;
   /** Dernier jour visé ; null = sans date */
@@ -413,7 +415,7 @@ export interface Data {
   journal: Record<DayKey, JournalEntry>;
   goals: Goal[];
   reviews: Record<DayKey, WeeklyReview>;
-  /** Tâches d'une semaine sans jour, dans l'ordre de l'ajout (base v32) */
+  /** Tâches d'une semaine sans jour, dans l'ordre de l'ajout (base v33) */
   weekTasks: WeekTask[];
   /** date du réveil → nuit */
   sleep: Record<DayKey, SleepEntry>;

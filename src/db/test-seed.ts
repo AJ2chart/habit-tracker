@@ -74,8 +74,9 @@ export function failForTests(kind: string) {
  * `?seed=routine` : routine du matin en quatre étapes, blocs en double, 12 matins passés (lot 44a) ; `?seed=routine-tenue` : tous tenus.
  * `?seed=sommeil` : nuits courtes et normales, réveils et séances choisis, pour l'écran Sommeil et « Séances, nuits et énergie » (lot 35).
  * `?seed=semaine` : la semaine de la maquette, à ouvrir un vendredi (lot 47).
- * `?seed=objectifs` : le ciel de la maquette, sept objectifs de Sport, TSSR et Argent (lot 62a) ; `?seed=objectifs-3` : trois de Sport ;
- * `?seed=objectifs-atteints` : tous atteints ; `?seed=objectifs-dates` : une date passée et un objectif jamais avancé.
+ * `?seed=objectifs` : le ciel de la maquette, sept objectifs de Sport, Travail et Finances (lot 62a) ; `?seed=objectifs-3` : trois de Sport ;
+ * `?seed=objectifs-atteints` : tous atteints ; `?seed=objectifs-dates` : une date passée et un objectif jamais avancé ;
+ * `?seed=objectifs-sante` : un poids qui baisse, un poids atteint, un tour de bras qui monte ; `?seed=objectifs-cinq` : les cinq composantes (lot 62b bis).
  * `?seed=programme` : programme de 4 semaines en 3e semaine, échecs avec et sans cause (lot 48a) ; `?seed=programme-long` : 12 semaines.
  * `?seed=programme-sept` : le même, avec sept exercices dans Push A, le premier au nom long (lot 61).
  * `?seed=programme-regle` : le même, avec deux séances un samedi, une Pull A réglée à part et une variante « Pull A · S4 » (lot 57a).
@@ -222,12 +223,13 @@ async function fillForTests(db: SQLiteDatabase, kind: string) {
   // Objectifs aux titres et aux nombres les plus longs, dans les quatre composantes, sept dans Sport.
   const goal = (title: string, area: string, more: Partial<GoalSeed> = {}) => saveGoal(db, { ...GOAL_SEED, title, area, ...more }, addDays(today, -100));
   for (const title of [`Record ${word}`, 'Objectif au titre très très long, qui ne tient pas sur une ligne', 'Dix kilomètres sous la pluie', 'Tenir', 'Nager', 'Grimper', 'Courir']) await goal(title.slice(0, 60), 'Sport', { target: 99_999_999, unit: 'mètres nagés' });
-  const money = await goal(`Épargne ${word}`, 'Argent', { target: 1_000_000, unit: '€', due: addDays(today, 400) });
+  const money = await goal(`Épargne ${word}`, 'Finances', { target: 1_000_000, unit: '€', due: addDays(today, 400) });
   await addGoalAmount(db, money, addDays(today, -90), 1);
   await addGoalAmount(db, money, addDays(today, -1), 999_998.99);
-  const steps = await goal(`Étapes ${word}`, 'TSSR', { due: addDays(today, 30) });
+  const steps = await goal(`Étapes ${word}`, 'Travail', { due: addDays(today, 30) });
   for (const title of [word, long, 'Court']) await addGoalStep(db, steps, title);
-  await goal('Pas encore découpé', 'Autre');
+  await goal('Pas encore découpé', 'Perso');
+  await goal(`Poids ${word}`, 'Santé', { target: 75, start: 182.55, unit: 'kg' });
   await saveReview(db, mondayOf(addDays(today, -7)), { good: long.repeat(4), hard: word, change: long });
 
   // Mesures : un type de chaque genre (dont un archivé et un au nom très long), 60 jours d'historique.
@@ -693,11 +695,11 @@ async function seedSemaineChargee(db: SQLiteDatabase) {
 }
 
 type GoalSeed = Parameters<typeof saveGoal>[1];
-const GOAL_SEED: GoalSeed = { title: '', area: 'Sport', target: null, unit: '', due: null, typeId: null };
+const GOAL_SEED: GoalSeed = { title: '', area: 'Sport', target: null, start: null, unit: '', due: null, typeId: null };
 
 /**
  * `?seed=objectifs` (lot 62a) : les objectifs de la maquette. Une séance par mois et par exercice, « Push A » prévue aujourd'hui
- * et « Pull A » dans deux jours. `variant` : un nombre d'objectifs de Sport, `atteints` ou `dates`.
+ * et « Pull A » dans deux jours. `variant` : un nombre d'objectifs de Sport, `atteints`, `dates`, `sante` ou `cinq`.
  */
 async function seedObjectifs(db: SQLiteDatabase, variant: string) {
   const today = toKey(new Date());
@@ -744,18 +746,33 @@ async function seedObjectifs(db: SQLiteDatabase, variant: string) {
     await goal({ ...sport[3], target: 80 });
     return void (await goal({ ...sport[6], target: 40 }));
   }
+  if (variant === 'sante') {
+    for (const [title, target, from, unit, noted] of [
+      ['Peser 75 kg', 75, 82, 'kg', [[70, 81], [40, 79.5], [12, 78], [2, 78.6]]],
+      ['Tour de taille', 85, 92, 'cm', [[60, 89], [20, 86], [3, 84.5]]],
+      ['Tour de bras', 40, 36, 'cm', [[60, 37], [36, 37.5]]],
+    ] as const) {
+      const id = await goal({ title, area: 'Santé', target, start: from, unit });
+      for (const [ago, amount] of noted) await addGoalAmount(db, id, addDays(today, -ago), amount);
+    }
+    return;
+  }
   if (variant === 'dates') {
-    await goal({ title: 'Lire douze livres', area: 'Autre', target: 12, unit: 'livres', due: addDays(today, -10) });
-    return void (await setGoalStepDone(db, await goalStep(db, await goal({ title: 'Titre TSSR', area: 'TSSR' }), 'Dossier'), addDays(today, -40)));
+    await goal({ title: 'Lire douze livres', area: 'Perso', target: 12, unit: 'livres', due: addDays(today, -10) });
+    return void (await setGoalStepDone(db, await goalStep(db, await goal({ title: 'Titre TSSR', area: 'Travail' }), 'Dossier'), addDays(today, -40)));
   }
   for (const g of sport.slice(0, Number(variant) || 7)) await goal(g);
-  if (variant) return;
-  const labo = await goal({ title: 'Labo sans faute', area: 'TSSR', due: `${year}-03-31` });
+  if (variant && variant !== 'cinq') return;
+  if (variant) {
+    await goal({ title: 'Perdre du poids', area: 'Santé', target: 75, start: 82, unit: 'kg' });
+    await goal({ title: 'Apprendre le piano', area: 'Perso' });
+  }
+  const labo = await goal({ title: 'Labo sans faute', area: 'Travail', due: `${year}-03-31` });
   await setGoalStepDone(db, await goalStep(db, labo, 'Tout le labo une fois'), addDays(today, -6));
   for (const title of ['Refait sans les notes', 'Refait sans une faute']) await addGoalStep(db, labo, title);
-  const vae = await saveGoal(db, { ...GOAL_SEED, title: 'VAE', area: 'TSSR', due: `${year}-06-30` }, addDays(today, -14));
+  const vae = await saveGoal(db, { ...GOAL_SEED, title: 'VAE', area: 'Travail', due: `${year}-06-30` }, addDays(today, -14));
   for (const title of ['Dossier accepté', 'Livret envoyé', 'Jury passé']) await addGoalStep(db, vae, title);
-  const money = await goal({ title: 'Épargner 10 000 €', area: 'Argent', target: 10_000, unit: '€', due: `${year}-12-31` });
+  const money = await goal({ title: 'Épargner 10 000 €', area: 'Finances', target: 10_000, unit: '€', due: `${year}-12-31` });
   for (const [ago, amount] of [[61, 400], [31, 500], [4, 600]]) await addGoalAmount(db, money, addDays(today, -ago), amount);
 }
 

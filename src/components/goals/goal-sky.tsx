@@ -28,6 +28,13 @@ const SPOTS = [
   [338, 164],
   [272, 150],
 ];
+/** Quatre autres composantes : deux colonnes, au-dessus du télescope. */
+const SPOTS_FULL = [
+  [350, 80],
+  [350, 142],
+  [260, 146],
+  [260, 200],
+];
 
 type Point = [number, number];
 /** Une forme par nombre d'objectifs, de 1 à 7 (à sept, la Grande Ourse) : ses étoiles, et celles que relie un trait. */
@@ -175,7 +182,7 @@ export function GoalsSky({ areas, area, title, onArea, onOpen, onAdd, onBack }: 
   const text = <Title {...lines} room={others.length ? 0.78 : 1} />;
   const place = [styles.now, others.length > 0 && styles.beside];
   return (
-    <Night goals={area?.goals ?? []} onStar={onOpen} over={others.slice(0, SPOTS.length).map((a, i) => <SmallArea key={a.name} area={a} spot={SPOTS[i]} onPress={() => onArea(a.name)} />)}>
+    <Night goals={area?.goals ?? []} onStar={onOpen} over={others.map((a, i) => <SmallArea key={a.name} area={a} spot={(others.length > SPOTS.length ? SPOTS_FULL : SPOTS)[i]} onPress={() => onArea(a.name)} />)}>
       <Bar title="Objectifs" onBack={onBack} action={{ icon: 'plus', label: 'Nouvel objectif', onPress: onAdd }} />
       {id ? (
         <Pressable onPress={() => onOpen(id)} accessibilityRole="button" accessibilityLabel={[lines.sub, lines.title, lines.note].filter(Boolean).join('. ')} style={({ pressed }) => [place, pressed && styles.pressed]}>

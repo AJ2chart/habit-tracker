@@ -9,7 +9,13 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 32;
+export const DB_VERSION = 33;
+
+/** Lot 62b bis : anciens noms des composantes d'objectifs, à la migration v32 et en restaurant une sauvegarde d'avant. */
+export const RENAMED_AREAS = `
+  UPDATE star_goals SET area = 'Travail' WHERE area = 'TSSR';
+  UPDATE star_goals SET area = 'Finances' WHERE area = 'Argent';
+  UPDATE star_goals SET area = 'Perso' WHERE area = 'Autre';`;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -666,6 +672,15 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
   }
 
   if (version < 32) {
+    // Lot 62b bis : point de départ d'un objectif (un poids qui doit baisser), et nouveaux noms des composantes.
+    await inTransaction(db, async () => {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(star_goals)');
+      if (!cols.some((c) => c.name === 'start')) await db.execAsync('ALTER TABLE star_goals ADD COLUMN start REAL;');
+      await db.execAsync(`${RENAMED_AREAS} PRAGMA user_version = 32;`);
+    });
+  }
+
+  if (version < 33) {
     // Lot 63b : tâches d'une semaine sans jour (« À caler cette semaine »). Calée, une tâche devient un bloc et quitte cette table.
     await inTransaction(db, async () => {
       await db.execAsync(`
@@ -675,7 +690,7 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
           title TEXT NOT NULL,
           created_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
-        PRAGMA user_version = 32;
+        PRAGMA user_version = 33;
       `);
     });
   }

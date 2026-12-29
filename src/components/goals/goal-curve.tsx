@@ -9,6 +9,8 @@ const HEIGHT = 164;
 /** Hauteur de la ligne d'arrivée, et du zéro. */
 const TOP = 32;
 const FLOOR = 128;
+/** Ligne d'arrivée en bas : son chiffre se lit dessous, au-dessus des mois. */
+const FLOOR_DOWN = 112;
 const DOT = 8;
 const EDGE = 16;
 const LABEL = 60;
@@ -19,14 +21,22 @@ export function GoalCurve({ view }: { view: GoalView }) {
   const { width } = useWindowDimensions();
   const w = Math.min(width, MaxContentWidth) - 48;
   const unit = view.goal.unit;
-  const high = Math.max(view.total, view.current);
+  const values = view.months.flatMap((m) => (m.value == null ? [] : [m.value]));
+  const start = view.goal.start ?? 0;
+  const high = Math.max(view.total, view.current, start, ...values);
+  // Depuis un départ, l'échelle va du départ à l'arrivée (82 à 75 kg) ; sinon elle part de zéro.
+  const low = Math.min(view.total, view.current, start, ...values);
+  const floor = view.down ? FLOOR_DOWN : FLOOR;
   const xOf = (i: number) => EDGE + (i * (w - EDGE * 2)) / (view.months.length - 1);
-  const yOf = (n: number) => FLOOR - (Math.max(0, n) / high) * (FLOOR - TOP);
+  const yOf = (n: number) => floor - (Math.max(0, n - low) / (high - low)) * (floor - TOP);
   const points = view.months.flatMap((m, i) => (m.value == null ? [] : [{ x: xOf(i), y: yOf(m.value), month: m.month }]));
   const color = view.done ? c.accent : view.trouble === 'arret' ? c.miss : c.text;
   // Le chiffre visé se lit là où la courbe ne passe pas : atteint ce mois-ci, à gauche ; atteint avant, sous la ligne.
-  const before = (view.months.at(-2)?.value ?? 0) >= view.total;
-  const aim = !view.done ? { right: 0, top: yOf(view.total) - 22 } : before ? { right: 0, top: yOf(view.total) + 6 } : { left: 0, top: yOf(view.total) - 22 };
+  const last = view.months.at(-2)?.value;
+  const before = last != null && (view.down ? last <= view.total : last >= view.total);
+  // Au-dessus de la ligne ; un chiffre qui baisse l'atteint par le haut : tout s'inverse.
+  const [clear, other] = view.down ? [6, -22] : [-22, 6];
+  const aim = !view.done ? { right: 0, top: yOf(view.total) + clear } : before ? { right: 0, top: yOf(view.total) + other } : { left: 0, top: yOf(view.total) + clear };
   const spoken = view.months.map((m) => `${shortMonth(m.month)} : ${m.value == null ? 'rien' : goalAmount(m.value, unit)}`).join(', ');
   return (
     <View accessible accessibilityRole="image" accessibilityLabel={`${spoken}. Objectif : ${goalAmount(view.total, unit)}`} style={styles.box}>

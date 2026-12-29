@@ -5778,7 +5778,7 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
 {
   const today = "2026-11-25";
   const type = (id: string, name: string, more: object = {}) => ({ id, name, unit: "", kind: "nombre", createdAt: "", ...more }) as unknown as L.MeasureType;
-  const goal = (p: Partial<L.Goal> = {}): L.Goal => ({ id: "g", title: "Dips lestés", area: "Sport", target: 50, unit: "kg", due: null, typeId: "dips", createdOn: "2026-11-25", steps: [], amounts: [], ...p });
+  const goal = (p: Partial<L.Goal> = {}): L.Goal => ({ id: "g", title: "Dips lestés", area: "Sport", target: 50, start: null, unit: "kg", due: null, typeId: "dips", createdOn: "2026-11-25", steps: [], amounts: [], ...p });
   const sets = (d: Data, day: string, typeId: string, ...list: [number, number?][]) =>
     (d.measures[day] ??= []).push(...list.map(([value, load], i) => ({ id: `${day}${typeId}${i}`, date: day, typeId, value, load: load ?? null }) as unknown as L.Measure));
   const sport = () => {
@@ -5827,7 +5827,7 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
     }
     // Au complet, on peut encore en modifier un, ou en créer dans une autre composante.
     assert.ok(L.goalPlan(d, draft, d.goals[2], today).canSave);
-    assert.ok(L.goalPlan(d, { ...draft, area: "Autre" }, null, today).canSave);
+    assert.ok(L.goalPlan(d, { ...draft, area: "Perso", start: "20 kg" }, null, today).canSave);
   });
 
   t("lot 62a : « n'avance plus » des deux côtés des 4 semaines, date passée, rythme trop lent", () => {
@@ -5853,14 +5853,14 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
 
   t("lot 62a : chiffre noté à la main (somme, ou meilleur résultat en Sport) et étapes", () => {
     const amounts = [{ id: "a", date: "2026-09-20", amount: 400 }, { id: "b", date: "2026-10-20", amount: 500 }, { id: "c", date: "2026-11-20", amount: 600 }];
-    const money = goal({ title: "Épargner", area: "Argent", target: 10_000, unit: "€", typeId: null, amounts, createdOn: "2026-08-25" });
+    const money = goal({ title: "Épargner", area: "Finances", target: 10_000, unit: "€", typeId: null, amounts, createdOn: "2026-08-25" });
     const v = L.goalView(empty(), money, today);
     assert.deepEqual([v.kind, v.current, v.months.map((m) => m.value), L.goalValue(v), L.goalMeasureLabel(v)], ["chiffre", 1500, [null, 400, 900, 1500], "1\u00a0500 sur 10\u00a0000\u00a0€", "Mis de côté"]);
     assert.equal(L.goalView(empty(), { ...money, area: "Sport" }, today).current, 600);
     // 0,1 + 0,2 : pas de poussière d'arrondi. Un montant négatif corrige.
     assert.equal(L.goalView(empty(), { ...money, amounts: [0.1, 0.2, -0.3].map((amount, i) => ({ id: `${i}`, date: "2026-11-20", amount })) }, today).current, 0);
     const step = (id: string, doneOn: string | null) => ({ id, title: id, doneOn });
-    const vae = (steps: L.GoalStep[]) => L.goalView(empty(), goal({ title: "VAE", area: "TSSR", target: null, unit: "", typeId: null, steps }), today);
+    const vae = (steps: L.GoalStep[]) => L.goalView(empty(), goal({ title: "VAE", area: "Travail", target: null, unit: "", typeId: null, steps }), today);
     assert.deepEqual([[], [step("a", null)], [step("a", "2026-11-20"), step("b", null)], [step("a", "2026-11-20")]].map((s) => [L.goalValue(vae(s)), vae(s).share]), [["à découper", 0], ["0 sur 1 étape", 0], ["1 sur 2 étapes", 0.5], ["Atteint", 1]]);
   });
 
@@ -5868,13 +5868,13 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
     const d = sport();
     sets(d, "2026-10-20", "dips", [6, 40]);
     sets(d, "2026-11-20", "tractions", [14]);
-    d.goals = [goal({ id: "t", title: "Tractions d’affilée", unit: "", target: 20, typeId: "tractions" }), goal(), goal({ id: "v", title: "VAE", area: "TSSR", target: null, unit: "", typeId: null, steps: [{ id: "s", title: "Dossier", doneOn: null }], due: "2027-06-30" })];
+    d.goals = [goal({ id: "t", title: "Tractions d’affilée", unit: "", target: 20, typeId: "tractions" }), goal(), goal({ id: "v", title: "VAE", area: "Travail", target: null, unit: "", typeId: null, steps: [{ id: "s", title: "Dossier", doneOn: null }], due: "2027-06-30" })];
     const [s, tssr] = L.goalAreas(d, today);
     assert.deepEqual(L.goalsTitle(s, today), { sub: "N’avance plus\u00a0: Dips lestés", title: "40 sur 50\u00a0kg", note: "5 semaines au même poids", bad: true, id: "g" });
     assert.deepEqual(L.goalsTitle(tssr, today), { sub: "En cours\u00a0: VAE", title: "0 sur 1", note: "Pour juin 2027", bad: false, id: "v" });
     assert.deepEqual(["2027-06-30", "2027-12-31", "2027-03-15", "2027-03-01"].map(L.forDue), ["juin 2027", "fin 2027", "le 15 mars 2027", "le 1er mars 2027"]);
     assert.equal(L.openingArea([tssr, s]), "Sport"); // là où ça coince
-    assert.equal(L.openingArea([tssr]), "TSSR");
+    assert.equal(L.openingArea([tssr]), "Travail");
     assert.equal(L.openingArea([]), null);
     d.goals = [goal({ target: 40 }), goal({ id: "t", unit: "", target: 14, typeId: "tractions" })];
     assert.deepEqual(L.goalsTitle(L.goalAreas(d, today)[0], today), { sub: "Sport, tous atteints", title: "2 sur 2", note: "Vise plus haut.", bad: false, id: null });
@@ -5888,7 +5888,7 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
     const dips = plan({ title: "Dips lestés", aim: "50 kg" });
     assert.deepEqual([dips.area, dips.target, dips.unit, dips.typeId, dips.canSave, dips.say], ["Sport", 50, "kg", "dips", true, "Mesuré par tes séances. Rien à noter."]);
     assert.deepEqual([plan({ title: "Marathon", aim: "42 km" }).typeId, plan({ title: "Pull-ups", aim: "20 reps" }).typeId, plan({ title: "Dips", aim: "50 kg", typeId: null }).typeId], ["course", "tractions", null]);
-    assert.deepEqual(["Mettre de côté", "VAE", "Apprendre le piano", "Mal-de-dos, étirements"].map((title) => plan({ title }).area), ["Argent", "TSSR", "Autre", "Autre"]);
+    assert.deepEqual(["Mettre de côté", "VAE", "Apprendre le piano", "Mal-de-dos, étirements"].map((title) => plan({ title }).area), ["Finances", "Travail", "Perso", "Santé"]);
     assert.deepEqual([plan({ title: "Dips", aim: "beaucoup" }).canSave, plan({ title: "Dips", due: "bientôt" }).canSave, plan({ title: "Dips", due: "mars 2020" }).say, plan({}).canSave], [false, false, "Cette date est déjà passée.", false]);
     assert.deepEqual(["50 kg", "50kg", "10 000 €", "10.000 €", "€ 1500,50", "20", "20 reps", "3 à 5 kg", "0 kg", "kg", "12 livres", "42,2 km"].map(L.parseAim), [
       { target: 50, unit: "kg" }, { target: 50, unit: "kg" }, { target: 10_000, unit: "€" }, { target: 10_000, unit: "€" }, { target: 1500.5, unit: "€" }, { target: 20, unit: "" }, { target: 20, unit: "" }, null, null, null, { target: 12, unit: "livres" }, { target: 42.2, unit: "km" },
@@ -5897,7 +5897,7 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
       "2027-06-30", "2027-12-31", "2027-12-31", "2027-06-30", "2027-10-31", "2027-03-15", "2027-03-01", "2027-03-15", "2027-08-31", "2028-02-29", null, null, null,
     ]);
     // Rouvrir la fiche redonne ce qu'elle comprend, sans rien changer.
-    for (const g of [goal(), goal({ target: 10_000, unit: "€", area: "Argent", typeId: null, due: "2027-12-31" }), goal({ unit: "", target: 20, typeId: "tractions", due: "2027-03-01" }), goal({ target: null, unit: "", typeId: null, area: "Autre", due: "2027-06-30" })]) {
+    for (const g of [goal(), goal({ target: 10_000, unit: "€", area: "Finances", typeId: null, due: "2027-12-31" }), goal({ unit: "", target: 20, typeId: "tractions", due: "2027-03-01" }), goal({ target: null, unit: "", typeId: null, area: "Perso", due: "2027-06-30" })]) {
       const back = L.goalPlan(d, L.goalDraft(g), g, today);
       assert.deepEqual([back.title, back.area, back.target, back.unit, back.due, back.typeId], [g.title, g.area, g.target, g.unit, g.due, g.typeId]);
     }
@@ -5928,8 +5928,42 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
     d.goals = [goal({ unit: "km", target: 10, typeId: "course" })];
     assert.deepEqual([line(10_000, null, "", "course", "distance").reached, line(9999, null, "", "course", "distance").reached], [true, false]);
   });
+
+  t("lot 62b bis : un chiffre suivi depuis un départ, qui baisse ou qui monte", () => {
+    const at = (list: [string, number][]) => list.map(([date, amount], i) => ({ id: `${i}`, date, amount }));
+    const weight = (list: [string, number][], more: Partial<L.Goal> = {}) => L.goalView(empty(), goal({ title: "Peser 75 kg", area: "Santé", target: 75, start: 82, typeId: null, createdOn: "2026-09-10", amounts: at(list), ...more }), today);
+    // Le défaut signalé : 82 noté pour 75 disait « Atteint ».
+    const none = weight([]);
+    assert.deepEqual([none.done, none.share, L.goalValue(none), L.goalMeasureLabel(none)], [false, 0, "encore 7\u00a0kg", "Départ\u00a0: 82\u00a0kg"]);
+    assert.equal(weight([["2026-11-20", 82]]).done, false);
+    const v = weight([["2026-10-01", 80], ["2026-11-10", 78], ["2026-11-20", 78.5]]);
+    assert.deepEqual([v.current, v.share, L.goalHeading(v), L.goalMeasureLabel(v)], [78.5, 0.5, "Encore 3,5\u00a0kg", "Dernier chiffre\u00a0: 78,5\u00a0kg"]);
+    assert.deepEqual([v.lastProgress, v.months.map((m) => m.value)], ["2026-11-10", [null, 82, 80, 78.5]]); // remonter n'est pas un progrès
+    // Rythme : 3,5 kg en 76 jours, il en reste 3,5.
+    assert.equal(v.eta, "2027-02-09");
+    assert.equal(weight([["2026-10-01", 80], ["2026-11-20", 81]]).trouble, "arret");
+    assert.equal(weight([["2026-11-20", 84]]).share, 0); // plus haut qu'au départ
+    assert.deepEqual([75, 74.2, 75.1].map((x) => L.goalValue(weight([["2026-11-20", x]]))), ["Atteint", "Atteint", "encore 0,1\u00a0kg"]);
+    assert.equal(weight([["2026-11-01", 75], ["2026-11-20", 76]]).done, false); // repris : plus atteint
+    // Le même, en montant.
+    const up = weight([["2026-11-20", 37]], { target: 40, start: 36, unit: "cm" });
+    assert.deepEqual([up.done, up.share, L.goalValue(up), up.down], [false, 0.25, "encore 3\u00a0cm", false]);
+    // La fiche : départ exigé pour un poids, facultatif ailleurs, jamais demandé en Sport ni en Finances.
+    const plan = (p: Partial<L.GoalDraft>) => L.goalPlan(sport(), { ...L.NEW_GOAL, ...p }, null, today);
+    const p = plan({ title: "Perdre du poids", aim: "75 kg" });
+    assert.deepEqual([p.area, p.asksStart, p.canSave, p.wrong, p.say], ["Santé", true, false, false, "Écris d’où tu pars."]);
+    const full = plan({ title: "Perdre du poids", aim: "75 kg", start: "82" });
+    assert.deepEqual([full.start, full.canSave, full.say], [82, true, "De 82 à 75\u00a0kg. Tu notes où tu en es."]);
+    assert.deepEqual(["82 cm", "beaucoup", "75 kg"].map((start) => plan({ title: "Poids", aim: "75 kg", start }).canSave), [false, false, false]);
+    const books = plan({ title: "Lire", aim: "12 livres" });
+    assert.deepEqual([books.area, books.asksStart, books.canSave, books.start], ["Perso", true, true, null]);
+    assert.deepEqual([plan({ title: "Dips lestés", aim: "50 kg", start: "82" }).start, plan({ title: "Épargner", aim: "100 €", start: "5" }).asksStart], [null, false]);
+    const back = L.goalPlan(empty(), L.goalDraft(v.goal), v.goal, today);
+    assert.deepEqual([back.start, back.target, back.area, back.canSave], [82, 75, "Santé", true]);
+    assert.deepEqual(L.GOAL_AREAS, ["Sport", "Santé", "Travail", "Finances", "Perso"]);
+  });
 }
-console.log(`${passed} groupes au total (avec lots 62a et 62b)`);
+console.log(`${passed} groupes au total (avec lots 62a, 62b et 62b bis)`);
 
 // ——— Lot 63a : Semaine, sept lignes ———
 {
