@@ -328,6 +328,12 @@ export function lastSetLabel(e: Pick<Exercise, "kind">, last: (Pick<Measure, "va
  */
 export const previousNote = (data: Data, s: Slot): string => sameModel(data, s)[0]?.note ?? "";
 
+/** La note de la séance d'avant sur une seule ligne, dans l'onglet Séances (lot 65b3) ; null s'il n'y en a pas. */
+export function previousNoteLine(data: Data, s: Slot): { note: string; when: string } | null {
+  const note = previousNote(data, s).replace(/\s+/g, " ").trim();
+  return note ? { note, when: previousNoteTitle(data, s) } : null;
+}
+
 /** « Ta note du 26 décembre » : au-dessus de `previousNote`, dans la préparation (lot 65b1). */
 export const previousNoteTitle = (data: Data, s: Slot): string => {
   const day = sameModel(data, s)[0]?.date;

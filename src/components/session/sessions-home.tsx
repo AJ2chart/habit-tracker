@@ -5,7 +5,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { ActionPanel, type Panel } from '@/components/action-panel';
 import { PlanReviewLines, type ReviewList } from '@/components/session/plan-review';
 import { ClimbDetail, ClimbLine, LaunchIcons } from '@/components/session/climb-lines';
-import { openSession } from '@/components/session/open-exercises';
+import { openExercises, openSession } from '@/components/session/open-exercises';
 import { ClimbScene, ClimbSky, ReliefScene } from '@/components/session/climb-sky';
 import { TilePanel } from '@/components/session/tile-panel';
 import { Muted, Screen } from '@/components/ui';
@@ -40,6 +40,7 @@ import {
   planReview,
   plural,
   presetScreen,
+  previousNoteLine,
   reliefCount,
   removedToday,
   serializeTiles,
@@ -192,10 +193,14 @@ export function SessionsHome({ planId }: { planId?: string }) {
   const next = climb?.next;
   /** Séance du jour faite ou notée ✕ : son détail s'affiche sans toucher le sentier, puis la prochaine (lot 48d). */
   const over = climb && !review && sessions[current].state !== 'avenir' ? sessions[current] : null;
-  /** Le titre montre autre chose que la prochaine séance du programme : elle a sa ligne */
-  const nextLine = !!next && (!!over || (rest && head.slot?.id !== next.id));
+  /** Une séance hors programme tient le titre : la prochaine du programme a sa ligne. Sinon elle est dite au-dessus du titre, une seule fois (lot 65b3). */
+  const nextLine = !!next && !over && !head.back && rest && head.slot?.id !== next.id;
   const planned = rest && next && !nextLine ? plannedExercises(data, next) : null;
-  const aim = next && !over && !rest ? nextAim(data, next) : null;
+  const todo = next && !over && !rest ? next : null;
+  /** Sa note de la dernière fois, à la place de l'exercice à viser (lot 65b3) : « Commencer » saute la préparation, où elle se lit */
+  const note = todo ? previousNoteLine(data, todo) : null;
+  const aim = todo && !note ? nextAim(data, todo) : null;
+  const tight = !!over;
   // Une séance de la routine du matin reste dans l'Historique, mais n'est pas nommée ici (lot 44a).
   const history = sessionHistory(data);
   const last = history.find((s) => !s.routineStep);
@@ -205,8 +210,8 @@ export function SessionsHome({ planId }: { planId?: string }) {
   // Séances du jour que le titre ne montre pas : hors programme, ou une autre que la première à faire.
   const beside = (climb ? outside : todays).filter((s) => s.id !== head.slot?.id);
   /** Séance du programme supprimée aujourd'hui : elle se remet à sa place, d'un toucher */
-  const backLines = removed.filter((s) => s.id !== head.back?.id).map((s) => <ClimbLine key={s.id} icon="refaire" label={`Remettre ${s.title}`} value="supprimée" onPress={() => void restore(s)} />);
-  const freeLine = <ClimbLine icon="plus" label="Composer une séance" onPress={compose} />;
+  const backLines = removed.filter((s) => s.id !== head.back?.id).map((s) => <ClimbLine key={s.id} icon="refaire" label={`Remettre ${s.title}`} tight={tight} onPress={() => void restore(s)} />);
+  const freeLine = <ClimbLine icon="plus" label="Composer une séance" tight={tight} onPress={compose} />;
 
   const details = (s: (typeof sessions)[number]) => (
     <ClimbDetail
@@ -245,7 +250,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
           title={pick ? pick.slot.title : head.title}
           sub={pick ? climbSub(data, pick) : head.sub}
           same={type}
-          low={!!climb && !review && !canStart && !head.back}
+          room={over ? 'faite' : !!climb && !review && !canStart && !head.back ? 'repos' : 'bouton'}
           onSame={several ? () => setSame(!same) : undefined}
           button={
             pick
@@ -264,7 +269,8 @@ export function SessionsHome({ planId }: { planId?: string }) {
           }
         />
       }>
-      {planId == null ? <LaunchIcons tiles={tiles} onLaunch={(id) => launch(id, defaultPreset(tiles[id]))} onPanel={setPanel} /> : null}
+      {/* Le détail d'une autre séance prend leur place (lot 65b3) : ces raccourcis sont pour aujourd'hui. */}
+      {planId == null && detail == null ? <LaunchIcons tiles={tiles} tight={tight} onLaunch={(id) => launch(id, defaultPreset(tiles[id]))} onPanel={setPanel} /> : null}
       <View style={index !== detail && styles.waiting}>
         {detail != null ? (
           details(sessions[detail])
@@ -280,6 +286,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
               return (
                 <ClimbLine
                   key={s.id}
+                  tight={tight}
                   icon={done ? 'coche' : failed ? 'croix' : 'haltere'}
                   bad={failed}
                   label={s.title}
@@ -296,11 +303,12 @@ export function SessionsHome({ planId }: { planId?: string }) {
               <PlanReviewLines data={data} review={review} list={list} onList={setList} />
             ) : climb ? (
               <>
+                {todo && note ? <ClimbLine icon="crayon" lines={1} label={note.note} hint={note.when} onPress={() => void realId(todo).then((id) => openExercises({ id }))} /> : null}
                 {aim ? (
                   <ClimbLine icon="progres" label={aim.name} hint={`Dernière fois ${aim.last}`} value={aim.aim} onPress={() => router.push({ pathname: '/analyse-exercice', params: { exercice: aim.typeId, periode: 'all' } })} />
                 ) : null}
                 {next && nextLine ? <ClimbLine icon="haltere" label={`Prochaine\u00a0: ${next.title}`} value={slotWhen(next, today)} onPress={() => choose(sessions.findIndex((s) => s.slot.id === next.id))} /> : null}
-                <ClimbLine icon="calendrier" label="Programme" value={`semaine ${climb.week} sur ${climb.weeks}`} onPress={() => router.push({ pathname: '/programme-semaine', params: { plan: climb.plan.id } })} />
+                <ClimbLine icon="calendrier" label="Programme" tight={tight} value={`semaine ${climb.week} sur ${climb.weeks}`} onPress={() => router.push({ pathname: '/programme-semaine', params: { plan: climb.plan.id } })} />
               </>
             ) : (
               <>
@@ -309,7 +317,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
                 <ClimbLine icon="calendrier" label={coming ? 'Programme' : 'Lancer un programme'} value={coming ? `commence ${dayWord(coming.start, today)}` : undefined} onPress={() => (coming ? router.push({ pathname: '/programme-semaine', params: { plan: coming.id } }) : router.push('/nouveau-programme'))} />
               </>
             )}
-            {review ? null : <ClimbLine icon="historique" label="Historique" value={!last ? (history.length ? undefined : 'rien encore') : relief?.sessions.length ? `${relief.sessions.length} en 30 jours` : lastLabel(last)} onPress={() => router.push('/historique')} />}
+            {review ? null : <ClimbLine icon="historique" label="Historique" tight={tight} value={!last ? (history.length ? undefined : 'rien encore') : relief?.sessions.length ? `${relief.sessions.length} en 30 jours` : lastLabel(last)} onPress={() => router.push('/historique')} />}
             {climb ? freeLine : null}
           </>
         )}

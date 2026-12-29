@@ -1,7 +1,7 @@
 import { Image } from 'react-native';
 
 /**
- * Icônes au trait de la maquette du lot 44 (collection Tabler Icons 3.31, licence MIT ; `type-…` : maquette du lot 57), en images blanches teintées à
+ * Icônes au trait de la maquette du lot 44 (collection Tabler Icons 3.31, licence MIT ; `type-…` : maquette du lot 57 ; étirements et méditation : `scripts/images-icones.mjs`), en images blanches teintées à
  * l'affichage : elles partent avec la mise à jour à distance, sans brique native.
  */
 const IMAGES = {

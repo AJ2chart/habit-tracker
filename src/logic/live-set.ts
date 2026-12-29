@@ -28,7 +28,13 @@ export interface SetField {
   decimal: boolean;
 }
 
-/** Les nombres à régler, dans l'ordre de l'écran. `weighted` : une charge est prévue, ou notée la dernière fois. */
+/**
+ * « kg », ou « kg de lest » (lot 65b3) : la dernière fois décide. Faite sans charge, un poids ajouté est du lest, réglé avant
+ * la séance ou pendant ; jamais faite, une charge prévue (`load`) est celle de l'exercice.
+ */
+export const isWeighted = (last: Pick<Measure, "load">[], load: number | null | undefined): boolean => (last.length ? last.some((m) => !!m.load) : !!load);
+
+/** Les nombres à régler, dans l'ordre de l'écran. `weighted` : voir `isWeighted`. */
 export function setFields(e: Counted, weighted: boolean): SetField[] {
   if (e.kind === "reps")
     return [

@@ -5,7 +5,7 @@ import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { Button } from '@/components/ui';
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { doneExercises, doneLength, exerciseSummary, failNotes, opensSession, sessionProgram, setsDoneForSlot, slotNote, TILE_IDS, TILE_NAMES, defaultPreset, presetHint, withNextLoads, type ClimbSession, type Data, type TileId, type TileSettings } from '@/logic';
+import { doneExercises, doneLength, exerciseSummary, failNotes, glued, opensSession, sessionProgram, setsDoneForSlot, slotNote, TILE_IDS, TILE_NAMES, defaultPreset, presetHint, withNextLoads, type ClimbSession, type Data, type TileId, type TileSettings } from '@/logic';
 
 /** Une ligne sous le ciel (lot 48a) : icône, nom, précision dessous, valeur à droite. Sans `onPress`, simple information. */
 export function ClimbLine({
@@ -14,6 +14,8 @@ export function ClimbLine({
   hint,
   value,
   bad,
+  tight,
+  lines = 3,
   onPress,
   onLongPress,
   accessibilityLabel,
@@ -25,6 +27,10 @@ export function ClimbLine({
   value?: string;
   /** Icône en rouge clair */
   bad?: boolean;
+  /** Séance du jour faite (lot 65b3) : lignes plus serrées, pour que tout tienne sur l'écran */
+  tight?: boolean;
+  /** Nombre de lignes du nom avant « … » */
+  lines?: number;
   onPress?: () => void;
   onLongPress?: () => void;
   accessibilityLabel?: string;
@@ -35,7 +41,7 @@ export function ClimbLine({
     <>
       <LineIcon name={icon} size={20} color={bad ? c.miss : c.textSecondary} />
       <View style={styles.texts}>
-        <Text style={[styles.label, { color: c.text }]} numberOfLines={3}>
+        <Text style={[styles.label, { color: c.text }]} numberOfLines={lines}>
           {label}
         </Text>
         {hint ? (
@@ -52,21 +58,21 @@ export function ClimbLine({
     </>
   );
   return onPress ? (
-    <Pressable onPress={onPress} onLongPress={onLongPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? [label, hint, value].filter(Boolean).join(', ')} accessibilityHint={accessibilityHint} style={({ pressed }) => [styles.line, pressed && styles.pressed]}>
+    <Pressable onPress={onPress} onLongPress={onLongPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? [label, hint, value].filter(Boolean).join(', ')} accessibilityHint={accessibilityHint} style={({ pressed }) => [styles.line, tight && styles.tight, pressed && styles.pressed]}>
       {content}
     </Pressable>
   ) : (
-    <View style={styles.line}>{content}</View>
+    <View style={[styles.line, tight && styles.tight]}>{content}</View>
   );
 }
 
 const TILE_ICONS: Record<TileId, LineIconName> = { stretching: 'etirements', meditation: 'meditation', fractionne: 'chrono' };
 
 /** Stretching, Méditation, Fractionné en icônes : toucher lance le préréglage par défaut, appui long ouvre le panneau. */
-export function LaunchIcons({ tiles, onLaunch, onPanel }: { tiles: Record<TileId, TileSettings>; onLaunch: (id: TileId) => void; onPanel: (id: TileId) => void }) {
+export function LaunchIcons({ tiles, tight, onLaunch, onPanel }: { tiles: Record<TileId, TileSettings>; tight?: boolean; onLaunch: (id: TileId) => void; onPanel: (id: TileId) => void }) {
   const c = useTheme();
   return (
-    <View style={styles.launch}>
+    <View style={[styles.launch, tight && styles.launchRow]}>
       {TILE_IDS.map((id) => (
         <Pressable
           key={id}
@@ -76,7 +82,7 @@ export function LaunchIcons({ tiles, onLaunch, onPanel }: { tiles: Record<TileId
           onPress={() => onLaunch(id)}
           onLongPress={() => onPanel(id)}
           delayLongPress={450}
-          style={({ pressed }) => [styles.launchItem, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.launchItem, tight && styles.launchTight, pressed && styles.pressed]}>
           <LineIcon name={TILE_ICONS[id]} size={23} color={c.text} />
           <Text style={[styles.launchText, { color: c.textSecondary }]} numberOfLines={1}>
             {TILE_NAMES[id]}
@@ -85,6 +91,24 @@ export function LaunchIcons({ tiles, onLaunch, onPanel }: { tiles: Record<TileId
       ))}
     </View>
   );
+}
+
+/** Les exercices, deux par rangée (lot 65b3), le résumé sous le nom : cinq tiennent en trois rangées. Seul sur la sienne, il la prend entière. */
+function ExercisePairs({ list }: { list: { name: string; summary: string }[] }) {
+  const c = useTheme();
+  const rows = list.flatMap((_, i) => (i % 2 ? [] : [list.slice(i, i + 2)]));
+  return rows.map((row, i) => (
+    <View key={i} style={styles.pair}>
+      {row.map((e, k) => (
+        <View key={k} style={styles.texts}>
+          <Text style={[styles.exercise, { color: c.text }]} numberOfLines={3}>
+            {e.name}
+          </Text>
+          <Text style={[styles.hint, { color: c.textSecondary }]}>{e.summary === '—' ? 'pas fait' : glued(e.summary).replace(/ à /g, '\u00a0à\u00a0')}</Text>
+        </View>
+      ))}
+    </View>
+  ));
 }
 
 /** Séance choisie sur le sentier : ce qui a été fait ou est prévu ; un échec : sa cause et la note du soir. */
@@ -115,7 +139,7 @@ export function ClimbDetail({
   const program = sessionProgram(data, slot);
   const lines: ReactNode[] = [];
   const buttons: ReactNode[] = [];
-  const ghost = (label: string, onPress: () => void, spoken?: string) => <Button key={label} label={label} accessibilityLabel={spoken} variant="ghost" onPress={onPress} style={styles.half} />;
+  const ghost = (label: string, onPress: () => void, spoken?: string) => <Button key={label} label={label} accessibilityLabel={spoken} variant="ghost" onPress={onPress} style={state === 'faite' ? styles.short : styles.half} />;
   const note = slotNote(data, slot);
   if (state === 'echec') {
     const { causes, decision } = failNotes(data, slot);
@@ -125,12 +149,10 @@ export function ClimbDetail({
     if (program && setsDoneForSlot(program, data.measures[slot.date] ?? [], slot.id) > 0) buttons.push(ghost('Voir la séance', onView));
     buttons.push(ghost('Faire maintenant', onDoNow), ghost('Déplacer', onMove));
   } else {
-    const length = state === 'faite' ? doneLength(data, slot) : '';
-    if (length) lines.push(<ClimbLine key="duree" icon="chrono" label={length} />);
     const list = state === 'faite' ? doneExercises(data, slot) : (program ? withNextLoads(data, slot, program).exercises : []).map((e) => ({ name: e.name, summary: exerciseSummary(e) }));
-    lines.push(...list.map((l, i) => <ClimbLine key={i} icon="haltere" label={l.name} {...(state === 'faite' && l.summary !== '—' ? { hint: l.summary } : { value: l.summary })} />));
+    if (list.length) lines.push(<ExercisePairs key="exercices" list={list} />);
     const next = state === 'faite' ? data.workouts.find((w) => w.slotId === slot.id)?.note : '';
-    if (next) lines.push(<ClimbLine key="note" icon="crayon" label="Note de séance" value={next} />);
+    if (next) lines.push(<ClimbLine key="note" icon="crayon" tight lines={2} label={next} onPress={onEdit} accessibilityLabel={`Note de séance : ${next}`} />);
     if (state === 'faite' && opensSession(slot)) {
       if (onResume) buttons.push(ghost('Reprendre', onResume, `Reprendre ${slot.title}`));
       buttons.push(ghost('Modifier', onEdit, `Modifier la séance faite ${slot.title}`));
@@ -138,6 +160,19 @@ export function ClimbDetail({
     else buttons.push(ghost('Modifier le bloc', onMove));
   }
   if (note) lines.push(<ClimbLine key="bloc" icon="crayon" label={note} />);
+  if (state === 'faite') {
+    // Durée et boutons sur une même ligne, en haut : jamais coupés au bord de l'écran, quel que soit le nombre d'exercices (lot 65b3).
+    const length = doneLength(data, slot);
+    return (
+      <>
+        <View style={styles.head}>
+          {length ? <Text style={[styles.length, { color: c.text }]}>{length}</Text> : null}
+          <View style={[styles.actions, !length && styles.half]}>{buttons}</View>
+        </View>
+        {lines}
+      </>
+    );
+  }
   return (
     <>
       {/* À venir : le bouton d'abord, sinon une longue liste d'exercices le pousse hors de l'écran (lot 61). */}
@@ -155,16 +190,26 @@ export function ClimbDetail({
 
 const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 50, paddingVertical: 4 },
+  tight: { minHeight: 44, paddingVertical: 2 },
   texts: { flex: 1, minWidth: 0 },
   label: { fontSize: 16, lineHeight: 21 },
   hint: { fontSize: 14, lineHeight: 19 },
   value: { fontFamily: Display.regular, fontSize: 15, lineHeight: 20, maxWidth: '50%', textAlign: 'right' },
   launch: { flexDirection: 'row', paddingTop: 4 },
+  launchRow: { paddingTop: 0 },
   launchItem: { flex: 1, minWidth: 0, minHeight: 62, alignItems: 'center', justifyContent: 'center', gap: 6 },
+  launchTight: { minHeight: 46, gap: 3 },
   launchText: { fontSize: 14, lineHeight: 18 },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 8 },
   buttonsFirst: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 4, paddingBottom: 8 },
   half: { flexGrow: 1 },
+  short: { flexGrow: 1, paddingHorizontal: 16 },
+  // Petit écran et deux boutons : ils passent sous la durée.
+  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, minHeight: 44, paddingBottom: 4 },
+  length: { flexGrow: 1, flexShrink: 1, flexBasis: 88, fontSize: 16, lineHeight: 20 },
+  actions: { flexDirection: 'row', gap: 8 },
+  pair: { flexDirection: 'row', gap: 16, paddingVertical: 2 },
+  exercise: { fontSize: 16, lineHeight: 20 },
   remove: { minHeight: 44, alignSelf: 'center', paddingHorizontal: 16, justifyContent: 'center' },
   pressed: { opacity: 0.6 },
 });

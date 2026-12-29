@@ -91,6 +91,7 @@ export async function chargesPass(browser) {
     await shot('poids-du-corps');
     await btn(page, '2,5 kg de plus').click();
     await kilos('2,5', 'après « + »');
+    await has('de lest', 'aux tractions');
     await btn(page, '2,5 kg de moins').click();
     await free('après « − »');
     // Toucher le texte ouvre le champ, vide ; le quitter sans rien écrire remet « Poids du corps ».
@@ -153,8 +154,13 @@ export async function chargesPass(browser) {
     if (!(await page.locator('[data-pose="sit"]').filter({ visible: true }).count())) report(where.current, 'pose', 'le bonhomme n’est pas assis');
     await shot('arretee');
     await page.goto(`${BASE}/seances`);
-    await has('Arrêtée à 2 séries sur 17', 'dans l’onglet');
-    await has(/^Prochaine\s: Push B/, 'sous le parcours');
+    await has(/^Arrêtée à 2 séries sur 17\. Prochaine\s: Push B, demain 07:00$/, 'dans l’onglet, au-dessus du titre');
+    // Lot 65b3 : tout tient sans défiler, la séance hors programme de ces données en plus.
+    const box = (name) => btn(page, name).boundingBox();
+    const [last, extra, again, edit] = await Promise.all(['Composer une séance', 'Commencer Séance libre du soir', 'Reprendre Pull A', 'Modifier la séance faite Pull A'].map(box));
+    if (last.y + last.height - extra.height > 713) report(where.current, 'écran trop long', `« Composer une séance » finit à ${Math.round(last.y + last.height - extra.height)} px (713 au plus)`);
+    if (Math.abs(again.y - edit.y) > 1) report(where.current, 'boutons', '« Reprendre » et « Modifier » ne sont pas sur la même ligne');
+    await has('pas fait', 'pour un exercice laissé');
     await has('1 × 8 à 5 kg, puis 8 à 7,5 kg', 'sous le nom, une partie par charge');
     await shot('arretee-onglet');
 
@@ -188,7 +194,7 @@ export async function chargesPass(browser) {
     await page.goto(`${BASE}/seances`);
     // Une autre séance reste à faire, hors programme : elle prend le titre, « Remettre » est une ligne.
     await btn(page, 'Commencer Séance libre du soir').waitFor({ timeout: 60_000 });
-    await btn(page, 'Remettre Pull A, supprimée').waitFor();
+    await btn(page, 'Remettre Pull A').waitFor();
     const rested = async () => {
       if (await seen(/Repos aujourd’hui/).count()) report(where.current, 'repos', '« Repos aujourd’hui » alors qu’une séance est à faire ou à remettre');
     };
@@ -199,8 +205,11 @@ export async function chargesPass(browser) {
     await btn(page, 'Supprimer : Séance libre du soir').click();
     const back = btn(page, 'Remettre Pull A');
     await back.waitFor();
-    await has('Pull A supprimée', 'dans l’onglet');
-    await has('Pas de séance aujourd’hui', 'au-dessus du titre');
+    // « Supprimé » se lit dans le bandeau, qui garde « Annuler » : le titre et la ligne ne le redisent pas (lot 65b3).
+    await btn(page, 'Annuler : Supprimé').waitFor();
+    await has('Pas de séance', 'dans l’onglet');
+    await has(/^Prochaine\s: /, 'au-dessus du titre');
+    if (await seen(/supprimée/i).count()) report(where.current, 'dit deux fois', '« supprimée » dans l’onglet, en plus du bandeau');
     await rested();
     await shot('supprimee');
     // La séance revient avec son réglage.
@@ -208,6 +217,7 @@ export async function chargesPass(browser) {
     await btn(page, 'Commencer Pull A').click();
     await validate.waitFor();
     await origin('Réglé dans ton programme', true, 'dans la séance remise');
+    await has('de lest', 'aux tractions, poids réglé en préparant (lot 65b3)');
     await shot('programme');
     await context.close();
   }));

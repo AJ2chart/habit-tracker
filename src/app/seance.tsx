@@ -34,6 +34,7 @@ import {
   goalLine,
   inSentence,
   isFinished,
+  isWeighted,
   lastNotedExercise,
   lastSetLabel,
   lastSets,
@@ -460,7 +461,7 @@ export default function SessionScreen() {
     const m = typeId ? await lastNotedSet(db, slot.id, typeId).catch(() => null) : null;
     if (!m || !fixedEx) return setError('La série n’a pas pu être ouverte. Réessaie.');
     setError('');
-    setFix({ id: m.id, exercise: fixedEx, set: fixedSet, weighted: !!(m.load || fixedEx.load), value: { value: m.value, load: m.load ?? 0, seconds: m.seconds } });
+    setFix({ id: m.id, exercise: fixedEx, set: fixedSet, weighted: isWeighted(lastSets(data, slot, typeId), m.load || fixedEx.load), value: { value: m.value, load: m.load ?? 0, seconds: m.seconds } });
   };
   /** « Corriger » : la série change, le repos continue. La charge corrigée sert à la suivante, comme si elle avait été validée ainsi. */
   const saveFix = async (v: DoneSet) => {
@@ -558,7 +559,7 @@ export default function SessionScreen() {
   const origin = val.load === proposed.load ? loadOrigin(proposed) : '';
   /** Les exercices tels que la séance les proposera, pour « À venir » et « Tu fais quoi ? » */
   const coming = withNextLoads(data, slot, program);
-  const weighted = !!ex.load || last.some((m) => !!m.load);
+  const weighted = isWeighted(last, ex.load);
   const type = data.measureTypes.find((t) => t.id === ex.measureTypeId);
   const upcoming = openExercisesAfter(program, counts, pos.ex);
   const following = upcoming.length ? program.exercises[upcoming[0]] : null;

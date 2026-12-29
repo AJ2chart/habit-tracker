@@ -29,8 +29,9 @@ export async function programmePass(browser) {
   const trail = (page) => page.getByRole('slider', { name: /^Ton programme/ }).filter({ visible: true });
   const today = async (vp) => {
     const { context, page, has, none, tab, where } = await open(vp, 'programme', '2026-11-25', `Programme · aujourd’hui · ${vp.width}`);
-    for (const t of ['séance 15 sur 24', 'Pull A', '07:00, 35 min, 5 exercices', 'Commencer', 'S1', 'S4', 'Stretching', 'Méditation', 'Fractionné', 'Séance libre du soir', '18:20', 'Tractions', 'Dernière fois 4 × 7', 'vise 4 × 8', 'semaine 3 sur 4', 'Push A, lundi', 'Composer une séance']) await has(t, 'de l’onglet Séances');
+    for (const t of ['séance 15 sur 24', 'Pull A', '07:00, 35 min, 5 exercices', 'Commencer', 'S1', 'S4', 'Stretching', 'Méditation', 'Fractionné', 'Séance libre du soir', '18:20', 'Prise plus large aux tractions.', 'Ta note du 11 novembre', 'semaine 3 sur 4', 'Push A, lundi', 'Composer une séance']) await has(t, 'de l’onglet Séances');
     await none('Modèles', '(rangé dans Programmes)');
+    await none('vise 4 × 8', 'alors que la note prend sa place');
     await none('Revenir à aujourd’hui', 'alors que le soleil est à sa place');
     if ((await yellowCountOnce(page, 1)) !== 1) report(where.current, 'boutons jaunes', `${(await yellowButtons(page)).length} bouton(s) jaune(s) (attendu : 1)`);
     const free = await btn(page, 'Composer une séance').boundingBox();
@@ -105,6 +106,7 @@ export async function programmePass(browser) {
       await page.waitForTimeout(500);
     };
     await touch(1);
+    await none('Stretching', 'au milieu du détail d’une autre séance (lot 65b3)');
     for (const t of ['Jambes', 'Mardi 10 novembre, faite', '35 min', 'Squat', '4 × 7 à 60 kg']) await has(t, 'd’une séance faite');
     await check(page, `${where.current} · faite`);
     await page.getByRole('button', { name: 'Modifier la séance faite Jambes' }).filter({ visible: true }).click();
@@ -286,18 +288,55 @@ export async function programmePass(browser) {
     await long.has(/^séance 4[012] sur 72$/, 'après un toucher');
     await long.context.close();
   };
+  // Lot 65b3 : la note de la dernière séance du même nom, longue, sur une ligne ; toucher la montre en entier. Sans note, l'exercice à viser.
+  const noteLine = async (vp) => {
+    const { context, page, has, none, tab, where } = await open(vp, 'programme', '2026-11-25', `Programme · note · ${vp.width}`);
+    const height = async (name) => (await btn(page, name, false).boundingBox())?.height;
+    const short = await height(/^Prise plus large/);
+    const long = 'Épaule droite qui tire en fin de séance, la même qu’en octobre : prise plus serrée au rowing.';
+    await page.goto(`${BASE}/historique`);
+    await btn(page, /^Mercredi 11 novembre, Pull A/, false).click({ timeout: 60_000 });
+    await btn(page, 'Note de séance : Prise plus large aux tractions.').click();
+    await page.getByLabel('Bien dormi ? Mal quelque part ?', { exact: true }).filter({ visible: true }).fill(long);
+    await btn(page, 'Enregistrer').click();
+    await btn(page, `Note de séance : ${long}`).waitFor({ timeout: 15_000 });
+    await tab();
+    await has('Ta note du 11 novembre', 'sous une note longue');
+    if ((await height(/^Épaule droite/)) !== short) report(where.current, 'note sur plusieurs lignes', `${await height(/^Épaule droite/)} px de haut au lieu de ${short}`);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/programme-note-longue-${vp.width}.png` });
+    await btn(page, /^Épaule droite/, false).click();
+    await btn(page, 'Commencer la séance').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'écran absent', 'toucher la note n’ouvre pas la préparation'));
+    await has(long, 'en entier dans la préparation');
+    await page.waitForTimeout(400);
+    await check(page, `${where.current} · préparation`);
+    await context.close();
+
+    const other = await open(vp, 'programme', '2026-11-26', `Programme · sans note · ${vp.width}`);
+    for (const t of ['Push B', 'Développé militaire', /^Dernière fois/, /^vise 4 × 8/]) await other.has(t, 'sans note la dernière fois');
+    await other.none(/^Ta note du/, 'sans note');
+    if ((await btn(other.page, /^Développé militaire, Dernière fois/, false).boundingBox()).height !== short) report(other.where.current, 'hauteur', 'la ligne de la note n’a pas la hauteur de celle de l’exercice');
+    await check(other.page, other.where.current);
+    await other.page.screenshot({ path: `${OUT}/programme-sans-note-${vp.width}.png` });
+    await other.context.close();
+  };
   // Lot 48d : séance du jour faite. Titre, compteur et soleil parlent d'elle, son détail est là sans toucher le sentier.
   const doneToday = async (vp) => {
     const { context, page, has, none, where } = await open(vp, 'programme-fait', '2026-11-25', `Programme · séance faite · ${vp.width}`);
     const home = async (after) => {
-      for (const t of ['séance 15 sur 24', 'Pull A', '35 min', 'Tractions', '3 × 11 à 12 kg', 'Prochaine\u00a0: Push B', 'demain 07:00', 'Programme', 'Historique', 'Composer une séance']) await has(t, after);
+      for (const t of ['séance 15 sur 24', 'Pull A', '35 min', 'Tractions', '3 × 11 à 12 kg', 'Prise plus large aux tractions.', 'Faite. Prochaine\u00a0: Push B, demain 07:00', 'Stretching', 'Méditation', 'Fractionné', 'Programme', 'Historique', 'Composer une séance']) await has(t, after);
       await none('Revenir à aujourd’hui', after);
       await none('Commencer', after);
     };
     await home('une fois la séance du jour faite');
     await btn(page, 'Modifier la séance faite Pull A').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'bouton absent', '« Modifier » absent du détail'));
     if ((await yellowButtons(page)).length) report(where.current, 'boutons jaunes', 'un bouton jaune une fois la séance faite');
-    const sky = async () => (await btn(page, /^Lancer Stretching/, false).boundingBox()).y;
+    // Lot 65b3 : cinq exercices et une note, tout tient sans défiler (la séance hors programme de ces données en plus).
+    const [last, extra] = [await btn(page, 'Composer une séance').boundingBox(), await btn(page, 'Commencer Séance libre du soir').boundingBox()];
+    const end = Math.round(last.y + last.height - extra.height);
+    if (vp === VIEWPORTS.telephone && end > 713) report(where.current, 'écran trop long', `« Composer une séance » finit à ${end} px (713 au plus)`);
+    if (await page.getByText(/Prochaine/).filter({ visible: true }).count() !== 1) report(where.current, 'dit deux fois', '« Prochaine » n’est pas écrite une seule fois');
+    const sky = async () => page.locator('[data-decor="ciel"]').filter({ visible: true }).last().evaluate((e) => Math.round(e.parentElement.getBoundingClientRect().height));
     const before = await sky();
     await page.mouse.click(trailXs(24, vp.width)[14], (await trail(page).boundingBox()).y + 165);
     await page.waitForTimeout(500);
@@ -316,11 +355,11 @@ export async function programmePass(browser) {
     await page.screenshot({ path: `${OUT}/programme-fait-autre-${vp.width}.png` });
     await back.click();
     await home('après « Revenir à aujourd’hui »');
-    await btn(page, /^Prochaine/, false).click();
-    await has('séance 16 sur 24', 'après avoir touché « Prochaine »');
+    await page.mouse.click(trailXs(24, vp.width)[15], (await trail(page).boundingBox()).y + 165);
+    await has('séance 16 sur 24', 'en touchant la prochaine sur le sentier');
     await context.close();
   };
   // Appareils séparés, en même temps : le contrôle reste court.
-  await together([today(VIEWPORTS.telephone), today(VIEWPORTS.petit), longPlan()]);
+  await together([today(VIEWPORTS.telephone), today(VIEWPORTS.petit), longPlan(), noteLine(VIEWPORTS.telephone), noteLine(VIEWPORTS.petit)]);
   await together([restDay(VIEWPORTS.telephone, 'programme', '3', 'Développé couché, deload\u00a0: 3 × 8'), restDay(VIEWPORTS.petit, 'programme-sept', '7', 'Développé couché aux haltères sur banc incliné, deload\u00a0: 3 × 8'), doneToday(VIEWPORTS.telephone), doneToday(VIEWPORTS.petit)]);
 }

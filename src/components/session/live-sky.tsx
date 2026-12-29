@@ -45,6 +45,9 @@ const IMAGES: Record<SkyPose, ImageSourcePropType> = {
   pompe: require('@/assets/images/ciel/pose-pompe.png'),
   gainage: require('@/assets/images/ciel/pose-gainage.png'),
   course: require('@/assets/images/ciel/pose-course.png'),
+  pulley: require('@/assets/images/ciel/pose-pulley.png'),
+  rameur: require('@/assets/images/ciel/pose-rameur.png'),
+  lombaire: require('@/assets/images/ciel/pose-lombaire.png'),
   sit: require('@/assets/images/ciel/pose-sit.png'),
   win: require('@/assets/images/ciel/pose-win.png'),
 };

@@ -24,6 +24,8 @@ import {
   doneSummary,
   glued,
   inPlan,
+  isWeighted,
+  lastSets,
   PLAN_LOSS,
   plural,
   sessionHistory,
@@ -148,7 +150,7 @@ function DoneSession({ data, slot }: { data: Data; slot: HistoryItem }) {
 
   const openSet = (m: Measure, set: number, { exercise }: (typeof list)[number]) => {
     setError('');
-    setFix({ id: m.id, exercise, set, weighted: !!(m.load || exercise.load), value: { value: m.value, load: m.load ?? 0, seconds: m.seconds ?? null } });
+    setFix({ id: m.id, exercise, set, weighted: isWeighted(lastSets(data, slot, m.typeId), m.load || exercise.load), value: { value: m.value, load: m.load ?? 0, seconds: m.seconds ?? null } });
   };
   const drop = async () => {
     const ok = await run(async () => {

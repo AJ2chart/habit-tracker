@@ -257,7 +257,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
       };
   const note = slotNote(data, slot);
   /** Note de la séance d'avant : elle se lit en préparant, plus sous un exercice qu'elle ne concerne pas (lot 65b1). */
-  const lastNote = todo ? previousNote(data, slot) : '';
+  const lastNote = !running && !over ? previousNote(data, slot) : '';
   const doneOf = (r: RowDraft) => {
     const n = doneByKey.get(r.key) ?? 0;
     return !running || !n ? '' : r.d.kind === 'intervalles' ? 'faits' : `${Math.min(n, Number(r.d.sets) || n)} sur ${r.d.sets} faites`;

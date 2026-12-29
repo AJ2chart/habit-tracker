@@ -254,14 +254,14 @@ export function climbHead(data: Data, climb: Climb, today: DayKey, beside: Slot[
   const after = `Prochaine\u00a0: ${next.title}, ${slotWhen(next, today)}`;
   const done = climb.sessions[climb.current];
   if (done.slot.date === today) {
-    // Arrêtée avant la fin : la phrase est plus longue, et la prochaine a déjà sa ligne sous le parcours.
     const stopped = done.state === "faite" ? stoppedLabel(data, done.slot) : "";
-    return { title: done.slot.title, sub: stopped || `${done.state === "faite" ? "Faite" : "Échec"}. ${after}`, slot: done.slot, start: false };
+    return { title: done.slot.title, sub: stopped ? `${stopped}.\n${after}` : `${done.state === "faite" ? "Faite" : "Échec"}. ${after}`, slot: done.slot, start: false };
   }
   const todo = beside.find((s) => !sessionDone(data, s) && !data.sessionFails[today]?.includes(s.id));
   if (todo) return { title: todo.title, sub: plannedLine(data, todo) || "Prévue aujourd’hui", slot: todo, start: true };
   const back = removed.find((s) => s.planId === climb.plan.id);
-  if (back) return { title: `${back.title} supprimée`, sub: "Pas de séance aujourd’hui", slot: null, start: false, back };
+  // « Supprimé » est dans le bandeau, son nom sur « Remettre Pull A » : le titre ne le redit pas (lot 65b3).
+  if (back) return { title: "Pas de séance", sub: after, slot: null, start: false, back };
   return { title: next.title, sub: `Repos aujourd’hui. ${capital(slotWhen(next, today))}`, slot: next, start: false };
 }
 

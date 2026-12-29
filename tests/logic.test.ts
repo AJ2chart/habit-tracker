@@ -2952,7 +2952,10 @@ t("Lot 58a : pose du bonhomme d'après le nom, sinon d'après le type", () => {
   const expected: Record<string, string> = {
     "Développé couché": "couche", "DEVELOPPE COUCHE": "couche", "Développé militaire": "press", "Développé incliné avec haltères, prise neutre": "couche", "Bench press": "couche",
     "Overhead press": "press", "Élévations latérales": "halt", Oiseau: "halt", "Extension triceps": "curl", "Curl incliné": "curl", "Curl marteau": "curl",
-    Tractions: "pull", "Pull-ups": "pull", "Tirage vertical": "pull", "Tirage poitrine": "pull", "Tirage horizontal": "row", "Face pull": "halt",
+    Tractions: "pull", "Pull-ups": "pull", "Face pull": "halt",
+    // Lot 65b3 : à la poulie, assis ; barre et tirage menton restent debout, l'appareil de cardio reste une course.
+    "Tirage vertical": "pulley", "Tirage poitrine": "pulley", Tirage: "pulley", "Lat pull-down": "pulley", "Lat pulldown": "pulley", "TIRAGE HORIZONTAL": "rameur", "Tirage horizontal": "rameur", "Seated row": "rameur", "Rowing assis à la poulie": "rameur", "Tirage menton": "row",
+    "Back extension": "lombaire", "Back-extensions": "lombaire", "Extensions lombaires": "lombaire", "Gainage lombaire": "gainage", Superman: "gainage", "Triceps pushdown": "curl",
     "Ring dips": "ring", Dips: "ring", Squat: "squat", "Leg press": "squat", "Presse à cuisses": "squat", Fentes: "squat", "Leg curl": "squat",
     "Rowing barre": "row", "Soulevé de terre": "row", Rameur: "course", "Rowing machine": "course", Pompes: "pompe", "Push-ups": "pompe", "Pompes inclinées": "pompe",
     Planche: "gainage", Gainage: "gainage", "Relevés de jambes": "gainage", "Pallof press": "gainage", Footing: "course", Vélo: "course", Fractionné: "course",
@@ -2963,7 +2966,7 @@ t("Lot 58a : pose du bonhomme d'après le nom, sinon d'après le type", () => {
   assert.deepEqual([pose("Zercher"), pose("Zercher", null, "duree"), pose("Zercher", null, "distance"), pose("Zercher", null, "intervalles")], ["press", "gainage", "course", "course"]);
   // Chaque nom de la bibliothèque a une pose qui va avec son type : jamais debout barre en l'air pour des jambes ou une course.
   const fits: Record<string, string[]> = {
-    Push: ["press", "couche", "halt", "curl", "ring", "pompe"], Pull: ["pull", "row", "curl", "halt"], Jambes: ["squat", "row"], Gainage: ["gainage"], Cardio: ["course", "pompe"],
+    Push: ["press", "couche", "halt", "curl", "ring", "pompe"], Pull: ["pull", "pulley", "rameur", "row", "curl", "halt"], Jambes: ["squat", "row"], Gainage: ["gainage", "lombaire"], Cardio: ["course", "pompe"],
   };
   for (const [type, names] of L.GUESSES) for (const name of names) assert.ok(fits[type].includes(pose(name, type)), `${name} (${type}) : ${pose(name, type)}`);
 });
@@ -2973,6 +2976,8 @@ t("Lot 58a : nombres d'une série, au toucher et au clavier", () => {
   const v = { value: 8, load: 60, seconds: null };
   assert.deepEqual(L.setFields(reps, true).map((f) => [f.key, f.unit]), [["load", "kg"], ["value", "reps"]]);
   assert.equal(L.setFields(reps, false)[0].unit, "kg de lest"); // ni charge prévue, ni dernière fois
+  // Lot 65b3 : sans charge la dernière fois, un poids est du lest, ajouté pendant la séance ou réglé avant ; jamais fait, le prévu décide.
+  assert.deepEqual([L.isWeighted([{ load: null }, { load: 0 }], 5), L.isWeighted([{ load: null }, { load: 5 }], null), L.isWeighted([], 40), L.isWeighted([], null)], [false, true, true, false]);
   assert.equal(L.setFieldText(reps, "load", { ...v, load: 62.5 }), "62,5");
   assert.equal(L.typeSetField(reps, "load", v, "62,5")?.load, 62.5);
   for (const bad of ["", "abc", "-2", "1000"]) assert.equal(L.typeSetField(reps, "load", v, bad), null, bad);
@@ -3022,8 +3027,12 @@ t("S2 : note « pour la prochaine fois » reprise du même modèle (copie du jou
   d.workouts.push(w("b2", "2026-12-04", "pc", "Ajouter des dips"));
   assert.equal(L.previousNote(d, today), "Ajouter des dips"); // une nouvelle note remplace l'ancienne
   assert.equal(L.previousNoteTitle(d, today), "Ta note du 4 décembre"); // le jour de cette séance-là (lot 65b1)
+  // Onglet Séances (lot 65b3) : sur une seule ligne, retours à la ligne compris.
+  d.workouts.at(-1)!.note = "Ajouter\n des dips ";
+  assert.deepEqual(L.previousNoteLine(d, today), { note: "Ajouter des dips", when: "Ta note du 4 décembre" });
   d.workouts.push(w("e", "2026-12-06", "p", ""));
   assert.equal(L.previousNote(d, today), ""); // effacée
+  assert.equal(L.previousNoteLine(d, today), null);
   d.workouts.push(w("now", "2026-12-10", "p", "La mienne"));
   // Une séance future ou commencée sans être finie ne compte pas.
   d.workouts.push(w("f", "2026-12-12", "p", "Futur"), w("g", "2026-12-09", "p", "Pas finie", null));
@@ -5051,7 +5060,7 @@ t("montagne : séance hors programme, supprimée ou arrêtée, le jour même (lo
   d.skipped = { [day]: [gone, { ...gone, id: "encore" }, { ...gone, id: "rep", programId: "a", ruleId: "r" }, { ...gone, id: "hors", programId: "a", planId: null }] } as Data["skipped"];
   assert.deepEqual(L.removedToday(d, day).map((s) => s.id), ["s1"]);
   const back = L.climbHead(d, L.climbOf(d, day)!, day, [], L.removedToday(d, day));
-  assert.deepEqual([back.title, back.back?.id, back.start, back.sub], ["Push-A supprimée", "s1", false, "Pas de séance aujourd’hui"]);
+  assert.deepEqual([back.title, back.back?.id, back.start, back.sub], ["Pas de séance", "s1", false, "Prochaine\u00a0: Pull A, demain 07:00"]);
   d.slots[day] = [{ ...gone, id: "neuf", skipped: false }];
   assert.deepEqual(L.removedToday(d, day), []);
   d.slots[day] = [];
@@ -5065,7 +5074,7 @@ t("montagne : séance hors programme, supprimée ou arrêtée, le jour même (lo
   assert.equal(L.stoppedLabel(d, s), "Arrêtée à 1 série sur 7");
   const c = L.climbOf(d, s.date)!;
   assert.deepEqual([c.sessions[0].state, L.climbSub(d, c.sessions[0])], ["faite", "Lundi 9 novembre, arrêtée à 1 série sur 7"]);
-  assert.equal(L.climbHead(d, c, s.date).sub, "Arrêtée à 1 série sur 7");
+  assert.equal(L.climbHead(d, c, s.date).sub, "Arrêtée à 1 série sur 7.\nProchaine\u00a0: Pull A, mercredi 07:00"); // la prochaine, une seule fois : elle n'a plus sa ligne (lot 65b3)
   d.workouts[0].planned = [{ typeId: "t", sets: 1 }] as never;
   assert.equal(L.stoppedLabel(d, s), ""); // complète
 });

@@ -121,6 +121,7 @@ async function fillForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'seances-libres' || kind === 'seances-prevue') return seedFreeSessions(db, kind === 'seances-prevue');
   if (kind === 'programme-regle') return seedReglages(db);
   if (kind === 'programme-fait') return seedProgramme(db, 4, 2, false, true);
+  if (kind === 'programme-machines') return seedProgramme(db, 4, 2, false, false, false, true);
   if (kind === 'programme-sept') return seedProgramme(db, 4, 2, false, false, true);
   if (kind === 'programme' || kind === 'programme-long') return seedProgramme(db, kind === 'programme-long' ? 12 : 4);
   if (kind === 'programme-fini' || kind === 'programme-dernier') return seedProgramme(db, 4, kind === 'programme-fini' ? 4 : 3, true);
@@ -885,12 +886,13 @@ async function seedFreeSessions(db: SQLiteDatabase, planned: boolean) {
  * dernière semaine en deload, et ce soir une séance hors programme. `before` : semaines déjà passées ; `progress` (lot 48c) :
  * les séries changent d'une semaine à l'autre.
  */
-async function seedProgramme(db: SQLiteDatabase, weeks: number, before = 2, progress = false, todayDone = false, full = false) {
+async function seedProgramme(db: SQLiteDatabase, weeks: number, before = 2, progress = false, todayDone = false, full = false, machines = false) {
   const today = toKey(new Date());
   const monday = mondayOf(today);
   const start = addDays(monday, -7 * before);
   const reps = (nom: string, series: number, n: number, charge?: number) => ({ nom, mode: 'reps', series, reps: n, repos: 90, ...(charge ? { charge } : {}) });
-  // Sept exercices, le premier au nom long (lot 61).
+  // `machines` (lot 65b3) : une Pull A à la poulie et au banc à lombaires, chaque exercice avec sa pose.
+  // `full` : sept exercices, le premier au nom long (lot 61).
   const seven = [reps('Développé couché aux haltères sur banc incliné', 4, 8, 22.5), ...['Dips', 'Pompes', 'Écarté à la poulie', 'Élévations latérales', 'Extension triceps', 'Face pull'].map((n) => reps(n, 3, 12))];
   const days = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
   const order = ['pusha', 'jambes', 'pulla', 'pushb', 'pullb', 'course'];
@@ -902,7 +904,7 @@ async function seedProgramme(db: SQLiteDatabase, weeks: number, before = 2, prog
       modeles: [
         { id: 'pusha', nom: 'Push A', exercices: full ? seven : [reps('Développé couché', 4, 8, 50), reps('Dips', 3, 10), reps('Pompes', 3, 20)] },
         { id: 'jambes', nom: 'Jambes', exercices: [reps('Squat', 4, 8, 60), reps('Fentes', 3, 12), reps('Mollets', 4, 15)] },
-        { id: 'pulla', nom: 'Pull A', exercices: [reps('Tractions', 4, 8), reps('Rowing barre', 4, 10, 40), reps('Curl', 3, 12, 12), reps('Face pull', 3, 15, 15), { nom: 'Gainage', mode: 'duree', series: 3, duree: 45, repos: 60 }] },
+        { id: 'pulla', nom: 'Pull A', exercices: machines ? [reps('Tractions', 4, 8), reps('Tirage vertical', 4, 10, 39), reps('Tirage horizontal', 4, 10, 39), reps('Curl', 3, 12, 12), reps('Back extension', 4, 10)] : [reps('Tractions', 4, 8), reps('Rowing barre', 4, 10, 40), reps('Curl', 3, 12, 12), reps('Face pull', 3, 15, 15), { nom: 'Gainage', mode: 'duree', series: 3, duree: 45, repos: 60 }] },
         { id: 'pushb', nom: 'Push B', exercices: [reps('Développé militaire', 4, 8, 30), reps('Pompes', 3, 20)] },
         { id: 'pullb', nom: 'Pull B', exercices: [reps('Tirage vertical', 4, 10, 45), reps('Curl', 3, 12, 12)] },
         { id: 'course', nom: 'Sortie longue et renforcement', exercices: [{ nom: 'Footing', mode: 'distance', series: 1, distance: 6 }, reps('Mollets', 2, 15)] },

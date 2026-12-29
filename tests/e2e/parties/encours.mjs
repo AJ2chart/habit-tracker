@@ -148,6 +148,31 @@ export async function enCoursPass(browser) {
     await pose('row');
     await check(page, `${where.current} · suivant`);
     await shot('suivant');
+
+    // Lot 65b3 : chaque exercice d'une Pull A à la poulie a sa pose, et la lumière est derrière le bonhomme.
+    step('poses');
+    await page.goto(`${BASE}/?seed=programme-machines`);
+    await waitReady(page);
+    await page.goto(`${BASE}/seances`);
+    await btn(page, 'Commencer Pull A').click({ timeout: 60_000 });
+    await validate.waitFor({ timeout: 30_000 });
+    for (const [i, [name, want]] of [['Tractions', 'pull'], ['Tirage vertical', 'pulley'], ['Tirage horizontal', 'rameur'], ['Curl', 'curl'], ['Back extension', 'lombaire']].entries()) {
+      if (i) {
+        await btn(page, /Changer d’exercice$/, false).click();
+        await page.waitForTimeout(500);
+        await btn(page, new RegExp(`^Passer à ${name}, `), false).click();
+      }
+      await has(new RegExp(`^Exercice ${i + 1} sur 5, `), `pour ${name}`);
+      await page.waitForTimeout(500);
+      await pose(want);
+      const off = await page.locator('[data-pose]').filter({ visible: true }).last().evaluate((e) => {
+        const [man, light] = [e, e.parentElement.firstElementChild].map((x) => x.getBoundingClientRect());
+        return Math.abs(man.left + man.width / 2 - light.left - light.width / 2);
+      });
+      if (off > 30) report(where.current, 'lumière', `${name} : la lumière est à ${Math.round(off)} px du bonhomme`);
+      await check(page, `${where.current} · ${name}`);
+      await shot(`pose-${want}`);
+    }
     await context.close();
   }));
 

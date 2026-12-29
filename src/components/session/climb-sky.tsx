@@ -23,9 +23,9 @@ const ROCK = '#1D1812';
 const ZONE_TOP = 104;
 const ZONE_BOTTOM = 300;
 const ABOVE = 40;
-/** Bas de la montagne, tout noir, retiré sous le ciel (lot 48d) ; davantage un jour sans bouton jaune. */
+/** Bas de la montagne, tout noir, retiré sous le ciel (lot 48d) ; davantage un jour sans bouton jaune, et encore plus une fois la séance du jour faite (lot 65b3). */
 const CUT = 24;
-const CUT_LOW = 52;
+const CUTS = { bouton: CUT, repos: 52, faite: 84 };
 /** Le soleil suit le doigt vite, et monte lentement quand une séance est faite. */
 const FOLLOW_MS = 160;
 const CLIMB_MS = 900;
@@ -165,7 +165,7 @@ export function ClimbSky({
   same,
   onSame,
   button,
-  low,
+  room,
 }: {
   /** Décor et points, dessinés à part pour ne pas l'être à chaque cran */
   scene: ReactNode;
@@ -201,8 +201,8 @@ export function ClimbSky({
   /** Absent : la séance montrée est la seule de son type */
   onSame?: () => void;
   button: { label: string; accessibilityLabel?: string; onPress: () => void; back?: boolean } | null;
-  /** Pas de bouton jaune aujourd'hui : ciel moins haut. Ne dépend pas de la séance choisie, pour que la page ne bouge pas sous le doigt. */
-  low: boolean;
+  /** Le ciel se raccourcit selon la journée, jamais selon la séance choisie : la page ne bouge pas sous le doigt. */
+  room: keyof typeof CUTS;
 }) {
   const c = useTheme();
   const { top } = useSafeAreaInsets();
@@ -240,8 +240,8 @@ export function ClimbSky({
       if (!above(e.x, e.y)) go(nearestSpot(e.x / kx, spots));
     });
   const step = (by: number) => go(Math.min(spots.length - 1, Math.max(0, shown + by)));
-  const long = title.length > 13;
-  const cut = low ? CUT_LOW : CUT;
+  const long = title.length > 12;
+  const cut = CUTS[room];
   const heading = (
     <Text style={[styles.title, long && styles.titleLong, title.length > 24 && styles.titleLonger, { color: c.text }]} numberOfLines={long ? 2 : 1} accessibilityRole="header">
       {title}
@@ -260,6 +260,7 @@ export function ClimbSky({
           <Sun x={at.x * kx} y={at.y} look={state} follow={follow} />
         </Fade>
       </View>
+      {room === 'faite' ? <View {...{ dataSet: { decor: 'ciel' } }} pointerEvents="none" style={[styles.fade, { backgroundImage: 'linear-gradient(180deg, rgba(11,11,12,0) 0%, #0B0B0C 100%)' }]} /> : null}
       <GestureDetector gesture={Gesture.Exclusive(pan, tap)}>
         <View
           accessible
@@ -329,6 +330,8 @@ const styles = StyleSheet.create({
   since: { left: 14, top: 275, color: '#B0ADA6' },
   now: { right: 14, top: 275, color: '#B0ADA6' },
   foot: { position: 'absolute', left: 0, right: 0, bottom: CUT, height: 72 },
+  // Coupée plus haut que son noir, la montagne s'y fond.
+  fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 20 },
   week: { position: 'absolute', fontFamily: Display.regular, fontSize: 13, lineHeight: 17 },
   zone: { position: 'absolute', left: 0, right: 0, height: ZONE_BOTTOM - ZONE_TOP },
   content: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 24 },

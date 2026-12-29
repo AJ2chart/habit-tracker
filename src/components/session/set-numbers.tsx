@@ -23,7 +23,7 @@ const UNIT_BASE = 19;
 
 type Props = {
   exercise: Pick<Exercise, 'kind' | 'target'>;
-  /** Une charge est prévue ou notée la dernière fois : « kg », sinon « kg de lest » */
+  /** « kg », sinon « kg de lest » (`isWeighted`) */
   weighted: boolean;
   value: DoneSet;
   onChange: (v: DoneSet) => void;
