@@ -79,15 +79,34 @@ export function GoalForm({ target, onClose, onSaved, onRemove }: { target: GoalT
         </Pressable>
       }
       footer={
-        <Pressable onPress={() => void save()} disabled={!enabled} accessibilityRole="button" accessibilityState={{ disabled: !enabled }} style={({ pressed }) => [styles.submit, { backgroundColor: enabled ? c.accent : c.backgroundSelected }, pressed && styles.pressed]}>
-          <Text style={[styles.submitText, { color: enabled ? c.onAccent : c.textSecondary }]}>{editing ? 'Enregistrer' : 'Créer'}</Text>
-        </Pressable>
+        <>
+          {/* Collé au-dessus du bouton : la réponse se lit pendant la saisie, clavier ouvert (lot 62d1). */}
+          <View accessibilityLiveRegion="polite" style={styles.told}>
+            {error || !plan.lines.length ? (
+              error || plan.say ? <Text style={[styles.say, { color: error || plan.wrong ? c.miss : c.textSecondary }]}>{error || plan.say}</Text> : null
+            ) : (
+              plan.lines.map((l) => (
+                <Text key={l.text} style={[styles.answer, { color: l.bad ? c.miss : c.text }]}>
+                  {l.text}
+                </Text>
+              ))
+            )}
+            {!error && plan.wiser ? (
+              <Pressable onPress={() => change({ due: plan.wiser })} accessibilityRole="button" style={({ pressed }) => [styles.wiser, pressed && styles.pressed]}>
+                <Text style={[styles.answer, styles.link, { color: c.text }]}>{`Viser ${plan.wiser}`}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          <Pressable onPress={() => void save()} disabled={!enabled} accessibilityRole="button" accessibilityState={{ disabled: !enabled }} style={({ pressed }) => [styles.submit, { backgroundColor: enabled ? c.accent : c.backgroundSelected }, pressed && styles.pressed]}>
+            <Text style={[styles.submitText, { color: enabled ? c.onAccent : c.textSecondary }]}>{editing ? 'Enregistrer' : 'Créer'}</Text>
+          </Pressable>
+        </>
       }>
       <View style={styles.form}>
-        <Input label="Quoi ?" value={d.title} onChangeText={(title) => change({ title })} placeholder="Développé couché" maxLength={GOAL_TITLE_MAX} autoFocus={!editing} />
-        <Input label="Jusqu’où ? Vide si ça avance par étapes" value={d.aim} onChangeText={(aim) => change({ aim })} placeholder="100 kg" maxLength={24} autoCapitalize="none" />
-        {plan.asksStart ? <Input label="Tu pars de combien ? Vide si ça s’ajoute" value={d.start} onChangeText={(start) => change({ start })} placeholder={plan.unit === 'kg' ? '82 kg' : 'aujourd’hui'} maxLength={24} autoCapitalize="none" /> : null}
-        <Input label="Pour quand ? Facultatif" value={d.due} onChangeText={(due) => change({ due })} placeholder="juin 2027" maxLength={24} autoCapitalize="none" />
+        <Input label="Quoi ?" value={d.title} onChangeText={(title) => change({ title })} placeholder="Ex. développé couché" maxLength={GOAL_TITLE_MAX} autoFocus={!editing} />
+        <Input label="Jusqu’où ? Vide si ça avance par étapes" value={d.aim} onChangeText={(aim) => change({ aim })} placeholder="Ex. 100 kg" maxLength={24} autoCapitalize="none" />
+        {plan.asksStart ? <Input label="Tu pars de combien ? Vide si ça s’ajoute" value={d.start} onChangeText={(start) => change({ start })} placeholder={plan.unit === 'kg' ? 'Ex. 82 kg' : 'Ex. 10'} maxLength={24} autoCapitalize="none" /> : null}
+        <Input label="Pour quand ? Facultatif" value={d.due} onChangeText={(due) => change({ due })} placeholder="Ex. juin 2027" maxLength={24} autoCapitalize="none" />
         <View>
           <Text style={[styles.label, { color: c.textSecondary }]}>Dans quoi ?</Text>
           <View style={styles.areas}>
@@ -101,11 +120,6 @@ export function GoalForm({ target, onClose, onSaved, onRemove }: { target: GoalT
             })}
           </View>
         </View>
-        {error || plan.say ? (
-          <Text accessibilityLiveRegion="polite" style={[styles.say, { color: error || plan.wrong ? c.miss : c.textSecondary }]}>
-            {error || plan.say}
-          </Text>
-        ) : null}
         {plan.exercises.length ? (
           <View>
             <Pressable onPress={() => setListOpen(!listOpen)} accessibilityRole="button" accessibilityState={{ expanded: listOpen }} aria-expanded={listOpen} accessibilityLabel={`Exercice qui le mesure : ${measured?.name ?? 'aucun'}`} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
@@ -189,7 +203,11 @@ const styles = StyleSheet.create({
   areas: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14 },
   area: { minHeight: 44, justifyContent: 'center' },
   areaText: { fontSize: 16, borderBottomWidth: 2, paddingBottom: 3 },
+  told: { paddingBottom: 12 },
   say: { fontSize: 15, lineHeight: 20 },
+  answer: { fontSize: 16, lineHeight: 23 },
+  wiser: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  link: { textDecorationLine: 'underline' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
   choice: { paddingLeft: 16 },
   text: { fontSize: 16, lineHeight: 21 },
