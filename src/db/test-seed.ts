@@ -30,6 +30,7 @@ import {
   setHabitState,
   setSessionState,
   setWorkoutNote,
+  setWorkoutRpe,
   settleCause,
   setPlanValidated,
   setRetex,
@@ -121,6 +122,7 @@ async function fillForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'seances-libres' || kind === 'seances-prevue') return seedFreeSessions(db, kind === 'seances-prevue');
   if (kind === 'programme-regle') return seedReglages(db);
   if (kind === 'programme-fait') return seedProgramme(db, 4, 2, false, true);
+  if (kind === 'programme-machines-fait') return seedProgramme(db, 4, 2, false, true, false, true);
   if (kind === 'programme-machines') return seedProgramme(db, 4, 2, false, false, false, true);
   if (kind === 'programme-sept') return seedProgramme(db, 4, 2, false, false, true);
   if (kind === 'programme' || kind === 'programme-long') return seedProgramme(db, kind === 'programme-long' ? 12 : 4);
@@ -940,8 +942,12 @@ async function seedProgramme(db: SQLiteDatabase, weeks: number, before = 2, prog
       continue;
     }
     await startWorkout(db, { id: s.id, date: s.date, programId: s.programId! }, t0);
-    await addMeasures(db, exercises.flatMap((e) => sets(e, e.sets)));
-    await finishWorkout(db, s.id, t0 + 35 * 60_000);
+    // La plus chargée : deux charges au curl, des séries inégales, un ressenti et une longue note (lot 65b3).
+    const loaded = machines && s.date === today;
+    const uneven = (e: (typeof exercises)[number]) => sets(e, 4).map((m, k) => (e.name === 'Curl' ? { ...m, value: k < 2 ? 10 : 8, load: k < 2 ? 27 : 32 } : e.name === 'Back extension' ? { ...m, value: k ? 12 : 10 } : m));
+    await addMeasures(db, exercises.flatMap((e) => (loaded ? uneven(e) : sets(e, e.sets))));
+    await finishWorkout(db, s.id, t0 + (loaded ? 53 : 35) * 60_000);
+    if (loaded) await setWorkoutRpe(db, s.id, 8);
     await setSlotDone(db, s, true);
   }
   const fail = async (i: number, causes: string[], note: string) => {
@@ -954,7 +960,7 @@ async function seedProgramme(db: SQLiteDatabase, weeks: number, before = 2, prog
   await fail(3, ['fatigue', 'téléphone'], 'Couché avant 23 h, téléphone hors de la chambre.');
   await fail(8, ['flemme'], '');
   const pull = past.filter((s) => s.title === 'Pull A' && !failed.includes(past.indexOf(s))).at(-1);
-  if (pull) await setWorkoutNote(db, pull.id, 'Prise plus large aux tractions.');
+  if (pull) await setWorkoutNote(db, pull.id, machines && todayDone ? 'Dos bien engagé du début à la fin de la séance, descendre plus lentement au tirage horizontal et garder les coudes près du corps.' : 'Prise plus large aux tractions.');
   if (before >= weeks) return;
   // D'un modèle à part : une séance du programme ajoutée à la main lui reviendrait (lot 65a).
   const apart = await saveProgram(db, { name: 'Séance libre du soir', exercises: [{ name: 'Pompes', kind: 'reps', sets: 3, target: 20, restSec: 90 }] });

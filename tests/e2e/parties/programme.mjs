@@ -320,6 +320,17 @@ export async function programmePass(browser) {
     await other.page.screenshot({ path: `${OUT}/programme-sans-note-${vp.width}.png` });
     await other.context.close();
   };
+  // Lot 65b3 : la séance la plus chargée (deux charges au curl, ressenti, longue note) tient aussi sans défiler.
+  const loadedToday = async (vp) => {
+    const { context, page, has, where } = await open(vp, 'programme-machines-fait', '2026-11-25', `Programme · séance faite chargée · ${vp.width}`);
+    for (const t of ['53 min, ressenti 8 sur 10', '2 × 10 à 27 kg, 2 × 8 à 32 kg', '10, 12, 12, 12', /^Dos bien engagé/]) await has(t, 'd’une séance faite chargée');
+    const [last, extra] = [await btn(page, 'Composer une séance').boundingBox(), await btn(page, 'Commencer Séance libre du soir').boundingBox()];
+    const end = Math.round(last.y + last.height - extra.height);
+    if (vp === VIEWPORTS.telephone && end > 713) report(where.current, 'écran trop long', `« Composer une séance » finit à ${end} px (713 au plus)`);
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/programme-fait-charge-${vp.width}.png` });
+    await context.close();
+  };
   // Lot 48d : séance du jour faite. Titre, compteur et soleil parlent d'elle, son détail est là sans toucher le sentier.
   const doneToday = async (vp) => {
     const { context, page, has, none, where } = await open(vp, 'programme-fait', '2026-11-25', `Programme · séance faite · ${vp.width}`);
@@ -361,5 +372,5 @@ export async function programmePass(browser) {
   };
   // Appareils séparés, en même temps : le contrôle reste court.
   await together([today(VIEWPORTS.telephone), today(VIEWPORTS.petit), longPlan(), noteLine(VIEWPORTS.telephone), noteLine(VIEWPORTS.petit)]);
-  await together([restDay(VIEWPORTS.telephone, 'programme', '3', 'Développé couché, deload\u00a0: 3 × 8'), restDay(VIEWPORTS.petit, 'programme-sept', '7', 'Développé couché aux haltères sur banc incliné, deload\u00a0: 3 × 8'), doneToday(VIEWPORTS.telephone), doneToday(VIEWPORTS.petit)]);
+  await together([restDay(VIEWPORTS.telephone, 'programme', '3', 'Développé couché, deload\u00a0: 3 × 8'), restDay(VIEWPORTS.petit, 'programme-sept', '7', 'Développé couché aux haltères sur banc incliné, deload\u00a0: 3 × 8'), doneToday(VIEWPORTS.telephone), doneToday(VIEWPORTS.petit), loadedToday(VIEWPORTS.telephone), loadedToday(VIEWPORTS.petit)]);
 }

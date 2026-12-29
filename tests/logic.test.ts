@@ -3039,6 +3039,19 @@ t("S2 : note « pour la prochaine fois » reprise du même modèle (copie du jou
   assert.equal(L.previousNote(d, today), "");
 });
 
+t("lot 65b3 : deux colonnes d'exercices, plus large du côté du long résumé quand l'autre a la place", () => {
+  const e = (name: string, summary: string) => ({ name, summary });
+  const pull = [e("Pull-ups", "4 × 8"), e("Tirage vertical", "4 × 8 à 45 kg"), e("Tirage horizontal", "4 × 8 à 45 kg"), e("Curl biceps", "2 × 10 à 27 kg, puis 2 × 8 à 32 kg"), e("Back extension", "10, 12, 12, 12")];
+  assert.equal(L.pairSummary(pull[3].summary), "2\u00a0×\u00a010\u00a0à\u00a027\u00a0kg, 2\u00a0×\u00a08\u00a0à\u00a032\u00a0kg");
+  assert.equal(L.pairSummary("—"), "pas fait");
+  assert.deepEqual(L.pairColumns(pull), [2, 3]);
+  assert.deepEqual(L.pairColumns([pull[3], pull[0]]), [3, 2]);
+  assert.deepEqual(L.pairColumns(pull.slice(0, 3)), [1, 1]);
+  assert.deepEqual(L.pairColumns([pull[0], pull[1], pull[3]]), [1, 1]); // seul sur sa rangée : il a déjà toute la largeur
+  assert.deepEqual(L.pairColumns([e("Développé couché incliné", "4 × 8"), pull[3]]), [1, 1]); // l'autre colonne a besoin de sa place
+  assert.deepEqual(L.pairColumns([]), [1, 1]);
+});
+
 t("lot 58d : depuis la dernière fois", () => {
   const e = (name: string, o = {}) => ({ id: name, name, kind: "reps" as const, sets: 3, target: 10, restSec: 60, measureTypeId: name, ...o });
   const list = [e("Couché"), e("Dips"), e("Squat"), e("Curl"), e("Planche", { kind: "duree" }), e("Footing", { kind: "distance", sets: 1 })];

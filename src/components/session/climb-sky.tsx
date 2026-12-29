@@ -25,7 +25,7 @@ const ZONE_BOTTOM = 300;
 const ABOVE = 40;
 /** Bas de la montagne, tout noir, retiré sous le ciel (lot 48d) ; davantage un jour sans bouton jaune, et encore plus une fois la séance du jour faite (lot 65b3). */
 const CUT = 24;
-const CUTS = { bouton: CUT, repos: 52, faite: 84 };
+const CUTS = { bouton: CUT, repos: 52, faite: 88 };
 /** Le soleil suit le doigt vite, et monte lentement quand une séance est faite. */
 const FOLLOW_MS = 160;
 const CLIMB_MS = 900;
@@ -331,7 +331,7 @@ const styles = StyleSheet.create({
   now: { right: 14, top: 275, color: '#B0ADA6' },
   foot: { position: 'absolute', left: 0, right: 0, bottom: CUT, height: 72 },
   // Coupée plus haut que son noir, la montagne s'y fond.
-  fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 20 },
+  fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 16 },
   week: { position: 'absolute', fontFamily: Display.regular, fontSize: 13, lineHeight: 17 },
   zone: { position: 'absolute', left: 0, right: 0, height: ZONE_BOTTOM - ZONE_TOP },
   content: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 24 },

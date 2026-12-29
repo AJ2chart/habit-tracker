@@ -201,6 +201,19 @@ export function recordsLabel(r: { sets: number; workout: boolean }): string {
 /** Pour l'affichage : « 40 kg » et « sur 17 » restent d'un seul tenant, jamais « kg » seul à la ligne. */
 export const glued = (text: string): string => text.replace(/(\d) (?=(?:kg|km|m|min|h|s)(?!\p{L}))/gu, "$1\u00a0").replace(/ sur (?=\d)/g, "\u00a0sur\u00a0");
 
+/** Résumé d'un exercice sur une demi-largeur (lot 65b3) : sans « puis », et jamais coupé au milieu de « 2 × 8 à 32 kg ». */
+export const pairSummary = (summary: string): string => (summary === "—" ? "pas fait" : glued(summary).replace(/, puis /g, ", ").replace(/ ([×à]) /g, "\u00a0$1\u00a0"));
+
+/** Largeur des deux colonnes d'exercices : égales, sauf si un long résumé tient sur une ligne grâce à la place libre de l'autre colonne. */
+export function pairColumns(list: { name: string; summary: string }[]): [number, number] {
+  const side = (k: number) => list.filter((_, i) => i % 2 === k && !(k === 0 && i === list.length - 1)); // seul sur sa rangée, il la prend entière
+  const long = (k: number) => side(k).some((e) => pairSummary(e.summary).length > 24);
+  const short = (k: number) => side(k).every((e) => e.name.length <= 17 && pairSummary(e.summary).length <= 20);
+  if (long(1) && short(0)) return [2, 3];
+  if (long(0) && short(1)) return [3, 2];
+  return [1, 1];
+}
+
 /** Question avant « Annuler la séance » (lot 41). */
 export function cancelSessionLabel(sets: number): string {
   return `${sets > 1 ? `${sets} séries notées seront effacées` : "1 série notée sera effacée"}. La séance redevient prévue.`;

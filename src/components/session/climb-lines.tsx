@@ -5,7 +5,7 @@ import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { Button } from '@/components/ui';
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { doneExercises, doneLength, exerciseSummary, failNotes, glued, opensSession, sessionProgram, setsDoneForSlot, slotNote, TILE_IDS, TILE_NAMES, defaultPreset, presetHint, withNextLoads, type ClimbSession, type Data, type TileId, type TileSettings } from '@/logic';
+import { doneExercises, doneLength, exerciseSummary, failNotes, opensSession, pairColumns, pairSummary, sessionProgram, setsDoneForSlot, slotNote, TILE_IDS, TILE_NAMES, defaultPreset, presetHint, withNextLoads, type ClimbSession, type Data, type TileId, type TileSettings } from '@/logic';
 
 /** Une ligne sous le ciel (lot 48a) : icône, nom, précision dessous, valeur à droite. Sans `onPress`, simple information. */
 export function ClimbLine({
@@ -96,15 +96,16 @@ export function LaunchIcons({ tiles, tight, onLaunch, onPanel }: { tiles: Record
 /** Les exercices, deux par rangée (lot 65b3), le résumé sous le nom : cinq tiennent en trois rangées. Seul sur la sienne, il la prend entière. */
 function ExercisePairs({ list }: { list: { name: string; summary: string }[] }) {
   const c = useTheme();
+  const flex = pairColumns(list);
   const rows = list.flatMap((_, i) => (i % 2 ? [] : [list.slice(i, i + 2)]));
   return rows.map((row, i) => (
     <View key={i} style={styles.pair}>
       {row.map((e, k) => (
-        <View key={k} style={styles.texts}>
+        <View key={k} style={[styles.texts, { flex: flex[k] }]}>
           <Text style={[styles.exercise, { color: c.text }]} numberOfLines={3}>
             {e.name}
           </Text>
-          <Text style={[styles.hint, { color: c.textSecondary }]}>{e.summary === '—' ? 'pas fait' : glued(e.summary).replace(/ à /g, '\u00a0à\u00a0')}</Text>
+          <Text style={[styles.hint, { color: c.textSecondary }]}>{pairSummary(e.summary)}</Text>
         </View>
       ))}
     </View>

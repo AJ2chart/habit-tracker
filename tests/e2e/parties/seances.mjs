@@ -39,7 +39,7 @@ export async function seancesPass(browser) {
   await visible('Lundi 23 novembre, arrêtée à 1 série sur 4').first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séance non choisie', 'toucher le relief ne montre pas la séance de lundi'));
   await visible('Squat').first().waitFor({ timeout: 10_000 }).catch(() => {}); // le détail attend l'arrêt du doigt
   await expect('Squat', 'du détail de la séance faite');
-  await expect(/^1 × 8 à \d+(,\d+)? kg$/, 'des séries faites (« 1 × 8 à 70 kg »)');
+  await expect(/^1\s×\s8\sà\s\d+(,\d+)?\skg$/, 'des séries faites (« 1 × 8 à 70 kg »)');
   await editBtn.click();
   await btn(page, 'Options de la séance faite').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'écran absent', '« Modifier » n’ouvre pas la séance faite'));
   await expect('Lundi 23 novembre. Arrêtée à 1 série sur 4', 'sous le titre de la séance faite');
@@ -49,13 +49,18 @@ export async function seancesPass(browser) {
   await btn(page, 'Ajouter une série à Squat').click();
   await btn(page, /^Corriger Squat, série 2, /, false).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'série absente', '« Ajouter une série » n’ajoute rien'));
   await btn(page, 'Retour').click();
-  await visible(/^2 × 8 à \d+(,\d+)? kg$/).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'correction absente', 'la série ajoutée ne se voit pas de retour dans Séances'));
+  await visible(/^2\s×\s8\sà\s\d+(,\d+)?\skg$/).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'correction absente', 'la série ajoutée ne se voit pas de retour dans Séances'));
   await expect('Lundi 23 novembre, arrêtée à 2 séries sur 4', 'de retour dans Séances');
   await check(page, `${where.current} · retour`);
 
   // f) Tuile « Stretching » : le minuteur d'intervalles s'ouvre.
   where.current = 'Séances · tuile';
-  await page.getByRole('button', { name: /^Lancer Stretching/ }).click();
+  // Lot 65b3 : les raccourcis ne sont pas dans le détail d'une autre séance ; ils reviennent avec aujourd'hui.
+  const stretchTile = page.getByRole('button', { name: /^Lancer Stretching/ }).filter({ visible: true });
+  if (await stretchTile.count()) report(where.current, 'raccourcis en trop', 'Stretching est encore dans le détail d’une autre séance');
+  await page.getByRole('button', { name: /^Revenir à aujourd/ }).filter({ visible: true }).click();
+  await stretchTile.waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'raccourci absent', 'Stretching ne revient pas avec aujourd’hui'));
+  await stretchTile.click();
   await page.waitForURL(/\/intervalles/, { timeout: 30_000 }).catch(() => report(where.current, 'tuile', '« Stretching » n’ouvre pas le minuteur d’intervalles'));
   await page.waitForTimeout(600);
   await visible(/Stretching · 8 postures × 45 s/).first().waitFor({ timeout: 30_000 }).catch(() => {});
