@@ -240,6 +240,21 @@ export function doneLength(data: Data, s: Slot): string {
   return [min ? formatDuration(min) : "", w?.rpe ? `ressenti ${w.rpe} sur 10` : ""].filter(Boolean).join(", ");
 }
 
+/**
+ * Séance du jour faite, en une ligne dans l'onglet Séances (lot 65b4) : « 53 min, ressenti 8 sur 10 », « Séance faite, 35 min » s'il
+ * manque l'un des deux. Arrêtée en route, « Séance arrêtée, 12 min » : avec le ressenti, la ligne se coupait en deux.
+ */
+export function doneLine(data: Data, s: Slot): string {
+  const w = data.workouts.find((x) => x.slotId === s.id);
+  const min = wholeMinutes(w?.durationSec);
+  if (partialLabel(data, s)) return ["Séance arrêtée", min ? formatDuration(min) : ""].filter(Boolean).join(", ");
+  const length = doneLength(data, s);
+  return min && w?.rpe ? length : ["Séance faite", length].filter(Boolean).join(", ");
+}
+
+/** Note d'une séance faite, sur une seule ligne ; '' sans note. */
+export const workoutNote = (data: Pick<Data, "workouts">, s: Slot): string => (data.workouts.find((w) => w.slotId === s.id)?.note ?? "").replace(/\s+/g, " ").trim();
+
 // ——— S2 : note de séance, durée estimée ———
 
 /** Modèle d'origine d'un programme (une copie « juste aujourd'hui » compte pour son modèle). */

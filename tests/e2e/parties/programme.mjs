@@ -110,6 +110,10 @@ export async function programmePass(browser) {
     await none('Stretching', 'au milieu du détail d’une autre séance (lot 65b3)');
     for (const t of ['Jambes', 'Mardi 10 novembre, faite', '35 min', 'Squat', '4 × 7 à 60 kg']) await has(t, 'd’une séance faite');
     await check(page, `${where.current} · faite`);
+    await page.screenshot({ path: `${OUT}/programme-ancienne-${vp.width}.png` });
+    // Lot 65b4 : « Modifier » à droite, à sa taille (sur Android, il s'étirait sur toute la ligne).
+    const edit = await btn(page, 'Modifier la séance faite Jambes').boundingBox();
+    if (edit.width > 140 || Math.abs(edit.x + edit.width - (vp.width - 24)) > 1) report(where.current, 'bouton mal placé', `« Modifier » : ${Math.round(edit.width)} px de large, finit à ${Math.round(edit.x + edit.width)} px sur ${vp.width}`);
     await page.getByRole('button', { name: 'Modifier la séance faite Jambes' }).filter({ visible: true }).click();
     await btn(page, 'Options de la séance faite').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'écran absent', '« Modifier » n’ouvre pas la séance faite'));
     await btn(page, 'Retour').click();
@@ -321,32 +325,48 @@ export async function programmePass(browser) {
     await other.page.screenshot({ path: `${OUT}/programme-sans-note-${vp.width}.png` });
     await other.context.close();
   };
-  // Lot 65b3 : la séance la plus chargée (deux charges au curl, ressenti, longue note) tient aussi sans défiler.
+  // Lots 65b3 et 65b4 : la séance la plus chargée (ressenti, longue note) tient aussi en une ligne, sans défiler.
   const loadedToday = async (vp) => {
     const { context, page, has, where } = await open(vp, 'programme-machines-fait', '2026-11-25', `Programme · séance faite chargée · ${vp.width}`);
-    for (const t of ['53 min, ressenti 8 sur 10', '2 × 10 à 27 kg, 2 × 8 à 32 kg', '10, 12, 12, 12', /^Note\s: Dos bien engagé/]) await has(t, 'd’une séance faite chargée');
+    for (const t of ['53 min, ressenti 8 sur 10', /^Dos bien engagé/]) await has(t, 'd’une séance faite chargée');
     const [last, extra] = [await btn(page, 'Composer une séance').boundingBox(), await btn(page, 'Commencer Séance libre du soir').boundingBox()];
-    // La note suit la durée, au-dessus des exercices : dessous, elle passait pour l'un d'eux.
-    const [said, first] = [await page.getByText(/^Note\s: Dos bien/).filter({ visible: true }).boundingBox(), await page.getByText('Tractions', { exact: true }).filter({ visible: true }).last().boundingBox()];
-    if (said.y + said.height + 8 > first.y) report(where.current, 'note collée', `la note finit à ${Math.round(said.y + said.height)} px, les exercices commencent à ${Math.round(first.y)} px`);
+    const said = await page.getByText(/^Dos bien engagé/).filter({ visible: true }).boundingBox();
+    if (said.height > 40) report(where.current, 'note trop longue', `la note prend ${Math.round(said.height)} px de haut (deux lignes au plus)`);
     const end = Math.round(last.y + last.height - extra.height);
     if (vp === VIEWPORTS.telephone && end > 713) report(where.current, 'écran trop long', `« Composer une séance » finit à ${end} px (713 au plus)`);
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/programme-fait-charge-${vp.width}.png` });
     await context.close();
   };
-  // Lot 48d : séance du jour faite. Titre, compteur et soleil parlent d'elle, son détail est là sans toucher le sentier.
+  // Séance cochée dans Aujourd'hui, sans chrono (lot 65b4) : ni durée, ni ressenti, ni note.
+  const tickedToday = async (vp) => {
+    const { context, page, has, none, tab, where } = await open(vp, 'programme', '2026-11-25', `Programme · séance cochée · ${vp.width}`);
+    await page.goto(`${BASE}/`);
+    await waitReady(page);
+    await longPress(page, page.getByRole('button', { name: /Pull A/ }).filter({ visible: true }).first());
+    await btn(page, 'Fait : Pull A').click();
+    await btn(page, 'Fait : Pull A').waitFor({ state: 'detached' });
+    await tab();
+    await has('Séance faite', 'd’une séance cochée sans durée');
+    await btn(page, 'Séance faite').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'ligne', 'la ligne dit autre chose que « Séance faite »'));
+    await none('Reprendre la séance', 'd’une séance cochée');
+    await check(page, where.current);
+    await page.screenshot({ path: `${OUT}/programme-cochee-${vp.width}.png` });
+    await btn(page, 'Séance faite').click();
+    await btn(page, 'Options de la séance faite').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'écran absent', 'la ligne n’ouvre pas la séance cochée'));
+    await context.close();
+  };
+  // Lots 48d et 65b4 : séance du jour faite. Titre, compteur et soleil parlent d'elle ; elle tient en une ligne, qui l'ouvre.
   const doneToday = async (vp) => {
     const { context, page, has, none, where } = await open(vp, 'programme-fait', '2026-11-25', `Programme · séance faite · ${vp.width}`);
     const home = async (after) => {
-      for (const t of ['séance 15 sur 24', 'Pull A', '35 min', 'Tractions', '3 × 11 à 12 kg', 'Note\u00a0: Prise plus large aux tractions.', 'Faite. Prochaine\u00a0: Push B, demain 07:00', 'Stretching', 'Méditation', 'Fractionné', 'Programme', 'Historique', 'Composer une séance']) await has(t, after);
+      for (const t of ['séance 15 sur 24', 'Pull A', 'Séance faite, 35 min', 'Prise plus large aux tractions.', 'Faite. Prochaine\u00a0: Push B, demain 07:00', 'Stretching', 'Méditation', 'Fractionné', 'Programme', 'Historique', 'Composer une séance']) await has(t, after);
       await none('Revenir à aujourd’hui', after);
-      await none('Commencer', after);
+      for (const t of ['Commencer', 'Tractions', 'Modifier', 'Reprendre la séance']) await none(t, after);
     };
     await home('une fois la séance du jour faite');
-    await btn(page, 'Modifier la séance faite Pull A').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'bouton absent', '« Modifier » absent du détail'));
     if ((await yellowButtons(page)).length) report(where.current, 'boutons jaunes', 'un bouton jaune une fois la séance faite');
-    // Lot 65b3 : cinq exercices et une note, tout tient sans défiler (la séance hors programme de ces données en plus).
+    // Lot 65b3 : avec une note, tout tient sans défiler (la séance hors programme de ces données en plus).
     const [last, extra] = [await btn(page, 'Composer une séance').boundingBox(), await btn(page, 'Commencer Séance libre du soir').boundingBox()];
     const end = Math.round(last.y + last.height - extra.height);
     if (vp === VIEWPORTS.telephone && end > 713) report(where.current, 'écran trop long', `« Composer une séance » finit à ${end} px (713 au plus)`);
@@ -378,9 +398,19 @@ export async function programmePass(browser) {
     await home('après « Revenir à aujourd’hui »');
     await page.mouse.click(trailXs(24, vp.width)[15], (await trail(page).boundingBox()).y + 165);
     await has('séance 16 sur 24', 'en touchant la prochaine sur le sentier');
+    // Toute la ligne ouvre la séance faite, note comprise ; le retour ramène à l'onglet (lot 65b4).
+    await back.click();
+    for (const t of ['Séance faite, 35 min', 'Prise plus large aux tractions.']) {
+      await page.getByText(t, { exact: true }).filter({ visible: true }).click();
+      await btn(page, 'Options de la séance faite').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'écran absent', `toucher « ${t} » n’ouvre pas la séance faite`));
+      await has('Tractions', 'de la séance ouverte');
+      await btn(page, 'Retour').click();
+      await btn(page, 'Options de la séance faite').waitFor({ state: 'hidden', timeout: 15_000 });
+      await home(`de retour après « ${t} »`);
+    }
     await context.close();
   };
   // Appareils séparés, en même temps : le contrôle reste court.
-  await together([today(VIEWPORTS.telephone), today(VIEWPORTS.petit), longPlan(), noteLine(VIEWPORTS.telephone), noteLine(VIEWPORTS.petit)]);
+  await together([tickedToday(VIEWPORTS.petit), today(VIEWPORTS.telephone), today(VIEWPORTS.petit), longPlan(), noteLine(VIEWPORTS.telephone), noteLine(VIEWPORTS.petit)]);
   await together([restDay(VIEWPORTS.telephone, 'programme', '3', 'Développé couché, deload\u00a0: 3 × 8'), restDay(VIEWPORTS.petit, 'programme-sept', '7', 'Développé couché aux haltères sur banc incliné, deload\u00a0: 3 × 8'), doneToday(VIEWPORTS.telephone), doneToday(VIEWPORTS.petit), loadedToday(VIEWPORTS.telephone), loadedToday(VIEWPORTS.petit)]);
 }

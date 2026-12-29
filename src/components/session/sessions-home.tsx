@@ -28,6 +28,7 @@ import {
   daySessions,
   dayWord,
   defaultPreset,
+  doneLine,
   doneTitle,
   freeHead,
   lastToRedo,
@@ -49,6 +50,7 @@ import {
   sessionRelief,
   sessionStarted,
   slotWhen,
+  workoutNote,
   type Slot,
   type TileId,
   type TilePreset,
@@ -191,8 +193,10 @@ export function SessionsHome({ planId }: { planId?: string }) {
   const canStart = head.start && !!head.slot && opensSession(head.slot);
   const compose = () => router.push('/seance-libre');
   const next = climb?.next;
-  /** Séance du jour faite ou notée ✕ : son détail s'affiche sans toucher le sentier, puis la prochaine (lot 48d). */
+  /** Séance du jour faite ou notée ✕, sans toucher le sentier (lot 48d) : ratée, son détail ; faite, une ligne qui l'ouvre (lot 65b4). */
   const over = climb && !review && sessions[current].state !== 'avenir' ? sessions[current] : null;
+  const doneSlot = over?.state === 'faite' ? over.slot : null;
+  const stopped = !!doneSlot && canResume(data, doneSlot, today);
   /** Une séance hors programme tient le titre : la prochaine du programme a sa ligne. Sinon elle est dite au-dessus du titre, une seule fois (lot 65b3). */
   const nextLine = !!next && !over && !head.back && rest && head.slot?.id !== next.id;
   const planned = rest && next && !nextLine ? plannedExercises(data, next) : null;
@@ -200,7 +204,8 @@ export function SessionsHome({ planId }: { planId?: string }) {
   /** Sa note de la dernière fois, à la place de l'exercice à viser (lot 65b3) : « Commencer » saute la préparation, où elle se lit */
   const note = todo ? previousNoteLine(data, todo) : null;
   const aim = todo && !note ? nextAim(data, todo) : null;
-  const tight = !!over;
+  /** Lignes serrées quand il y en a plus : séance ratée ou arrêtée en route */
+  const tight = !!over && (!doneSlot || stopped);
   // Une séance de la routine du matin reste dans l'Historique, mais n'est pas nommée ici (lot 44a).
   const history = sessionHistory(data);
   const last = history.find((s) => !s.routineStep);
@@ -213,12 +218,13 @@ export function SessionsHome({ planId }: { planId?: string }) {
   const backLines = removed.filter((s) => s.id !== head.back?.id).map((s) => <ClimbLine key={s.id} icon="refaire" label={`Remettre ${s.title}`} tight={tight} onPress={() => void restore(s)} />);
   const freeLine = <ClimbLine icon="plus" label="Composer une séance" tight={tight} onPress={compose} />;
 
+  const resume = (s: Slot) => router.navigate({ pathname: '/seance', params: { slot: s.id, reprendre: '1' } });
   const details = (s: (typeof sessions)[number]) => (
     <ClimbDetail
       data={data}
       session={s}
       onEdit={() => openSession(data, s.slot)}
-      onResume={canResume(data, s.slot, today) ? () => router.navigate({ pathname: '/seance', params: { slot: s.slot.id, reprendre: '1' } }) : undefined}
+      onResume={canResume(data, s.slot, today) ? () => resume(s.slot) : undefined}
       onView={() => void view(s.slot)}
       onDoNow={() => void doNow(s.slot)}
       onMove={() => void move(s.slot)}
@@ -278,7 +284,9 @@ export function SessionsHome({ planId }: { planId?: string }) {
           <PlanReviewLines data={data} review={review} list={list} onList={setList} />
         ) : (
           <>
-            {over ? details(over) : null}
+            {over && !doneSlot ? details(over) : null}
+            {doneSlot ? <ClimbLine icon={stopped ? 'arret' : 'coche'} label={doneLine(data, doneSlot)} hint={workoutNote(data, doneSlot)} tight={tight} arrow onPress={() => openSession(data, doneSlot)} /> : null}
+            {doneSlot && stopped ? <ClimbLine icon="refaire" label="Reprendre la séance" tight={tight} onPress={() => resume(doneSlot)} /> : null}
             {planned ? <ClimbLine icon="liste" label="Exercices prévus" hint={planned.hint} value={`${planned.count}`} onPress={() => choose(current)} /> : null}
             {beside.map((s) => {
               const done = sessionDone(data, s);

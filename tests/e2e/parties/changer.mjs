@@ -125,11 +125,12 @@ export async function changerPass(browser) {
     await btn(page, 'Terminer').click();
 
     step('Séances');
-    await btn(page, 'Reprendre Pull A').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'bouton absent', '« Reprendre » absent dans Séances'));
+    await btn(page, /^Séance arrêtée/, false).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'ligne absente', '« Séance arrêtée » absent dans Séances'));
+    await btn(page, 'Reprendre la séance').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'bouton absent', '« Reprendre la séance » absent dans Séances'));
     await see(/^Arrêtée à \d+ séries? sur 17/, 'dans Séances');
     await check(page, where.current);
     await shot('seances');
-    await btn(page, 'Reprendre Pull A').click();
+    await btn(page, 'Reprendre la séance').click();
     await see('Exercice 1 sur 5, série 3 sur 4', 'reprise depuis Séances');
     await page.goto(`${BASE}/historique`);
     step('Historique');

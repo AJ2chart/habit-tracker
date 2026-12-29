@@ -2863,6 +2863,31 @@ t("S1b : modèles listés, historique des séances faites", () => {
   assert.equal(L.doneLength(d, d.slots["2026-12-07"][0]), "");
 });
 
+t("lot 65b4 : la séance du jour faite tient en une ligne ; « Modifier » ne s'étire pas sur Android", () => {
+  const d = empty();
+  d.programs = [{ id: "p", name: "Pull A", exercises: [{ id: "e", name: "Tractions", kind: "reps", sets: 4, target: 8, restSec: 90, load: null, measureTypeId: "t1" }] }];
+  const s = { id: "s", date: "2026-12-10", start: "18:00", end: "19:00", title: "Pull A", habitId: null, ruleId: null, done: true, kind: "seance" as const, programId: "p" };
+  const line = (durationSec: number | null, rpe: number | null) => {
+    d.workouts = [{ id: "w", slotId: "s", date: s.date, programId: "p", planId: null, durationSec, rpe, planned: [{ typeId: "t1", sets: 4 }] }];
+    return L.doneLine(d, s);
+  };
+  assert.equal(line(53 * 60, 8), "53 min, ressenti 8 sur 10");
+  assert.equal(line(35 * 60, null), "Séance faite, 35 min");
+  assert.equal(line(null, 8), "Séance faite, ressenti 8 sur 10");
+  assert.equal(line(null, null), "Séance faite");
+  d.workouts = [];
+  assert.equal(L.doneLine(d, s), "Séance faite"); // cochée sans chrono
+  // Finie avant la fin : jamais dite « faite ».
+  d.measures[s.date] = [{ id: "m1", date: s.date, typeId: "t1", value: 8, time: "18:05", slotId: "s" }];
+  assert.equal(line(12 * 60, null), "Séance arrêtée, 12 min");
+  assert.equal(line(12 * 60, 6), "Séance arrêtée, 12 min"); // sur une seule ligne à 360 px
+  assert.equal(line(null, null), "Séance arrêtée");
+  // Android donnait à « Modifier » toute la ligne : un bouton d'une rangée placée dans une rangée ne s'étire pas.
+  const short = /\bshort: \{([^}]*)\}/.exec(readFileSync("src/components/session/climb-lines.tsx", "utf8"));
+  assert.ok(short, "style « short » introuvable");
+  assert.ok(!/flex/.test(short[1]), short[1]);
+});
+
 t("lot 20 : séries de la dernière séance du même nom (Push A), charge préremplie série par série, ligne grise", () => {
   const d = empty();
   d.programs = [

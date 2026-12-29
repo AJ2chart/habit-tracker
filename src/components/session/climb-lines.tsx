@@ -5,7 +5,7 @@ import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { Button } from '@/components/ui';
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { doneExercises, doneLength, exerciseSummary, failNotes, opensSession, pairColumns, pairSummary, sessionProgram, setsDoneForSlot, slotNote, TILE_IDS, TILE_NAMES, defaultPreset, presetHint, withNextLoads, type ClimbSession, type Data, type TileId, type TileSettings } from '@/logic';
+import { doneExercises, doneLength, exerciseSummary, failNotes, opensSession, pairColumns, pairSummary, sessionProgram, setsDoneForSlot, slotNote, TILE_IDS, TILE_NAMES, defaultPreset, presetHint, withNextLoads, workoutNote, type ClimbSession, type Data, type TileId, type TileSettings } from '@/logic';
 
 /** Une ligne sous le ciel (lot 48a) : icône, nom, précision dessous, valeur à droite. Sans `onPress`, simple information. */
 export function ClimbLine({
@@ -15,6 +15,7 @@ export function ClimbLine({
   value,
   bad,
   tight,
+  arrow,
   lines = 3,
   onPress,
   onLongPress,
@@ -27,8 +28,10 @@ export function ClimbLine({
   value?: string;
   /** Icône en rouge clair */
   bad?: boolean;
-  /** Séance du jour faite (lot 65b3) : lignes plus serrées, pour que tout tienne sur l'écran */
+  /** Séance du jour ratée ou arrêtée en route : lignes plus serrées, pour que tout tienne sur l'écran */
   tight?: boolean;
+  /** Petite flèche grise à droite : la ligne ouvre un autre écran (séance du jour faite, lot 65b4) */
+  arrow?: boolean;
   /** Nombre de lignes du nom avant « … » */
   lines?: number;
   onPress?: () => void;
@@ -55,6 +58,7 @@ export function ClimbLine({
           {value}
         </Text>
       ) : null}
+      {arrow ? <LineIcon name="droite" size={18} color={c.textSecondary} /> : null}
     </>
   );
   return onPress ? (
@@ -163,12 +167,12 @@ export function ClimbDetail({
     // Durée, note et boutons en haut : jamais coupés au bord de l'écran, quel que soit le nombre d'exercices. La note suit le
     // ressenti, en gris : sous les exercices, elle passait pour l'un d'eux (lot 65b3).
     const length = doneLength(data, slot);
-    const said = data.workouts.find((w) => w.slotId === slot.id)?.note;
+    const said = workoutNote(data, slot);
     const words = said ? (
       <Pressable onPress={onEdit} accessibilityRole="button" accessibilityLabel={`Note de séance : ${said}`} style={({ pressed }) => [onResume ? styles.noteBelow : styles.note, pressed && styles.pressed]}>
         {length && !onResume ? <Text style={[styles.exercise, { color: c.text }]}>{length}</Text> : null}
         <Text style={[styles.hint, { color: c.textSecondary }]} numberOfLines={2}>
-          {`Note\u00a0: ${said.replace(/\s+/g, ' ').trim()}`}
+          {`Note\u00a0: ${said}`}
         </Text>
       </Pressable>
     ) : null;
@@ -213,11 +217,12 @@ const styles = StyleSheet.create({
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 8 },
   buttonsFirst: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 4, paddingBottom: 8 },
   half: { flexGrow: 1 },
-  short: { flexGrow: 1, paddingHorizontal: 16 },
+  // Sans `flexGrow` : Android donnerait à « Modifier » toute la ligne, ce que le web ne montre pas (lot 65b4).
+  short: { paddingHorizontal: 16 },
   // Petit écran et deux boutons : ils passent sous la durée.
   head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, minHeight: 44, paddingTop: 4, paddingBottom: 4 },
   length: { flexGrow: 1, flexShrink: 1, flexBasis: 88, fontSize: 16, lineHeight: 20 },
-  actions: { flexDirection: 'row', gap: 8 },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   note: { flexGrow: 1, flexShrink: 1, flexBasis: 160, minHeight: 44, justifyContent: 'center', gap: 2 },
   noteBelow: { minHeight: 44, justifyContent: 'center' },
   // Les exercices respirent : la place vient de la note, montée à côté de « Modifier ».

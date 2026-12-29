@@ -1,5 +1,5 @@
 import { together } from '../lanceur.mjs';
-import { BASE, MORNING, OUT, VIEWPORTS, btn, check, longPress, numberIs, report, waitReady, watchConsole } from '../outils.mjs';
+import { BASE, MORNING, OUT, VIEWPORTS, btn, check, feel, longPress, numberIs, report, waitReady, watchConsole } from '../outils.mjs';
 
 /**
  * Lot 65a, à 360 et 393 px : la charge suit l'exercice, pas sa place ; « Poids du corps », lest, saisie au clavier ; une
@@ -155,23 +155,32 @@ export async function chargesPass(browser) {
     await shot('arretee');
     await page.goto(`${BASE}/seances`);
     await has(/^Arrêtée à 2 séries sur 17\.\nProchaine\s: Push B, demain 07:00$/, 'dans l’onglet, au-dessus du titre');
-    // Lot 65b3 : tout tient sans défiler, la séance hors programme de ces données en plus.
+    // Lots 65b3 et 65b4 : une ligne et « Reprendre la séance », tout tient sans défiler, la séance hors programme de ces données en plus.
     const box = (name) => btn(page, name).boundingBox();
-    const [last, extra, again, edit] = await Promise.all(['Composer une séance', 'Commencer Séance libre du soir', 'Reprendre Pull A', 'Modifier la séance faite Pull A'].map(box));
+    const line = row(/^Séance arrêtée, \d+ min/);
+    await line.waitFor();
+    const [last, extra] = await Promise.all(['Composer une séance', 'Commencer Séance libre du soir'].map(box));
     if (last.y + last.height - extra.height > 713) report(where.current, 'écran trop long', `« Composer une séance » finit à ${Math.round(last.y + last.height - extra.height)} px (713 au plus)`);
-    if (Math.abs(again.y - edit.y) > 1) report(where.current, 'boutons', '« Reprendre » et « Modifier » ne sont pas sur la même ligne');
-    await has('pas fait', 'pour un exercice laissé');
-    await has('1 × 8 à 5 kg, 1 × 8 à 7,5 kg', 'sous le nom, une partie par charge');
+    if (await seen('Séance faite').or(seen('Tractions')).count()) report(where.current, 'texte en trop', '« Séance faite » ou un exercice pour une séance arrêtée');
     await shot('arretee-onglet');
-    // Avec une note : sous la durée et les deux boutons, au-dessus des exercices.
-    await btn(page, 'Modifier la séance faite Pull A').click();
+    // Avec un ressenti et une note : la ligne la plus longue.
+    await line.click();
+    await row(/^Durée et ressenti/).click();
+    await feel(page, 7);
+    await btn(page, 'Enregistrer').click();
+    await row(/^Durée et ressenti : .*ressenti 7 sur 10/).waitFor();
     await btn(page, 'Ajouter une note').click();
     await page.getByLabel('Bien dormi ? Mal quelque part ?', { exact: true }).filter({ visible: true }).fill('Épaule droite qui tire dès la deuxième série : arrêtée avant de me faire mal, reprendre plus léger la prochaine fois.');
     await btn(page, 'Enregistrer').click();
     await row(/^Note de séance : Épaule/).waitFor();
     await page.goto(`${BASE}/seances`);
-    await has(/^Note\s: Épaule droite/, 'd’une séance arrêtée');
+    await has(/^Séance arrêtée, \d+ min$/, 'd’une séance arrêtée avec un ressenti');
+    await has(/^Épaule droite/, 'd’une séance arrêtée');
+    const [end, more] = await Promise.all(['Composer une séance', 'Commencer Séance libre du soir'].map(box));
+    if (viewport.width === 393 && end.y + end.height - more.height > 713) report(where.current, 'écran trop long', `avec une note, « Composer une séance » finit à ${Math.round(end.y + end.height - more.height)} px (713 au plus)`);
     await shot('arretee-note');
+    await btn(page, 'Reprendre la séance').click();
+    await validate.waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'séance non reprise', '« Reprendre la séance » n’ouvre pas la série'));
 
     await start(false);
     step('préparation');
