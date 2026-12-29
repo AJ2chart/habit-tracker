@@ -285,7 +285,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
         ) : (
           <>
             {over && !doneSlot ? details(over) : null}
-            {doneSlot ? <ClimbLine icon={stopped ? 'arret' : 'coche'} label={doneLine(data, doneSlot)} hint={workoutNote(data, doneSlot)} tight={tight} arrow onPress={() => openSession(data, doneSlot)} /> : null}
+            {doneSlot ? <ClimbLine icon={stopped ? 'arret' : 'coche'} label={doneLine(data, doneSlot)} hint={workoutNote(data, doneSlot)} tight={tight} onPress={() => openSession(data, doneSlot)} /> : null}
             {doneSlot && stopped ? <ClimbLine icon="refaire" label="Reprendre la séance" tight={tight} onPress={() => resume(doneSlot)} /> : null}
             {planned ? <ClimbLine icon="liste" label="Exercices prévus" hint={planned.hint} value={`${planned.count}`} onPress={() => choose(current)} /> : null}
             {beside.map((s) => {

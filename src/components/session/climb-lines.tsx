@@ -15,7 +15,6 @@ export function ClimbLine({
   value,
   bad,
   tight,
-  arrow,
   lines = 3,
   onPress,
   onLongPress,
@@ -30,8 +29,6 @@ export function ClimbLine({
   bad?: boolean;
   /** Séance du jour ratée ou arrêtée en route : lignes plus serrées, pour que tout tienne sur l'écran */
   tight?: boolean;
-  /** Petite flèche grise à droite : la ligne ouvre un autre écran (séance du jour faite, lot 65b4) */
-  arrow?: boolean;
   /** Nombre de lignes du nom avant « … » */
   lines?: number;
   onPress?: () => void;
@@ -58,7 +55,6 @@ export function ClimbLine({
           {value}
         </Text>
       ) : null}
-      {arrow ? <LineIcon name="droite" size={18} color={c.textSecondary} /> : null}
     </>
   );
   return onPress ? (
