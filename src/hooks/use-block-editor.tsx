@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { BlockEditor, type BlockDraft, type EditorTarget, type EditScope } from '@/components/today/block-sheet';
 import { catchUpPanel } from '@/components/session/catch-up-panel';
+import { openSession } from '@/components/session/open-exercises';
 import type { RemoveMode } from '@/components/today/activity-parts';
-import { UndoBar, type Undo } from '@/components/undo-bar';
+import { takeUndo, UndoBar, type Undo } from '@/components/undo-bar';
 import { ActionPanel, askPlanLoss, type Panel, type PanelAction } from '@/components/action-panel';
 import {
   addRule,
@@ -43,6 +44,7 @@ import {
   parseTiles,
   pendingCopy,
   recordsLabel,
+  sessionOpening,
   sessionType,
   ruleShape,
   slotNote,
@@ -241,7 +243,9 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     if (canCatchUp(data, s, today)) actions.push({ icon: 'haltere', label: 'Faire maintenant', opens: true, onPress: onDoNow });
     if (opensSession(s) || s.practice) actions.push({ icon: s.done ? 'refaire' : 'coche', label: s.done ? 'Pas fait' : 'Fait', onPress: onToggle });
     actions.push(...moveActions(s));
-    actions.push({ icon: 'crayon', label: 'Modifier', opens: true, onPress: () => setEditor({ mode: 'edit', slot: s }) });
+    // Séance hors programme pas encore faite (lot 57e1) : ses exercices ; le jour et l'heure s'ouvrent de là.
+    const own = opensSession(s) && !!s.programId && !s.planId && sessionOpening(data, s) === 'preparer';
+    actions.push({ icon: 'crayon', label: 'Modifier', opens: true, onPress: () => (own ? openSession(data, s) : setEditor({ mode: 'edit', slot: s })) });
     const del = (label: string, mode: RemoveMode) => removeAction(s, label, mode);
     actions.push(
       s.ruleId
@@ -297,6 +301,8 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     const next = focused && app.data ? takeReturn() : null;
     if (next?.job === 'remove') void remove(next.slot, 'today', true);
     else if (next) setTimeout(() => setEditor({ mode: 'edit', slot: next.slot }), 350);
+    const said = focused && app.data ? takeUndo() : null;
+    if (said) setTimeout(() => setUndo(said), 0);
   });
 
   /** Enregistre l'éditeur (`writeBlock`). */

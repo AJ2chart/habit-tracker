@@ -11,6 +11,18 @@ export const UNDO_BAR = 49;
 
 export type Undo = { text: string; undo: () => Promise<void>; /** Un simple message, sans « Annuler » */ plain?: boolean };
 
+/** Message à montrer par l'écran d'avant, dès qu'il réapparaît (lot 57e1) : c'est lui qui a le bandeau. */
+let onReturn: Undo | null = null;
+export const undoOnReturn = (u: Undo) => {
+  onReturn = u;
+};
+/** Rendu une seule fois. Hors du composant : le compilateur React y relirait la variable déjà vidée. */
+export const takeUndo = () => {
+  const next = onReturn;
+  onReturn = null;
+  return next;
+};
+
 /**
  * Bandeau après « Supprimer », « Demain » ou « Ce soir » (lot 52) : ce qui a été fait, et « Annuler ». Une ligne sans
  * boîte, un trait fin au-dessus pour ne pas la lire comme une tâche (lot 54b), posée sous la page et non par-dessus : la page raccourcit, aucune ligne n'est cachée.

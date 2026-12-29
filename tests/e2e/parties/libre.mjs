@@ -245,7 +245,7 @@ export async function librePass(browser) {
   await btn(p2, 'Type Cardio').click({ timeout: 60_000 });
   await p2.getByRole('button', { name: /^Ajouter Mal-de-tête, / }).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'type perdu', '« Mal-de-tête » n’est pas dans les tuiles Cardio'));
   await btn(p2, 'Type Push').click();
-  await seen('Aucun exercice de type Push. Le type se choisit dans Séances › Exercices.');
+  await seen('Aucun exercice de type Push. Le type se choisit dans Mes exercices.');
   await check(p2, `${where.current} · type vide`);
   await p2.screenshot({ path: `${OUT}/p3b-type-vide.png` });
   await empty.close();

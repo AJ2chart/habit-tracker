@@ -181,6 +181,17 @@ export function morningChecklist(data: Data, day: DayKey, m: { routine: RoutineS
   });
 }
 
+/**
+ * « Modifier » une séance de la routine (lot 57e1) : `sub` sous le titre, `from` dans le message du retour. Faite ou
+ * commencée, elle garde son prévu du jour ; l'après-midi, « ce matin » serait faux.
+ */
+export function routineEditTiming(state: { done: boolean; started: boolean; now: string }): { sub: string; from: string } {
+  if (state.done) return { sub: "Déjà fait : ça comptera dès demain.", from: "dès demain" };
+  if (state.started) return { sub: "Déjà commencé : ça comptera dès demain.", from: "dès demain" };
+  const from = state.now < NOON ? "dès ce matin" : "dès aujourd’hui";
+  return { sub: `Tes changements comptent ${from}.`, from };
+}
+
 /** Une routine commence à deux étapes, ou une seule autre que le check-in ; le check-in seul reste une activité du Matin. */
 export const isRoutine = (items: Pick<MorningItem, "kind">[]) => items.some((i) => i.kind !== "checkin");
 

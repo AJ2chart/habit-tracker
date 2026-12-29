@@ -60,6 +60,10 @@ export function sessionStarted(data: Data, s: Slot): boolean {
   return !!program && setsDoneForSlot(program, data.measures[s.date] ?? [], s.id) > 0;
 }
 
+/** Une séance notée ce jour-là, même d'une seule série : elle garde son prévu (même règle que `freezePastSessions`). */
+export const slotNoted = (data: Pick<Data, "workouts" | "measures">, s: Pick<Slot, "id" | "date">): boolean =>
+  data.workouts.some((w) => w.slotId === s.id) || (data.measures[s.date] ?? []).some((m) => m.slotId === s.id);
+
 /** Ce que toucher une séance ouvre (lot 65b2) : 'faite' se relit et se corrige, 'reprendre' continue, 'preparer' règle ses exercices. */
 export const sessionOpening = (data: Data, s: Slot): "faite" | "reprendre" | "preparer" => (sessionDone(data, s) ? "faite" : sessionStarted(data, s) ? "reprendre" : "preparer");
 

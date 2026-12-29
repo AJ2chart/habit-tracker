@@ -23,18 +23,21 @@ export const abandonPanel = (title: string, note: string, onYes: () => void): Pa
 
 /**
  * Séance qu'on compose (lot 57c), pas encore dans le planning : ses exercices et son heure, le même écran qu'une séance
- * du programme. `fresh` : elle vient d'être choisie, le bouton est prêt sans rien changer.
+ * du programme. `fresh` : elle vient d'être choisie, le bouton est prêt sans rien changer. Sans `when`, ni jour ni heure :
+ * une séance de la routine du matin (lot 57e1), dont l'exercice, s'il est seul, est déjà déplié.
  */
 export function DraftSession({
   data,
   today,
+  label = 'Séance',
   name,
+  sub,
   from,
   when,
   initial,
   created,
-  hour: startHour,
-  suggested,
+  hour: startHour = '',
+  suggested = '',
   fresh,
   action,
   error: saveError,
@@ -45,16 +48,19 @@ export function DraftSession({
 }: {
   data: Data;
   today: DayKey;
+  /** D'où l'on vient, dans la barre du haut */
+  label?: string;
   name: string;
+  sub?: string;
   /** Séance du dernier programme dont elle vient, pour « Dernière fois » */
   from?: string;
   /** « Lundi et vendredi » */
-  when: string;
+  when?: string;
   initial: ExerciseDraft[];
   created?: ExerciseDraft[];
-  hour: string;
+  hour?: string;
   /** Heure proposée si elle n'en a pas */
-  suggested: string;
+  suggested?: string;
   fresh?: boolean;
   action: string;
   error?: string;
@@ -67,7 +73,7 @@ export function DraftSession({
   const isNew = (d: ExerciseDraft) => d.kind !== 'intervalles' && !findExercise(data.measureTypes, d.name, d.kind);
   const [rows, setRows] = useState<RowDraft[]>(() => initial.map((d) => ({ key: newId(), d, fresh: isNew(d) })));
   const [hour, setHour] = useState(startHour);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(() => (!when && rows.length === 1 ? rows[0].key : null));
   const [dragging, setDragging] = useState(false);
   const [picks, setPicks] = useState<Picked[] | null>(null);
   const [added, setAdded] = useState(false);
@@ -142,24 +148,29 @@ export function DraftSession({
     <View style={styles.flex}>
       <PlanPage
         key="seance"
-        label="Séance"
+        label={label}
         onBack={back}
         title={name}
+        sub={sub}
         locked={dragging}
         atEnd={added}
         footer={{ label: action, onPress: save, disabled: !rows.length || busy || (!fresh && !dirty) }}>
-        <View style={[styles.when, { borderBottomColor: c.line }]}>
-          <TimeRow
-            icon="calendrier"
-            label={when}
-            value={hour}
-            suggested={suggested}
-            onChange={(h) => {
-              setError('');
-              setHour(h);
-            }}
-          />
-        </View>
+        {when ? (
+          <View style={[styles.when, { borderBottomColor: c.line }]}>
+            <TimeRow
+              icon="calendrier"
+              label={when}
+              value={hour}
+              suggested={suggested}
+              onChange={(h) => {
+                setError('');
+                setHour(h);
+              }}
+            />
+          </View>
+        ) : (
+          <View style={styles.air} />
+        )}
         <ExerciseList
           rows={rows}
           open={open}
@@ -168,6 +179,7 @@ export function DraftSession({
           onMove={move}
           onDragChange={setDragging}
           onAdd={() => setPicks([])}
+          plainAlone={!when}
           lastOf={(d) => lastTime(data, { id: '', date: today, programId: from ?? null }, d)}
           loadOf={(d) => comingLoad(data, { id: '', date: today, programId: from ?? null }, d)}
         />
@@ -190,6 +202,7 @@ export function DraftSession({
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   when: { paddingBottom: 8, marginBottom: 8, borderBottomWidth: 1 },
+  air: { height: 14 },
   error: { fontSize: 14, lineHeight: 20, marginTop: 8 },
   remove: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start', marginTop: 20 },
   removeText: { fontSize: 16, lineHeight: 22 },

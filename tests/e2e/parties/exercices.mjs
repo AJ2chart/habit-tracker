@@ -67,7 +67,7 @@ export async function exercicesPass(browser) {
   await btn(page, '+ Nouvel exercice').click();
   const nameField = page.getByLabel('Nom de l’exercice 1', { exact: true }).filter({ visible: true });
   await nameField.fill('VERTICAL-pull');
-  await says(/^«\sVERTICAL-pull\s» est fusionné avec «\sTirage vertical\s»\s: .*«\sAnnuler la fusion\s»\.$/);
+  await says(/^«\sVERTICAL-pull\s» est fusionné avec «\sTirage vertical\s»\s: .*sa fiche dans «\sMes exercices\s»\.$/);
   await page.waitForTimeout(600); // feuille arrivée en place
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/exercices-nom-fusionne.png` });

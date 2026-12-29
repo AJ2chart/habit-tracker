@@ -6,6 +6,8 @@ import {
   cleanCause,
   cleanRetex,
   exerciseKey,
+  guessExerciseType,
+  renameExerciseTo,
   datedSessions,
   EXERCISE_KINDS,
   EXERCISE_TYPES,
@@ -1235,7 +1237,26 @@ export async function savePlanSessionEdit(db: SQLiteDatabase, slotId: string, to
   });
 }
 
-/** Type d'un exercice (lot P3b), choisi dans Séances › Exercices. */
+/**
+ * Renomme un exercice (lot 57e1), partout où il est prévu ; ses séries le suivent, elles sont notées sur lui. Son type
+ * deviné d'après l'ancien nom est gardé : renommer ne le range pas ailleurs. Un nom déjà pris est refusé, l'écran propose
+ * de réunir les deux.
+ */
+export async function renameExercise(db: SQLiteDatabase, id: string, raw: string) {
+  await inTransaction(db, async () => {
+    const rows = await db.getAllAsync<TypeRow & { exercise_type: string | null }>('SELECT id, name, unit, kind, archived, merged_into, exercise_type FROM measure_types');
+    const own = rows.find((r) => r.id === id);
+    if (!own) throw new Error('Exercice introuvable.');
+    const next = renameExerciseTo(rows.map((r) => ({ id: r.id, name: r.name, unit: r.unit, kind: r.kind, archived: !!r.archived })), id, raw);
+    if (!next) return;
+    if (next.taken) throw new Error('Ce nom est déjà pris.');
+    const type = own.exercise_type ?? guessExerciseType(own.name, own.unit);
+    await db.runAsync("UPDATE measure_types SET name = ?, exercise_type = ?, updated_at = datetime('now') WHERE id = ?", next.name, type, id);
+    await db.runAsync('UPDATE program_exercises SET name = ? WHERE measure_type_id = ?', next.name, id);
+  });
+}
+
+/** Type d'un exercice (lot P3b), choisi dans Mes exercices. */
 export async function setExerciseType(db: SQLiteDatabase, id: string, type: ExerciseType) {
   if (!EXERCISE_TYPES.includes(type)) throw new Error("Type d'exercice inconnu.");
   await db.runAsync("UPDATE measure_types SET exercise_type = ?, updated_at = datetime('now') WHERE id = ?", type, id);
@@ -1679,6 +1700,29 @@ export async function attachDoneBlocks(db: SQLiteDatabase, date: DayKey, list: {
       await db.runAsync("UPDATE slots SET routine_step = ?, updated_at = datetime('now') WHERE id = ?", step.key, slotId);
       if (step.kind === 'practice') await db.runAsync('INSERT OR IGNORE INTO routine_checks (date, step_id) VALUES (?, ?)', date, step.key);
     }
+  });
+}
+
+/**
+ * « Modifier » une séance de la routine (lot 57e1) : la liste change pour toutes les fois suivantes, blocs de la même
+ * séance compris. Une séance passée, faite ou commencée garde la sienne (`freezePastSessions`) ; celle de ce matin, pas
+ * encore commencée, prend la nouvelle même si elle avait été réglée à part.
+ */
+export async function saveRoutineProgram(db: SQLiteDatabase, programId: string, step: string, today: DayKey, list: ExerciseInput[]) {
+  const exercises = checkExercises(list);
+  if (!exercises.length) throw new Error('Au moins un exercice attendu.');
+  await inTransaction(db, async () => {
+    const model = await db.getFirstAsync<{ name: string }>('SELECT name FROM programs WHERE id = ?', programId);
+    if (!model) throw new Error('Séance introuvable.');
+    await freezePastSessions(db, programId, today, '');
+    await writeProgram(db, { id: programId, isNew: false, name: model.name, exercises });
+    await db.runAsync(
+      `UPDATE slots SET program_id = ?, updated_at = datetime('now') WHERE date = ? AND routine_step = ? AND done = 0
+         AND id NOT IN (SELECT slot_id FROM measures WHERE slot_id IS NOT NULL) AND id NOT IN (SELECT slot_id FROM workouts)`,
+      programId,
+      today,
+      step,
+    );
   });
 }
 

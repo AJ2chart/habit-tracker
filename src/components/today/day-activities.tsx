@@ -145,7 +145,7 @@ export function DayActivities({
             onLongPress={i.kind === 'checkin' ? undefined : () => onStepMenu(i)}
             accessibilityRole="button"
             accessibilityLabel={`${i.label}${i.done ? ', fait' : on ? ', en cours' : ''}`}
-            accessibilityHint={i.kind === 'checkin' ? undefined : 'Appui long : fait ou pas fait'}
+            accessibilityHint={i.kind === 'checkin' ? undefined : i.kind === 'session' ? 'Appui long : fait ou pas fait, modifier' : 'Appui long : fait ou pas fait'}
             style={({ pressed }) => [styles.step, pressed && styles.pressed]}>
             <View style={styles.stepIcon}>{i.done ? <LineIcon name="coche" size={24} color={c.textSecondary} /> : <Glyph icon={routineIcon(i)} size={24} color={on ? c.accent : c.textSecondary} />}</View>
             <Text style={[styles.stepLabel, { color: on ? c.text : c.textSecondary }]} numberOfLines={3}>

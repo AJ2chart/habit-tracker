@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { LineIcon } from '@/components/line-icon';
-import { NoteSymbol } from '@/components/notepad/note-icon';
 import { TextTabs } from '@/components/session/exercise-settings';
 import { PlanPage } from '@/components/session/plan-page';
+import { SearchField } from '@/components/session/search-field';
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { draftSummary, exerciseKey, exerciseTiles, mergedNameWarning, newExerciseDraft, newExerciseName, plural, searchTiles, TYPE_TABS, typeLabel, type Data, type ExerciseDraft, type ExerciseTile, type ExerciseType } from '@/logic';
@@ -87,25 +87,7 @@ export function ExerciseChoice({
       title={title ?? (sure ? typeLabel(type) : 'Exercices')}
       sub="Choisis dans l’ordre, règle ensuite."
       footer={searching ? null : { label: picks.length ? `Ajouter ${plural(picks.length, 'exercice')}` : 'Ajouter', onPress: onAdd, disabled: !picks.length }}>
-      <View style={[styles.search, { borderBottomColor: searching ? c.text : c.faint }]}>
-        <NoteSymbol name="search" size={22} color={c.textSecondary} />
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Chercher ou créer"
-          placeholderTextColor={c.textSecondary}
-          accessibilityLabel="Chercher ou créer un exercice"
-          autoCorrect={false}
-          returnKeyType="done"
-          maxLength={60}
-          style={[styles.input, { color: c.text }]}
-        />
-        {query ? (
-          <Pressable onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="Effacer la recherche" style={styles.clear}>
-            <LineIcon name="croix" size={18} color={c.textSecondary} />
-          </Pressable>
-        ) : null}
-      </View>
+      <SearchField value={query} onChange={setQuery} on={searching} placeholder="Chercher ou créer" label="Chercher ou créer un exercice" />
       {sure || searching ? null : <TextTabs label="Type" spread items={TYPE_TABS.map((t) => ({ key: t, label: typeLabel(t) }))} value={tab} onPick={setTab} />}
       {shown.map((p) => {
         const n = picks.findIndex((x) => pickKey(x.d) === pickKey(p.d)) + 1;
@@ -154,9 +136,6 @@ export function ExerciseChoice({
 }
 
 const styles = StyleSheet.create({
-  search: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, borderBottomWidth: 1, marginTop: 14, marginBottom: 10 },
-  input: { flex: 1, minWidth: 0, height: 52, padding: 0, fontSize: 16, outlineStyle: 'solid', outlineWidth: 0 },
-  clear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60 },
   mark: { width: 24, alignItems: 'center' },
   number: { fontFamily: Display.medium, fontSize: 17 },

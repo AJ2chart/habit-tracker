@@ -63,7 +63,7 @@ export function ExercisePicker({
         </View>
       ) : (
         <Muted>
-          {type ? `Aucun exercice de type ${typeLabel(type)}. Le type se choisit dans Séances › Exercices.` : 'Aucun exercice pour l’instant : crée le premier, il aura ensuite sa tuile ici.'}
+          {type ? `Aucun exercice de type ${typeLabel(type)}. Le type se choisit dans Mes exercices.` : 'Aucun exercice pour l’instant : crée le premier, il aura ensuite sa tuile ici.'}
         </Muted>
       )}
       <Button label="+ Nouvel exercice" variant="ghost" onPress={() => onNew(type)} />

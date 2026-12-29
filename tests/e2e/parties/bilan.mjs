@@ -86,26 +86,28 @@ export async function bilanPass(browser) {
 
     where.current = `Bilan · Programmes · ${vp.width}`;
     await btn(page, 'Choisir la suite').click();
-    await btn(page, 'Tous les programmes').click();
-    await has('20 sur 24 séances tenues', 'dans Programmes');
+    await btn(page, 'Programmes et exercices').click();
+    await btn(page, 'Programmes finis').click();
+    await has('20 sur 24', 'dans Programmes finis');
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/bilan-programmes-${vp.width}.png` });
-    // Huit jours après la dernière séance : l'écran sans programme revient, le bilan reste dans Programmes.
+    // Huit jours après la dernière séance : l'écran sans programme revient, le bilan reste dans Programmes finis.
     where.current = `Bilan · 8 jours après · ${vp.width}`;
     await page.clock.setFixedTime(new Date('2026-11-28T08:00:00'));
     await tab('20 sur 24');
     await page.clock.setFixedTime(new Date('2026-11-29T08:00:00'));
     await tab('Aucun programme en cours');
     await btn(page, 'Lancer un programme').click();
-    await btn(page, 'Tous les programmes').click();
-    await btn(page, 'Bilan du programme Force').click();
-    for (const t of ['Force', '4 semaines', 'Programme fini, séances tenues', 'Plus gros progrès']) await has(t, 'du bilan ouvert depuis Programmes');
-    await none('Stretching', 'dans le bilan ouvert depuis Programmes');
+    await btn(page, 'Programmes et exercices').click();
+    await btn(page, 'Programmes finis').click();
+    await btn(page, /^Bilan de Force, /, false).click();
+    for (const t of ['Force', '4 semaines', 'Programme fini, séances tenues', 'Plus gros progrès']) await has(t, 'du bilan ouvert depuis Programmes finis');
+    await none('Stretching', 'dans le bilan ouvert depuis Programmes finis');
     await page.waitForTimeout(600);
     await check(page, where.current);
     await page.screenshot({ path: `${OUT}/bilan-ouvert-${vp.width}.png` });
     await btn(page, 'Retour').click();
-    await has('20 sur 24 séances tenues', 'après « Retour »');
+    await has('Programmes finis', 'après « Retour »');
     await page.goto(`${BASE}/bilan?plan=inconnu`);
     await has('Ce programme n’existe plus.', 'pour un programme inconnu');
     await context.close();

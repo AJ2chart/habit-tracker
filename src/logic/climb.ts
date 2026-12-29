@@ -1,5 +1,5 @@
 // Onglet Séances avec programme (lot 48a) : le programme est une montagne, un point par séance du début au drapeau.
-import { addDays, fromKey, plural } from "./dates";
+import { addDays, formatDayShort, fromKey, plural } from "./dates";
 import { exerciseKey } from "./exercises";
 import { planWeekOf } from "./program-sheet";
 import { doneSummary, estimateMinutes, isDeloadSession, isFreeSession, lastSets, modelId, sessionDone, sessionProgram, stoppedLabel } from "./seances";
@@ -75,6 +75,19 @@ export const climbRest = (c: Climb, today: DayKey): boolean => !climbFinished(c)
 
 /** Séances tenues d'un programme : « 21 sur 24 ». */
 export const heldLabel = (c: Climb): string => `${c.sessions.filter((s) => s.state === "faite").length} sur ${c.sessions.length}`;
+
+/** Programmes finis, le dernier d'abord (lot 57e1) : « 23 nov. – 20 déc. », avec l'année si ce n'est pas celle-ci. */
+export function finishedPlans(data: Data, today: DayKey): { plan: Plan; dates: string; held: string }[] {
+  return data.imports
+    .filter((p) => !p.removed && p.start <= today)
+    .sort((a, b) => b.start.localeCompare(a.start))
+    .flatMap((plan) => {
+      const climb = planClimb(data, plan, today);
+      if (!climb || !climbFinished(climb)) return [];
+      const end = addDays(plan.start, plan.weeks * 7 - 1);
+      return [{ plan, dates: `${formatDayShort(plan.start)} – ${formatDayShort(end)}${end.slice(0, 4) === today.slice(0, 4) ? "" : ` ${end.slice(0, 4)}`}`, held: heldLabel(climb) }];
+    });
+}
 
 /** Un programme fini garde l'onglet Séances jusqu'au suivant, 7 jours au plus après sa dernière séance (lot 48c). */
 export const REVIEW_DAYS = 7;

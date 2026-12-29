@@ -38,6 +38,8 @@ const IMAGES = {
   arret: require('@/assets/images/icones/arret.png'),
   historique: require('@/assets/images/icones/historique.png'),
   refaire: require('@/assets/images/icones/refaire.png'),
+  reunir: require('@/assets/images/icones/reunir.png'),
+  separer: require('@/assets/images/icones/separer.png'),
   progres: require('@/assets/images/icones/progres.png'),
   moins: require('@/assets/images/icones/moins.png'),
   liste: require('@/assets/images/icones/liste.png'),

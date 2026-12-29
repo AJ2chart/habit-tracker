@@ -26,6 +26,7 @@ export function ExerciseList({
   lastOf,
   loadOf,
   doneOf,
+  plainAlone,
 }: {
   rows: RowDraft[];
   /** Exercice déplié */
@@ -42,9 +43,12 @@ export function ExerciseList({
   loadOf: (d: ExerciseDraft) => ProposedLoad | null;
   /** « 1 sur 4 faites », pendant la séance (lot 65b1) ; '' : le prévu reste affiché */
   doneOf?: (r: RowDraft) => string;
+  /** Un exercice seul n'a pas de poignée : il n'y a rien à ranger (routine, lot 57e1) */
+  plainAlone?: boolean;
 }) {
   const c = useTheme();
   const { height } = useWindowDimensions();
+  const alone = !!plainAlone && rows.length === 1;
   return (
     <>
       <SortableList
@@ -63,8 +67,8 @@ export function ExerciseList({
           const summary = draftSummary(d) && (doneOf?.(r) || draftSummary(d));
           return (
             <View style={lifted && styles.lifted}>
-              <View style={[styles.row, { minHeight: Math.min(68, Math.max(56, height * 0.082)) }]}>
-                {handle(<Grip color={lifted ? c.accent : dim ? c.faint : c.off} />)}
+              <View style={[styles.row, !alone && styles.gripped, { minHeight: Math.min(68, Math.max(56, height * 0.082)) }]}>
+                {alone ? null : handle(<Grip color={lifted ? c.accent : dim ? c.faint : c.off} />)}
                 <Pressable
                   onPress={() => {
                     Keyboard.dismiss();
@@ -89,6 +93,7 @@ export function ExerciseList({
                   origin={load ? loadOrigin(load) : ''}
                   last={lastOf(r.d)}
                   fresh={r.fresh}
+                  flush={alone}
                   onChange={(next) => onRows(rows.map((x) => (x.key === r.key ? { ...x, d: keepLoad(r.d, next) } : x)))}
                   onRemove={() => {
                     onRows(rows.filter((x) => x.key !== r.key));
@@ -124,7 +129,8 @@ function Grip({ color }: { color: string }) {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'stretch', marginLeft: -14 },
+  row: { flexDirection: 'row', alignItems: 'stretch' },
+  gripped: { marginLeft: -14 },
   lifted: { backgroundColor: '#1B1B1E', borderRadius: 14, boxShadow: '0 0 0 6px #1B1B1E, 0 8px 24px 6px rgba(0,0,0,0.66)' },
   grip: { flex: 1, width: 48, minHeight: 44, alignItems: 'center', justifyContent: 'center', gap: 4 },
   dots: { flexDirection: 'row', gap: 4 },

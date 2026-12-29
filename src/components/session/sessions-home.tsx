@@ -243,7 +243,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
           current={current}
           rest={rest}
           finished={!!review}
-          back={planId != null ? '/programmes' : undefined}
+          back={planId != null ? '/programmes-finis' : undefined}
           name={planId != null ? climb?.plan.name : undefined}
           state={(pick ?? over)?.state ?? 'faite'}
           count={climb && review && index == null ? plural(climb.weeks, 'semaine') : climb ? `séance ${Math.min((index ?? current) + 1, sessions.length)} sur ${sessions.length}` : reliefCount(sessions.length)}

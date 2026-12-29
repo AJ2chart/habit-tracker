@@ -4289,12 +4289,47 @@ t("lot 31b : fusion annoncée en clair, nom fusionné tapé dans un modèle, ann
 
   const types = [mt("t", "Tirage vertical"), mt("s", "Tirage-vertical prise serrée", { archived: true, mergedInto: "t", canUndoMerge: true }), mt("l", "Lat pull-down", { archived: true, mergedInto: "t" }), mt("d", "Dips")];
   assert.deepEqual(L.undoableMerges(types, "t").map((x) => x.id), ["s"]);
-  assert.match(warning(" TIRAGE VERTICAL prise serree "), /^« TIRAGE VERTICAL prise serree » est fusionné avec « Tirage vertical » : .*Annuler la fusion/);
+  assert.match(warning(" TIRAGE VERTICAL prise serree "), /^« TIRAGE VERTICAL prise serree » est fusionné avec « Tirage vertical » : .*sa fiche dans « Mes exercices »\.$/);
   assert.match(warning("Lat pulldown"), /seront notées\.$/); // sans trace : pas d'annulation annoncée
   for (const name of ["Tirage vertical", "tirage-vertical", "Dips", "Nouveau", "", "("]) assert.equal(L.mergedNameWarning(types, name, "reps"), null);
   assert.equal(L.mergedNameWarning(types, "Lat pulldown", "duree"), null); // autre façon de noter : autre exercice
   // Un exercice recréé sous ce nom passe avant l'ancienne fusion.
   assert.equal(L.mergedNameWarning([...types, mt("n", "Lat pull-down")], "Lat pulldown", "reps"), null);
+});
+
+t("lot 57e1 : nom d'un exercice, réunir, programmes finis, message de « Modifier » la routine", () => {
+  const mt = (id: string, name: string, o = {}) => ({ id, name, unit: "répétitions", kind: "nombre" as const, ...o });
+  const types = [mt("p", "Pull-ups"), mt("d", "Dips"), mt("g", "Gainage", { kind: "duree" as const, unit: "" }), mt("x", "Rowing", { archived: true, mergedInto: "p" })];
+  const rename = (raw: string, id = "d") => {
+    const r = L.renameExerciseTo(types, id, raw);
+    return r && [r.name, r.taken?.id ?? null];
+  };
+  // Vide, inchangé, ou sans une lettre : rien à enregistrer.
+  for (const raw of ["", "   ", "Dips", " Dips ", "—"]) assert.equal(rename(raw), null);
+  assert.deepEqual(rename("  Dips \n lestés "), ["Dips lestés", null]);
+  assert.deepEqual(rename("DIPS"), ["DIPS", null]); // le sien, écrit autrement
+  assert.deepEqual(rename("pull ups"), ["pull ups", "p"]); // déjà pris : réunir
+  assert.deepEqual(rename("Gainage"), ["Gainage", null]); // autre façon de noter
+  assert.deepEqual(rename("Rowing"), ["Rowing", null]); // fusionné, plus dans la liste
+  assert.equal(rename("a".repeat(80))![0]!.length, 60);
+  assert.equal(rename("Dips", "inconnu"), null);
+  assert.equal(L.joinNote(57), "Les 57 séries sont réunies sous ce nom.");
+  for (const n of [0, 1]) assert.equal(L.joinNote(n), "Les deux deviennent un seul exercice.");
+
+  const timing = (done: boolean, started: boolean, now: string) => L.routineEditTiming({ done, started, now });
+  assert.deepEqual(timing(false, false, "07:00"), { sub: "Tes changements comptent dès ce matin.", from: "dès ce matin" });
+  assert.deepEqual(timing(false, false, "18:00"), { sub: "Tes changements comptent dès aujourd’hui.", from: "dès aujourd’hui" });
+  assert.deepEqual(timing(true, true, "07:00"), { sub: "Déjà fait : ça comptera dès demain.", from: "dès demain" });
+  assert.deepEqual(timing(false, true, "07:00"), { sub: "Déjà commencé : ça comptera dès demain.", from: "dès demain" });
+
+  const plan = (id: string, start: string, o = {}) => ({ id, name: id, start, weeks: 1, slots: [], ...o });
+  const slot = (id: string, planId: string, date: string, done: boolean) => ({ id, planId, date, done, kind: "seance", title: "Pull A", start: "07:00", end: "08:00", habitId: null, programId: null });
+  const data = {
+    ...empty(),
+    imports: [plan("Vieux", "2025-12-22"), plan("Force", "2026-11-02"), plan("Retiré", "2026-11-02", { removed: true }), plan("En cours", "2026-11-23"), plan("Vide", "2026-10-05")],
+    slots: { "2025-12-22": [slot("v", "Vieux", "2025-12-22", true)], "2026-11-03": [slot("a", "Force", "2026-11-03", true), slot("b", "Force", "2026-11-03", false), slot("r", "Retiré", "2026-11-03", true)], "2026-11-28": [slot("c", "En cours", "2026-11-28", false)] },
+  } as unknown as Parameters<typeof L.finishedPlans>[0];
+  assert.deepEqual(L.finishedPlans(data, "2026-11-25").map((x) => [x.plan.name, x.dates, x.held]), [["Force", "2 nov. – 8 nov.", "1 sur 2"], ["Vieux", "22 déc. – 28 déc. 2025", "1 sur 1"]]);
 });
 
 t("P3b : tuiles (derniers réglages), séance libre, colonne Type du tableau", () => {

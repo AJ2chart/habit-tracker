@@ -159,9 +159,7 @@ export async function programmePass(browser) {
     if (vp === VIEWPORTS.telephone) {
       // Programmes : Modèles et Exercices ; note de la dernière fois avant la première série ; « Faire maintenant ».
       where.current = 'Programme · écran Programmes';
-      await btn(page, /^Programme, /, false).click();
-      await btn(page, 'Options du programme').click(); // « ··· » de la semaine, jusqu'au lot 57e
-      await btn(page, 'Tous les programmes').click();
+      await page.goto(`${BASE}/programmes`); // plus de ligne dans « ··· » depuis le lot 57e1 ; supprimé au 57e2
       await btn(page, /^Modèles, \d+$/, false).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'ligne absente', '« Modèles » absent de Programmes'));
       await btn(page, /^Exercices, /, false).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'ligne absente', '« Exercices » absent de Programmes'));
       await check(page, where.current);

@@ -38,8 +38,10 @@ import { listePass } from './parties/liste.mjs';
 import { lot5Pass } from './parties/lot5.mjs';
 import { matinPass } from './parties/matin.mjs';
 import { menuPass } from './parties/menu.mjs';
+import { mesExercicesPass } from './parties/mesexercices.mjs';
 import { lenteurPass } from './parties/lenteur.mjs';
 import { modelesPass } from './parties/modeles.mjs';
+import { modifierPass } from './parties/modifier.mjs';
 import { notesDuJourChecks } from './parties/notesdujour.mjs';
 import { importerPass } from './parties/importer.mjs';
 import { nouveauPass } from './parties/nouveau.mjs';
@@ -120,6 +122,7 @@ const RUN = {
   preparer: preparerPass,
   enretard: enRetardPass,
   routine: routinePass,
+  modifier: modifierPass,
   session: sessionPass,
   seances: seancesPass,
   programme: programmePass,
@@ -145,6 +148,7 @@ const RUN = {
   retour: retourPass,
   pratique: pratiquePass,
   exercices: exercicesPass,
+  mesexercices: mesExercicesPass,
   modeles: modelesPass,
   semaines: semainesPass,
   libre: librePass,

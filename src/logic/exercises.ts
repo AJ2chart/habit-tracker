@@ -85,7 +85,25 @@ export function mergeSummary(keep: ExerciseItem, drop: ExerciseItem): string[] {
   ];
 }
 
-/** Exercices fusionnés dans celui-ci et qu'on peut encore en séparer (une ligne « Annuler la fusion » chacun). */
+/** « Les 57 séries sont réunies sous ce nom. » (lot 57e1) ; sans rien de noté, ce que la réunion change quand même. */
+export const joinNote = (sets: number): string => (sets > 1 ? `Les ${sets} séries sont réunies sous ce nom.` : "Les deux deviennent un seul exercice.");
+
+/**
+ * Nom tapé dans la fiche d'un exercice (lot 57e1) : `name` à enregistrer, ou `taken`, l'exercice qui le porte déjà et
+ * avec lequel le réunir. null : inchangé, ou sans une lettre ni un chiffre.
+ */
+export function renameExerciseTo(types: MeasureType[], id: string, raw: string): { name: string; taken?: MeasureType } | null {
+  const own = types.find((t) => t.id === id);
+  const name = raw.replace(/\s+/g, " ").trim().slice(0, NAME_MAX).trim();
+  const key = exerciseKey(name);
+  if (!own || !key || name === own.name) return null;
+  const taken = types.find((t) => !t.archived && canMerge(t, own) && exerciseKey(t.name) === key);
+  return taken ? { name, taken } : { name };
+}
+/** Longueur d'un nom d'exercice, partout où il se tape. */
+export const NAME_MAX = 60;
+
+/** Exercices fusionnés dans celui-ci et qu'on peut encore en séparer (une ligne « Séparer » chacun). */
 export const undoableMerges = (types: MeasureType[], keptId: string): MeasureType[] => types.filter((t) => t.mergedInto === keptId && t.canUndoMerge);
 
 /** Ligne « Exercices » de l'onglet Séances : « 12 », ou « 12 · 2 doublons » s'il y a des doublons possibles. */
@@ -149,7 +167,7 @@ export function mergedNameWarning(types: MeasureType[], name: string, kind: Exer
   const kept = findExercise(types, name, kind);
   if (!kept || exerciseKey(kept.name) === exerciseKey(name)) return null;
   const undo = undoableMerges(types, kept.id).some((t) => exerciseKey(t.name) === exerciseKey(name));
-  return `${quoted(name.trim())} est fusionné avec ${quoted(kept.name)}\u00a0: il s’appellera ${quoted(kept.name)} et ses séries y seront notées.${undo ? ` Pour les séparer\u00a0: Séances › Exercices, puis ${quoted("Annuler la fusion")}.` : ""}`;
+  return `${quoted(name.trim())} est fusionné avec ${quoted(kept.name)}\u00a0: il s’appellera ${quoted(kept.name)} et ses séries y seront notées.${undo ? ` Pour les séparer\u00a0: sa fiche dans ${quoted("Mes exercices")}.` : ""}`;
 }
 
 /** Type d'un exercice en cours de saisie : choisi dans sa fiche, sinon celui de l'exercice du même nom, sinon deviné. */

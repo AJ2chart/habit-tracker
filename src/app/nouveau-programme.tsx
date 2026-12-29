@@ -302,6 +302,14 @@ function NewPlan({ data }: { data: Data }) {
         { icon: 'presse-papiers', label: 'Un texte de Claude', spoken: 'Un texte de Claude', detail: 'Tu le colles, Aube le lit', onPress: () => setStep({ at: 'coller' }) },
       ],
     };
+    const others: Panel = {
+      title: 'Programmes et exercices',
+      actions: [
+        { icon: 'drapeau', label: 'Programmes finis', spoken: 'Programmes finis', onPress: () => router.push('/programmes-finis') },
+        { icon: 'haltere', label: 'Mes exercices', spoken: 'Mes exercices', onPress: () => router.push('/mes-exercices') },
+        { icon: 'liste', label: 'Tous les programmes', spoken: 'Tous les programmes', onPress: () => router.push('/programmes') },
+      ],
+    };
     const start = (icon: LineIconName, label: string, hint: string, onPress: () => void) => (
       <Pressable
         onPress={onPress}
@@ -321,8 +329,8 @@ function NewPlan({ data }: { data: Data }) {
           key="depart"
           label="Séances"
           onBack={back}
-          // Bilans, modèles et exercices, jusqu'au lot 57e : sans programme, il n'y a pas d'autre chemin vers eux.
-          right={<BarButton icon="menu" label="Tous les programmes" onPress={() => router.push('/programmes')} />}
+          // Sans programme en cours, il n'y a pas d'autre chemin vers eux ; les anciens écrans restent jusqu'au lot 57e2.
+          right={<BarButton icon="menu" label="Programmes et exercices" onPress={() => setPanel(others)} />}
           title="Nouveau programme"
           sub="Tu pars de quoi ?">
           <View style={styles.starts}>

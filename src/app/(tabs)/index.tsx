@@ -410,7 +410,16 @@ export default function TodayScreen() {
   };
   const slotMenu = (s: Slot) => setMenu(slotPanel(s, () => toggleSlot(s), () => void doNow(s.id)));
   const stepMenu = (i: MorningItem) =>
-    setMenu({ title: i.label, actions: [{ icon: i.done ? 'refaire' : 'coche', label: i.done ? 'Pas fait' : 'Fait', onPress: () => void run(() => setRoutineStepDone(db, day, i, !i.done)) }] });
+    setMenu({
+      title: i.label,
+      actions: [
+        { icon: i.done ? 'refaire' : 'coche', label: i.done ? 'Pas fait' : 'Fait', onPress: () => void run(() => setRoutineStepDone(db, day, i, !i.done)) },
+        // Lot 57e1 : ses exercices, pour ce matin et les suivants ; un jour passé garde les siens.
+        ...(isToday && i.kind === 'session' && i.programId
+          ? [{ icon: 'crayon' as const, label: 'Modifier', opens: true, onPress: () => router.push({ pathname: '/routine-seance', params: { seance: i.programId!, etape: i.key, ...(i.done ? { faite: '1' } : {}) } }) }]
+          : []),
+      ],
+    });
   const toggleOpen = (key: string) => {
     setOpenKey(openKey === key ? null : key);
     setCheckInEditing(false);

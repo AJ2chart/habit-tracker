@@ -88,6 +88,8 @@ import {
   deleteNotepadNote,
   saveRoutineDay,
   openRoutineSession,
+  renameExercise,
+  saveRoutineProgram,
   attachDoneBlocks,
   setRoutineStepDone,
   putBack,
@@ -3160,6 +3162,94 @@ async function main() {
     } finally {
       rmSync(dir, { recursive: true });
     }
+  });
+
+  await t("lot 57e1 : « Modifier » une séance de la routine, avant, pendant et après, passé inchangé, blocs compris", async () => {
+    const day = "2026-12-23";
+    const set = (reps: number, o = {}) => ({ name: "Pompes", kind: "reps" as const, sets: 5, target: reps, restSec: 60, ...o });
+    const open = async () => {
+      const db = fakeDb();
+      await migrate(db as never);
+      const program = await saveProgram(db as never, { name: "Morning push ups", exercises: [set(10)] });
+      const step = { key: `session-${program}`, label: "Push ups", programId: program };
+      const load = () => loadData(db as never);
+      /** Répétitions prévues d'un bloc, telles que son écran les lira */
+      const reps = async (slotId: string) => {
+        const d = await load();
+        const s = Object.values(d.slots).flat().find((x) => x.id === slotId)!;
+        return d.programs.find((p) => p.id === s.programId)!.exercises.map((e) => e.target);
+      };
+      const type = async () => (await load()).programs.find((p) => p.id === program)!.exercises[0].measureTypeId!;
+      const save = (list = [set(12)]) => saveRoutineProgram(db as never, program, step.key, day, list);
+      const note = async (id: string, date: string) => {
+        await addMeasure(db as never, { typeId: await type(), date, time: "07:10", value: 10, slotId: id });
+        await startWorkout(db as never, { id, date, programId: program }, new Date(2026, 11, 23, 7).getTime());
+      };
+      return { db, program, step, load, reps, save, note };
+    };
+
+    // Avant : la séance de ce matin, déjà ouverte puis quittée, et les blocs de la même séance suivent ; hier non.
+    {
+      const { db, program, step, load, reps, save, note } = await open();
+      const yesterday = await openRoutineSession(db as never, "2026-12-22", step);
+      await note(yesterday, "2026-12-22");
+      const missed = await openRoutineSession(db as never, "2026-12-21", step); // jamais faite : son prévu reste aussi
+      const now = await openRoutineSession(db as never, day, step);
+      const block = await addSlot(db as never, { date: "2026-12-24", start: "18:00", end: "18:20", title: "Morning push ups", habitId: null, kind: "seance", programId: program }, await load());
+      const planned = db.raw.prepare("SELECT planned FROM workouts WHERE slot_id = ?").get(yesterday);
+      await save();
+      assert.deepEqual([await reps(yesterday), await reps(missed), await reps(now), await reps(block)], [[10], [10], [12], [12]]);
+      assert.deepEqual(db.raw.prepare("SELECT planned FROM workouts WHERE slot_id = ?").get(yesterday), planned);
+      assert.equal(await openRoutineSession(db as never, day, step), now);
+      assert.deepEqual(await reps(await openRoutineSession(db as never, "2026-12-24", step)), [12]);
+      // Réglée à part ce matin (« Juste celle-ci »), pas commencée : elle prend la nouvelle liste.
+      await saveProgramForSlot(db as never, now, { name: "Morning push ups", exercises: [set(3)] });
+      assert.deepEqual(await reps(now), [3]);
+      await save([set(15), set(8, { name: "Dips" })]);
+      assert.deepEqual([await reps(now), await reps(yesterday)], [[15, 8], [10]]);
+      assert.deepEqual((await load()).programs.filter((p) => !p.sourceId).map((p) => p.name), ["Morning push ups"]);
+    }
+    // Commencée, puis faite : elle garde ses séries et son prévu, la suivante prend la nouvelle liste.
+    for (const done of [false, true]) {
+      const { db, step, load, reps, save, note } = await open();
+      const now = await openRoutineSession(db as never, day, step);
+      await note(now, day);
+      if (done) await setSlotDone(db as never, (await load()).slots[day][0], true);
+      await save();
+      assert.deepEqual([await reps(now), (await load()).measures[day].map((m) => m.slotId)], [[10], [now]]);
+      assert.equal(await openRoutineSession(db as never, day, step), now);
+      assert.deepEqual(await reps(await openRoutineSession(db as never, "2026-12-24", step)), [12]);
+    }
+    // Cochée à la main, sans série : son prévu reste celui de ce matin.
+    {
+      const { db, step, load, reps, save } = await open();
+      await setRoutineStepDone(db as never, day, { key: step.key, kind: "session", label: "Push ups", programId: step.programId }, true);
+      const now = (await load()).slots[day][0].id;
+      await save();
+      assert.deepEqual(await reps(now), [10]);
+      await assert.rejects(save([]));
+      await assert.rejects(saveRoutineProgram(db as never, "inconnu", step.key, day, [set(1)]));
+    }
+  });
+
+  await t("lot 57e1 : renommer un exercice, dans toutes ses séances, sans toucher à ses séries ni à son type", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const ex = (name: string) => ({ name, kind: "reps" as const, sets: 3, target: 10, restSec: 60 });
+    await saveProgram(db as never, { name: "Pull A", exercises: [ex("Tractions"), ex("Rowing")] });
+    await saveProgram(db as never, { name: "Pull B", exercises: [ex("Tractions")] });
+    const load = () => loadData(db as never);
+    const id = (await load()).measureTypes.find((x) => x.name === "Tractions")!.id;
+    await addMeasure(db as never, { typeId: id, date: "2026-12-20", time: "07:10", value: 10 });
+    await renameExercise(db as never, id, "  Lestées  du dimanche ");
+    const data = await load();
+    const type = data.measureTypes.find((x) => x.id === id)!;
+    assert.deepEqual([type.name, type.exerciseType], ["Lestées du dimanche", "Pull"]);
+    assert.deepEqual(data.programs.map((p) => p.exercises.map((e) => e.name)), [["Lestées du dimanche", "Rowing"], ["Lestées du dimanche"]]);
+    assert.equal(data.measures["2026-12-20"][0].typeId, id);
+    await assert.rejects(renameExercise(db as never, id, "ROWING"), /déjà pris/);
+    await renameExercise(db as never, id, "   ");
+    assert.equal((await load()).measureTypes.find((x) => x.id === id)!.name, "Lestées du dimanche");
   });
 
   await t("lot 44a : routine du matin (migration v22 → v23, étapes, séance quittée en route, jour gardé, sauvegardes)", async () => {

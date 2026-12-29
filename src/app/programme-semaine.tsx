@@ -6,13 +6,14 @@ import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon } from '@/components/line-icon';
 import { openSession } from '@/components/session/open-exercises';
 import { BarButton, PlanPage } from '@/components/session/plan-page';
+import { shareFile } from '@/components/session/share-file';
 import { Muted } from '@/components/ui';
 import { Display, Spacing } from '@/constants/theme';
-import { setPlanDeload, updateSlotBlock } from '@/db/actions';
+import { removePlan, setPlanDeload, updateSlotBlock } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useTheme } from '@/hooks/use-theme';
-import { comingPlan, currentPlanWeek, dayWord, longDay, partialLabel, plural, planWeeks, shortDay, weekDays, weekRange, type Data, type Slot, type WeekDay, type WeekSessionState } from '@/logic';
+import { buildXlsx, comingPlan, currentPlanWeek, dayWord, longDay, partialLabel, plural, planSheetFileName, planUpcoming, planWeeks, planWorkbook, shortDay, weekDays, weekRange, XLSX_MIME, type Data, type Slot, type WeekDay, type WeekSessionState } from '@/logic';
 
 const leave = () => (router.canGoBack() ? router.back() : router.navigate('/seances'));
 
@@ -80,6 +81,26 @@ export default function PlanWeekScreen() {
     }
   };
 
+  const share = async () => {
+    setError('');
+    try {
+      await shareFile(buildXlsx(planWorkbook(data, plan)), planSheetFileName(plan), XLSX_MIME);
+    } catch {
+      setError('Le tableau n’a pas pu être créé ou partagé. Réessaie.');
+    }
+  };
+  const retire = async () => {
+    try {
+      await removePlan(db, plan.id, today);
+      // On quitte d'abord : relu ici, l'écran dirait que ce programme n'existe plus.
+      leave();
+      await reload();
+    } catch {
+      setError('Le programme n’a pas pu être retiré. Réessaie.');
+    }
+  };
+  /** Séances que « Retirer » enlève : la même règle que l'écriture */
+  const upcoming = planUpcoming(data, plan.id, today).length;
   // Déjà créé pour la suite : on y revient d'ici, l'onglet Séances ne montre que celui en cours.
   const next = comingPlan({ ...data, imports: data.imports.filter((p) => p.id !== plan.id) }, today);
   const menu: Panel = {
@@ -87,7 +108,23 @@ export default function PlanWeekScreen() {
     actions: [
       { icon: 'plus', label: 'Nouveau programme', spoken: 'Nouveau programme', onPress: () => router.push('/nouveau-programme') },
       ...(next ? [{ icon: 'calendrier' as const, label: 'Prochain programme', spoken: 'Prochain programme', hint: dayWord(next.start, today), onPress: () => router.push({ pathname: '/programme-semaine', params: { plan: next.id } }) }] : []),
-      { icon: 'liste', label: 'Tous les programmes', spoken: 'Tous les programmes', onPress: () => router.push('/programmes') },
+      { icon: 'drapeau', label: 'Programmes finis', spoken: 'Programmes finis', onPress: () => router.push('/programmes-finis') },
+      { icon: 'exporter', label: 'Exporter en tableau Excel', spoken: 'Exporter en tableau Excel', onPress: () => void share() },
+      { icon: 'haltere', label: 'Mes exercices', spoken: 'Mes exercices', onPress: () => router.push('/mes-exercices') },
+      {
+        icon: 'poubelle',
+        label: 'Retirer ce programme',
+        spoken: 'Retirer ce programme',
+        danger: true,
+        ask: {
+          title: 'Retirer ce programme\u00a0?',
+          note: `${upcoming ? `${plural(upcoming, 'séance')} à venir en moins` : 'Aucune séance à venir'}. Celles déjà faites restent.`,
+          actions: [
+            { label: 'Garder', spoken: 'Garder le programme' },
+            { label: 'Retirer', spoken: `Oui, retirer ${plan.name}`, danger: true, onPress: () => void retire() },
+          ],
+        },
+      },
     ],
   };
 

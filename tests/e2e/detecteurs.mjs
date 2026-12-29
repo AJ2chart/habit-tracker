@@ -155,6 +155,8 @@ export function detect() {
   for (const [re, kind] of [
     [/\bundefined\b/g, 'texte « undefined »'],
     [/\bNaN\b/g, 'texte « NaN »'],
+    // Vu au lot 57e1 : « Les réunir\u00a0? » écrit tel quel à l'écran (espace insécable mal notée dans le code).
+    [/\\(u[0-9a-f]{4}|n\b)/gi, 'code affiché'],
     [/\[object Object\]/g, 'texte « [object Object] »'],
     [/\bnull\b/g, 'texte « null »'],
     [/\bInfinity\b/g, 'texte « Infinity »'],
