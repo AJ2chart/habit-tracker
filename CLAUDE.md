@@ -40,6 +40,13 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
 - **Avis cash, d'emblée** : si le plan ou la maquette demande quelque chose que tu ne ferais pas, le dire avant de coder, avec ta proposition. Ne pas attendre que l'utilisateur pose la question.
 - **Direction artistique d'Aube en tête** : le modèle est l'écran Aujourd'hui (noir, lignes sans boîtes, un seul jaune, gris = vide, icônes au trait). Relire chaque écran face à lui avant de l'envoyer.
 - **Le fonctionnement compte autant que le style** : nombre de touchers, bouton retour, clavier, bouton qui valide toujours visible.
+- **Check cash DA avant CHAQUE envoi, sans qu'il le demande** (29 déc. 2026 ; il a dû le répéter à chaque chat et à chaque session). Vaut pour le chat comme pour Claude Code, pour une maquette comme pour une capture, et de nouveau après chaque ajout, même petit. Regarder les captures de tous les écrans touchés, avec la vraie police, à la taille de son téléphone, et répondre à chaque point :
+  1. Trop chargé ? Une information dite deux fois, deux tableaux de suite, une ligne qu'on peut retirer : la retirer.
+  2. Un seul jaune, du rouge seulement sur ce qui coince, pas de boîtes, gris = vide ?
+  3. L'image et l'esprit d'Aube y sont, ou est-ce un formulaire ?
+  4. Même place et même style d'un écran à l'autre (bouton en bas, question en gras, constat en gris) ?
+  5. Rien de collé, de coupé ou qui défile ? Le clavier ouvert ne cache rien ?
+  Corriger d'abord, puis envoyer avec le verdict en une ligne : ce qui a été corrigé, ce qui n'a pas pu être vérifié.
 - **Un défaut vu se corrige avant l'envoi** ; il ne se présente pas comme « acceptable » et ne fait pas l'objet d'un aller-retour de plus.
 - **Ordre** : captures de la vraie appli, validation de l'utilisateur, puis publication si les contrôles sont sans alerte.
 
