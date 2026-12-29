@@ -100,6 +100,7 @@ Plan partagé entre Claude Code et Claude dans le chat. Une ligne par point, coc
     (7) Défaut signalé par l'utilisateur : son geste exact est rejoué ; le test échoue avant le correctif et passe après (déjà écrit dans AGENTS.md).
     (8) Une seule règle partout (AGENTS.md, CLAUDE.md, README, titre du rapport), celle du 66b pour le choix entre partiel et complet.
     Fin : une publication sans contrôle est refusée ; la deuxième de deux sessions est bloquée ; un envoi de documents ne relance pas de mise à jour ; une nuit, un test qui échoue exprès (jamais un défaut mis dans l'appli) fait sonner le téléphone de l'utilisateur. Le lot reste ouvert jusqu'à cette nuit-là.
+    État au 29 déc. 2026 : écrit, contrôle complet à 0 alerte, verrou essayé sur le vrai GitHub (contenu contrôlé accepté, document ajouté accepté, une ligne changée refusée). Reste à voir après publication : la première publication passe et remplit `version-publiee` ; un envoi de documents ne publie rien ; la première nuit, le test qui échoue exprès (écrit dans `controle-beton.yml`) fait sonner le téléphone. Ensuite, retirer cet essai (« Première nuit ? », « Essai de l'alerte ») avec le lot suivant et cocher.
   - [ ] Lot 66b — Un outil choisit quoi contrôler (après le 66a).
     (1) L'outil déduit des fichiers modifiés les parties du contrôle visuel à lancer ; Claude ne choisit pas. Toujours tous les tests du code.
     (2) Complet : base, ce que tous les écrans partagent, outils du contrôle, version Android, ou doute.
