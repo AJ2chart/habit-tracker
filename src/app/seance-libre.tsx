@@ -1,8 +1,10 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { BackHandler, Keyboard, StyleSheet, Text } from 'react-native';
 
-import { CatchUpSheet } from '@/components/session/catch-up-sheet';
+import { ActionPanel, type Panel } from '@/components/action-panel';
+import { catchUpPanel } from '@/components/session/catch-up-panel';
+import { abandonPanel } from '@/components/session/draft-session';
 import type { BlockDraft } from '@/components/today/block-sheet';
 import { Button, Muted, Screen } from '@/components/ui';
 import { createFreeSession } from '@/db/actions';
@@ -11,7 +13,7 @@ import { catchUp, writeBlock } from '@/hooks/use-block-editor';
 import { useExerciseComposer } from '@/hooks/use-exercise-composer';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
-import { checkProgramDraft, FREE_SESSION, missedTwin, plural, programToDraft, sessionHistory, sessionProgram, type DayKey, type Slot } from '@/logic';
+import { checkProgramDraft, draftChanged, FREE_SESSION, missedTwin, plural, programToDraft, sessionHistory, sessionProgram, type DayKey, type ExerciseDraft, type Slot } from '@/logic';
 
 /** Bloc préparé dans la fiche d'une Séance (jour, heure, rappel…), passé en paramètre ; null s'il est illisible ou absent. */
 function readBlock(raw: string | undefined): BlockDraft | null {
@@ -55,14 +57,36 @@ export default function FreeSessionScreen() {
   const c = useTheme();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  /** Lot 48d : la même séance vient d'être ratée — la rattraper, ou en faire une de plus ? */
-  const [asking, setAsking] = useState<Slot | null>(null);
+  /** La même séance vient d'être ratée (lot 48d), ou des exercices choisis vont être perdus */
+  const [panel, setPanel] = useState<Panel | null>(null);
   const composer = useExerciseComposer(data, error, setError);
 
   const redo = data && refaire ? sessionHistory(data).find((s) => s.id === refaire) : undefined;
+  /** Exercices de départ : les quitter tels quels ne demande rien */
+  const [start, setStart] = useState<ExerciseDraft[]>([]);
   useOnChange(redo?.id, () => {
     const program = data && redo ? sessionProgram(data, redo) : undefined;
-    if (program) composer.load(programToDraft(program).exercises);
+    if (!program) return;
+    const list = programToDraft(program).exercises;
+    setStart(list);
+    composer.load(list);
+  });
+
+  // Flèche et retour d'Android : la même chose, avec la question si des exercices ont été choisis (lot 65b2).
+  const back = () => {
+    const leave = () => (router.canGoBack() ? router.back() : router.navigate('/seances'));
+    if (!draftChanged(start, composer.exercises)) return leave();
+    Keyboard.dismiss();
+    setPanel(abandonPanel('Abandonner cette séance\u00a0?', 'Les exercices choisis ne seront pas gardés.', leave));
+  };
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (!focused) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      back();
+      return true;
+    });
+    return () => sub.remove();
   });
 
   const block = readBlock(bloc);
@@ -80,7 +104,7 @@ export default function FreeSessionScreen() {
     const sport = data.categories.find((x) => !x.archived && x.id === 'cat-sport');
     const draft = block ?? todayBlock(today, sport?.id ?? null, redo?.title ?? FREE_SESSION);
     const twin = answer || slotId || draft.repeat !== 'once' ? null : missedTwin(data, { ...draft, programId: null }, today);
-    if (twin) return setAsking(twin);
+    if (twin) return setPanel(catchUpPanel(twin, today, () => void save({ missed: twin }), () => void save({ missed: null })));
     setBusy(true);
     setError('');
     try {
@@ -104,7 +128,7 @@ export default function FreeSessionScreen() {
     <>
       <Screen
         title={redo?.title ?? FREE_SESSION}
-        back="/seances"
+        back={back}
         scrollEnabled={!composer.dragging}
         tail={composer.picker}
         footer={
@@ -121,21 +145,7 @@ export default function FreeSessionScreen() {
         {composer.list}
       </Screen>
       {composer.sheet}
-      {asking ? (
-        <CatchUpSheet
-          missed={asking}
-          today={today}
-          onClose={() => setAsking(null)}
-          onYes={() => {
-            setAsking(null);
-            void save({ missed: asking });
-          }}
-          onNo={() => {
-            setAsking(null);
-            void save({ missed: null });
-          }}
-        />
-      ) : null}
+      <ActionPanel panel={panel} onClose={() => setPanel(null)} />
     </>
   );
 }

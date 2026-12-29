@@ -2,14 +2,15 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { ActionPanel, type Panel } from '@/components/action-panel';
 import { AddSession } from '@/components/session/add-session';
-import { CatchUpSheet } from '@/components/session/catch-up-sheet';
+import { catchUpPanel } from '@/components/session/catch-up-panel';
 import { PlanPage } from '@/components/session/plan-page';
 import { Muted } from '@/components/ui';
 import { addNewPlanSession, savePlanSession } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { catchUp } from '@/hooks/use-block-editor';
-import { checkProgramDraft, longDay, missedTwin, newTimes, planChoices, planNames, usualHour, weekday, weekdayLabel, type PlanChoice, type Slot } from '@/logic';
+import { checkProgramDraft, longDay, missedTwin, newTimes, planChoices, planNames, usualHour, weekday, weekdayLabel, type PlanChoice } from '@/logic';
 import { requestReminderPermission } from '@/notifications/reminders';
 
 const leave = () => (router.canGoBack() ? router.back() : router.navigate('/seances'));
@@ -19,7 +20,7 @@ export default function AddToPlanScreen() {
   const { plan: planId, jour: date = '' } = useLocalSearchParams<{ plan?: string; jour?: string }>();
   const { db, data, today, reload } = useAppData();
   /** La même séance vient d'être ratée (lot 48d) : la rattraper, ou en ajouter une */
-  const [ask, setAsk] = useState<{ choice: PlanChoice; missed: Slot } | null>(null);
+  const [ask, setAsk] = useState<Panel | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -66,8 +67,9 @@ export default function AddToPlanScreen() {
         onSame={(name) => {
           const choice = choices.find((x) => x.model.name === name)!;
           const missed = missedTwin(data, { date, programId: choice.model.id, title: name }, today);
-          if (missed) setAsk({ choice, missed });
-          else same(choice);
+          if (!missed) return same(choice);
+          const time = { start: choice.start, end: choice.end, untimed: choice.untimed };
+          setAsk(catchUpPanel(missed, today, () => void run(!choice.untimed, () => catchUp(db, data, missed, { date, ...time, programId: choice.model.id })), () => same(choice)));
         }}
         onDone={(name, drafts, hour) => {
           const r = checkProgramDraft({ name, exercises: drafts });
@@ -75,22 +77,7 @@ export default function AddToPlanScreen() {
           void run(!!hour, () => addNewPlanSession(db, plan.id, today, { date, ...newTimes(hour), name, exercises: r.value.exercises }));
         }}
       />
-      {ask ? (
-        <CatchUpSheet
-          missed={ask.missed}
-          today={today}
-          onClose={() => setAsk(null)}
-          onYes={() => {
-            const { choice, missed } = ask;
-            setAsk(null);
-            void run(!choice.untimed, () => catchUp(db, data, missed, { date, start: choice.start, end: choice.end, untimed: choice.untimed, programId: choice.model.id }));
-          }}
-          onNo={() => {
-            setAsk(null);
-            same(ask.choice);
-          }}
-        />
-      ) : null}
+      <ActionPanel panel={ask} onClose={() => setAsk(null)} />
     </View>
   );
 }

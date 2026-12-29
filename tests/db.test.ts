@@ -1981,7 +1981,9 @@ async function main() {
       [["hors-modele", 3, null], ["squat", 7, null], ["squat", 9, 45]],
     );
     assert.ok(!after.some((m) => m.id === sq2.id)); // retirée
-    assert.ok(after.some((m) => m.time === "18:00")); // série ajoutée : heure du bloc
+    // Série ajoutée : à l'heure de la dernière notée, donc toujours lue après les autres (lot 65b2).
+    assert.equal(after.find((m) => m.value === 7)!.time, "18:30");
+    assert.deepEqual(after.filter((m) => m.typeId === squat.measureTypeId).map((m) => m.value), [9, 7]);
     assert.deepEqual(data.workouts.filter((w) => w.slotId === sid).map((w) => [w.durationSec, w.rpe, w.note]), [[3000, 8, "Plus lourd"]]);
     // Une erreur au milieu : rien n'est changé.
     await assert.rejects(
@@ -2019,10 +2021,17 @@ async function main() {
     await deleteSlot(db as never, sid3);
     data = await loadData(db as never);
     assert.equal(sessionHistory(data).some((x) => x.id === sid3), false);
-    // Garder les séries (bloc supprimé sans effacer) : la séance reste comptée et apparaît dans l'Historique.
+    // Garder les séries (bloc supprimé sans effacer) : la séance reste comptée et apparaît dans l'Historique, avec ses
+    // séries (lot 65b2 : elles étaient détachées, donc perdues pour elle et pour l'Analyse).
+    const counted = weeklyVolume(data, "2026-12-07", "2026-12-07");
+    const readable = doneExercises(data, data.slots["2026-12-07"].find((x) => x.id === sid)!);
     await deleteSlot(db as never, sid);
     data = await loadData(db as never);
-    assert.equal(sessionHistory(data).find((x) => x.id === sid)?.removed, true);
+    const gone = sessionHistory(data).find((x) => x.id === sid);
+    assert.equal(gone?.removed, true);
+    assert.deepEqual(doneExercises(data, gone!), readable);
+    assert.ok(readable.some((x) => x.summary !== "—"));
+    assert.deepEqual(weeklyVolume(data, "2026-12-07", "2026-12-07"), counted);
   });
 
   await t("lot 58a : corriger la dernière série pendant le repos, dont la dernière d'un exercice, puis la supprimer", async () => {

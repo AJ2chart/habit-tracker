@@ -55,6 +55,7 @@ import { reliefPass } from './parties/relief.mjs';
 import { retexPass } from './parties/retex.mjs';
 import { retourPass } from './parties/retour.mjs';
 import { routinePass } from './parties/routine.mjs';
+import { seanceFaitePass } from './parties/seancefaite.mjs';
 import { seancesPass } from './parties/seances.mjs';
 import { secoursPass } from './parties/secours.mjs';
 import { selfTest } from './parties/selftest.mjs';
@@ -130,6 +131,7 @@ const RUN = {
   relief: reliefPass,
   encours: enCoursPass,
   pleineseance: pleineSeancePass,
+  seancefaite: seanceFaitePass,
   changer: changerPass,
   charges: chargesPass,
   retex: retexPass,

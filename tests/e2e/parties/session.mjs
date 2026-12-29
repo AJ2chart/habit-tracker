@@ -31,50 +31,40 @@ export async function sessionPass(browser) {
     await validate.click();
   };
   const skip = page.getByRole('button', { name: 'Passer le repos' });
+  /** Touche la séance dans Aujourd'hui et attend `button` ; null : séance commencée, elle continue sans écran entre les deux. */
   const openBlock = async (title, button) => {
     await gotoToday(page);
     const row = page.getByRole('button', { name: new RegExp(`^${title}, sans horaire\\. Ouvrir$`) });
     // Lot 16b : une tâche faite est repliée dans « N faite(s) ».
     if (!(await row.count())) await page.getByRole('button', { name: /^\d+ faites?$/ }).click().catch(() => {});
     await row.click();
+    if (!button) return;
     await page.getByRole('button', { name: button }).waitFor({ timeout: 30_000 }).catch(async (e) => {
       await page.screenshot({ path: `${OUT}/echec-${title}.png` });
       throw e;
     });
   };
 
-  // a) Fiche du bloc, puis série : nom, points, répétitions pré-remplies, − / +, « Ensuite ».
-  where.current = 'Séance · fiche du bloc';
+  // a) Préparation, puis série : nom, points, répétitions pré-remplies, − / +, « Ensuite ».
+  where.current = 'Séance · préparation';
   await openBlock('Séance haut du corps', 'Commencer la séance');
-  await has(/Modèle : Haut du corps/, 'de la fiche du bloc');
-  // Fiche du bloc Séance : les exercices du modèle sont listés avant de commencer.
-  for (const t of ['Pompes', 'Gainage', 'Tractions', '3 exercices · 10 séries', '4 × 15 · repos 1 min 30']) await has(t, 'dans la fiche de la séance (exercices)');
-  await page.waitForTimeout(500); // la feuille finit de monter
+  for (const t of ['Pompes', 'Gainage', 'Tractions', '4 × 15']) await has(t, 'dans la préparation (exercices)');
   await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/feuille-seance.png` });
-  // « Modifier le bloc » : la fiche laisse place à l'éditeur du bloc.
-  where.current = 'Séance · fiche → modifier le bloc';
-  await page.getByRole('button', { name: 'Modifier le bloc' }).click();
-  await fiche(page).waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'éditeur absent', '« Modifier le bloc » n’ouvre pas l’éditeur du bloc'));
-  if (await page.getByRole('button', { name: 'Commencer la séance' }).count()) report(where.current, 'fiche restée ouverte', 'la fiche de la séance reste affichée derrière l’éditeur');
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(400);
-  // Lot 7 : séance sans heure (comme une séance importée sans heure) : « Choisir l'heure » ouvre l'éditeur du
-  // même bloc avec une heure (plus besoin d'en recréer un, d'où le doublon). Fermé sans enregistrer : la séance
-  // reste sans heure pour la suite du contrôle (la sauvegarde est vérifiée dans tests/db.test.ts).
-  where.current = 'Séance · choisir l’heure';
-  await openBlock('Séance haut du corps', 'Choisir l’heure');
-  await page.getByRole('button', { name: 'Choisir l’heure' }).click();
-  await fiche(page).waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'éditeur absent', '« Choisir l’heure » n’ouvre pas l’éditeur du bloc'));
+  await page.screenshot({ path: `${OUT}/seance-preparation.png` });
+  // Lot 65b2 : hors programme, la ligne du jour ouvre le bloc sur l'écran d'où l'on vient. Fermé sans enregistrer : la
+  // séance reste sans heure pour la suite du contrôle.
+  where.current = 'Séance · jour et heure';
+  await btn(page, 'Mercredi 25 novembre, sans heure').click();
+  await fiche(page).waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'éditeur absent', 'toucher le jour n’ouvre pas la fiche du bloc'));
   await page.waitForTimeout(500);
-  if (await page.getByRole('button', { name: /^Quand : .* · Sans heure$/ }).count()) report(where.current, 'choisir l’heure sans heure', '« Choisir l’heure » ouvre l’éditeur sans heure');
+  if (await btn(page, 'Commencer la séance').count()) report(where.current, 'écran resté ouvert', 'la préparation reste affichée derrière la fiche');
   // Lot 15 : une séance liée à un modèle montre la carte du modèle à la place du titre.
-  if (!(await btn(page, 'Modèle : Haut du corps').count())) report(where.current, 'autre bloc', '« Choisir l’heure » n’ouvre pas le bloc de la séance (carte « Modèle : Haut du corps » absente)');
+  if (!(await btn(page, 'Modèle : Haut du corps').count())) report(where.current, 'autre bloc', 'la fiche ouverte n’est pas celle de la séance (carte « Modèle : Haut du corps » absente)');
   if (await page.getByLabel('Titre du bloc').count()) report(where.current, 'titre en double', 'séance liée à un modèle : le champ titre est encore affiché');
   await check(page, where.current);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
-  where.current = 'Séance · fiche du bloc';
+  where.current = 'Séance · préparation';
   await openBlock('Séance haut du corps', 'Commencer la séance');
   await page.getByRole('button', { name: 'Commencer la séance' }).click();
   await validate.waitFor({ timeout: 30_000 });
@@ -168,8 +158,7 @@ export async function sessionPass(browser) {
   const seen = (text) => page.getByText(text, { exact: true }).filter({ visible: true });
   const reopen = async () => {
     await page.getByRole('button', { name: 'Retour' }).click();
-    await openBlock('Séance haut du corps', 'Reprendre la séance');
-    await page.getByRole('button', { name: 'Reprendre la séance' }).click();
+    await openBlock('Séance haut du corps', null);
   };
   await tap(); // série 3 validée : repos avant la série 4
   await page.getByText('Repos', { exact: true }).filter({ visible: true }).waitFor({ timeout: 30_000 });
@@ -180,8 +169,7 @@ export async function sessionPass(browser) {
   // Repos fini pendant qu'on était ailleurs : « Repos terminé », sans passer tout seul à la série suivante.
   await page.getByRole('button', { name: 'Retour' }).click();
   await at(343); // repos fini depuis longtemps ; même heure qu'avant ce scénario pour la suite du contrôle
-  await openBlock('Séance haut du corps', 'Reprendre la séance');
-  await page.getByRole('button', { name: 'Reprendre la séance' }).click();
+  await openBlock('Séance haut du corps', null);
   where.current = 'Séance · repos terminé';
   await seen('Repos terminé').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Repos terminé » absent au retour après la fin du repos'));
   if (await validate.count()) report(where.current, 'série passée seule', '« Valider la série » affiché alors que le repos fini n’a pas été confirmé');
@@ -222,7 +210,7 @@ export async function sessionPass(browser) {
   }
   if (!lastSeen) report(where.current, 'texte absent', '« Dernier exercice » jamais affiché');
   await page.getByText('Séance finie', { exact: true }).waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Séance finie » absent'));
-  // S2 : durée et nombre de séries (le détail des séries est dans la carte du jour), ressenti, note pour la prochaine fois.
+  // S2 : durée et nombre de séries (le détail des séries est dans la séance faite), ressenti, note pour la prochaine fois.
   await has(/, faite$/, 'en fin de séance');
   await has(/, 10 séries$/, 'en fin de séance');
   const NOTE = 'Forme au rowing · Ajouter des dips — 2 séries en plus';
@@ -235,8 +223,8 @@ export async function sessionPass(browser) {
   await page.screenshot({ path: `${OUT}/seance-fin.png` });
   await page.getByRole('button', { name: 'Terminer', exact: true }).click();
   await page.getByRole('button', { name: 'Écrire une note' }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'retour absent', '« Terminer » ne revient pas à Aujourd’hui (d’où la séance a été ouverte)'));
-  await openBlock('Séance haut du corps', 'Voir la séance'); // bouton « Voir » : le bloc est coché
-  await page.keyboard.press('Escape');
+  await openBlock('Séance haut du corps', 'Options de la séance faite'); // faite, elle s'ouvre pour se relire
+  await btn(page, `Note de séance : ${NOTE}`).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'note absente', 'la note n’est pas en entier dans la séance faite'));
 
   // S2 : la note revient à l'ouverture de la prochaine séance du même modèle (Séance du soir = Haut du corps) ; elle ne se
   // recopie plus à la fin de celle-ci (lot 58d).
@@ -281,8 +269,7 @@ export async function sessionPass(browser) {
   // g) Modèle « Course et force » : charge et note, saisie au clavier (erreur), distance et allure, intervalles, fin et ressenti.
   where.current = 'Séance · charge';
   await openBlock('Séance course et force', 'Commencer la séance');
-  await has(/Modèle : Course et force/, 'de la fiche du bloc');
-  for (const t of ['Dos droit', '2 × 8 à 60 kg · repos 1 min']) await has(t, 'dans la fiche de la séance (charge, repos, note)');
+  await has('Squat', 'dans la préparation');
   await page.getByRole('button', { name: 'Commencer la séance' }).click();
   await validate.waitFor({ timeout: 30_000 });
   for (const t of ['Exercice 1 sur 3, série 1 sur 2', 'Dos droit']) await has(t, 'en série (note de l’exercice)');
@@ -385,18 +372,18 @@ export async function sessionPass(browser) {
   if ((await felt(page)) !== '7 sur 10') report(where.current, 'ressenti non noté', `ressenti à « ${await felt(page)} » après un toucher sur 7`);
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seance-fin-ressenti.png` });
-  // Le détail des séries a quitté la fin de séance : il est dans la carte de l'Historique (charges, distance et temps).
+  // Le détail des séries a quitté la fin de séance : il est dans la séance de l'Historique (charges, distance et temps).
   await page.goto(`${BASE}/historique`);
-  await page.getByRole('button', { name: /^mer\. 25 nov\., Séance course et force/ }).filter({ visible: true }).first().click({ timeout: 30_000 });
-  await has(/^AUJOURD'HUI · FAITE$/, 'de la carte de l’Historique');
-  await has(/^1 × 8 à 72,5 kg, puis 7 à 62,5 kg$/, 'dans la carte de l’Historique (charges)');
-  await has(/^5,25 km en 27:18$/, 'dans la carte de l’Historique (distance)');
-  await has(/· ressenti 7\/10$/, 'dans la carte de l’Historique (ressenti)');
+  await page.getByRole('button', { name: /^Mercredi 25 novembre, Séance course et force/ }).filter({ visible: true }).first().click({ timeout: 30_000 });
+  await btn(page, 'Options de la séance faite').waitFor({ timeout: 15_000 });
+  await has('Mercredi 25 novembre', 'de la séance de l’Historique');
+  await has(/^1 × 8 à 72,5 kg, puis 7 à 62,5 kg$/, 'dans la séance de l’Historique (charges)');
+  await has(/^5,25 km en 27:18$/, 'dans la séance de l’Historique (distance)');
+  await has(/, ressenti 7 sur 10$/, 'dans la séance de l’Historique (ressenti)');
 
   // i) Modifier depuis l'écran Séance : « Juste aujourd'hui » (la séance reprend avec la copie ; le modèle ne change pas).
   where.current = 'Séance · modifier juste aujourd’hui';
-  await openBlock('Séance extrême', 'Reprendre la séance');
-  await page.getByRole('button', { name: 'Reprendre la séance' }).click();
+  await openBlock('Séance extrême', null);
   await (await openPlanMenu(page, 'Options de la séance', 'Modifier la séance')).click();
   // Lot 65b1 : le même écran que la préparation, plus « Séance du bloc ».
   await btn(page, 'Reprendre la séance').waitFor({ timeout: 30_000 });

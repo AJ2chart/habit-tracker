@@ -282,6 +282,9 @@ export function removedToday(data: Data, today: DayKey): Slot[] {
 /** « Samedi 5 décembre » */
 export const longDay = (day: DayKey): string => capital(fromKey(day).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }));
 
+/** « Samedi 26 décembre », avec l'année si ce n'est plus la même. */
+export const dayTitle = (day: DayKey, today: DayKey): string => (day.slice(0, 4) === today.slice(0, 4) ? longDay(day) : `${longDay(day)} ${day.slice(0, 4)}`);
+
 const STATE_WORD = { faite: "faite", echec: "échec", avenir: "à venir" } as const;
 /** « Samedi 5 décembre, échec » : sous-titre de la séance choisie sur le sentier. */
 export const climbSub = (data: Data, s: ClimbSession): string => {

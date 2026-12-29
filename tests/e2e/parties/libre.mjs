@@ -87,10 +87,21 @@ export async function librePass(browser) {
   await atBottom('Commencer · 2 exercices');
   await check(page, `${where.current} · composée`);
   await shot('p3b-libre');
+  // Lot 65b2 : la flèche demande avant de perdre les exercices choisis.
+  await btn(page, 'Retour').click();
+  await has('Abandonner cette séance\u00a0?', 'en quittant des exercices choisis');
+  await page.waitForTimeout(400);
+  await check(page, `${where.current} · abandonner`);
+  await shot('p3b-abandonner');
+  await btn(page, 'Continuer').click();
+  await atBottom('Commencer · 2 exercices');
+  await btn(page, 'Retour').click();
+  await btn(page, 'Abandonner').click();
+  await btn(page, /^Composer une séance( libre)?$/, false).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'retour absent', '« Abandonner » ne revient pas à Séances'));
   // Retour sans commencer : aucun bloc vide laissé derrière.
   await page.goto(`${BASE}/historique`);
-  await page.waitForTimeout(1500);
-  if (await text('Séance libre').count()) report(where.current, 'bloc de trop', 'une séance libre quittée sans commencer est dans l’Historique');
+  await text(/^\d+ séances? faites?$/).first().waitFor({ timeout: 60_000 });
+  if (await btn(page, /Séance libre/, false).count()) report(where.current, 'bloc de trop', 'une séance libre quittée sans commencer est dans l’Historique');
   await page.goto(`${BASE}/seances`);
   await btn(page, /^Composer une séance( libre)?$/, false).click();
   await tile('Tractions').waitFor({ timeout: 30_000 });
@@ -185,7 +196,8 @@ export async function librePass(browser) {
   const block = page.getByText('Séance libre', { exact: true }).filter({ visible: true }).first();
   await block.waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'bloc absent', 'la séance libre n’est pas dans le planning du 27 nov.'));
   await block.click();
-  await has('Séance libre, sans modèle', 'dans la fiche de la séance');
+  await btn(page, 'Faire maintenant').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'écran absent', 'la séance libre d’un autre jour ne s’ouvre pas'));
+  await has('Squat', 'dans la préparation de la séance');
   await page.waitForTimeout(400);
   await check(page, `${where.current} · bloc`);
   await shot('p3b-bloc');
@@ -203,7 +215,7 @@ export async function librePass(browser) {
   await btn(page, 'Terminer').click();
   await page.waitForTimeout(800);
   await page.goto(`${BASE}/historique`);
-  await text('Séance libre').first().waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'séance absente', 'la séance libre finie n’est pas dans l’Historique'));
+  await btn(page, /^Mercredi 25 novembre, Séance libre/, false).waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'séance absente', 'la séance libre finie n’est pas dans l’Historique'));
   await check(page, `${where.current} · Historique`);
   await shot('p3b-historique');
   await context.close();

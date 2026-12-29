@@ -2859,7 +2859,7 @@ t("S1b : modèles listés, historique des séances faites", () => {
     { id: "x", slotId: "d", date: "2026-12-08", programId: null, planId: null, durationSec: null, rpe: null }, // commencée, pas finie
   ];
   assert.deepEqual(L.sessionHistory(d).map((x) => x.id), ["c", "a", "b"]);
-  assert.equal(L.doneLength(d, d.slots["2026-12-08"][0]), "30 min 14 · ressenti 7/10");
+  assert.equal(L.doneLength(d, d.slots["2026-12-08"][0]), "30 min, ressenti 7 sur 10");
   assert.equal(L.doneLength(d, d.slots["2026-12-07"][0]), "");
 });
 
@@ -3110,7 +3110,7 @@ t("S2 : semaines de l'onglet Séances (relative, dates)", () => {
   assert.equal(L.weekRange("2026-12-30"), "28 déc. – 3 janv.");
 });
 
-t("S2b : corriger une séance faite (brouillon, ajout de série, vérification)", () => {
+t("S2b, lot 65b2 : corriger une séance faite (ce qui est noté, ajout de série, une série sur sa ligne)", () => {
   const d = empty();
   d.programs = [{ id: "p", name: "Mix", exercises: [
     { id: "a", name: "Développé-couché à l'élastique", kind: "reps", sets: 3, target: 8, restSec: 90, measureTypeId: "t1", load: 60 },
@@ -3126,52 +3126,43 @@ t("S2b : corriger une séance faite (brouillon, ajout de série, vérification)"
     { id: "m4", date: "2026-12-08", typeId: "t1", value: 99, time: "20:00", slotId: "autre" },
   ];
   d.workouts = [{ id: "w", slotId: "s", date: "2026-12-08", programId: "p", planId: null, durationSec: 3254, rpe: 7, note: "Dips" }];
-  const draft = L.workoutEditDraft(d, s);
-  assert.deepEqual(draft.groups.map((g) => [g.name, g.sets]), [
-    ["Développé-couché à l'élastique", [{ id: "m1", value: "8", load: "62,5", time: "" }]],
-    ["Gainage", [{ id: "m2", value: "0:45", load: "", time: "" }]],
-    ["Footing", [{ id: "m3", value: "5,25", load: "", time: "27:18" }]],
-  ]); // exercice sans type de mesure : pas de série à corriger
-  assert.deepEqual([draft.duration, draft.rpe, draft.note], ["54:14", 7, "Dips"]);
-  // Ajouter une série : la dernière recopiée, sinon la valeur prévue.
-  assert.deepEqual(L.newSetDraft(d.programs[0].exercises[0], draft.groups[0].sets[0]), { id: null, value: "8", load: "62,5", time: "" });
-  assert.deepEqual(L.newSetDraft(d.programs[0].exercises[0]), { id: null, value: "8", load: "60", time: "" });
-  assert.deepEqual(L.newSetDraft(d.programs[0].exercises[1]), { id: null, value: "0:45", load: "", time: "" });
-  assert.deepEqual(L.newSetDraft(d.programs[0].exercises[2]), { id: null, value: "5", load: "", time: "" });
+  const edit = L.workoutEdit(d, s);
+  assert.deepEqual(edit, {
+    sets: [
+      { id: "m1", typeId: "t1", value: 8, load: 62.5, seconds: null },
+      { id: "m2", typeId: "t2", value: 45, load: null, seconds: null },
+      { id: "m3", typeId: "t3", value: 5250, load: null, seconds: 1638 },
+    ], // ni la série d'un autre bloc, ni l'exercice sans mesure
+    durationSec: 3254,
+    rpe: 7,
+    note: "Dips",
+  });
+  // Ajouter une série : la dernière recopiée, sinon ce qui était prévu.
+  const [a, b, c] = d.programs[0].exercises;
+  assert.deepEqual(L.addedSet(a, "t1", d.measures["2026-12-08"][0]), { id: null, typeId: "t1", value: 8, load: 62.5, seconds: null });
+  assert.deepEqual(L.addedSet(a, "t1"), { id: null, typeId: "t1", value: 8, load: 60, seconds: null });
+  assert.deepEqual(L.addedSet(a, "t1", { value: 6, load: null }), { id: null, typeId: "t1", value: 6, load: null, seconds: null }); // sans poids : le prévu ne revient pas
+  assert.deepEqual(L.addedSet(b, "t2"), { id: null, typeId: "t2", value: 45, load: null, seconds: null });
+  assert.deepEqual(L.addedSet(c, "t3", d.measures["2026-12-08"][2]), { id: null, typeId: "t3", value: 5250, load: null, seconds: 1638 });
+  // Une série sur sa ligne.
+  assert.deepEqual(L.setCells(a, { value: 8, load: 62.5 }), { main: "8 reps", end: "62,5 kg" });
+  assert.deepEqual(L.setCells(a, { value: 1, load: null }).end, "sans poids");
+  assert.deepEqual(L.setCells(b, { value: 45 }), { main: "45 s", end: "" });
+  assert.deepEqual(L.setCells(c, { value: 5250, seconds: 1638 }), { main: "5,25 km", end: "27:18" });
+  // Durée en minutes entières, au moins une ; jamais notée : rien.
+  assert.deepEqual([3254, 20, null, undefined].map((x) => L.wholeMinutes(x)), [54, 1, null, null]);
+  assert.equal(L.dayTitle("2026-12-08", "2026-12-29"), "Mardi 8 décembre");
+  assert.equal(L.dayTitle("2026-12-08", "2027-01-02"), "Mardi 8 décembre 2026");
+});
 
-  draft.groups[0].sets[0] = { ...draft.groups[0].sets[0], value: "6", load: "72,5" };
-  draft.groups[0].sets.push({ id: null, value: "5", load: "", time: "" });
-  draft.groups[1].sets = []; // série retirée
-  draft.duration = "50";
-  draft.rpe = 8;
-  draft.note = "  Plus lourd  ";
-  const r = L.checkWorkoutEdit(draft);
-  assert.ok(r.ok);
-  if (r.ok)
-    assert.deepEqual(r.value, {
-      sets: [
-        { id: "m1", typeId: "t1", value: 6, load: 72.5, seconds: null },
-        { id: null, typeId: "t1", value: 5, load: null, seconds: null },
-        { id: "m3", typeId: "t3", value: 5250, load: null, seconds: 1638 },
-      ],
-      durationSec: 3000,
-      rpe: 8,
-      note: "Plus lourd",
-    });
-  const err = (patch: (x: typeof draft) => void) => {
-    const x = structuredClone(draft);
-    patch(x);
-    const res = L.checkWorkoutEdit(x);
-    return res.ok ? "" : res.error;
-  };
-  assert.equal(err((x) => (x.groups[0].sets[1].value = "abc")), "Développé-couché à l'élastique, série 2 : nombre de répétitions invalide.");
-  assert.equal(err((x) => (x.groups[0].sets[0].load = "-3")), "Développé-couché à l'élastique, série 1 : charge invalide (en kg, ex. 62,5).");
-  assert.equal(err((x) => (x.groups[2].sets[0].value = "")), "Footing, série 1 : distance invalide.");
-  assert.equal(err((x) => (x.groups[2].sets[0].time = "vingt")), "Footing, série 1 : temps invalide (ex. 27:18).");
-  assert.equal(err((x) => (x.groups[1].sets = [{ id: null, value: "1 heure", load: "", time: "" }])), "Gainage, série 1 : durée invalide.");
-  assert.equal(err((x) => (x.duration = "1h")), "Durée invalide (en minutes, ex. 54 ou 54:12).");
-  assert.equal(err((x) => (x.duration = "54:12")), "");
-  assert.equal(err((x) => (x.duration = "")), ""); // vide = non notée
+t("lot 65b2 : un exercice présent deux fois, ses séries ne se lisent qu'une fois", () => {
+  const d = empty();
+  const e = (id: string, typeId: string) => ({ id, name: id, kind: "reps" as const, sets: 2, target: 8, restSec: 60, measureTypeId: typeId });
+  d.programs = [{ id: "p", name: "Mix", exercises: [e("a", "t1"), e("b", "t2"), e("c", "t1")] }];
+  const s = { id: "s", date: "2026-12-08", start: "18:00", end: "19:00", title: "Mix", habitId: null, ruleId: null, done: true, kind: "seance" as const, programId: "p" };
+  d.measures["2026-12-08"] = [1, 2, 3, 4, 5].map((n) => ({ id: `m${n}`, date: "2026-12-08", typeId: "t1", value: n, time: `18:0${n}`, slotId: "s" }));
+  assert.deepEqual(L.doneSets(d, s).map((x) => x.sets.map((m) => m.value)), [[1, 2], [], [3, 4, 5]]); // en trop : au dernier
+  assert.equal(L.workoutEdit(d, s).sets.length, 5);
 });
 
 t("Lot 18 : pratique d'un bloc (tuile:préréglage, préréglage supprimé → défaut, libellé)", () => {
@@ -5691,19 +5682,17 @@ t("lot 57a : « Ajouter un exercice » (type de la séance, recherche, création
   assert.ok(last("C").includes("9"), last("C"));
   assert.equal(last("C", "Jamais fait"), "");
 });
-t("toucher une séance du programme : son écran, la reprise ou l'ancienne fiche", () => {
+t("lot 65b2 : toucher une séance : elle se prépare, elle continue ou elle se relit, du programme ou non", () => {
   const today = "2026-12-10";
   const program = { id: "a", name: "Pull A", exercises: [{ id: "e", name: "Squat", kind: "reps", sets: 3, target: 8, restSec: 60, load: 60, measureTypeId: "s" }] };
   const s = (x: Partial<Slot> = {}) => ({ id: "n", date: today, start: "07:00", end: "08:00", title: "Pull A", kind: "seance", programId: "a", planId: "p", done: false, skipped: false, ruleId: null, habitId: null, ...x }) as unknown as Slot;
   const data = { ...empty(), programs: [program] } as unknown as Data;
-  assert.equal(L.plannedOpening(data, s(), today), "preparer");
-  assert.equal(L.plannedOpening(data, s({ start: "", end: "", untimed: true }), today), "preparer");
-  assert.equal(L.plannedOpening(data, s({ date: "2026-12-12" }), today), "preparer");
-  assert.equal(L.plannedOpening(data, s({ date: "2026-12-09" }), today), null);
-  assert.equal(L.plannedOpening(data, s({ done: true }), today), null);
-  assert.equal(L.plannedOpening(data, s({ planId: null }), today), null);
+  for (const x of [{}, { start: "", end: "", untimed: true }, { date: "2026-12-12" }, { date: "2026-12-09" }, { planId: null }]) assert.equal(L.sessionOpening(data, s(x)), "preparer");
+  assert.equal(L.sessionOpening(data, s({ done: true })), "faite");
+  assert.equal(L.sessionOpening(data, s({ done: true, planId: null })), "faite");
   const begun = { ...data, measures: { [today]: [{ id: "m", date: today, typeId: "s", value: 8, load: 60, time: "07:10", slotId: "n" }] } } as unknown as Data;
-  assert.equal(L.plannedOpening(begun, s(), today), "reprendre");
+  assert.equal(L.sessionOpening(begun, s()), "reprendre");
+  assert.equal(L.sessionOpening(begun, s({ done: true })), "faite");
 });
 
 // ——— Lot 57c : nouveau programme ———

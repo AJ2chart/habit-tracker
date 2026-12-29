@@ -215,8 +215,8 @@ export async function nouveauPass(browser) {
     await tap('Reprendre Jambes');
     await has('Jambes d’hier n’est pas faite. Tu la rattrapes\u00a0?', 'avant d’ajouter');
     await shot('rattraper');
-    await tap('Annuler');
-    await has('Quel type de séance ?', 'après « Annuler »');
+    await page.keyboard.press('Escape'); // retour : la question se referme, rien n'est ajouté
+    await has('Quel type de séance ?', 'une fois la question refermée');
     await page.waitForTimeout(500);
     await tap('Reprendre Jambes');
     await tap('Oui, la rattraper');

@@ -94,12 +94,12 @@ export function DraftSession({
     if (dirty) return ask(onBack);
     onBack();
   };
+  // Retour d'Android : la même chose que la flèche.
   const focused = useIsFocused();
   useEffect(() => {
     if (!focused) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!picks && open) setOpen(null);
-      else back();
+      back();
       return true;
     });
     return () => sub.remove();

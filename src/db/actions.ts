@@ -509,10 +509,13 @@ export async function deleteSessionRecords(db: SQLiteDatabase, slotId: string) {
   });
 }
 
-/** Supprime un bloc ; ses mesures restent (détachées du bloc). */
+/**
+ * Supprime un bloc ; ses mesures restent, détachées du bloc. Celles d'une séance finie lui restent liées (lot 65b2) : elle
+ * est encore dans l'Historique, où elle se relit, et l'Analyse ne lit ses séries que par ce lien.
+ */
 export async function deleteSlot(db: SQLiteDatabase, slotId: string) {
   await inTransaction(db, async () => {
-    await db.runAsync('UPDATE measures SET slot_id = NULL WHERE slot_id = ?', slotId);
+    await db.runAsync('UPDATE measures SET slot_id = NULL WHERE slot_id = ? AND NOT EXISTS (SELECT 1 FROM workouts w WHERE w.slot_id = measures.slot_id AND w.duration_sec IS NOT NULL)', slotId);
     await db.runAsync('DELETE FROM slots WHERE id = ?', slotId);
   });
 }
@@ -1409,9 +1412,10 @@ export async function saveWorkoutEdit(
   edit: WorkoutEdit,
 ) {
   const kept = edit.sets.filter((x) => x.id).map((x) => x.id!);
-  const time = /^\d\d:\d\d$/.test(slot.start) ? slot.start : '12:00';
   await inTransaction(db, async () => {
-    const existing = await db.getAllAsync<{ id: string; type_id: string }>('SELECT id, type_id FROM measures WHERE slot_id = ?', slot.id);
+    const existing = await db.getAllAsync<{ id: string; type_id: string; time: string }>('SELECT id, type_id, time FROM measures WHERE slot_id = ? ORDER BY created_at, rowid', slot.id);
+    // Une série ajoutée se range après les autres : elle prend l'heure de la dernière notée.
+    const time = existing.at(-1)?.time ?? (/^\d\d:\d\d$/.test(slot.start) ? slot.start : '12:00');
     for (const m of existing) if (typeIds.includes(m.type_id) && !kept.includes(m.id)) await db.runAsync('DELETE FROM measures WHERE id = ?', m.id);
     for (const x of edit.sets) {
       if (x.id) await db.runAsync('UPDATE measures SET value = ?, load = ?, seconds = ? WHERE id = ? AND slot_id = ?', finite(x.value), x.load || null, x.seconds || null, x.id, slot.id);

@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 
-import { plannedOpening, type Data, type DayKey, type Slot } from '@/logic';
+import { sessionOpening, type Data, type Slot } from '@/logic';
 
 /**
  * « Modifier les exercices » : le même écran pour toutes les séances, du programme ou non (lot 65b1).
@@ -10,9 +10,7 @@ export function openExercises(s: Pick<Slot, 'id'>, running = false) {
   router.push({ pathname: '/programme-seance', params: { slot: s.id, ...(running ? { enCours: '1' } : {}) } });
 }
 
-/** Séance du programme à faire : s'ouvre directement, sans fiche. Faux : elle passe encore par l'ancienne fiche. */
-export function openPlanned(data: Data, s: Slot, today: DayKey): boolean {
-  const how = plannedOpening(data, s, today);
-  if (how) router.navigate({ pathname: how === 'reprendre' ? '/seance' : '/programme-seance', params: { slot: s.id } });
-  return !!how;
-}
+const SCREENS = { faite: '/seance-faite', reprendre: '/seance', preparer: '/programme-seance' } as const;
+
+/** Toucher une séance, d'où qu'on vienne : faite, elle se relit ; commencée, elle continue ; sinon elle se prépare. */
+export const openSession = (data: Data, s: Slot) => router.navigate({ pathname: SCREENS[sessionOpening(data, s)], params: { slot: s.id } });

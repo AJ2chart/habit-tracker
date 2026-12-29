@@ -53,13 +53,7 @@ export function PlanPage({
   const reveal = useReveal(scroll, offset);
   return (
     <SafeAreaView edges={['top']} style={[styles.page, { backgroundColor: c.background }]}>
-      <View style={styles.bar}>
-        <BarButton icon="retour" label="Retour" onPress={onBack} />
-        <Text style={[styles.barLabel, { color: c.text }]} numberOfLines={1}>
-          {label}
-        </Text>
-        {right}
-      </View>
+      <PlanBar label={label} onBack={onBack} right={right} />
       <KeyboardAwareScrollView
         ref={scroll}
         scrollEnabled={!locked}
@@ -74,13 +68,7 @@ export function PlanPage({
         keyboardShouldPersistTaps="handled"
         style={styles.flex}
         contentContainerStyle={[styles.content, { paddingBottom: Spacing.five + (footer ? 0 : insets.bottom) }]}>
-        {title ? (
-          <Text accessibilityRole="header" style={[styles.title, { color: c.text }]}>
-            {title}
-            {faint ? <Text style={{ color: c.off }}>{` ${faint}`}</Text> : null}
-          </Text>
-        ) : null}
-        {sub ? <Text style={[styles.sub, { color: c.textSecondary }]}>{sub}</Text> : null}
+        <PlanTitle title={title} faint={faint} sub={sub} />
         <RevealContext.Provider value={reveal}>{children}</RevealContext.Provider>
       </KeyboardAwareScrollView>
       {notice}
@@ -91,6 +79,36 @@ export function PlanPage({
         </KeyboardStickyView>
       ) : null}
     </SafeAreaView>
+  );
+}
+
+/** Barre fine du haut : retour, d'où l'on vient, boutons. */
+export function PlanBar({ label, onBack, right }: { label: string; onBack: () => void; right?: ReactNode }) {
+  const c = useTheme();
+  return (
+    <View style={styles.bar}>
+      <BarButton icon="retour" label="Retour" onPress={onBack} />
+      <Text style={[styles.barLabel, { color: c.text }]} numberOfLines={1}>
+        {label}
+      </Text>
+      {right}
+    </View>
+  );
+}
+
+/** Grand titre et sa précision, en haut de ce qui défile. */
+export function PlanTitle({ title, faint, sub }: { title?: string; faint?: string; sub?: string }) {
+  const c = useTheme();
+  return (
+    <>
+      {title ? (
+        <Text accessibilityRole="header" style={[styles.title, { color: c.text }]}>
+          {title}
+          {faint ? <Text style={{ color: c.off }}>{` ${faint}`}</Text> : null}
+        </Text>
+      ) : null}
+      {sub ? <Text style={[styles.sub, { color: c.textSecondary }]}>{sub}</Text> : null}
+    </>
   );
 }
 

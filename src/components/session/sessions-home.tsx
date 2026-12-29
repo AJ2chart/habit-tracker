@@ -5,13 +5,11 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { ActionPanel, type Panel } from '@/components/action-panel';
 import { PlanReviewLines, type ReviewList } from '@/components/session/plan-review';
 import { ClimbDetail, ClimbLine, LaunchIcons } from '@/components/session/climb-lines';
-import { openExercises, openPlanned } from '@/components/session/open-exercises';
+import { openSession } from '@/components/session/open-exercises';
 import { ClimbScene, ClimbSky, ReliefScene } from '@/components/session/climb-sky';
-import { EditSessionSheet } from '@/components/session/edit-session-sheet';
-import { SessionSheet } from '@/components/session/session-sheet';
 import { TilePanel } from '@/components/session/tile-panel';
 import { Muted, Screen } from '@/components/ui';
-import { ensureOccurrences, putBack, saveWorkoutEdit, setSlotDone, updateSlotBlock } from '@/db/actions';
+import { ensureOccurrences, putBack, setSlotDone, updateSlotBlock } from '@/db/actions';
 import { saveSettings } from '@/db/settings';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
@@ -71,10 +69,6 @@ export function SessionsHome({ planId }: { planId?: string }) {
   const { width } = useWindowDimensions();
   const { db, data, today, reload } = useAppData();
   const { setEditor, slotPanel, remove, sheet: blockSheet, undoBar } = useBlockEditor();
-  /** Fiche « Voir la séance » ouverte */
-  const [sheetId, setSheetId] = useState<string | null>(null);
-  /** Séance faite en cours de correction (« Modifier », S2b) */
-  const [editId, setEditId] = useState<string | null>(null);
   const settings = useSettings(db, data);
   /** Tuiles modifiées dans le panneau (gardées ici : les réglages ne sont relus qu'avec les données) */
   const [tilesEdit, setTilesEdit] = useState<Record<TileId, TileSettings> | null>(null);
@@ -121,9 +115,6 @@ export function SessionsHome({ planId }: { planId?: string }) {
   };
   const sessions = climb?.sessions ?? relief?.sessions ?? [];
   const todays = daySessions(data, today);
-  const known = [...todays, ...sessions.map((s) => s.slot)];
-  const editSlot = known.find((s) => s.id === editId) ?? null;
-  const sheetSlot = known.find((s) => s.id === sheetId) ?? null;
 
   /** Une répétition pas encore créée (id « v… ») est créée en base avant d'être ouverte ou déplacée. */
   const realId = async (s: Slot) => {
@@ -141,10 +132,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
     setChosen(null);
     router.navigate({ pathname: '/seance', params: { slot: id } });
   };
-  /** « Voir la séance » : celle du programme à faire s'ouvre directement, les autres dans leur fiche. */
-  const view = async (s: Slot) => {
-    if (!openPlanned(data, { ...s, id: await realId(s) }, today)) setSheetId(s.id);
-  };
+  const view = async (s: Slot) => openSession(data, { ...s, id: await realId(s) });
   const restore = async (s: Slot) => {
     await putBack(db, s.id);
     await reload();
@@ -172,40 +160,6 @@ export function SessionsHome({ planId }: { planId?: string }) {
           onChange={(t) => changeTile(panel, t)}
         />
       ) : null}
-      {editSlot ? (
-        <EditSessionSheet
-          slot={editSlot}
-          data={data}
-          onClose={() => setEditId(null)}
-          onSave={async (edit, typeIds) => {
-            await saveWorkoutEdit(db, editSlot, typeIds, edit);
-            await reload();
-          }}
-        />
-      ) : null}
-      <SessionSheet
-        slot={sheetSlot}
-        data={data}
-        onClose={() => setSheetId(null)}
-        onStart={() => {
-          if (!sheetSlot) return;
-          setSheetId(null);
-          void start(sheetSlot);
-        }}
-        onEditExercises={() => {
-          if (!sheetSlot) return;
-          const s = sheetSlot;
-          setSheetId(null);
-          void realId(s).then((id) => openExercises({ id }));
-        }}
-        onEditBlock={() => {
-          if (!sheetSlot) return;
-          const s = sheetSlot;
-          setSheetId(null);
-          // Laisse la fiche se fermer avant d'ouvrir l'éditeur (deux fenêtres à la suite).
-          setTimeout(() => void move(s), 350);
-        }}
-      />
     </>
   );
 
@@ -258,7 +212,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
     <ClimbDetail
       data={data}
       session={s}
-      onEdit={'removed' in s.slot ? undefined : () => setEditId(s.slot.id)}
+      onEdit={() => openSession(data, s.slot)}
       onResume={canResume(data, s.slot, today) ? () => router.navigate({ pathname: '/seance', params: { slot: s.slot.id, reprendre: '1' } }) : undefined}
       onView={() => void view(s.slot)}
       onDoNow={() => void doNow(s.slot)}
@@ -330,10 +284,10 @@ export function SessionsHome({ planId }: { planId?: string }) {
                   bad={failed}
                   label={s.title}
                   value={done ? partialLabel(data, s) || 'faite' : failed ? 'échec' : s.untimed || !s.start ? 'aujourd’hui' : s.start}
-                  onPress={() => (!opensSession(s) ? void move(s) : done && !canResume(data, s, today) ? setEditId(s.id) : void start(s))}
+                  onPress={() => (!opensSession(s) ? void move(s) : done ? openSession(data, s) : void start(s))}
                   onLongPress={'removed' in s ? undefined : () => void slotMenu(s)}
                   accessibilityHint={'removed' in s ? undefined : 'Appui long : déplacer, modifier, supprimer'}
-                  accessibilityLabel={`${!opensSession(s) ? 'Modifier le bloc' : done ? (canResume(data, s, today) ? 'Voir la séance' : 'Modifier la séance faite') : 'Commencer'} ${s.title}`}
+                  accessibilityLabel={`${!opensSession(s) ? 'Modifier le bloc' : done ? 'Modifier la séance faite' : 'Commencer'} ${s.title}`}
                 />
               );
             })}

@@ -5,7 +5,7 @@ import { formatDuration } from "./sleep";
 import { exerciseKey } from "./exercises";
 import { setLabel } from "./live-set";
 import { formatClock, formatSeconds } from "./timer";
-import { decimalInput, formatDistance, formatLoad, MAX_DISTANCE_KM, MAX_LOAD_KG, fillSets, LOAD_TOUCHED, opensSession, parseCount, parseDecimal, parseDuration, shareLabel, slotMeasures, sumSets } from "./workout";
+import { exerciseSets, formatDistance, formatLoad, fillSets, LOAD_TOUCHED, opensSession, setsByExercise, shareLabel, slotMeasures, sumSets } from "./workout";
 import type { Data, DayKey, Exercise, Measure, Plan, Program, Slot, Workout } from "./types";
 
 const isSession = (s: Slot) => s.kind === "seance" && !s.skipped;
@@ -77,13 +77,24 @@ export const sessionProgram = (data: Data, s: Slot): Program | undefined => {
   return p && (light || p.exercises.some((e) => e.setsByHand)) ? { ...p, exercises: p.exercises.map((e) => ({ ...e, sets: daySets(e, light) })) } : p;
 };
 
-/** Séries notées pour ce bloc, groupées par exercice du modèle (dans l'ordre du modèle). */
-export function doneExercises(data: Data, s: Slot): { name: string; summary: string }[] {
+/**
+ * Séries notées pour ce bloc, exercice par exercice, dans l'ordre où elles l'ont été. Un exercice présent deux fois : les
+ * premières séries au premier, comme pendant la séance ; ce qui dépasse le prévu va au dernier.
+ */
+export function doneSets(data: Data, s: Slot): { exercise: Exercise; sets: Measure[] }[] {
   const program = sessionProgram(data, s);
   if (!program) return [];
-  const measures = (data.measures[s.date] ?? []).filter((m) => m.slotId === s.id);
-  return program.exercises.map((e) => ({ name: e.name, summary: doneSummary(e, measures.filter((m) => m.typeId === e.measureTypeId)) }));
+  const measures = slotMeasures(data.measures[s.date] ?? [], s.id);
+  const counts = setsByExercise(program, measures, s.id);
+  return program.exercises.map((exercise, i) => {
+    const sets = exerciseSets(program, counts, i, measures);
+    const same = (e: Exercise) => e.measureTypeId === exercise.measureTypeId;
+    if (!exercise.measureTypeId || program.exercises.slice(i + 1).some(same)) return { exercise, sets };
+    const placed = sumSets(counts.filter((_, j) => same(program.exercises[j])));
+    return { exercise, sets: [...sets, ...measures.filter((m) => m.typeId === exercise.measureTypeId).slice(placed)] };
+  });
 }
+export const doneExercises = (data: Data, s: Slot): { name: string; summary: string }[] => doneSets(data, s).map(({ exercise, sets }) => ({ name: exercise.name, summary: doneSummary(exercise, sets) }));
 
 /** Séries prévues et faites, exercice par exercice, d'une séance faite ; null si le prévu ou les séries manquent. */
 function plannedAndDone(data: Data, s: Slot): { sets: number[]; counts: number[] } | null {
@@ -200,10 +211,14 @@ export function untimedSession(data: Data, date: DayKey): Slot | undefined {
 /** Délai sous lequel une série validée juste après la précédente demande confirmation (double toucher). */
 export const DOUBLE_TAP_MS = 2000;
 
-/** « 30 min 14 · ressenti 7/10 » : durée réelle et ressenti d'une séance faite (vide si rien de noté). */
+/** Durée d'une séance en minutes entières (au moins 1) ; null si elle n'est pas notée. */
+export const wholeMinutes = (sec: number | null | undefined): number | null => (sec == null ? null : Math.max(1, Math.round(sec / 60)));
+
+/** « 30 min, ressenti 7 sur 10 » : durée et ressenti d'une séance faite (vide si rien de noté). */
 export function doneLength(data: Data, s: Slot): string {
   const w = data.workouts.find((x) => x.slotId === s.id);
-  return [w?.durationSec ? formatSeconds(w.durationSec) : "", w?.rpe ? `ressenti ${w.rpe}/10` : ""].filter(Boolean).join(" · ");
+  const min = wholeMinutes(w?.durationSec);
+  return [min ? formatDuration(min) : "", w?.rpe ? `ressenti ${w.rpe} sur 10` : ""].filter(Boolean).join(", ");
 }
 
 // ——— S2 : note de séance, durée estimée ———
@@ -417,106 +432,37 @@ export function weekRange(day: DayKey): string {
   return `${f(monday, !sameMonth)} – ${f(sunday, true)}`;
 }
 
-// ——— S2b : « Modifier » une séance faite ———
-
-/** Une série en cours de correction (champs texte) ; id null = série ajoutée. */
-export interface SetDraft {
-  id: string | null;
-  /** Répétitions, durée (« 0:45 ») ou distance en km (« 5,25 ») */
-  value: string;
-  /** Charge en kg (répétitions) ; vide = sans charge */
-  load: string;
-  /** Temps mis (distance), « 27:18 » ; vide = non noté */
-  time: string;
-}
-
-export interface WorkoutEditDraft {
-  groups: { exerciseId: string; name: string; kind: Exercise["kind"]; typeId: string; sets: SetDraft[] }[];
-  /** Durée de la séance, « 54:12 » ou « 54 » (minutes) */
-  duration: string;
-  rpe: number | null;
-  note: string;
-}
-
-/** Une série vide prête à remplir : la dernière de l'exercice recopiée, sinon la valeur prévue. */
-export function newSetDraft(e: Pick<Exercise, "kind" | "target" | "load">, last?: SetDraft): SetDraft {
-  if (last) return { ...last, id: null };
-  const value = e.kind === "reps" ? String(e.target) : e.kind === "distance" ? decimalInput(e.target / 1000) : formatClock(e.target);
-  return { id: null, value, load: e.kind === "reps" && e.load ? decimalInput(e.load) : "", time: "" };
-}
-
-/** Brouillon de correction d'une séance faite : ses séries notées par exercice du modèle, durée, ressenti, note. */
-export function workoutEditDraft(data: Data, s: Slot): WorkoutEditDraft {
-  const program = sessionProgram(data, s);
-  const w = data.workouts.find((x) => x.slotId === s.id);
-  const measures = (data.measures[s.date] ?? []).filter((m) => m.slotId === s.id);
-  const groups = (program?.exercises ?? [])
-    .filter((e) => e.measureTypeId)
-    .map((e) => ({
-      exerciseId: e.id,
-      name: e.name,
-      kind: e.kind,
-      typeId: e.measureTypeId!,
-      sets: measures
-        .filter((m) => m.typeId === e.measureTypeId)
-        .map((m) => ({
-          id: m.id,
-          value: e.kind === "reps" ? String(m.value) : e.kind === "distance" ? decimalInput(m.value / 1000) : formatClock(m.value),
-          load: m.load ? decimalInput(m.load) : "",
-          time: e.kind === "distance" && m.seconds ? formatClock(m.seconds) : "",
-        })),
-    }));
-  return { groups, duration: w?.durationSec != null ? formatClock(w.durationSec) : "", rpe: w?.rpe ?? null, note: w?.note ?? "" };
-}
+// ——— S2b, lot 65b2 : corriger une séance faite ———
 
 export interface WorkoutEdit {
+  /** id null : série ajoutée */
   sets: { id: string | null; typeId: string; value: number; load: number | null; seconds: number | null }[];
   durationSec: number | null;
   rpe: number | null;
   note: string;
 }
 
-/** Durée de séance : « 54 » (minutes), « 54:12 » (minutes:secondes) ; vide = non notée. */
-function parseSessionDuration(t: string): number | null | undefined {
-  const v = t.trim();
-  if (!v) return null;
-  let m = /^(\d{1,3})$/.exec(v);
-  if (m) return Number(m[1]) * 60;
-  m = /^(\d{1,3}):([0-5]\d)$/.exec(v);
-  if (m) return Number(m[1]) * 60 + Number(m[2]);
-  return undefined;
+/** Une séance faite telle qu'elle est notée : chaque correction n'en change qu'un morceau. */
+export function workoutEdit(data: Data, s: Slot): WorkoutEdit {
+  const w = data.workouts.find((x) => x.slotId === s.id);
+  return {
+    sets: doneSets(data, s).flatMap(({ sets }) => sets.map((m) => ({ id: m.id, typeId: m.typeId, value: m.value, load: m.load ?? null, seconds: m.seconds ?? null }))),
+    durationSec: w?.durationSec ?? null,
+    rpe: w?.rpe ?? null,
+    note: w?.note ?? "",
+  };
 }
 
-/** Vérifie une correction : chaque série lisible, sinon un message qui dit laquelle. */
-export function checkWorkoutEdit(d: WorkoutEditDraft): { ok: true; value: WorkoutEdit } | { ok: false; error: string } {
-  const sets: WorkoutEdit["sets"] = [];
-  for (const g of d.groups) {
-    for (const [i, set] of g.sets.entries()) {
-      const where = `${g.name}, série ${i + 1}`;
-      let value: number | null;
-      let seconds: number | null = null;
-      if (g.kind === "reps") value = parseCount(set.value, 0, 9999);
-      else if (g.kind === "distance") {
-        const km = parseDecimal(set.value, 0, MAX_DISTANCE_KM);
-        value = km == null ? null : Math.round(km * 1000);
-        if (set.time.trim()) {
-          seconds = parseDuration(set.time);
-          if (seconds == null) return { ok: false, error: `${where} : temps invalide (ex. 27:18).` };
-        }
-      } else value = parseDuration(set.value);
-      if (value == null) return { ok: false, error: `${where} : ${g.kind === "reps" ? "nombre de répétitions" : g.kind === "distance" ? "distance" : "durée"} invalide.` };
-      let load: number | null = null;
-      if (g.kind === "reps" && set.load.trim()) {
-        load = parseDecimal(set.load, 0, MAX_LOAD_KG);
-        if (load == null) return { ok: false, error: `${where} : charge invalide (en kg, ex. 62,5).` };
-      }
-      sets.push({ id: set.id, typeId: g.typeId, value, load: load || null, seconds });
-    }
-  }
-  const durationSec = parseSessionDuration(d.duration);
-  if (durationSec === undefined) return { ok: false, error: "Durée invalide (en minutes, ex. 54 ou 54:12)." };
-  if (d.rpe != null && (!Number.isInteger(d.rpe) || d.rpe < 1 || d.rpe > 10)) return { ok: false, error: "Ressenti invalide (1 à 10)." };
-  return { ok: true, value: { sets, durationSec, rpe: d.rpe, note: d.note.trim() } };
+/** « Ajouter une série » : la dernière de l'exercice recopiée, sinon ce qui était prévu. */
+export function addedSet(e: Pick<Exercise, "kind" | "target" | "load">, typeId: string, last?: Pick<Measure, "value" | "load" | "seconds">): WorkoutEdit["sets"][number] {
+  return { id: null, typeId, value: last?.value ?? e.target, load: (last ? last.load : e.kind === "reps" ? e.load : null) ?? null, seconds: last?.seconds ?? null };
+}
+
+/** Une série sur sa ligne : « 8 reps » et « 62,5 kg », « 5 km » et « 27:18 », « 45 s ». */
+export function setCells(e: Pick<Exercise, "kind">, m: Pick<Measure, "value" | "load" | "seconds">): { main: string; end: string } {
+  const main = setLabel(e, { value: m.value, load: null });
+  if (e.kind === "reps") return { main, end: m.load ? formatLoad(m.load) : "sans poids" };
+  return { main, end: e.kind === "distance" && m.seconds ? formatClock(m.seconds) : "" };
 }
 
 /** Résumé d'un modèle de séance dans la fiche : « 6 exercices · ~55 min ». */

@@ -36,7 +36,7 @@ export async function annulerPass(browser) {
   const openToday = async (title, button) => {
     await gotoToday(page);
     await page.getByRole('button', { name: new RegExp(`^${title}, sans horaire\\. Ouvrir$`) }).click();
-    await btn(page, button).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'bouton absent', `« ${button} » absent de la fiche de « ${title} »`));
+    await btn(page, button).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'bouton absent', `« ${button} » absent en touchant « ${title} »`));
   };
 
   await page.goto(`${BASE}/?seed=extreme`);
@@ -104,28 +104,20 @@ export async function annulerPass(browser) {
   await btn(page, 'Annuler la séance').click();
   await btn(page, 'Écrire une note').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'retour absent', '« Annuler la séance » ne revient pas à Aujourd’hui'));
   await openToday('Séance haut du corps', 'Commencer la séance');
-  await openToday('Séance course et force', 'Reprendre la séance');
+  await openToday('Séance course et force', 'Options de la séance'); // commencée : elle continue, sans écran entre les deux
 
-  // d) Jour passé (mardi, séance pas faite) : commencée depuis Aujourd'hui, puis annulée, puis faite aujourd'hui (lot 48b).
+  // d) Jour passé (mardi, séance pas faite) : elle se prépare, et se fait aujourd'hui (lot 48b).
   where.current = 'Annuler · jour passé';
   const tuesday = async (action) => {
     await page.goto(`${BASE}/?w=1&day=2026-11-24`);
     await page.getByRole('button', { name: /Séance du soir.*Ouvrir$/ }).filter({ visible: true }).first().click({ timeout: 60_000 });
     await btn(page, action).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'bouton absent', `« ${action} » absent de la fiche de mardi`));
   };
-  await tuesday('Commencer la séance');
-  await btn(page, 'Commencer la séance').click();
-  await tap();
-  await tuesday('Reprendre la séance');
-  await check(page, `${where.current} · fiche`);
-  await page.screenshot({ path: `${OUT}/seances-manquee-commencee.png`, fullPage: true });
-  await btn(page, 'Reprendre la séance').click();
-  await (await menu('Annuler la séance')).click();
-  await btn(page, 'Annuler la séance').click();
-  await btn(page, 'Reprendre').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {});
-  await page.waitForTimeout(600);
-  await tuesday('Commencer la séance');
-  await btn(page, 'Faire maintenant Séance du soir').click();
+  await tuesday('Faire maintenant');
+  if (await btn(page, 'Commencer la séance').count()) report(where.current, 'bouton en trop', '« Commencer » noterait ses séries à mardi');
+  await check(page, `${where.current} · préparation`);
+  await page.screenshot({ path: `${OUT}/seances-manquee.png`, fullPage: true });
+  await btn(page, 'Faire maintenant').click();
   await page.getByRole('button', { name: 'Valider la série' }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'séance non ouverte', '« Faire maintenant » n’ouvre pas la séance'));
   await page.goto(`${BASE}/?w=1&day=2026-11-24`);
   await btn(page, 'Écrire une note').waitFor({ timeout: 60_000 });

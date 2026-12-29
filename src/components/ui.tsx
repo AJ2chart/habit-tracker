@@ -18,7 +18,7 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import Animated, { SlideInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { SlideInDown, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomTabInset, Display, Gradients, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
@@ -32,9 +32,20 @@ export function BackButton({ fallback }: { fallback: Href }) {
   return <IconButton label="Retour" glyph="‹" onPress={() => (router.canGoBack() ? router.back() : router.navigate(fallback))} />;
 }
 
+/** Défilement au bout duquel le voile de la barre d'état est plein. */
+const VEIL_SCROLL = 24;
+const VEIL_FADE = 14;
+/** Sous l'heure et la caméra, un ciel qui défile emporterait ses titres : le noir y vient dès que la page bouge (lot 65b2). */
+function StatusVeil({ scrolled }: { scrolled: SharedValue<number> }) {
+  const { top } = useSafeAreaInsets();
+  const shown = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, scrolled.get() / VEIL_SCROLL)) }));
+  const height = top + VEIL_FADE;
+  return <Animated.View pointerEvents="none" testID="voile-heure" style={[styles.statusVeil, { height, backgroundImage: `linear-gradient(180deg, #0B0B0C ${Math.round((top / height) * 100)}%, rgba(11,11,12,0) 100%)` }, shown]} />;
+}
+
 /**
  * Écran défilant avec titre, sous-titre et boutons optionnels de part et d'autre du titre.
- * `back` : page ouverte par-dessus les onglets (Réglages, Objectifs), avec un bouton retour vers cet onglet.
+ * `back` : page ouverte par-dessus les onglets (Réglages, Objectifs), avec un bouton retour vers cet onglet, ou ce qu'il fait.
  * `header` : en-tête sur mesure à la place du titre (Aujourd'hui).
  * `hero` : bandeau pleine largeur collé en haut, derrière la barre d'état (le ciel d'Aujourd'hui), à la place de l'en-tête.
  * `backdrop` : dégradé du fond à la place du reflet métallique.
@@ -60,7 +71,7 @@ export function Screen({
   subtitle?: string;
   left?: ReactNode;
   right?: ReactNode;
-  back?: Href;
+  back?: Href | (() => void);
   header?: ReactNode;
   hero?: ReactNode;
   backdrop?: string;
@@ -73,11 +84,12 @@ export function Screen({
 }) {
   const c = useTheme();
   if (back) {
-    left = <BackButton fallback={back} />;
+    left = typeof back === 'function' ? <IconButton label="Retour" glyph="‹" onPress={back} /> : <BackButton fallback={back} />;
     right ??= <View style={styles.backSpacer} />;
   }
   const centered = !!(left || right);
   const insets = useSafeAreaInsets();
+  const scrolled = useSharedValue(0);
 
   return (
     <SafeAreaView edges={hero ? [] : ['top']} style={[styles.flex, { backgroundColor: c.background, backgroundImage: hero ? undefined : (backdrop ?? Gradients.screen) }]}>
@@ -85,6 +97,7 @@ export function Screen({
       <KeyboardAwareScrollView
         scrollEnabled={scrollEnabled}
         bottomOffset={Spacing.five}
+        onScroll={hero ? (e) => scrolled.set(e.nativeEvent.contentOffset.y) : undefined}
         // Rang de `tail` parmi les blocs de l'écran (l'en-tête est le premier) : Android le garde en place.
         maintainVisibleContentPosition={tail ? { minIndexForVisible: Children.toArray(children).length + 1 } : undefined}
         contentContainerStyle={hero ? undefined : [styles.scroll, !!footer && styles.scrollAboveFooter]}
@@ -110,6 +123,7 @@ export function Screen({
         {hero ? null : children}
         {tail ? <View>{tail}</View> : null}
       </KeyboardAwareScrollView>
+      {hero ? <StatusVeil scrolled={scrolled} /> : null}
       {footer ? <View style={[styles.footer, { borderTopColor: c.line, backgroundColor: c.background, paddingBottom: insets.bottom + Spacing.two }]}>{footer}</View> : null}
     </SafeAreaView>
   );
@@ -148,12 +162,14 @@ export function ListScreen<T>({
   footer?: ReactNode;
 }) {
   const c = useTheme();
+  const scrolled = useSharedValue(0);
   return (
     <SafeAreaView edges={hero ? [] : ['top']} style={[styles.flex, { backgroundColor: c.background, backgroundImage: hero ? undefined : Gradients.screen }]}>
       <FlatList
         data={items}
         keyExtractor={keyOf}
         renderItem={({ item }) => (hero ? <View style={styles.heroItem}>{renderItem(item)}</View> : <>{renderItem(item)}</>)}
+        onScroll={hero ? (e) => scrolled.set(e.nativeEvent.contentOffset.y) : undefined}
         renderScrollComponent={(props) => <KeyboardAwareScrollView {...props} bottomOffset={Spacing.five} />}
         contentContainerStyle={hero ? styles.heroList : styles.scroll}
         keyboardShouldPersistTaps="handled"
@@ -183,6 +199,7 @@ export function ListScreen<T>({
         }
         ListFooterComponent={footer ? <>{footer}</> : undefined}
       />
+      {hero ? <StatusVeil scrolled={scrolled} /> : null}
     </SafeAreaView>
   );
 }
@@ -619,6 +636,7 @@ export const uiStyles = StyleSheet.create({ hairline: { height: StyleSheet.hairl
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { alignItems: 'center' },
+  statusVeil: { position: 'absolute', top: 0, left: 0, right: 0 },
   scroll: {
     width: '100%',
     maxWidth: MaxContentWidth,

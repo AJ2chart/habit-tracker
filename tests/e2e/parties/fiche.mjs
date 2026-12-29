@@ -260,7 +260,7 @@ export async function fichePass(browser) {
   where.current = 'Fiche · modifier une séance';
   await gotoToday(page);
   await page.getByRole('button', { name: /^Séance haut du corps, sans horaire\. Ouvrir$/ }).click();
-  await btn(page, 'Modifier le bloc').click();
+  await btn(page, 'Mercredi 25 novembre, sans heure').click();
   await fiche(page).waitFor({ timeout: 30_000 });
   for (const name of ['Dupliquer', 'Supprimer']) if (!(await btn(page, name).count())) report(where.current, 'bouton absent', `« ${name} » absent en bas de la fiche`);
   await check(page, where.current);

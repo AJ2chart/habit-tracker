@@ -1,8 +1,8 @@
-import { BASE, MORNING, OUT, VIEWPORTS, check, gotoToday, longPress, report, waitReady, watchConsole } from '../outils.mjs';
+import { BASE, MORNING, OUT, VIEWPORTS, btn, check, gotoToday, longPress, report, waitReady, watchConsole } from '../outils.mjs';
 
 /**
  * S5 : garde-fous séances. Retirer une séance déjà notée demande quoi faire des séries (supprimées : la séance
- * ne compte plus ; gardées : elle reste dans l'Historique, « bloc retiré du planning », et se supprime de là) ;
+ * ne compte plus ; gardées : elle reste dans l'Historique, « retirée du planning », et se supprime de là) ;
  * ajouter une séance à heure fixe un jour qui en a une sans heure propose de planifier celle-ci ; une série
  * validée moins de 2 s après la précédente demande confirmation.
  */
@@ -51,7 +51,7 @@ export async function gardesPass(browser) {
   const n1 = await historyCount();
   if (n1 !== n0 - 1) report(where.current, 'séance encore comptée', `Historique : ${n1} séances au lieu de ${n0 - 1} après « Supprimer aussi les séries »`);
 
-  // b) « Garder les séries » (vendredi 20 nov.) : listée « bloc retiré du planning », puis supprimée depuis l'Historique.
+  // b) « Garder les séries » (vendredi 20 nov.) : listée « retirée du planning », puis supprimée depuis l'Historique.
   where.current = 'Garde-fous · garder les séries';
   await day('2026-11-20');
   const row20 = page.getByRole('button', { name: /^Séance course et force, 18:00 à 18:45(, [a-zé0-9 ,]+)?\. Ouvrir$/ });
@@ -63,17 +63,24 @@ export async function gardesPass(browser) {
   const n2 = await historyCount();
   if (n2 !== n1) report(where.current, 'séance perdue', `Historique : ${n2} séances au lieu de ${n1} après « Garder les séries »`);
   where.current = 'Garde-fous · historique, bloc retiré';
-  const removedRow = page.getByRole('button', { name: /^ven\. 20 nov\., .*bloc retiré du planning$/ });
-  if (!(await removedRow.count())) report(where.current, 'séance absente', 'la séance gardée n’est pas listée « bloc retiré du planning »');
+  const removedRow = page.getByRole('button', { name: /^Vendredi 20 novembre, .*retirée du planning$/ });
+  if (!(await removedRow.count())) report(where.current, 'séance absente', 'la séance gardée n’est pas listée « retirée du planning »');
   await check(page, where.current);
   await removedRow.first().click();
-  await expect('Son bloc a été retiré du planning, mais elle compte encore dans l’Analyse.', 'de la carte');
-  await page.getByRole('button', { name: /^Supprimer la séance / }).click();
-  await expect('Ses séries, sa durée et son ressenti sont effacés : elle ne compte plus dans l’Analyse.', 'avant de supprimer');
+  await expect('Retirée du planning, elle compte encore dans l’Analyse.', 'de la séance');
+  // « Garder les séries » les garde avec elle : elles se relisent (elles étaient détachées avant le lot 65b2).
+  await btn(page, /^Squat, 1 × 8 à /, false).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'séries perdues', 'la séance gardée avec ses séries se relit sans elles'));
+  await check(page, `${where.current} · séance`);
+  await btn(page, 'Options de la séance faite').click();
+  await btn(page, 'Supprimer la séance').waitFor({ timeout: 10_000 });
+  if (await btn(page, 'Modifier les exercices').count()) report(where.current, 'ligne en trop', '« Modifier les exercices » pour une séance qui n’est plus au planning');
+  await btn(page, 'Supprimer la séance').click();
+  await expect('1 série effacée, pour de bon.', 'avant de supprimer');
+  await page.waitForTimeout(400);
   await check(page, `${where.current} · confirmation`);
   await page.screenshot({ path: `${OUT}/garde-historique.png` });
-  await page.getByRole('button', { name: /^Supprimer définitivement / }).click();
-  await page.waitForTimeout(1000);
+  await btn(page, 'Oui, supprimer Course et force').click();
+  await visible(/^\d+ séances? faites?$/).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'retour absent', 'une fois supprimée, la séance ne revient pas à l’Historique'));
   const n3 = Number((await visible(/^\d+ séances? faites?$/).first().textContent()).split(' ')[0]);
   if (n3 !== n1 - 1) report(where.current, 'séance non supprimée', `Historique : ${n3} séances au lieu de ${n1 - 1} après « Supprimer »`);
 

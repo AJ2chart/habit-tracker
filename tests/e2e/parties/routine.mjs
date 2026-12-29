@@ -154,7 +154,7 @@ async function routineAt(browser, vp) {
   await page.waitForTimeout(500);
   if (await page.getByText(/Push ups|Pompes du matin/).filter({ visible: true }).count()) report(where.current, 'séance en trop', 'la séance de la routine est dans l’onglet Séances');
   await page.goto(`${BASE}/historique`);
-  await wait(button(/^mer\. 25 nov\., Push ups/), 'séance de la routine dans l’Historique');
+  await wait(button(/^Mercredi 25 novembre, Push ups/), 'séance de la routine dans l’Historique');
 
   // c) Au travail à 09:30 : une ligne, avec ce qui reste ; un toucher ouvre la prochaine étape.
   step('ligne');

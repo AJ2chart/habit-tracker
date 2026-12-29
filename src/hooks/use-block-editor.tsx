@@ -1,15 +1,12 @@
 import { router, useIsFocused } from 'expo-router';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
 
 import { BlockEditor, type BlockDraft, type EditorTarget, type EditScope } from '@/components/today/block-sheet';
-import { CatchUpSheet } from '@/components/session/catch-up-sheet';
+import { catchUpPanel } from '@/components/session/catch-up-panel';
 import type { RemoveMode } from '@/components/today/activity-parts';
 import { UndoBar, type Undo } from '@/components/undo-bar';
 import { ActionPanel, askPlanLoss, type Panel, type PanelAction } from '@/components/action-panel';
-import { Button, Muted, Sheet } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
 import {
   addRule,
   addSlot,
@@ -32,7 +29,6 @@ import { useAppData } from '@/hooks/use-app-data';
 import { useMinute } from '@/hooks/use-minute';
 import { useSettings } from '@/hooks/use-settings';
 import { requestReminderPermission } from '@/notifications/reminders';
-import { useTheme } from '@/hooks/use-theme';
 import {
   addDays,
   canCatchUp,
@@ -120,17 +116,21 @@ export const catchUp = (db: SQLiteDatabase, data: Data, missed: Slot, b: Pick<Bl
   });
 };
 
-/** Séance à supprimer dès que l'écran d'avant réapparaît (lot 57a) : la question et « Annuler » s'y affichent. */
-let removeNext: Slot | null = null;
-/** `s` : la question « une séance de moins » a déjà été posée sur son écran. */
-export const removeOnReturn = (s: Slot) => {
-  removeNext = s;
+/** Séance à supprimer, ou bloc à modifier, dès que l'écran d'avant réapparaît (lot 57a) : c'est lui qui a l'éditeur et « Annuler ». */
+let onReturn: { slot: Slot; job: 'remove' | 'edit' } | null = null;
+/** La question « une séance de moins » a déjà été posée sur son écran. */
+export const removeOnReturn = (slot: Slot) => {
+  onReturn = { slot, job: 'remove' };
+};
+/** Séance hors programme : son jour et son heure se règlent dans le bloc (lot 65b2). */
+export const editOnReturn = (slot: Slot) => {
+  onReturn = { slot, job: 'edit' };
 };
 /** Rendue une seule fois. Hors du composant : le compilateur React y relirait la variable déjà vidée. */
-const takeRemoval = () => {
-  const s = removeNext;
-  removeNext = null;
-  return s;
+const takeReturn = () => {
+  const next = onReturn;
+  onReturn = null;
+  return next;
 };
 
 /**
@@ -158,16 +158,10 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     await reload();
   };
 
-  const c = useTheme();
-  /** S5 : bloc Séance déjà noté à retirer — on demande s'il faut effacer aussi ses séries */
-  const [askRemove, setAskRemove] = useState<{ slot: Slot; mode: RemoveMode; label: string } | null>(null);
-  /** Lot 65a : séance du programme à supprimer, « une séance de moins » */
-  const [loss, setLoss] = useState<Panel | null>(null);
-  /** S5 : nouvelle séance à heure fixe un jour qui a déjà une séance sans heure — on propose de planifier celle-ci */
-  const [askPlan, setAskPlan] = useState<{ draft: BlockDraft; existing: Slot } | null>(null);
-
-  /** Lot 48d : la même séance vient d'être ratée — on propose de la rattraper plutôt que d'en ajouter une */
-  const [askCatchUp, setAskCatchUp] = useState<{ draft: BlockDraft; missed: Slot; deload: boolean } | null>(null);
+  /** Question posée avant d'agir, une à la fois : supprimer une séance, rattraper celle qui est ratée, planifier celle qui attend. */
+  const [question, setQuestion] = useState<Panel | null>(null);
+  /** La feuille du bloc, ou le menu d'appui long, se ferme avant que la question s'ouvre (deux fenêtres à la suite). */
+  const askNext = (p: Panel) => void setTimeout(() => setQuestion(p), 350);
 
   /** Lot 52 : ce qui vient d'être supprimé ou déplacé, annulable quelques secondes (bandeau `UndoBar`) */
   const [undo, setUndo] = useState<Undo | null>(null);
@@ -285,18 +279,25 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     const r = s.kind === 'seance' ? slotRecords(data, s.id) : { sets: 0, workout: false };
     if (!r.sets && !r.workout) {
       if (asked || !inPlan(data, s)) return doRemove(s, mode, false);
-      return setLoss(askPlanLoss(s.title, () => void doRemove(s, mode, false)));
+      return setQuestion(askPlanLoss(s.title, () => void doRemove(s, mode, false)));
     }
     setEditor(null);
-    // La feuille du bloc, ou le menu d'appui long, se ferme avant que la question s'ouvre (deux fenêtres à la suite).
-    setTimeout(() => setAskRemove({ slot: s, mode, label: recordsLabel(r) }), 350);
+    askNext({
+      title: 'Séance déjà notée',
+      note: `« ${s.title} » a ${recordsLabel(r)}. Gardées, elles restent dans l’Analyse et l’Historique. Supprimées, la séance ne compte plus nulle part.${inPlan(data, s) ? ` ${PLAN_LOSS}` : ''}`,
+      actions: [
+        { label: 'Garder les séries', spoken: 'Garder les séries', onPress: () => void doRemove(s, mode, false) },
+        { label: 'Supprimer aussi les séries', spoken: 'Supprimer aussi les séries', danger: true, onPress: () => void doRemove(s, mode, true) },
+      ],
+    });
   };
 
-  // Séance supprimée depuis son écran (`removeOnReturn`) : c'est l'écran retrouvé qui la supprime.
+  // Demandé depuis l'écran d'une séance (`removeOnReturn`, `editOnReturn`) : c'est l'écran retrouvé qui le fait.
   const focused = useIsFocused();
   useEffect(() => {
-    const s = focused && app.data ? takeRemoval() : null;
-    if (s) void remove(s, 'today', true);
+    const next = focused && app.data ? takeReturn() : null;
+    if (next?.job === 'remove') void remove(next.slot, 'today', true);
+    else if (next) setTimeout(() => setEditor({ mode: 'edit', slot: next.slot }), 350);
   });
 
   /** Enregistre l'éditeur (`writeBlock`). */
@@ -315,8 +316,16 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
         const fresh = await loadData(db);
         const existing = b.untimed ? undefined : untimedSession(fresh, b.date);
         const missed = existing && sessionType(fresh, existing) === sessionType(fresh, b) ? null : missedTwin(fresh, b, today);
-        if (missed) return void setTimeout(() => setAskCatchUp({ draft: b, missed, deload }), 350);
-        if (existing) return void setTimeout(() => setAskPlan({ draft: b, existing }), 350);
+        if (missed) return askNext(catchUpPanel(missed, today, () => void run(() => catchUp(db, data, missed, b)), () => void saveBlock(b, 'one', true, deload)));
+        if (existing)
+          return askNext({
+            title: 'Séance déjà prévue',
+            note: `« ${existing.title} » est déjà prévue ce jour-là, sans heure. La planifier à ${b.start} plutôt que d’ajouter une 2ᵉ séance ?`,
+            actions: [
+              { label: `Planifier « ${existing.title} » à ${b.start}`, spoken: `Planifier « ${existing.title} » à ${b.start}`, onPress: () => void planExisting(b, existing) },
+              { label: 'Ajouter quand même', spoken: 'Ajouter quand même', onPress: () => void saveBlock(b, 'one', true) },
+            ],
+          });
       }
       const id = await writeBlock(db, data, today, b, scope, s);
       if (id && deload) await markDeload(db, id);
@@ -353,81 +362,9 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
   /** Planifier la séance sans heure déjà prévue à l'heure choisie, au lieu d'en ajouter une autre. */
   const planExisting = (b: BlockDraft, existing: Slot) =>
     run(async () => {
-      setAskPlan(null);
       if (b.reminderMin != null) await requestReminderPermission();
       await updateSlotBlock(db, existing.id, { untimed: false, start: b.start, end: b.end, reminderMin: b.reminderMin });
     });
-
-  const guards = (
-    <>
-      {askRemove ? (
-        <Sheet visible onClose={() => setAskRemove(null)} title="Séance déjà notée">
-          <Muted>{`« ${askRemove.slot.title} » a ${askRemove.label}. Gardées, elles restent dans l’Analyse et l’Historique. Supprimées, la séance ne compte plus nulle part.${inPlan(data, askRemove.slot) ? ` ${PLAN_LOSS}` : ''}`}</Muted>
-          <View style={styles.col}>
-            <Button
-              label="Supprimer aussi les séries"
-              onPress={() => {
-                const a = askRemove;
-                setAskRemove(null);
-                void doRemove(a.slot, a.mode, true);
-              }}
-            />
-            <Button
-              label="Garder les séries"
-              variant="ghost"
-              onPress={() => {
-                const a = askRemove;
-                setAskRemove(null);
-                void doRemove(a.slot, a.mode, false);
-              }}
-            />
-            <Button label="Annuler" variant="ghost" onPress={() => setAskRemove(null)} />
-          </View>
-        </Sheet>
-      ) : null}
-      <ActionPanel panel={loss} onClose={() => setLoss(null)} />
-      {askCatchUp ? (
-        <CatchUpSheet
-          missed={askCatchUp.missed}
-          today={today}
-          onClose={() => setAskCatchUp(null)}
-          onYes={() => {
-            const a = askCatchUp;
-            setAskCatchUp(null);
-            void run(() => catchUp(db, data, a.missed, a.draft));
-          }}
-          onNo={() => {
-            const a = askCatchUp;
-            setAskCatchUp(null);
-            void saveBlock(a.draft, 'one', true, a.deload);
-          }}
-        />
-      ) : null}
-      {askPlan ? (
-        <Sheet visible onClose={() => setAskPlan(null)} title="Séance déjà prévue">
-          <Text style={[styles.text, { color: c.text }]}>
-            {`« ${askPlan.existing.title} » est déjà prévue ce jour-là, sans heure. La planifier à ${askPlan.draft.start} plutôt que d’ajouter une 2ᵉ séance ?`}
-          </Text>
-          <View style={styles.col}>
-            <Button
-              label={`Planifier « ${askPlan.existing.title} » à ${askPlan.draft.start}`}
-              onPress={() => void planExisting(askPlan.draft, askPlan.existing)}
-            />
-            <Button
-              label="Ajouter quand même"
-              variant="ghost"
-              onPress={() => {
-                const b = askPlan.draft;
-                setAskPlan(null);
-                void saveBlock(b, 'one', true);
-              }}
-            />
-            <Button label="Annuler" variant="ghost" onPress={() => setAskPlan(null)} />
-          </View>
-        </Sheet>
-      ) : null}
-    </>
-  );
 
   const editorSheet = app.data ? (
     <BlockEditor
@@ -446,7 +383,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
   const sheet = (
     <>
       {editorSheet}
-      {guards}
+      <ActionPanel panel={question} onClose={() => setQuestion(null)} />
     </>
   );
 
@@ -465,8 +402,3 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
 
   return { editor, setEditor, editingSlot, slotPanel, latePanel, remove, sheet, undoBar: bar(false), undoLine: bar(true), setUndo };
 }
-
-const styles = StyleSheet.create({
-  col: { gap: Spacing.two },
-  text: { fontSize: 16, lineHeight: 22 },
-});

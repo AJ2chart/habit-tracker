@@ -170,12 +170,12 @@ export async function pleineSeancePass(browser) {
     step('hors programme');
     await page.goto(`${BASE}/?seed=extreme`);
     await waitReady(page);
-    const open = async (action) => {
+    const open = async () => {
       await gotoToday(page);
       await page.getByRole('button', { name: /^Séance haut du corps, sans horaire\. Ouvrir$/ }).click();
-      await btn(page, action).click({ timeout: 15_000 });
+      await btn(page, 'Commencer la séance').waitFor({ timeout: 15_000 });
     };
-    await open('Modifier les exercices');
+    await open();
     await has('Séance haut du corps', 'en préparant');
     for (const t of ['Séance du bloc', 'Supprimer la séance']) await none(t, 'hors programme');
     await row(/^Pompes, /).click();

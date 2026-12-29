@@ -64,9 +64,9 @@ export async function rattraperPass(browser) {
     await btn(page, 'Supprimer Pull B').click();
     await has('Séance déjà notée', 'avant de supprimer une séance commencée');
     await page.waitForTimeout(500);
-    await btn(page, 'Annuler').click();
+    await page.keyboard.press('Escape'); // retour : rien n'est fait
     await page.waitForTimeout(500);
-    if (!(await seen('séance 11 sur 24').count())) report(where.current, 'retiré trop tôt', 'la séance a été retirée malgré « Annuler »');
+    if (!(await seen('séance 11 sur 24').count())) report(where.current, 'retiré trop tôt', 'la séance a été retirée alors que la question a été refermée');
     // Commencée vendredi, faite maintenant : la série déjà notée suit.
     await btn(page, 'Faire maintenant').click();
     await btn(page, 'Valider la série').waitFor({ timeout: 20_000 });

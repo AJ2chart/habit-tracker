@@ -12,7 +12,7 @@ import { Muted } from '@/components/ui';
 import { savePlanSessionEdit, updateSlotBlock } from '@/db/actions';
 import { newId } from '@/db/repo';
 import { useAppData } from '@/hooks/use-app-data';
-import { removeOnReturn } from '@/hooks/use-block-editor';
+import { editOnReturn, removeOnReturn } from '@/hooks/use-block-editor';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -36,6 +36,7 @@ import {
   previousNoteTitle,
   plural,
   sameHour,
+  sessionDone,
   sessionDrafts,
   sessionExerciseType,
   sessionProgram,
@@ -84,6 +85,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
   const light = isDeloadSession(slot, program);
   /** Hors programme : le jour, l'heure et la suppression se règlent dans le bloc. */
   const planned = !!slot.planId;
+  const over = sessionDone(data, slot);
   /** Séries déjà notées par exercice, dans l'ordre d'ouverture : elles suivent leur ligne quand on la déplace. */
   const [noted] = useState(() => setsByExercise(sessionProgram(data, slot) ?? program, slotMeasures(data.measures[slot.date] ?? [], slot.id), slot.id));
   const [start, setStart] = useState(() => sessionDrafts(program, isDeloadSession(slot, program)));
@@ -156,6 +158,16 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
     leave();
   };
 
+  /** Hors programme, la ligne du jour ouvre le bloc, sur l'écran d'où l'on vient (lot 65b2). */
+  const toBlock = () => {
+    const go = () => {
+      editOnReturn(slot);
+      leave();
+    };
+    if (dirty) abandon(go);
+    else go();
+  };
+
   // Retour d'Android : la même chose que la flèche (lot 65b1), avec la question si quelque chose a changé.
   const focused = useIsFocused();
   useEffect(() => {
@@ -219,7 +231,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
 
   // À faire : le jour même, le bouton du bas la lance dès que tout est enregistré. Un autre jour, ses séries seraient
   // notées à ce jour-là : « Faire maintenant » la passe d'abord à aujourd'hui.
-  const todo = !running && !slot.done && !sessionStarted(data, slot) && rows.length > 0;
+  const todo = !running && !over && !sessionStarted(data, slot) && rows.length > 0;
   const canStart = todo && !dirty && !justSaved && slot.date === today;
   const go = () => router.replace({ pathname: '/seance', params: { slot: slot.id } });
   const doNow = async () => {
@@ -312,7 +324,9 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
                     setOpen(null);
                     setWhenOpen(!whenOpen);
                   }
-                : undefined
+                : !planned && !over && !slot.routineStep && !sessionStarted(data, slot)
+                  ? toBlock
+                  : undefined
             }
             onDate={(d) => {
               setError('');
@@ -358,8 +372,8 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
             <Text style={[styles.name, { color: c.text }]}>Faire maintenant</Text>
           </Pressable>
         ) : null}
-        {/* La séance en cours s'annule depuis son propre menu ; hors programme, c'est le bloc qui se supprime. */}
-        {running || !planned ? null : (
+        {/* La séance en cours s'annule depuis son propre menu, une séance faite aussi ; hors programme, c'est le bloc qui se supprime. */}
+        {running || over || !planned ? null : (
           <Pressable
             onPress={() => {
               const go = () => {

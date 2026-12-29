@@ -52,44 +52,13 @@ export function PhraseEditor({
   onHeight: (h: number) => void;
 }) {
   const c = useTheme();
-  const field = useRef<ComponentRef<typeof TextInput>>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   return (
     // Le clavier s'ouvre : la place est déjà faite, on reste en haut au lieu de suivre le curseur.
     <ScrollView ref={scroll} onLayout={() => scroll.current?.scrollTo({ y: 0, animated: false })} style={styles.flex} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <View onLayout={(e) => onHeight(e.nativeEvent.layout.height)} style={styles.main}>
         <Text style={[styles.label, { color: c.textSecondary }]} numberOfLines={1}>{label}</Text>
-        <View style={[styles.field, { borderBottomColor: c.text }]}>
-          <TextInput
-            ref={field}
-            value={text}
-            // Une seule phrase : pas de retour à la ligne, même collé.
-            onChangeText={(t) => onChange(t.replace(/\s*\n\s*/g, ' '))}
-            multiline
-            submitBehavior="blurAndSubmit"
-            returnKeyType="done"
-            autoFocus
-            maxLength={max}
-            placeholder={placeholder}
-            placeholderTextColor={c.textSecondary}
-            selectionColor={c.accent}
-            maxFontSizeMultiplier={1.3}
-            accessibilityLabel={placeholder}
-            style={[styles.input, max > LONG && styles.long, { color: c.text }]}
-          />
-          {text ? (
-            <Pressable
-              onPress={() => {
-                onChange('');
-                field.current?.focus();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={`Effacer ${what}`}
-              style={({ pressed }) => [styles.wipe, pressed && styles.pressed]}>
-              <LineIcon name="croix" size={20} color={c.textSecondary} />
-            </Pressable>
-          ) : null}
-        </View>
+        <PhraseField text={text} max={max} placeholder={placeholder} what={what} onChange={onChange} short />
         {error ? (
           <Text style={[styles.label, { color: c.warn }]} accessibilityRole="alert">
             {error}
@@ -109,6 +78,45 @@ export function PhraseEditor({
         <Text style={[styles.closeText, { color: c.textSecondary }]}>Fermer</Text>
       </Pressable>
     </ScrollView>
+  );
+}
+
+/** Champ d'une phrase, sans boîte : une ligne dessous, une croix pour le vider. `short` : trois lignes au plus, le texte défile dedans. */
+export function PhraseField({ text, max, placeholder, what, onChange, short }: { text: string; max: number; placeholder: string; what: string; onChange: (text: string) => void; short?: boolean }) {
+  const c = useTheme();
+  const field = useRef<ComponentRef<typeof TextInput>>(null);
+  return (
+    <View style={[styles.field, { borderBottomColor: c.text }]}>
+      <TextInput
+        ref={field}
+        value={text}
+        // Une seule phrase : pas de retour à la ligne, même collé.
+        onChangeText={(t) => onChange(t.replace(/\s*\n\s*/g, ' '))}
+        multiline
+        submitBehavior="blurAndSubmit"
+        returnKeyType="done"
+        autoFocus
+        maxLength={max}
+        placeholder={placeholder}
+        placeholderTextColor={c.textSecondary}
+        selectionColor={c.accent}
+        maxFontSizeMultiplier={1.3}
+        accessibilityLabel={placeholder}
+        style={[styles.input, short && max > LONG && styles.long, { color: c.text }]}
+      />
+      {text ? (
+        <Pressable
+          onPress={() => {
+            onChange('');
+            field.current?.focus();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`Effacer ${what}`}
+          style={({ pressed }) => [styles.wipe, pressed && styles.pressed]}>
+          <LineIcon name="croix" size={20} color={c.textSecondary} />
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 

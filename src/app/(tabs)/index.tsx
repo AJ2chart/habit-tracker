@@ -4,8 +4,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 
 import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon } from '@/components/line-icon';
-import { openExercises, openPlanned } from '@/components/session/open-exercises';
-import { SessionSheet } from '@/components/session/session-sheet';
+import { openSession } from '@/components/session/open-exercises';
 import { JournalScreen } from '@/components/today/journal-screen';
 import { LastNote } from '@/components/today/last-note';
 import { DayActivities } from '@/components/today/day-activities';
@@ -53,7 +52,6 @@ import { useTheme } from '@/hooks/use-theme';
 import {
   addDays,
   backupReminder,
-  canCatchUp,
   dayArc,
   dayHero,
   dayItems,
@@ -71,7 +69,6 @@ import {
   morningChecklist,
   isSessionRunning,
   opensSession,
-  plannedOpening,
   nowHM,
   parseMorningSettings,
   parseTiles,
@@ -118,8 +115,6 @@ export default function TodayScreen() {
   const [picked, setPicked] = useState<string | null>(null);
   /** Éditeur de bloc ouvert (nouveau bloc ou bloc existant), partagé avec l'onglet Séances */
   const { setEditor, slotPanel, latePanel, sheet: blockSheet, undoBar } = useBlockEditor();
-  /** Fiche du bloc Séance ouverte (identifiant du bloc) : relue dans les données pour rester à jour. */
-  const [sessionId, setSessionId] = useState<string | null>(null);
   /** Lot 18 : bloc avec pratique dont le détail est ouvert (« Lancer », « Modifier le bloc ») */
   const [practiceId, setPracticeId] = useState<string | null>(null);
   const [habitForm, setHabitForm] = useState<HabitTarget | null>(null);
@@ -174,7 +169,6 @@ export default function TodayScreen() {
     if (quick) {
       setPicked(null);
       setEditor(params.add && !params.note && !params.task ? { mode: 'new', day: today } : null);
-      setSessionId(null);
       setNotesOpen(params.note ? 'new' : null);
       if (params.task && !params.note) setTaskFocus(true);
       if (params.habits && !params.note && !params.task && !params.add) setJournalAsked(true);
@@ -239,10 +233,10 @@ export default function TodayScreen() {
     if (JSON.stringify(steps) !== JSON.stringify(data.routineDays[today] ?? [])) void saveRoutineDay(db, today, steps).then(reload);
   }, [data, settings, settingsRead, today, db, reload]);
 
-  /** Séance du programme demandée par le widget : elle s'ouvre dans son écran, une fois l'affichage fini. */
+  /** Séance demandée par le widget : elle s'ouvre dans son écran, une fois l'affichage fini. */
   const [widgetSession, setWidgetSession] = useState<{ slot: Slot } | null>(null);
   const openWidgetSession = useEffectEvent((s: Slot) => {
-    if (data) openPlanned(data, s, today);
+    if (data) openSession(data, s);
   });
   useEffect(() => {
     if (widgetSession) openWidgetSession(widgetSession.slot);
@@ -254,8 +248,7 @@ export default function TodayScreen() {
     if (!widgetSlot) return;
     setWidgetBlock(null);
     setNotesOpen(null);
-    if (plannedOpening(data!, widgetSlot, today)) setWidgetSession({ slot: widgetSlot });
-    else if (opensSession(widgetSlot)) setSessionId(widgetSlot.id);
+    if (opensSession(widgetSlot)) setWidgetSession({ slot: widgetSlot });
     else if (widgetSlot.practice) setPracticeId(widgetSlot.id);
     else setEditor({ mode: 'edit', slot: widgetSlot });
   });
@@ -284,13 +277,9 @@ export default function TodayScreen() {
   const slots = sortSlots(data.slots[day] ?? []);
   /** Blocs sans heure : liste des tâches (lot 16b), les retards en haut (lot 53) */
   const untimed = withLate(slots.filter((s) => s.untimed && !s.skipped && !s.routineStep), day, today);
-  /** Donner une heure à un bloc (ou la changer) : l'éditeur s'ouvre avec une heure. */
-  const planSlot = (s: Slot) => setEditor({ mode: 'edit', slot: s, timed: true });
-  const sessionSlot = sessionId ? (slots.find((s) => s.id === sessionId) ?? null) : null;
-  /** Toucher un bloc : une séance du programme à faire ouvre son écran ; une autre séance, sa fiche ; le reste, l'éditeur. */
+  /** Toucher un bloc : une séance ouvre son écran, une pratique sa fiche, le reste l'éditeur. */
   const openSlot = (s: Slot) => {
-    if (openPlanned(data, s, today)) return;
-    if (opensSession(s)) setSessionId(s.id);
+    if (opensSession(s)) openSession(data, s);
     else if (s.practice) setPracticeId(s.id);
     else setEditor({ mode: 'edit', slot: s });
   };
@@ -302,7 +291,7 @@ export default function TodayScreen() {
     if (!p) return;
     router.navigate({ pathname: presetScreen(p.preset), params: { tile: p.tile, p: p.preset.id, bloc: s.id } });
   };
-  const openSession = (id: string) => router.navigate({ pathname: '/seance', params: { slot: id } });
+  const startSession = (id: string) => router.navigate({ pathname: '/seance', params: { slot: id } });
 
   const sleep = data.sleep[day];
   const morningEntry = data.morning[day];
@@ -410,14 +399,14 @@ export default function TodayScreen() {
     }
     if (item.kind === 'session') return void openRoutineSession(db, day, { key: item.key, label: item.label, programId: item.programId!, habitId: item.habitId }).then(async (id) => {
       await reload();
-      openSession(id);
+      startSession(id);
     });
     router.navigate({ pathname: item.preset ? '/intervalles' : '/meditation', params: { habit: item.habitId! } });
   };
   /** Séance ratée d'un jour passé : elle passe à aujourd'hui et s'ouvre. */
   const doNow = async (id: string) => {
     await run(() => updateSlotBlock(db, id, { date: today }));
-    openSession(id);
+    startSession(id);
   };
   const slotMenu = (s: Slot) => setMenu(slotPanel(s, () => toggleSlot(s), () => void doNow(s.id)));
   const stepMenu = (i: MorningItem) =>
@@ -436,7 +425,7 @@ export default function TodayScreen() {
   };
   const onGo = (a: Activity) => {
     if (a.kind === 'checkin' || a.kind === 'journal') return toggleOpen(a.key);
-    if (opensSession(a.slot)) return openSession(a.slot.id);
+    if (opensSession(a.slot)) return startSession(a.slot.id);
     if (a.slot.practice && !a.slot.done) return launchPractice(a.slot);
     return void run(() => setSlotDone(db, a.slot, true));
   };
@@ -551,43 +540,6 @@ export default function TodayScreen() {
           // Laisse la fiche se fermer avant d'ouvrir l'éditeur (deux fenêtres à la suite).
           setTimeout(() => setEditor({ mode: 'edit', slot: s }), 350);
         }}
-      />
-      <SessionSheet
-        slot={sessionSlot}
-        data={data}
-        onClose={() => setSessionId(null)}
-        onStart={() => {
-          if (!sessionSlot) return;
-          setSessionId(null);
-          openSession(sessionSlot.id);
-        }}
-        onEditExercises={() => {
-          if (!sessionSlot) return;
-          setSessionId(null);
-          openExercises(sessionSlot);
-        }}
-        onEditBlock={() => {
-          if (!sessionSlot) return;
-          const s = sessionSlot;
-          setSessionId(null);
-          // Laisse la fiche se fermer avant d'ouvrir l'éditeur (deux fenêtres à la suite).
-          setTimeout(() => setEditor({ mode: 'edit', slot: s }), 350);
-        }}
-        onPlan={() => {
-          if (!sessionSlot) return;
-          const s = sessionSlot;
-          setSessionId(null);
-          setTimeout(() => planSlot(s), 350);
-        }}
-        onDoNow={
-          sessionSlot && canCatchUp(data, sessionSlot, today)
-            ? () => {
-                const { id } = sessionSlot;
-                setSessionId(null);
-                void doNow(id);
-              }
-            : undefined
-        }
       />
     </>
   );

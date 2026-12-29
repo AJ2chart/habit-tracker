@@ -23,10 +23,11 @@ SplashScreen.preventAutoHideAsync();
 // Version web, pour rendre comme Android : coupe les mots trop longs pour leur cadre (sinon ils débordent),
 // et laisse un texte ou un champ rétrécir dans sa ligne (Android n'impose pas de largeur minimale ; le
 // navigateur, si : le voisin était poussé hors de la carte). :where() cède devant toute largeur minimale voulue.
+// Un champ de plusieurs lignes grandit avec son texte, comme sur Android (lot 65b2).
 // Pas de recalage du défilement quand le contenu change (Android n'en fait pas) : la page sautait sous le doigt (lot 61).
 if (process.env.EXPO_OS === 'web' && typeof document !== 'undefined') {
   const style = document.createElement('style');
-  style.textContent = '* { overflow-anchor: none; } div, span { overflow-wrap: anywhere; } :where([dir="auto"], input, textarea) { min-width: 0; } ::selection { background: #FFD23F59; }';
+  style.textContent = '* { overflow-anchor: none; } div, span { overflow-wrap: anywhere; } :where([dir="auto"], input, textarea) { min-width: 0; } textarea { field-sizing: content; } ::selection { background: #FFD23F59; }';
   document.head.appendChild(style);
 }
 

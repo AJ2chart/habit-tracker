@@ -60,6 +60,9 @@ export function sessionStarted(data: Data, s: Slot): boolean {
   return !!program && setsDoneForSlot(program, data.measures[s.date] ?? [], s.id) > 0;
 }
 
+/** Ce que toucher une séance ouvre (lot 65b2) : 'faite' se relit et se corrige, 'reprendre' continue, 'preparer' règle ses exercices. */
+export const sessionOpening = (data: Data, s: Slot): "faite" | "reprendre" | "preparer" => (sessionDone(data, s) ? "faite" : sessionStarted(data, s) ? "reprendre" : "preparer");
+
 /** Prochain programme importé qui n'a pas commencé. */
 export const comingPlan = (data: Data, today: DayKey) => data.imports.filter((p) => !p.removed && p.start > today).sort((a, b) => a.start.localeCompare(b.start))[0];
 

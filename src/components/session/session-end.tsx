@@ -15,7 +15,7 @@ import { Display, MaxContentWidth, Spacing } from '@/constants/theme';
 import { keepFreeSession, setWorkoutNote, setWorkoutRpe, WORKOUT_NOTE_MAX } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDuration, isFreeSession, plural, sinceLast, stoppedAt, totalSets, type Data, type Program, type Slot } from '@/logic';
+import { formatDuration, isFreeSession, plural, sinceLast, stoppedAt, totalSets, wholeMinutes, type Data, type Program, type Slot } from '@/logic';
 
 /** Champ et « Enregistrer », avant d'être mesurés. */
 const WRITING_ROOM = 185;
@@ -85,15 +85,18 @@ export function SessionEnd({ data, slot, program, share, sets, onResume }: {
     setError('');
     setWriting(null);
   };
+  const back = () => (router.canGoBack() ? router.back() : router.navigate('/seances'));
   const close = () => {
     if (!changed) return leave();
     Keyboard.dismiss();
     setAskLeave(true);
   };
+  // Retour d'Android : la même chose que la flèche.
   useEffect(() => {
-    if (!writing || !focused) return;
+    if (!focused) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      close();
+      if (writing) close();
+      else back();
       return true;
     });
     return () => sub.remove();
@@ -122,7 +125,6 @@ export function SessionEnd({ data, slot, program, share, sets, onResume }: {
         setFelt(null);
         setError('Le ressenti n’a pas pu être enregistré. Réessaie.');
       });
-  const back = () => (router.canGoBack() ? router.back() : router.navigate('/seances'));
 
   const leavePanel: Panel = {
     title: 'Abandonner les modifications\u00a0?',
@@ -143,7 +145,7 @@ export function SessionEnd({ data, slot, program, share, sets, onResume }: {
         share={part}
         rise={null}
         sun={share ? sunAt(part) : SUN_UP}
-        sub={[share ? stoppedAt(sets, totalSets(program)) : '', workout?.durationSec != null ? formatDuration(Math.max(1, Math.round(workout.durationSec / 60))) : '', share ? '' : plural(sets, 'série')].filter(Boolean).join(', ')}
+        sub={[share ? stoppedAt(sets, totalSets(program)) : '', workout?.durationSec != null ? formatDuration(wholeMinutes(workout.durationSec)!) : '', share ? '' : plural(sets, 'série')].filter(Boolean).join(', ')}
         title={share ? program.name : `${program.name}, faite`}
         typing={!!writing}
         onBack={() => (writing ? close() : back())}
@@ -227,7 +229,7 @@ const MAX = 10;
 const THUMB = 26;
 
 /** Ressenti de 1 à 10, au doigt. Pas touché : « – », un rond vide, et rien n'est noté. */
-function Effort({ value, onChange, onDone }: { value: number | null; onChange: (n: number) => void; onDone: (n: number) => void }) {
+export function Effort({ value, onChange, onDone }: { value: number | null; onChange: (n: number) => void; onDone: (n: number) => void }) {
   const c = useTheme();
   const [width, setWidth] = useState(0);
   const span = Math.max(1, width - THUMB);

@@ -4,22 +4,21 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 
 import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon } from '@/components/line-icon';
-import { EditSessionSheet } from '@/components/session/edit-session-sheet';
-import { openExercises } from '@/components/session/open-exercises';
+import { openSession } from '@/components/session/open-exercises';
 import { BarButton, PlanPage } from '@/components/session/plan-page';
 import { Muted } from '@/components/ui';
 import { Display, Spacing } from '@/constants/theme';
-import { saveWorkoutEdit, setPlanDeload, updateSlotBlock } from '@/db/actions';
+import { setPlanDeload, updateSlotBlock } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useTheme } from '@/hooks/use-theme';
-import { comingPlan, currentPlanWeek, dayWord, longDay, partialLabel, plural, planWeeks, sessionStarted, shortDay, weekDays, weekRange, type Data, type Slot, type WeekDay, type WeekSessionState } from '@/logic';
+import { comingPlan, currentPlanWeek, dayWord, longDay, partialLabel, plural, planWeeks, shortDay, weekDays, weekRange, type Data, type Slot, type WeekDay, type WeekSessionState } from '@/logic';
 
 const leave = () => (router.canGoBack() ? router.back() : router.navigate('/seances'));
 
 /**
  * « Programme » (lot 57a) : la semaine en cours, sept jours, une ligne par séance. Toucher une séance à venir la règle ;
- * une séance passée ouvre ce qui existe déjà (corriger une séance faite, rattraper une séance ratée).
+ * une séance faite se relit et se corrige, une séance ratée se rattrape.
  */
 export default function PlanWeekScreen() {
   const { plan: planId } = useLocalSearchParams<{ plan?: string }>();
@@ -30,8 +29,6 @@ export default function PlanWeekScreen() {
   /** Semaine choisie ; null = celle d'aujourd'hui */
   const [picked, setPicked] = useState<number | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
-  /** Séance faite en cours de correction */
-  const [editId, setEditId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -46,7 +43,6 @@ export default function PlanWeekScreen() {
 
   const weeks = planWeeks(data, plan, today);
   const week = weeks[Math.min(picked ?? currentPlanWeek(plan, weeks.length, today), weeks.length) - 1];
-  const editSlot = week.sessions.find(({ slot }) => slot.id === editId)?.slot;
   // Les sept jours remplissent l'écran sans défiler sur un téléphone courant.
   const rowHeight = Math.min(84, Math.max(62, (height - 330) / 7));
 
@@ -60,7 +56,6 @@ export default function PlanWeekScreen() {
     router.push({ pathname: '/seance', params: { slot: s.id } });
   };
   const press = (s: Slot, state: WeekSessionState) => {
-    if (state === 'faite') return setEditId(s.id);
     if (state === 'ratée')
       return setPanel({
         title: s.title,
@@ -70,8 +65,7 @@ export default function PlanWeekScreen() {
           { icon: 'calendrier', label: 'Déplacer', opens: true, onPress: () => setEditor({ mode: 'edit', slot: s }) },
         ],
       });
-    if (sessionStarted(data, s)) return router.push({ pathname: '/seance', params: { slot: s.id } });
-    openExercises(s);
+    openSession(data, s);
   };
   const toggle = async () => {
     if (busy) return;
@@ -143,17 +137,6 @@ export default function PlanWeekScreen() {
       </PlanPage>
       {sheet}
       <ActionPanel panel={panel} onClose={() => setPanel(null)} />
-      {editSlot ? (
-        <EditSessionSheet
-          slot={editSlot}
-          data={data}
-          onClose={() => setEditId(null)}
-          onSave={async (edit, typeIds) => {
-            await saveWorkoutEdit(db, editSlot, typeIds, edit);
-            await reload();
-          }}
-        />
-      ) : null}
       {undoBar}
     </View>
   );

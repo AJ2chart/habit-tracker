@@ -183,13 +183,14 @@ export async function sheetsPass(browser, data) {
     if ((await page.getByText('Nuit', { exact: true }).filter({ visible: true }).count()) === 0) report(`${data} · petit · dark · check-in déplié`, 'check-in vide', 'le check-in déplié ne montre plus la nuit');
     if (await page.getByRole('button', { name: 'Quitter le check-in' }).count()) await closeCheckIn(page);
 
-    // Bloc Séance répété avec des mesures à noter : sa fiche s'ouvre au toucher, puis « Modifier le bloc » ouvre l'éditeur, avec tout son contenu.
+    // Bloc Séance répété avec des mesures à noter : elle se prépare au toucher, puis la ligne du jour ouvre l'éditeur, avec tout son contenu.
     where.current = `${data} · petit · dark · éditeur « Séance du soir »`;
     await page.getByRole('button', { name: /^Séance du soir, / }).click();
-    await page.getByRole('button', { name: 'Modifier le bloc' }).waitFor({ timeout: 30_000 });
-    // La fiche reprend la description de la répétition (texte propre à ce bloc : aucun autre écran ne l'affiche).
-    if (!(await page.getByText('Gourde et serviette', { exact: true }).count())) report(where.current, 'description absente', 'la description du bloc n’est pas dans la fiche de la séance');
-    await page.getByRole('button', { name: 'Modifier le bloc' }).click();
+    const dayLine = page.getByRole('button', { name: /^Mercredi 25 novembre, / }).filter({ visible: true });
+    await dayLine.waitFor({ timeout: 30_000 });
+    // La préparation reprend la description de la répétition (texte propre à ce bloc : aucun autre écran ne l'affiche).
+    if (!(await page.getByText('Gourde et serviette', { exact: true }).count())) report(where.current, 'description absente', 'la description du bloc n’est pas dans la préparation');
+    await dayLine.click();
     await fiche(page).waitFor({ timeout: 30_000 });
     await page.waitForTimeout(600);
     // Lot 15 : la même fiche que « Nouveau bloc », type Séance choisi, une ligne par réglage avec sa valeur.

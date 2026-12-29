@@ -108,10 +108,9 @@ export async function programmePass(browser) {
     for (const t of ['Jambes', 'Mardi 10 novembre, faite', '35 min', 'Squat', '4 × 7 à 60 kg']) await has(t, 'd’une séance faite');
     await check(page, `${where.current} · faite`);
     await page.getByRole('button', { name: 'Modifier la séance faite Jambes' }).filter({ visible: true }).click();
-    await has('Modifier la séance', 'après « Modifier »');
-    await page.waitForTimeout(600); // la feuille est montée
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(600);
+    await btn(page, 'Options de la séance faite').waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'écran absent', '« Modifier » n’ouvre pas la séance faite'));
+    await btn(page, 'Retour').click();
+    await btn(page, 'Modifier la séance faite Jambes').waitFor({ timeout: 15_000 });
     await touch(13);
     if ((await page.getByText('pas notée', { exact: true }).filter({ visible: true }).count()) !== 2) report(where.current, 'échec sans cause', '« pas notée » attendu pour la cause et la décision');
     await none('Voir la séance', 'sur un échec jamais commencé');

@@ -160,7 +160,7 @@ export async function finPass(browser) {
     const names = await lines.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
     if (!names.some((n) => n.includes('1 sur 5'))) report(where.current, 'séance', `« 1 sur 5 » absent : ${names.join(' | ')}`);
     await page.getByRole('button', { name: /Pull A(?!, 1 sur 5)/ }).filter({ visible: true }).first().click();
-    await page.getByText(/ressenti 7\/10$/).filter({ visible: true }).first().waitFor().catch(() => report(where.current, 'ressenti absent', '« ressenti 7/10 » absent de l’Historique'));
+    await page.getByText(/ressenti 7 sur 10$/).filter({ visible: true }).first().waitFor().catch(() => report(where.current, 'ressenti absent', '« ressenti 7 sur 10 » absent de l’Historique'));
 
     await context.close();
   }));
