@@ -362,3 +362,4 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code. Les
 - 29 déc. 2026 — Lot 66 : l'alerte de nuit arrive par une notification de l'appli GitHub, plutôt qu'un message de Claude (rien à construire).
 - 29 déc. 2026 — Ordre : 65a (en cours), 66a, 66b, puis 65b : les prochains lots touchent la base, le verrou passe donc avant.
 - 29 déc. 2026 — Relecture à charge avant chaque envoi, dans le chat comme dans Claude Code, plans et process compris (CLAUDE.md) : au lot 66, cinq trous n'ont été trouvés que parce que l'utilisateur a posé la question.
+- 29 déc. 2026 — Lot 65b : la séance du jour faite doit tenir sur un écran (point 9, accord de l'utilisateur) ; le résumé passé sous le nom au 65a n'a pas arrangé la place, déjà serrée avant.
