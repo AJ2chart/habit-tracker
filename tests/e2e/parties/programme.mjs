@@ -162,12 +162,12 @@ export async function programmePass(browser) {
       where.current = 'Programme · séance du jour';
       await tab();
       await btn(page, 'Commencer Pull A').click();
-      await has(/^Note de la dernière fois : Prise plus large aux tractions\.$/, 'à l’ouverture de la séance');
+      await btn(page, 'Valider la série').waitFor({ timeout: 20_000 });
+      await none('Prise plus large aux tractions.', 'sous le premier exercice (elle se lit en préparant, lot 65b1)');
       await check(page, where.current);
       await page.screenshot({ path: `${OUT}/programme-note.png` });
       await btn(page, 'Valider la série').click();
       await page.waitForTimeout(800);
-      await none(/^Note de la dernière fois/, 'après la première série');
       await tab();
       await has('Reprendre', 'd’une séance commencée');
       where.current = 'Programme · faire maintenant';

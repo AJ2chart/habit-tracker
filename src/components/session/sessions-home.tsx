@@ -196,7 +196,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
           if (!sheetSlot) return;
           const s = sheetSlot;
           setSheetId(null);
-          void realId(s).then((id) => openExercises(data, { ...s, id }));
+          void realId(s).then((id) => openExercises({ id }));
         }}
         onEditBlock={() => {
           if (!sheetSlot) return;

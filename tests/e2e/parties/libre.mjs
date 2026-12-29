@@ -104,15 +104,17 @@ export async function librePass(browser) {
   // d) Modifier la séance libre : pas de nom ni de modèle, un seul bouton.
   where.current = 'P3b · modifier la séance libre';
   await (await openPlanMenu(page, 'Options de la séance', 'Modifier la séance')).click();
-  await atBottom('Enregistrer la séance');
+  await atBottom('Reprendre la séance');
   if (await page.getByLabel('Nom du modèle').filter({ visible: true }).count()) report(where.current, 'champ de trop', 'un nom de modèle est demandé pour une séance libre');
-  await btn(page, 'Modifier l’exercice 1, ', false).click();
-  await page.getByLabel('Séries de l’exercice 1').fill('1');
-  await btn(page, 'OK').click();
+  await page.getByRole('button', { name: /^Tractions, / }).filter({ visible: true }).last().click();
+  const sets = page.getByLabel('Séries', { exact: true }).filter({ visible: true }).last();
+  await sets.fill('1');
+  await sets.press('Enter');
   await page.waitForTimeout(400);
   await check(page, where.current);
   await shot('p3b-modifier');
-  await btn(page, 'Enregistrer la séance').click();
+  // Rien à demander : elle n'a pas de prochaine fois.
+  await btn(page, 'Reprendre la séance').click();
   await validate.waitFor({ timeout: 30_000 });
   await has(/série 1 sur 1$/, 'après la modification');
   await validate.click();

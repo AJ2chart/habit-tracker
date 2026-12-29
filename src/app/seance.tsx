@@ -1,6 +1,6 @@
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { AppState, BackHandler, Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, Vibration, View } from 'react-native';
+import { AppState, BackHandler, Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, Vibration, View, type LayoutChangeEvent } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -45,7 +45,6 @@ import {
   paceSecPerKm,
   planSummary,
   poseOf,
-  previousNote,
   proposedLoad,
   remainingSec,
   restAfter,
@@ -81,6 +80,13 @@ const REST_STEP = 15;
 /** Sous le ciel, clavier ouvert : la ligne « Dernière fois », puis le bouton et ses marges. */
 const LAST_LINE = 34;
 const FOOT = 88;
+const BODY_TOP = 6;
+/** Air gardé autour des chiffres quand le ciel cède sa place. */
+const AIR = 12;
+/** Suite du repos : titre « À venir », une ligne d'exercice, ou la ligne seule qui les remplace quand la place manque. */
+const NEXT_TITLE = 20;
+const NEXT_ROW = 46;
+const NEXT_LINE = 44;
 /** Retex : libellé, champ de trois lignes et « Enregistrer », avant d'être mesurés. */
 const RETEX_ROOM = 185;
 
@@ -244,7 +250,15 @@ export default function SessionScreen() {
   // Clavier : le ciel cède juste la place qu'il faut pour que les chiffres et « Valider la série » restent visibles.
   const keyboard = useReanimatedKeyboardAnimation();
   const full = liveSkyHeight(room, insets.top);
-  const need = writing ? writingRoom + insets.bottom : ex && !atRest ? setFields(ex, true).length * NUMBER_ROW + LAST_LINE + FOOT + insets.bottom : 0;
+  /** Hauteurs mesurées : rien ne défile (lot 65b1). La suite du repos se raccourcit, puis le ciel cède la place qui manque. */
+  const [heights, setHeights] = useState({ top: 0, middle: 0, end: 0, rest: 0 });
+  const measure = (part: keyof typeof heights) => (e: LayoutChangeEvent) => {
+    const h = Math.ceil(e.nativeEvent.layout.height);
+    if (part !== 'middle' || !typing) setHeights((old) => (old[part] === h ? old : { ...old, [part]: h }));
+  };
+  const numbers = ex && !atRest ? setFields(ex, true).length * NUMBER_ROW + LAST_LINE : 0;
+  const shown = typing ? 0 : BODY_TOP + (atRest ? heights.rest + NEXT_LINE : heights.top + heights.middle + heights.end + AIR);
+  const need = writing ? writingRoom + insets.bottom : Math.max(numbers, shown) + FOOT + insets.bottom;
   const lowest = LIVE_SKY_MIN + insets.top;
   const still = !!fix; // le clavier de la correction, posée par-dessus, ne fait pas bouger l'écran
   const skyHeight = useDerivedValue(() => Math.min(full, Math.max(lowest, room - need - (still ? 0 : Math.abs(keyboard.height.get())))));
@@ -291,10 +305,14 @@ export default function SessionScreen() {
     Keyboard.dismiss();
     setAskLeave(true);
   };
+  /** Flèche et retour d'Android (lot 65b1) : fermer le retex, sinon l'onglet Séances ; la séance et son repos continuent. */
+  const back = () => (writing ? closeRetex() : router.dismissTo('/seances'));
+  /** L'écran de fin a son propre retour (`SessionEnd`). */
+  const running = !!ex && !(!!done && workout?.durationSec != null && !resumed && !rest);
   useEffect(() => {
-    if (!writing || !focused) return;
+    if (!focused || !running) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      closeRetex();
+      back();
       return true;
     });
     return () => sub.remove();
@@ -337,9 +355,8 @@ export default function SessionScreen() {
     );
 
   const total = totalSets(program);
-  /** Finie avant la fin, et pas reprise : l'écran de fin, avec « Reprendre » le jour même. */
-  const early = !!done && workout?.durationSec != null && !resumed && !rest;
-  if (!pos || !ex || early || !counts)
+  // Finie, ou arrêtée avant la fin et pas reprise : l'écran de fin, avec « Reprendre » le jour même.
+  if (!pos || !ex || !running || !counts)
     return (
       <SessionEnd
         key={slot.id}
@@ -535,8 +552,6 @@ export default function SessionScreen() {
   /** Les exercices tels que la séance les proposera, pour « À venir » et « Tu fais quoi ? » */
   const coming = withNextLoads(data, slot, program);
   const weighted = !!ex.load || last.some((m) => !!m.load);
-  /** Note de la dernière fois : à l'ouverture seulement, avant la première série (lot 48a). */
-  const lastNote = done === 0 ? previousNote(data, slot) : '';
   const type = data.measureTypes.find((t) => t.id === ex.measureTypeId);
   const upcoming = openExercisesAfter(program, counts, pos.ex);
   const following = upcoming.length ? program.exercises[upcoming[0]] : null;
@@ -544,15 +559,16 @@ export default function SessionScreen() {
   /** « À venir » : replié, un toucher l'ouvre ; ouvert (ou un seul exercice), un toucher sur un exercice y passe. */
   const pickNext = allNext || upcoming.length === 1;
   const next = nextSetText(ex, val.load);
+  /** Exercices à venir que le repos montre sans défiler ; 0 : une seule ligne. */
+  const spare = room - full - FOOT - insets.bottom - BODY_TOP - heights.rest - NEXT_TITLE;
+  const fits = allNext ? upcoming.length : Math.max(0, Math.min(2, upcoming.length, Math.floor(spare / NEXT_ROW)));
   const setOf = `série ${pos.set + 1} sur ${ex.sets}`;
 
   const menu: Panel = {
     title: program.name,
     actions: [
       ...(sets && !atRest ? [{ icon: 'crayon' as const, label: 'Corriger la dernière série', spoken: 'Corriger la dernière série', opens: true, onPress: () => void openFix() }] : []),
-      // Au repos et sous la scène, le retex a sa ligne. Ici : le premier, y compris pour un dernier exercice, sans repos après lui.
-      ...(!atRest && type && !type.retex ? [{ icon: 'crayon' as const, label: 'Écrire un retex', spoken: 'Écrire un retex', opens: true, onPress: () => openRetex(ex) }] : []),
-      { icon: 'liste', label: 'Modifier la séance', spoken: 'Modifier la séance', opens: true, onPress: () => openExercises(data, slot, true) },
+      { icon: 'liste', label: 'Modifier la séance', spoken: 'Modifier la séance', opens: true, onPress: () => openExercises(slot, true) },
       ...(done ? [{ icon: 'drapeau' as const, label: 'Finir maintenant', spoken: 'Finir maintenant', onPress: () => void finishNow() }] : []),
       ...(sets
         ? [
@@ -583,7 +599,7 @@ export default function SessionScreen() {
     ],
   };
 
-  const upcomingRows = <UpcomingRows program={coming} counts={counts} ranks={allNext ? upcoming : upcoming.slice(0, 2)} oneLine={!allNext} onPick={pickNext ? goTo : undefined} />;
+  const upcomingRows = <UpcomingRows program={coming} counts={counts} ranks={upcoming.slice(0, fits)} oneLine={!allNext} onPick={pickNext ? goTo : undefined} />;
   const upcomingTitle = <Text style={[styles.line, { color: c.textSecondary }]}>À venir</Text>;
 
   return (
@@ -599,7 +615,7 @@ export default function SessionScreen() {
         title={resting ? `Repos : ${left} secondes restantes` : restOver ? 'Repos terminé' : ex.name}
         clock={resting ? formatClock(left) : undefined}
         typing={typing || !!writing}
-        onBack={() => (writing ? closeRetex() : router.canGoBack() ? router.back() : router.navigate('/'))}
+        onBack={back}
         onMenu={
           writing
             ? undefined
@@ -616,6 +632,7 @@ export default function SessionScreen() {
         <ScrollView style={styles.flex} contentContainerStyle={[styles.body, typing && styles.close, allNext && atRest && styles.whole]} onContentSizeChange={() => allNext && atRest && scroll.current?.scrollToEnd()} ref={scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {atRest ? (
             <>
+              <View onLayout={measure('rest')}>
               <Text style={[styles.line, styles.soft]}>{`${ex.kind === 'intervalles' ? 'Intervalles' : `Série ${pos.set + 1} sur ${ex.sets}`}, ${inSentence(ex.name)}`}</Text>
               <Text style={[styles.nextSet, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2}>
                 {next.main}
@@ -624,7 +641,7 @@ export default function SessionScreen() {
               </Text>
               {reached ?? (goal.text ? <Text style={[styles.line, { color: c.textSecondary }]}>{goal.text}</Text> : null)}
               {resting && inexact ? (
-                <Pressable onPress={() => void requestExactAlarmPermission().then((ok) => setInexact(!ok))} accessibilityRole="button" accessibilityLabel="Autoriser les alarmes pour un bip de fin à l’heure" style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+                <Pressable onPress={() => void requestExactAlarmPermission().then((ok) => setInexact(!ok))} accessibilityRole="button" accessibilityLabel="Autoriser les alarmes pour un bip de fin à l’heure" style={({ pressed }) => [styles.row, styles.alarm, pressed && styles.pressed]}>
                   <LineIcon name="reveil" size={22} color={c.textSecondary} />
                   <Text style={[styles.rowText, styles.soft]}>Bip à l’heure même en veille : autoriser les alarmes</Text>
                 </Pressable>
@@ -646,7 +663,16 @@ export default function SessionScreen() {
                   </Text>
                 </Pressable>
               ) : null}
-              {!upcoming.length ? null : pickNext ? (
+              </View>
+              {!upcoming.length ? null : !fits ? (
+                <Pressable onPress={() => setAllNext(true)} accessibilityRole="button" accessibilityState={{ expanded: false }} accessibilityLabel="Voir tous les exercices à venir" style={({ pressed }) => [styles.nextLine, pressed && styles.pressed]}>
+                  <Text style={[styles.rowText, { color: c.text }]} numberOfLines={1}>
+                    <Text style={{ color: c.textSecondary }}>{'À venir\u2002'}</Text>
+                    {following?.name}
+                  </Text>
+                  <LineIcon name="droite" size={20} color={c.textSecondary} />
+                </Pressable>
+              ) : pickNext ? (
                 <>
                   {allNext ? (
                     <Pressable onPress={() => setAllNext(false)} hitSlop={{ top: 12, bottom: 6 }} accessibilityRole="button" accessibilityState={{ expanded: true }} accessibilityLabel="Réduire les exercices à venir" style={({ pressed }) => pressed && styles.pressed}>
@@ -662,39 +688,18 @@ export default function SessionScreen() {
                   {upcomingTitle}
                   {upcomingRows}
                   {/* Le second s'estompe sous un voile noir : son texte, lui, garde sa couleur. */}
-                  <View pointerEvents="none" style={styles.veil} />
+                  {fits > 1 ? <View pointerEvents="none" style={styles.veil} /> : null}
                 </Pressable>
               )}
             </>
           ) : (
             <>
               {typing ? null : (
-                <>
-                  {type?.retex ? (
-                    <Pressable onPress={() => openRetex(ex)} accessibilityRole="button" accessibilityLabel={`Ton retex, pour tout l’exercice : ${type.retex}`} style={({ pressed }) => [styles.row, styles.retex, pressed && styles.pressed]}>
-                      <LineIcon name="crayon" size={22} color={c.textSecondary} />
-                      <View style={styles.flex}>
-                        <Text style={[styles.retexText, { color: c.text }]}>{type.retex}</Text>
-                        <Text style={[styles.retexHint, { color: c.textSecondary }]}>Ton retex, pour tout l’exercice</Text>
-                      </View>
-                    </Pressable>
-                  ) : ex.note ? (
-                    <View style={styles.row}>
-                      <LineIcon name="crayon" size={22} color={c.textSecondary} />
-                      <Text style={[styles.rowText, { color: c.text }]} numberOfLines={3}>
-                        {ex.note}
-                      </Text>
-                    </View>
-                  ) : null}
-                  {lastNote ? (
-                    <Text style={[styles.lastNote, { color: c.text }]} numberOfLines={4}>
-                      <Text style={{ color: c.textSecondary }}>Note de la dernière fois : </Text>
-                      {lastNote}
-                    </Text>
-                  ) : null}
-                </>
+                <View onLayout={measure('top')}>
+                  <RetexLine retex={type?.retex ?? ''} note={ex.note ?? ''} onPress={type ? () => openRetex(ex) : undefined} />
+                </View>
               )}
-              <View style={typing ? null : styles.middle}>
+              <View onLayout={measure('middle')} style={typing ? null : styles.middle}>
                 {ex.kind === 'intervalles' ? (
                   <>
                     <Text style={[styles.interval, { color: c.text }]}>{formatClock(ex.target)}</Text>
@@ -721,7 +726,7 @@ export default function SessionScreen() {
                 )}
               </View>
               {typing ? null : (
-                <Pressable onPress={() => setListOpen(true)} accessibilityRole="button" accessibilityLabel={following ? `Ensuite : ${following.name}${followingLeft}. Changer d’exercice` : 'Dernier exercice. Voir la séance'} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+                <Pressable onPress={() => setListOpen(true)} onLayout={measure('end')} accessibilityRole="button" accessibilityLabel={following ? `Ensuite : ${following.name}${followingLeft}. Changer d’exercice` : 'Dernier exercice. Voir la séance'} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
                   <Text style={[styles.rowText, { color: c.text }]} numberOfLines={1}>
                     <Text style={{ color: c.textSecondary }}>{upcoming.length ? 'Ensuite\u2002' : 'Dernier exercice'}</Text>
                     {following ? following.name + followingLeft : null}
@@ -783,6 +788,28 @@ async function finishSession(db: ReturnType<typeof useAppData>['db'], slot: Slot
   if (!slot.done) await setSlotDone(db, slot, true);
 }
 
+/**
+ * Sous un exercice (lot 65b1) : son retex, qui le suit d'une séance à l'autre ; sinon sa consigne, écrite en préparant ;
+ * sinon « Ajouter un retex ». Toucher l'écrit.
+ */
+function RetexLine({ retex, note, onPress }: { retex: string; note: string; onPress?: () => void }) {
+  const c = useTheme();
+  if (!retex && !note && !onPress) return null;
+  const main = retex || note;
+  const hint = retex ? 'Ton retex, pour tout l’exercice' : note && onPress ? 'Ajouter un retex' : '';
+  return (
+    <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={retex ? `${hint} : ${retex}` : onPress ? 'Ajouter un retex' : note} style={({ pressed }) => [styles.row, main ? styles.retex : null, pressed && styles.pressed]}>
+      <LineIcon name="crayon" size={22} color={c.textSecondary} />
+      <View style={styles.flex}>
+        <Text style={[styles.retexText, { color: main ? c.text : c.textSecondary }]} numberOfLines={retex ? undefined : 3}>
+          {main || 'Ajouter un retex'}
+        </Text>
+        {hint ? <Text style={[styles.retexHint, { color: c.textSecondary }]}>{hint}</Text> : null}
+      </View>
+    </Pressable>
+  );
+}
+
 /** « −15 s » et « +15 s », de part et d'autre de « Passer ». */
 function RestStep({ sec, onPress }: { sec: number; onPress: () => void }) {
   return (
@@ -796,7 +823,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   page: { flex: 1 },
   top: { fontSize: 14 },
-  body: { flexGrow: 1, width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: Spacing.four, paddingTop: 6 },
+  body: { flexGrow: 1, width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: Spacing.four, paddingTop: BODY_TOP },
   foot: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', gap: 10, paddingHorizontal: Spacing.four, paddingTop: 10, paddingBottom: 22 },
   // Clavier ouvert : les chiffres et le bouton se serrent.
   close: { paddingTop: 0 },
@@ -815,7 +842,8 @@ const styles = StyleSheet.create({
   retexText: { fontSize: 16, lineHeight: 22 },
   retexHint: { fontSize: 14, lineHeight: 19 },
   rowEnd: { flexShrink: 0, fontSize: 16 },
-  lastNote: { fontSize: 15, lineHeight: 21, marginTop: 6 },
+  alarm: { marginTop: 8 },
+  nextLine: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: NEXT_LINE },
   middle: { marginVertical: 'auto' },
   reached: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   reachedSet: { alignItems: 'center', marginTop: 6 },

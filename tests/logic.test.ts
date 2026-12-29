@@ -3021,6 +3021,7 @@ t("S2 : note « pour la prochaine fois » reprise du même modèle (copie du jou
   assert.equal(L.previousNote(d, today), ""); // lot 58d : la dernière fois (le 3, une copie) n'a pas de note, une plus vieille ne ressort pas
   d.workouts.push(w("b2", "2026-12-04", "pc", "Ajouter des dips"));
   assert.equal(L.previousNote(d, today), "Ajouter des dips"); // une nouvelle note remplace l'ancienne
+  assert.equal(L.previousNoteTitle(d, today), "Ta note du 4 décembre"); // le jour de cette séance-là (lot 65b1)
   d.workouts.push(w("e", "2026-12-06", "p", ""));
   assert.equal(L.previousNote(d, today), ""); // effacée
   d.workouts.push(w("now", "2026-12-10", "p", "La mienne"));
@@ -5649,9 +5650,12 @@ t("lot 57f : semaine allégée, les séries affichées sont celles à faire, et 
   const added = L.lightDraft(L.newExerciseDraft("Écarté", "Push"));
   assert.deepEqual([added.sets, added.week, L.setsChanged(start, [...start, added]), L.setsChanged(start, [...start, L.stepField(added, "sets", 1)])], ["2", { normal: 3, light: true }, false, true]);
   assert.deepEqual([L.setDraftKind(added, "duree").sets, L.setDraftKind(added, "distance").sets], ["2", "1"]);
-  // Ancien écran « Séance du bloc » : le nombre réglé reste si les séries n'ont pas changé.
-  assert.deepEqual(L.keepSetsByHand(p, [e("pompes", 3), e("Pompes", 4), e("Dips", 1)]).map((x) => x.setsByHand), [5, undefined, undefined]);
-  assert.deepEqual([L.lightLabel(false), L.lightLabel(true)], ["Semaine allégée : une série de moins, déjà comptée.", "Semaine allégée, sauf les séries que tu as réglées."]);
+  // Phrase de la semaine allégée (lot 65b1) : elle dit ce qui a été gardé, sans mentir s'il y a de tout.
+  const week = (...list: [sets: number, normal: number][]) => L.lightLabel(list.map(([sets, normal]) => ({ ...L.NEW_EXERCISE, sets: String(sets), week: { normal, light: true } })));
+  assert.deepEqual(
+    [week([3, 4], [2, 3]), week([4, 4], [4, 4]), week([4, 4], [3, 3]), week([4, 4], [3, 4]), week([5, 4]), L.lightLabel([])],
+    ["Semaine allégée : une série de moins, déjà comptée.", "Semaine allégée, mais tu as gardé tes 4 séries.", "Semaine allégée, mais tu as gardé toutes tes séries.", "Semaine allégée, mais tu as réglé certaines séries.", "Semaine allégée, mais tu as réglé certaines séries.", "Semaine allégée : une série de moins, déjà comptée."],
+  );
 });
 t("lot 57a : « Ajouter un exercice » (type de la séance, recherche, création, dernière fois, Legs)", () => {
   assert.deepEqual([L.typeLabel("Jambes"), L.typeLabel("Pull"), L.asExerciseType("legs"), L.asExerciseType("JAMBES"), L.asExerciseType("autre")], ["Legs", "Pull", "Jambes", "Jambes", null]);

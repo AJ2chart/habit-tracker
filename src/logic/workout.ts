@@ -306,6 +306,14 @@ export const sessionDrafts = (p: Program, light: boolean): ExerciseDraft[] =>
 /** Séries réglées à la main : en semaine allégée, un autre nombre que l'allégé ; après, tant qu'on n'y retouche pas. */
 export const byHand = (d: ExerciseDraft) => !!d.week && (!d.week.light || d.sets !== lightDraft({ ...d, sets: String(d.week.normal) }).sets);
 
+/** Phrase d'une séance allégée, d'après les séries qu'elle fera faire (lots 57f et 65b1). */
+export function lightLabel(drafts: ExerciseDraft[]): string {
+  if (!drafts.some(byHand)) return "Semaine allégée : une série de moins, déjà comptée.";
+  const mine = drafts.filter((d) => d.week);
+  if (!mine.every((d) => Number(d.sets) === d.week!.normal)) return "Semaine allégée, mais tu as réglé certaines séries.";
+  return `Semaine allégée, mais tu as gardé ${mine.every((d) => d.sets === mine[0].sets) ? `tes ${mine[0].sets} séries` : "toutes tes séries"}.`;
+}
+
 /** « 90 » → « 1:30 », « 45 » → « 0:45 » : la forme proposée dans les champs de durée. */
 export const formatClockInput = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 

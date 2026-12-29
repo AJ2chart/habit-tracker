@@ -130,9 +130,12 @@ export async function finPass(browser) {
     await page.goto(`${BASE}/seances`);
     await btn(page, 'Programme, semaine 3 sur 4').click({ timeout: 60_000 });
     await page.getByRole('button', { name: /^Pull A, Samedi 28 novembre/ }).filter({ visible: true }).last().click({ timeout: 60_000 });
+    // Lot 65b1 : la note de la dernière fois se lit dans la préparation, datée.
+    for (const t of ['Mal dormi, épaule droite qui tire.', 'Ta note du 25 novembre']) await see(t, 'dans la préparation');
+    await check(page, `${where.current} · préparation`);
+    await shot('preparation');
     await btn(page, 'Faire maintenant').click();
     await validate.waitFor();
-    await page.getByText(/^Note de la dernière fois : Mal dormi, épaule droite qui tire\.$/).filter({ visible: true }).last().waitFor().catch(() => report(where.current, 'note absente', 'la note de la dernière fois n’est pas affichée à l’ouverture'));
     await exercise(4);
     await btn(page, 'Options de la séance').click();
     await btn(page, 'Finir maintenant').click();

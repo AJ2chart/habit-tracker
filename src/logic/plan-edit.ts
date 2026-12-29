@@ -28,7 +28,6 @@ import {
   parseDuration,
   totalSets,
   type ExerciseDraft,
-  type ExerciseValue,
 } from "./workout";
 
 // ——— La semaine ———
@@ -76,7 +75,7 @@ function weekLine(data: Data, s: Slot): string {
 
 // ——— « Tu changes quoi ? » ———
 
-/** Séance d'un programme importé : elle s'ouvre dans le nouvel écran. Les autres gardent l'ancien jusqu'au lot 57e. */
+/** Séance d'un programme importé, et ses exercices ; undefined hors programme. */
 export function planProgram(data: Data, s: Slot): Program | undefined {
   const p = s.planId ? data.programs.find((x) => x.id === s.programId) : undefined;
   return isFreeSession(p) ? undefined : p;
@@ -220,10 +219,6 @@ export const setsChanged = (start: ExerciseDraft[], now: ExerciseDraft[]) =>
     const before = start.filter(sameExercise(d));
     return before.length ? !before.some((x) => x.sets === d.sets) : byHand(d);
   });
-
-/** Ancien écran, qui ne montre que les séries normales : un nombre réglé à la main reste si on n'a pas touché aux séries. */
-export const keepSetsByHand = <T extends Pick<ExerciseValue, "name" | "kind" | "sets">>(p: Program, list: T[]): (T & { setsByHand?: number })[] =>
-  list.map((e) => ({ ...e, setsByHand: p.exercises.find((x) => sameExercise(e)(x) && x.sets === e.sets)?.setsByHand }));
 
 /** Séries de cet exercice faites la dernière fois : à la même séance, sinon où que ce soit ; [] si jamais fait. */
 export function lastDoneSets(data: Data, s: Pick<Slot, "id" | "date" | "programId">, typeId: string | null | undefined): Measure[] {

@@ -223,11 +223,11 @@ export async function reglagePass(browser) {
     await btn(page, 'Enregistré').click({ force: true, timeout: 10_000 }).catch(() => report(where.current, 'enregistré absent', '« Enregistré » ne s’affiche pas'));
     await none('Valider la série', 'après un second toucher sur « Enregistrer »');
     await btn(page, 'Commencer la séance').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'commencer absent', '« Commencer la séance » ne revient pas après l’enregistrement'));
-    // Lancée d'ici, la quitter ramène à Aujourd'hui, pas à la préparation.
+    // Lancée d'ici, la quitter ramène à l'onglet Séances (lot 65b1), pas à la préparation, et elle attend.
     await btn(page, 'Commencer la séance').click();
     await btn(page, 'Valider la série').waitFor({ timeout: 15_000 });
-    await page.goBack();
-    await row(/^Pull A, .*Ouvrir$/).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'retour', 'quitter la séance ne ramène pas à Aujourd’hui'));
+    await btn(page, 'Retour').click();
+    await btn(page, 'Commencer Pull A').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'retour', 'quitter la séance ne ramène pas à l’onglet Séances'));
     where.current = 'Réglage · séance en cours';
     await page.goto(`${BASE}/`);
     await row(/^Pull A, .*Ouvrir$/).first().click({ timeout: 60_000 });
@@ -236,11 +236,11 @@ export async function reglagePass(browser) {
     await page.waitForTimeout(800);
     await row(/^(Menu|Plus|Options)/).last().click();
     await btn(page, 'Modifier la séance').click();
-    await has('Mercredi 25 novembre', 'depuis la séance en cours');
+    await has('Modifier Pull A', 'depuis la séance en cours');
     await none('Supprimer la séance', 'pendant la séance');
     await row(/^Curl, /).click();
     await btn(page, 'Séries plus').click();
-    await btn(page, 'Enregistrer').click();
+    await btn(page, 'Reprendre la séance').click();
     await has('3 séances', 'depuis la séance en cours (celle-ci comprise)');
     await shot('en-cours');
     await btn(page, 'Juste celle-ci').click();
@@ -346,11 +346,11 @@ export async function reglagePass(browser) {
     // Changée pendant la séance : la série suivante la prend.
     await row(/^(Menu|Plus|Options)/).last().click();
     await btn(page, 'Modifier la séance').click();
-    await has('Mercredi 25 novembre', 'depuis la séance en cours');
-    if (await row(/^Mercredi 25 novembre, /).count()) report(where.current, 'jour réglable', 'le jour d’une séance commencée se règle encore');
+    await has('Modifier Pull A', 'depuis la séance en cours');
+    if (await page.getByLabel(/^Mercredi 25 novembre, /).filter({ visible: true }).count()) report(where.current, 'jour réglable', 'le jour d’une séance commencée s’affiche encore');
     await row(/^Tractions, /).click();
     await value(page, 'Charge (kg)').fill('65');
-    await btn(page, 'Enregistrer').click();
+    await btn(page, 'Reprendre la séance').click();
     await btn(page, 'Juste celle-ci').click();
     await btn(page, 'Passer le repos').click();
     await load('65', 'après un changement pendant la séance');
@@ -384,7 +384,7 @@ export async function reglagePass(browser) {
     for (const t of ['3 × 8', 'Semaine allégée : une série de moins, déjà comptée.']) await has(t, 'd’une séance pas encore réglée');
     await row(/^Tractions, /).click();
     await btn(page, 'Séries plus').click();
-    for (const t of ['4 × 8', 'Semaine normale : 4 séries', 'Semaine allégée, sauf les séries que tu as réglées.']) await has(t, 'après « + » sur les séries');
+    for (const t of ['4 × 8', 'Semaine normale : 4 séries', 'Semaine allégée, mais tu as réglé certaines séries.']) await has(t, 'après « + » sur les séries');
     await yellow(1);
     await shot('allegee-series');
     await btn(page, 'Enregistrer').click();

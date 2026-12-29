@@ -25,6 +25,7 @@ export function ExerciseList({
   onAdd,
   lastOf,
   loadOf,
+  doneOf,
 }: {
   rows: RowDraft[];
   /** Exercice déplié */
@@ -39,6 +40,8 @@ export function ExerciseList({
   lastOf: (d: ExerciseDraft) => string;
   /** Charge que la séance proposera (lot 65a) ; null : rien à montrer */
   loadOf: (d: ExerciseDraft) => ProposedLoad | null;
+  /** « 1 sur 4 faites », pendant la séance (lot 65b1) ; '' : le prévu reste affiché */
+  doneOf?: (r: RowDraft) => string;
 }) {
   const c = useTheme();
   const { height } = useWindowDimensions();
@@ -57,7 +60,7 @@ export function ExerciseList({
           const dim = open != null && !on;
           const load = loadOf(r.d);
           const d = withLoad(r.d, load);
-          const summary = draftSummary(d);
+          const summary = draftSummary(d) && (doneOf?.(r) || draftSummary(d));
           return (
             <View style={lifted && styles.lifted}>
               <View style={[styles.row, { minHeight: Math.min(68, Math.max(56, height * 0.082)) }]}>

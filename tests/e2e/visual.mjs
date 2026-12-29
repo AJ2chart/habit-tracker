@@ -19,6 +19,7 @@ import { cielPass } from './parties/ciel.mjs';
 import { clavierPass } from './parties/clavier.mjs';
 import { sheetsPass, visualPass } from './parties/donnees.mjs';
 import { enCoursPass } from './parties/encours.mjs';
+import { pleineSeancePass } from './parties/pleineseance.mjs';
 import { enRetardPass } from './parties/enretard.mjs';
 import { etoilesPass } from './parties/etoiles.mjs';
 import { exercicesPass } from './parties/exercices.mjs';
@@ -128,6 +129,7 @@ const RUN = {
   bilan: bilanPass,
   relief: reliefPass,
   encours: enCoursPass,
+  pleineseance: pleineSeancePass,
   changer: changerPass,
   charges: chargesPass,
   retex: retexPass,

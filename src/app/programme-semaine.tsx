@@ -71,7 +71,7 @@ export default function PlanWeekScreen() {
         ],
       });
     if (sessionStarted(data, s)) return router.push({ pathname: '/seance', params: { slot: s.id } });
-    openExercises(data, s);
+    openExercises(s);
   };
   const toggle = async () => {
     if (busy) return;

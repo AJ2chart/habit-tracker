@@ -17,7 +17,6 @@ import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
 import {
   apartLabel,
-  byHand,
   changedBeyondSets,
   checkProgramDraft,
   comingLoad,
@@ -26,20 +25,25 @@ import {
   formatDayShort,
   inPlan,
   isDeloadSession,
+  isFreeSession,
   lastTime,
   lightDraft,
   lightLabel,
   moveDays,
   moveItem,
   otherHourLabel,
-  planProgram,
+  previousNote,
+  previousNoteTitle,
   plural,
   sameHour,
   sessionDrafts,
   sessionExerciseType,
+  sessionProgram,
   sessionStarted,
+  setsByExercise,
   setsChanged,
   slotHour,
+  slotMeasures,
   slotNote,
   slotRecords,
   timeAt,
@@ -54,17 +58,20 @@ const SAVED_MS = 2000;
 
 const leave = () => (router.canGoBack() ? router.back() : router.navigate('/seances'));
 
-/** Une séance du programme (lot 57a) : ses exercices, réglés sur place. `enCours` : ouverte depuis la séance en train de se faire. */
+/**
+ * Une séance (lot 57a), du programme ou non (lot 65b1) : ses exercices, réglés sur place. `enCours` : ouverte depuis la
+ * séance en train de se faire, « Modifier Pull A ».
+ */
 export default function PlanSessionScreen() {
   const { slot: slotId, enCours } = useLocalSearchParams<{ slot?: string; enCours?: string }>();
   const { data } = useAppData();
   const slot = data ? Object.values(data.slots).flat().find((s) => s.id === slotId) : undefined;
-  const program = data && slot ? planProgram(data, slot) : undefined;
+  const program = data && slot?.programId ? data.programs.find((p) => p.id === slot.programId) : undefined;
   if (!data) return <PlanPage label="Séance" onBack={leave} />;
   if (!slot || !program)
     return (
       <PlanPage label="Séance" onBack={leave}>
-        <Muted>Cette séance n’est plus dans le programme.</Muted>
+        <Muted>{slot ? 'Cette séance n’a pas d’exercices.' : 'Cette séance n’existe plus.'}</Muted>
       </PlanPage>
     );
   return <SessionEditor key={slot.id} data={data} slot={slot} program={program} running={!!enCours} />;
@@ -75,8 +82,13 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
   const c = useTheme();
   /** Semaine allégée (lot 57f) : les séries affichées sont celles à faire, et ne se règlent que pour cette séance. */
   const light = isDeloadSession(slot, program);
+  /** Hors programme : le jour, l'heure et la suppression se règlent dans le bloc. */
+  const planned = !!slot.planId;
+  /** Séries déjà notées par exercice, dans l'ordre d'ouverture : elles suivent leur ligne quand on la déplace. */
+  const [noted] = useState(() => setsByExercise(sessionProgram(data, slot) ?? program, slotMeasures(data.measures[slot.date] ?? [], slot.id), slot.id));
   const [start, setStart] = useState(() => sessionDrafts(program, isDeloadSession(slot, program)));
   const [rows, setRows] = useState<RowDraft[]>(() => start.map((d) => ({ key: newId(), d })));
+  const [doneByKey] = useState(() => new Map(rows.map((r, i) => [r.key, noted[i] ?? 0])));
   /** Jour et heure (lot 57b), dépliés sous le titre */
   const [date, setDate] = useState(slot.date);
   const [hour, setHour] = useState(slotHour(slot));
@@ -117,7 +129,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
   const moved = date !== slot.date;
   const dirty = listChanged || hourChanged || moved;
   // Commencée, ou sa semaine est finie : le jour et l'heure ne se règlent plus ici.
-  const canMove = !running && !sessionStarted(data, slot) && moveDays(slot, today).some((d) => d.open);
+  const canMove = planned && !running && !sessionStarted(data, slot) && moveDays(slot, today).some((d) => d.open);
   const change = (next: RowDraft[]) => {
     setError('');
     setRows(next);
@@ -144,14 +156,12 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
     leave();
   };
 
-  // Retour d'Android : ferme l'ajout, replie l'exercice ouvert, puis quitte (avec la question si quelque chose a changé).
+  // Retour d'Android : la même chose que la flèche (lot 65b1), avec la question si quelque chose a changé.
   const focused = useIsFocused();
   useEffect(() => {
     if (!focused) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!picks && open) setOpen(null);
-      else if (!picks && whenOpen) setWhenOpen(false);
-      else back();
+      back();
       return true;
     });
     return () => sub.remove();
@@ -190,15 +200,19 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
     if (!r.ok) return setError(r.error);
     const coming = concerned();
     const n = coming.all.length;
+    // Hors programme, les prochaines fois n'ont pas encore de séance dans le planning : elles partiront de la même liste.
+    const lasting = !planned && !isFreeSession(program) && slot.date >= today;
     // Seul le jour change, ou les séries d'une séance allégée, ou une seule séance concernée : rien à demander.
-    if ((!sharedChanged && !hourChanged) || n < 2) return void write(false);
+    if ((!sharedChanged && !hourChanged) || (n < 2 && !lasting)) return void write(false);
     const others = hourChanged ? comingSessions(data, slot, today).all.length - coming.hours.length : 0;
     setPanel({
       title: 'Tu changes quoi ?',
       note: [light && setsChanged(start, drafts) ? 'Semaine allégée : le nombre de séries ne change que pour celle-ci.' : '', coming.apart ? apartLabel(coming.apart) : '', others ? otherHourLabel(others) : '', moved ? 'Le jour ne change que pour celle-ci.' : ''].filter(Boolean).join(' ') || undefined,
       actions: [
         { label: 'Juste celle-ci', spoken: 'Juste celle-ci', hint: formatDayShort(date, true), onPress: () => void write(false) },
-        { label: `Toutes les ${coming.name} à venir`, spoken: `Toutes les ${coming.name} à venir, ${plural(n, 'séance')}`, hint: plural(n, 'séance'), onPress: () => void write(true) },
+        lasting
+          ? { label: 'Les prochaines fois aussi', spoken: 'Les prochaines fois aussi', onPress: () => void write(true) }
+          : { label: `Toutes les ${coming.name} à venir`, spoken: `Toutes les ${coming.name} à venir, ${plural(n, 'séance')}`, hint: plural(n, 'séance'), onPress: () => void write(true) },
       ],
     });
   };
@@ -220,7 +234,9 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
       setBusy(false);
     }
   };
-  const footer = canStart
+  const footer = running
+    ? { label: 'Reprendre la séance', onPress: () => (dirty ? save() : leave()), disabled: !rows.length || busy }
+    : canStart
     ? { label: 'Commencer la séance', onPress: go }
     : {
         label: moved && !listChanged && !hourChanged ? `Déplacer à ${weekdayName(date)}` : saves && !dirty ? 'Enregistré' : 'Enregistrer',
@@ -228,6 +244,12 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
         disabled: !dirty || !rows.length || busy,
       };
   const note = slotNote(data, slot);
+  /** Note de la séance d'avant : elle se lit en préparant, plus sous un exercice qu'elle ne concerne pas (lot 65b1). */
+  const lastNote = todo ? previousNote(data, slot) : '';
+  const doneOf = (r: RowDraft) => {
+    const n = doneByKey.get(r.key) ?? 0;
+    return !running || !n ? '' : r.d.kind === 'intervalles' ? 'faits' : `${Math.min(n, Number(r.d.sets) || n)} sur ${r.d.sets} faites`;
+  };
 
   // Gardées d'un affichage à l'autre : le glisser en cours en dépend.
   const move = useCallback((from: number, to: number) => {
@@ -267,39 +289,49 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
     <View style={styles.flex}>
       <PlanPage
         key="seance"
-        label="Séance"
+        label={running ? 'Séance en cours' : 'Séance'}
         onBack={back}
-        title={slot.title}
+        title={!running ? slot.title : isFreeSession(program) ? 'Modifier la séance' : `Modifier ${slot.title}`}
+        sub={running ? 'Tes séries notées restent, quel que soit l’ordre.' : undefined}
         locked={dragging}
         atEnd={added}
         footer={footer}>
-        <SessionWhen
-          data={data}
-          slot={slot}
-          today={today}
-          date={date}
-          hour={hour}
-          open={whenOpen}
-          onToggle={
-            canMove
-              ? () => {
-                  Keyboard.dismiss();
-                  setOpen(null);
-                  setWhenOpen(!whenOpen);
-                }
-              : undefined
-          }
-          onDate={(d) => {
-            setError('');
-            setDate(d);
-          }}
-          onHour={(h) => {
-            setError('');
-            setHour(h);
-          }}
-        />
-        {light ? <Text style={[styles.light, { color: c.textSecondary }]}>{lightLabel(drafts.some(byHand))}</Text> : null}
-        {note ? <Text style={[styles.light, { color: c.text }]}>{note}</Text> : null}
+        {running ? <View style={styles.air} /> : null}
+        {running ? null : (
+          <SessionWhen
+            data={data}
+            slot={slot}
+            today={today}
+            date={date}
+            hour={hour}
+            open={whenOpen}
+            onToggle={
+              canMove
+                ? () => {
+                    Keyboard.dismiss();
+                    setOpen(null);
+                    setWhenOpen(!whenOpen);
+                  }
+                : undefined
+            }
+            onDate={(d) => {
+              setError('');
+              setDate(d);
+            }}
+            onHour={(h) => {
+              setError('');
+              setHour(h);
+            }}
+          />
+        )}
+        {light && !running ? <Text style={[styles.light, { color: c.textSecondary }]}>{lightLabel(drafts)}</Text> : null}
+        {note && !running ? <Text style={[styles.light, { color: c.text }]}>{note}</Text> : null}
+        {lastNote ? (
+          <View style={[styles.lastNote, (light || !!note) && styles.after, { borderBottomColor: c.line }]}>
+            <Text style={[styles.light, { color: c.textSecondary }]}>{previousNoteTitle(data, slot)}</Text>
+            <Text style={[styles.name, { color: c.text }]}>{lastNote}</Text>
+          </View>
+        ) : null}
         <ExerciseList
           rows={rows}
           open={open}
@@ -313,6 +345,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
           onAdd={() => setPicks([])}
           lastOf={(d) => lastTime(data, slot, d)}
           loadOf={(d) => comingLoad(data, slot, d)}
+          doneOf={doneOf}
         />
         {error ? (
           <Text style={[styles.error, { color: c.miss }]} accessibilityRole="alert">
@@ -325,8 +358,8 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
             <Text style={[styles.name, { color: c.text }]}>Faire maintenant</Text>
           </Pressable>
         ) : null}
-        {/* La séance en cours s'annule depuis son propre menu. */}
-        {running ? null : (
+        {/* La séance en cours s'annule depuis son propre menu ; hors programme, c'est le bloc qui se supprime. */}
+        {running || !planned ? null : (
           <Pressable
             onPress={() => {
               const go = () => {
@@ -353,6 +386,9 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   light: { fontSize: 14, lineHeight: 20, marginTop: 4, marginBottom: 4 },
+  lastNote: { paddingBottom: 14, marginBottom: 6, borderBottomWidth: 1 },
+  after: { marginTop: 10 },
+  air: { height: 10 },
   name: { flexShrink: 1, minWidth: 0, fontSize: 16, lineHeight: 22 },
   add: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 56, alignSelf: 'stretch' },
   error: { fontSize: 14, lineHeight: 20, marginTop: 8 },

@@ -64,9 +64,6 @@ export const daySets = (e: { sets: number; setsByHand?: number | null }, light: 
 /** La séance est allégée par sa semaine deload ; un modèle déjà « deload » (sans version normale) ne l'est pas deux fois. */
 export const isDeloadSession = (s: Pick<Slot, "deload">, p: Pick<Program, "id" | "name" | "sourceId"> | undefined) => !!s.deload && !!p && !isDeload(p.name) && !isFreeSession(p);
 
-/** Phrase d'une séance allégée ; `byHand` : des séries y ont été réglées à la main (lot 57f). */
-export const lightLabel = (byHand: boolean) => (byHand ? "Semaine allégée, sauf les séries que tu as réglées." : "Semaine allégée : une série de moins, déjà comptée.");
-
 /** Nom d'une séance libre (lot P3b), tant qu'elle n'est pas gardée comme modèle. */
 export const FREE_SESSION = "Séance libre";
 
@@ -312,6 +309,12 @@ export function lastSetLabel(e: Pick<Exercise, "kind">, last: (Pick<Measure, "va
  * remonter plus loin montrerait indéfiniment une vieille note comme si elle était de la dernière fois.
  */
 export const previousNote = (data: Data, s: Slot): string => sameModel(data, s)[0]?.note ?? "";
+
+/** « Ta note du 26 décembre » : au-dessus de `previousNote`, dans la préparation (lot 65b1). */
+export const previousNoteTitle = (data: Data, s: Slot): string => {
+  const day = sameModel(data, s)[0]?.date;
+  return day ? `Ta note du ${fromKey(day).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}` : "";
+};
 
 /** À l'effort, une répétition de plus sur dix (10 %) vaut environ 3 % de charge. */
 const LOAD_WEIGHT = 3;

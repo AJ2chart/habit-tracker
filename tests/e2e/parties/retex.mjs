@@ -53,11 +53,8 @@ export async function retexPass(browser) {
 
     step('sans retex');
     await gone(page.getByText('Ton retex, pour tout l’exercice'), 'une ligne de retex alors qu’il n’y en a pas');
-    await btn(page, 'Options de la séance').click();
-    await btn(page, 'Écrire un retex').waitFor();
-    await page.waitForTimeout(500);
-    await check(page, `${where.current} · menu`);
-    await btn(page, 'Écrire un retex').click();
+    // Visible sous l'exercice (lot 65b1), plus caché dans « ··· ».
+    await btn(page, 'Ajouter un retex').click();
     await field.waitFor();
     await see('Retex, tractions', 'dans l’écriture');
     await btn(page, 'Fermer le retex').click();
@@ -110,8 +107,8 @@ export async function retexPass(browser) {
     await page.getByText('Retex gardé pour la prochaine fois.').waitFor({ state: 'detached' }).catch(() => report(where.current, 'message', 'le message ne s’efface pas'));
     await btn(page, 'Options de la séance').click();
     await btn(page, 'Modifier la séance').waitFor();
-    await gone(page.getByRole('button', { name: 'Écrire un retex' }), '« Écrire un retex » proposé alors qu’il y en a un');
     await page.waitForTimeout(500);
+    await check(page, `${where.current} · menu`);
     await page.keyboard.press('Escape');
     await btn(page, 'Modifier la séance').waitFor({ state: 'detached' });
 
@@ -180,11 +177,10 @@ export async function retexPass(browser) {
     await btn(page, 'Commencer la séance').click();
     await validate.waitFor({ timeout: 30_000 });
     await see('Dos droit', 'sans retex');
-    await btn(page, 'Options de la séance').click();
-    await btn(page, 'Écrire un retex').click();
+    await btn(page, 'Ajouter un retex').click();
     await field.fill('Descendre plus bas');
     await save.click();
-    await shown('Descendre plus bas').waitFor().catch(() => report(where.current, 'retex absent', 'le retex écrit depuis le menu n’est pas affiché'));
+    await shown('Descendre plus bas').waitFor().catch(() => report(where.current, 'retex absent', 'le retex écrit sous la consigne n’est pas affiché'));
     const both = await page.locator('[role="button"], div').evaluateAll((els) => els.filter((e) => !e.children.length && e.textContent === 'Dos droit' && e.checkVisibility()).map((e) => e.getBoundingClientRect()).filter((r) => r.width && document.elementFromPoint(r.left + 2, r.top + 2)?.textContent === 'Dos droit').length);
     if (both) report(where.current, 'note en trop', 'la note réglée s’affiche en même temps que le retex');
     await check(page, where.current);

@@ -564,7 +564,7 @@ export default function TodayScreen() {
         onEditExercises={() => {
           if (!sessionSlot) return;
           setSessionId(null);
-          openExercises(data, sessionSlot);
+          openExercises(sessionSlot);
         }}
         onEditBlock={() => {
           if (!sessionSlot) return;

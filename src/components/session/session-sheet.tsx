@@ -12,6 +12,7 @@ import {
   lightLabel,
   isFreeSession,
   lastNotedExercise,
+  sessionDrafts,
   sessionProgram,
   sessionProgress,
   partialLabel,
@@ -131,7 +132,7 @@ export function SessionSheet({
           {slot.untimed && !slot.done && onPlan ? <Button label="Choisir l’heure" variant="small" onPress={onPlan} /> : null}
         </Row>
         <Muted>{isFreeSession(program) ? 'Séance libre, sans modèle' : plan ? `Modèle : ${program.name} · programme ${plan.name}` : `Modèle : ${program.name}`}</Muted>
-        {isDeloadSession(slot, program) ? <Muted>{lightLabel(program.exercises.some((e) => e.setsByHand))}</Muted> : null}
+        {isDeloadSession(slot, program) ? <Muted>{lightLabel(sessionDrafts(data.programs.find((p) => p.id === slot.programId)!, true))}</Muted> : null}
         {note ? (
           <Text style={[styles.blockNote, { color: c.text }]} numberOfLines={4}>
             {note}

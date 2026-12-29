@@ -36,7 +36,7 @@ export async function chargesPass(browser) {
       await btn(page, 'Modifier la séance').click();
       await btn(page, 'Ajouter un exercice').waitFor();
       await job();
-      await btn(page, 'Enregistrer').click();
+      await btn(page, 'Reprendre la séance').click();
       const only = btn(page, 'Juste celle-ci');
       await only.or(validate).first().waitFor();
       if (await only.count()) await only.click();

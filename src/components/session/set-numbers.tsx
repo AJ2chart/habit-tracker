@@ -13,6 +13,10 @@ const BIG = 58;
 /** Petit écran : clavier ouvert, chaque point compte. */
 const SMALL = { screen: 700, row: 58, number: 50 };
 const LEAVE_MS = 180;
+const UNIT_GAP = 8;
+/** Ligne d'écriture d'un chiffre (Space Grotesk) sous le milieu de son champ, en part de sa taille ; et celle de l'unité sous son haut. */
+const DIGIT_BASE = 0.346;
+const UNIT_BASE = 19;
 
 type Props = {
   exercise: Pick<Exercise, 'kind' | 'target'>;
@@ -73,9 +77,12 @@ function NumberRow({ field, none, text, onType, onStep, onTyping }: { field: Set
   /** « Poids du corps » touché : le champ s'ouvre, vide */
   const [opened, setOpened] = useState(false);
   const shown = draft ?? (none ? '' : text);
-  // Le chiffre et son unité tiennent toujours entre − et +, petit écran compris.
-  const room = Math.min(width, 440) - 48 - 100 - field.unit.length * 11 - 8;
-  const chars = Math.max(1, shown.length) * 0.64 + 0.12;
+  // Le chiffre est au milieu, son unité à droite (lot 65b1) : les deux tiennent toujours entre − et +, petit écran compris.
+  const [unit, ...rest] = field.unit.split(' ');
+  const under = rest.join(' ');
+  const room = Math.min(width, 440) - 48 - 88 - 2 * (UNIT_GAP + Math.max(unit.length * 11, under.length * 7.5));
+  // Largeur de chaque signe, en part de sa taille : la virgule et le 1 sont plus étroits, l'unité doit rester près du nombre.
+  const chars = Math.max(0.64, [...shown].reduce((w, s) => w + (s === '1' ? 0.45 : /\d/.test(s) ? 0.64 : 0.3), 0)) + 0.12;
   const size = Math.min(small ? SMALL.number : BIG, room / chars);
   const button = (dir: 1 | -1) => (
     <Pressable
@@ -131,9 +138,17 @@ function NumberRow({ field, none, text, onType, onStep, onTyping }: { field: Set
           accessibilityLabel={field.label}
           style={[styles.number, { color: c.text, fontSize: size, height: row - 2, width: size * chars, borderBottomColor: draft == null ? 'transparent' : c.text }]}
         />
-        <Text style={[styles.unit, { color: c.textSecondary }]} maxFontSizeMultiplier={1.1} numberOfLines={1}>
-          {field.unit}
-        </Text>
+        {/* Posée sur la ligne du chiffre : chiffres et unités n'ont pas la même hauteur de lettre, on la calcule. */}
+        <View pointerEvents="none" style={[styles.unitBox, { marginLeft: (size * chars) / 2 + UNIT_GAP, top: row / 2 + size * DIGIT_BASE - UNIT_BASE }]}>
+          <Text style={[styles.unit, { color: c.textSecondary }]} allowFontScaling={false} numberOfLines={1}>
+            {unit}
+          </Text>
+          {under ? (
+            <Text style={[styles.under, { color: c.textSecondary }]} allowFontScaling={false} numberOfLines={1}>
+              {under}
+            </Text>
+          ) : null}
+        </View>
       </View>
       {button(1)}
     </View>
@@ -198,14 +213,16 @@ export function FixSheet({ fix, busy, error, onClose, onSave, onDelete }: { fix:
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  middle: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 8 },
+  middle: { flex: 1, minWidth: 0, height: '100%', alignItems: 'center', justifyContent: 'center' },
   step: { width: 60, height: 60, alignItems: 'center', justifyContent: 'center' },
   minus: { marginLeft: -16 },
   plus: { marginRight: -16 },
-  number: { padding: 0, textAlign: 'right', fontFamily: Display.medium, letterSpacing: -1.5, borderBottomWidth: 2, includeFontPadding: false, outlineStyle: 'solid', outlineWidth: 0, flexShrink: 0 },
+  number: { padding: 0, textAlign: 'center', fontFamily: Display.medium, letterSpacing: -1.5, borderBottomWidth: 2, includeFontPadding: false, outlineStyle: 'solid', outlineWidth: 0, flexShrink: 0 },
   none: { flex: 1, minWidth: 0, height: 60, alignItems: 'center', justifyContent: 'center' },
   noneText: { fontFamily: Display.medium, fontSize: 26, lineHeight: 34, letterSpacing: -0.4 },
-  unit: { fontSize: 20, flexShrink: 0 },
+  unitBox: { position: 'absolute', left: '50%' },
+  unit: { fontSize: 20, lineHeight: 24, includeFontPadding: false },
+  under: { fontSize: 14, lineHeight: 15, includeFontPadding: false },
   pressed: { opacity: 0.5 },
   error: { fontSize: 14, lineHeight: 20 },
   save: { minHeight: 54, borderRadius: Radius.big, marginTop: 12 },

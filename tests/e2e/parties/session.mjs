@@ -246,7 +246,9 @@ export async function sessionPass(browser) {
   await check(page, where.current);
   await page.getByRole('button', { name: 'Commencer Séance du soir' }).click();
   await validate.waitFor({ timeout: 30_000 });
-  await has(/^Note de la dernière fois : .*Forme au rowing · Ajouter des dips — 2 séries en plus$/, 'à l’ouverture de la séance suivante du même modèle');
+  // Lot 65b1 : elle se lit en préparant (hors programme aussi), plus sous le premier exercice.
+  const lastNote = page.getByText(/Forme au rowing · Ajouter des dips — 2 séries en plus$/).filter({ visible: true });
+  if (await lastNote.count()) report(where.current, 'note en trop', 'la note de la dernière séance est affichée sous l’exercice');
   for (let i = 0; i < 12 && (await validate.count()); i++) {
     await tap();
     await page.waitForTimeout(400);
@@ -396,15 +398,18 @@ export async function sessionPass(browser) {
   await openBlock('Séance extrême', 'Reprendre la séance');
   await page.getByRole('button', { name: 'Reprendre la séance' }).click();
   await (await openPlanMenu(page, 'Options de la séance', 'Modifier la séance')).click();
-  await page.getByLabel('Nom du modèle').waitFor({ timeout: 30_000 });
-  await page.getByText('Enregistrer pour…', { exact: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'texte absent', '« Enregistrer pour… » absent depuis l’écran Séance'));
-  await page.getByRole('button', { name: /^Modifier l’exercice 1, / }).click();
-  await page.getByLabel('Répétitions de l’exercice 1').fill('12');
-  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  // Lot 65b1 : le même écran que la préparation, plus « Séance du bloc ».
+  await btn(page, 'Reprendre la séance').waitFor({ timeout: 30_000 });
+  await page.getByRole('button', { name: /, 1 sur 20 faites$/ }).filter({ visible: true }).first().click();
+  const reps = page.getByLabel('Répétitions', { exact: true }).filter({ visible: true }).last();
+  await reps.fill('12');
+  await reps.press('Enter');
   await page.waitForTimeout(400);
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/modele-depuis-seance.png` });
-  await page.getByRole('button', { name: 'Juste aujourd’hui' }).click();
+  await btn(page, 'Reprendre la séance').click();
+  await btn(page, 'Les prochaines fois aussi').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'choix absent', '« Les prochaines fois aussi » absent hors programme'));
+  await btn(page, 'Juste celle-ci').click();
   await validate.waitFor({ timeout: 30_000 });
   await has(/série 2 sur 20$/, 'après « Juste aujourd’hui » (séries déjà faites gardées)');
   await number('Répétitions', '12', 'après « Juste aujourd’hui » (copie non appliquée)');

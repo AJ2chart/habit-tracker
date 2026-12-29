@@ -55,6 +55,7 @@ export const PARTS = [
   ['bilan', 'seances'],
   ['relief', 'seances'],
   ['encours'],
+  ['pleineseance'],
   ['changer'],
   ['charges'],
   ['retex'],
