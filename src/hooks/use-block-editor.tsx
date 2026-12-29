@@ -444,7 +444,7 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
     />
   ) : null;
 
-  return { editor, setEditor, editingSlot, slotPanel, latePanel, remove, sheet, undoBar };
+  return { editor, setEditor, editingSlot, slotPanel, latePanel, remove, sheet, undoBar, setUndo };
 }
 
 const styles = StyleSheet.create({

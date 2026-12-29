@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Muted } from '@/components/ui';
+import { Body, Muted } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { WeeklyReview } from '@/logic';
@@ -14,18 +14,18 @@ const QUESTIONS: [keyof Fields, string][] = [
   ['change', 'Que changes-tu la semaine prochaine ?'],
 ];
 
-/** Bilan de la semaine en trois questions (feuille ouverte depuis Semaine, lot 47), enregistrée 0,6 s après la dernière frappe et en quittant un champ. */
+/** Bilan de la semaine en trois questions (feuille ouverte depuis Semaine), enregistrée 0,6 s après la dernière frappe et en quittant un champ. `readOnly` : semaine passée. */
 export function WeekReview({
   weekStart,
   review,
   previous,
-  future,
+  readOnly,
   onSave,
 }: {
   weekStart: string;
   review: WeeklyReview | undefined;
   previous: WeeklyReview | undefined;
-  future: boolean;
+  readOnly: boolean;
   onSave: (f: Fields) => void;
 }) {
   const c = useTheme();
@@ -51,12 +51,12 @@ export function WeekReview({
 
   return (
     <View style={styles.wrap}>
-      {future ? (
-        <Muted>Disponible quand la semaine aura commencé.</Muted>
-      ) : (
-        QUESTIONS.map(([k, label]) => (
-          <View key={k} style={{ gap: 4 }}>
-            <Muted>{label}</Muted>
+      {QUESTIONS.filter(([k]) => !readOnly || f[k].trim()).map(([k, label]) => (
+        <View key={k} style={{ gap: 4 }}>
+          <Muted>{label}</Muted>
+          {readOnly ? (
+            <Body>{f[k]}</Body>
+          ) : (
             <TextInput
               value={f[k]}
               multiline
@@ -70,10 +70,10 @@ export function WeekReview({
               accessibilityLabel={label}
               style={[styles.input, { color: c.text, backgroundColor: c.background, borderColor: c.line }]}
             />
-          </View>
-        ))
-      )}
-      {previous?.change && !future ? (
+          )}
+        </View>
+      ))}
+      {previous?.change && !readOnly ? (
         <Text style={[styles.prev, { color: c.textSecondary }]}>
           {'Ton engagement de la semaine dernière : '}
           <Text style={{ color: c.text, fontWeight: '600' }}>{previous.change}</Text>

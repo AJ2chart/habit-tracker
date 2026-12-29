@@ -111,6 +111,7 @@ async function fillForTests(db: SQLiteDatabase, kind: string) {
   if (kind === 'rampe') return seedRampe(db);
   if (kind === 'sommeil') return seedSommeil(db);
   if (kind === 'semaine') return seedSemaine(db);
+  if (kind === 'semaine-chargee') return seedSemaineChargee(db);
   if (kind.startsWith('objectifs')) return seedObjectifs(db, kind.slice('objectifs-'.length));
   if (kind === 'matin') return seedMatin(db);
   if (kind === 'retards') return seedRetards(db);
@@ -653,6 +654,41 @@ async function seedSemaine(db: SQLiteDatabase) {
   for (const [i, bed, wake] of [[0, '23:10', '06:00'], [1, '23:00', '06:10'], [2, '23:00', '06:20'], [3, '00:50', '06:00'], [4, '23:00', '05:40']] as const) await saveSleep(db, { date: day(i), bed, wake, quality: null, awakenings: null });
   for (const [i, mood] of ([3, 3, 4, 0] as Mood[]).entries()) await saveJournal(db, day(i), { mood, energy: 2, text: '' });
   await saveReview(db, day(-7), { good: '', hard: '', change: 'Téléphone hors de la chambre' });
+}
+
+/**
+ * `?seed=semaine-chargee` (lot 63a), un jeudi : la semaine chargée de la maquette, 26 activités, et chaque cas du panneau :
+ * séance ratée puis recalée, tâche reportée depuis lundi, reportée trois fois, séance commencée, répétitions.
+ */
+async function seedSemaineChargee(db: SQLiteDatabase) {
+  const monday = mondayOf(toKey(new Date()));
+  const day = (i: number) => addDays(monday, i);
+  const data = await loadData(db);
+  const add = async (i: number, start: string, title: string, kind: BlockKind, done = false) => {
+    const end = start && `${String(Number(start.slice(0, 2)) + 1).padStart(2, '0')}${start.slice(2)}`;
+    const id = await addSlot(db, { date: day(i), start, end, untimed: !start, habitId: null, title, kind }, data);
+    if (done) await setSlotDone(db, { id, date: day(i), habitId: null }, true);
+    return id;
+  };
+  const week: [number, string, string, BlockKind, boolean?][] = [
+    [0, '09:30', 'Client Blois', 'rdv', true], [0, '18:00', 'Push A', 'seance', true], [0, '20:30', 'Labo TSSR', 'tache', true], [0, '', 'Banque', 'tache'],
+    [1, '12:30', 'Garage', 'rdv', true], [1, '18:00', 'Pull A', 'seance'], [1, '20:00', 'VAE, dossier', 'tache', true], [1, '', 'Colis', 'tache', true],
+    [2, '19:00', 'VAE, dossier', 'tache', true], [2, '20:30', 'Labo TSSR', 'tache', true],
+    [3, '08:30', 'Dentiste', 'rdv', true], [3, '12:30', 'Courses', 'tache', true], [3, '19:00', 'Dîner', 'rdv'], [3, '', 'Pharmacie', 'tache', true],
+    [4, '10:00', 'Jambes', 'seance'], [4, '14:00', 'Famille', 'rdv'], [4, '20:30', 'Labo TSSR', 'tache'],
+    [5, '09:00', 'Course', 'seance'], [5, '10:30', 'VAE, dossier', 'tache'], [5, '', 'Ménage', 'tache'], [5, '', 'Vidange', 'tache'],
+    [6, '', 'Préparer repas', 'tache'],
+  ];
+  for (const [i, start, title, kind, done] of week) await add(i, start, title, kind, done);
+  await db.runAsync('UPDATE slots SET carried = 3 WHERE id = ?', await add(3, '', 'Appeler Paul', 'tache'));
+  await db.runAsync('UPDATE slots SET placed = 1, postponed = 3 WHERE id = ?', await add(3, '', 'Renouveler l’assurance habitation', 'tache'));
+  await db.runAsync('UPDATE slots SET carried = 1, carried_from = ? WHERE id = ?', day(2), await add(6, '10:00', 'Pull B', 'seance'));
+  // Commencée puis laissée : ses séries sont notées, elle ne se déplace pas.
+  const push = await add(3, '17:00', 'Push B', 'seance');
+  await startWorkout(db, { id: push, date: day(3), programId: null }, fromKey(day(3)).getTime() + 16 * 3600_000);
+  const rule = { habitId: null, type: 'daily' as const, days: [], from: day(-7) };
+  await addRule(db, { ...rule, title: 'Méditation', start: '07:00', end: '07:15' });
+  await addRule(db, { ...rule, type: 'custom', days: [5], title: 'Point d’équipe', start: '09:00', end: '09:30' });
 }
 
 type GoalSeed = Parameters<typeof saveGoal>[1];

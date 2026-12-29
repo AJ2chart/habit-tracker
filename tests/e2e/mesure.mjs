@@ -14,7 +14,7 @@ mkdirSync(OUT, { recursive: true });
 // Repère de chaque onglet : un texte qui n'existe qu'une fois ses données chargées (jamais une pause fixe).
 const TABS = [
   { name: 'Aujourd’hui', href: '/', ready: (p) => p.getByText('PLANNING DU JOUR').first() },
-  { name: 'Semaine', href: '/semaine', ready: (p) => p.getByText('Ce que la semaine montre', { exact: true }).first() },
+  { name: 'Semaine', href: '/semaine', ready: (p) => p.getByText(/^(Planning tenu|En plus du quotidien)$/).first() },
   { name: 'Analyse', href: '/analyse', ready: (p) => p.getByText('Le plus gros écart d’humeur', { exact: true }).first() },
   { name: 'Journal', href: '/journal', ready: (p) => p.getByRole('button', { name: 'Rechercher dans le Journal' }).first() },
 ];

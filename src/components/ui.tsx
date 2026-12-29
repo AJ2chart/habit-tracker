@@ -39,7 +39,7 @@ export function BackButton({ fallback }: { fallback: Href }) {
  * `hero` : bandeau pleine largeur collé en haut, derrière la barre d'état (le ciel d'Aujourd'hui), à la place de l'en-tête.
  * `backdrop` : dégradé du fond à la place du reflet métallique.
  * `tail` : dernier bloc, qui ne bouge pas sous le doigt quand ce qui le précède grandit (tuiles « Ajouter un exercice » :
- * chaque toucher allonge la liste au-dessus). `footer` : barre fixe en bas de l'écran (bouton principal toujours atteignable).
+ * chaque toucher allonge la liste au-dessus). `fit` : avec `hero`, le contenu remplit l'écran au pixel près, sans marge (Semaine). `footer` : barre fixe en bas de l'écran (bouton principal toujours atteignable).
  */
 export function Screen({
   title,
@@ -53,6 +53,7 @@ export function Screen({
   scrollEnabled,
   tail,
   footer,
+  fit,
   children,
 }: {
   title?: string;
@@ -67,6 +68,7 @@ export function Screen({
   scrollEnabled?: boolean;
   tail?: ReactNode;
   footer?: ReactNode;
+  fit?: boolean;
   children?: ReactNode;
 }) {
   const c = useTheme();
@@ -90,7 +92,7 @@ export function Screen({
         {hero ? (
           <>
             {hero}
-            <View style={[styles.scroll, styles.underHero]}>{children}</View>
+            <View style={fit ? styles.fit : [styles.scroll, styles.underHero]}>{children}</View>
           </>
         ) : null}
         {hero ? null : header ?? (
@@ -441,6 +443,7 @@ export function Sheet({
   children,
   onBack,
   right,
+  head,
   light,
   dirty,
   black,
@@ -458,6 +461,8 @@ export function Sheet({
   onBack?: () => void;
   /** Action discrète à droite du titre (« Annuler ») */
   right?: ReactNode;
+  /** À la place du titre : « ‹ Mardi 29 › » (Semaine) */
+  head?: ReactNode;
   /** Titre plus léger (fiche d'un bloc, maquette du lot 15) */
   light?: boolean;
   /** Saisie modifiée et pas encore enregistrée : fermer par le retour, le voile ou le glisser demande confirmation. */
@@ -541,9 +546,11 @@ export function Sheet({
                     <Text style={[styles.sheetBackGlyph, { color: c.text }]}>‹</Text>
                   </Pressable>
                 ) : null}
-                <Text accessibilityRole={black ? 'header' : undefined} style={[styles.sheetTitle, light && styles.sheetTitleLight, black && !band && styles.sheetTitlePage, !!band && styles.sheetTitleBand, styles.flexShrink, { color: band ? '#D5D1C7' : c.text }]}>
-                  {title}
-                </Text>
+                {head ?? (
+                  <Text accessibilityRole={black ? 'header' : undefined} style={[styles.sheetTitle, light && styles.sheetTitleLight, black && !band && styles.sheetTitlePage, !!band && styles.sheetTitleBand, styles.flexShrink, { color: band ? '#D5D1C7' : c.text }]}>
+                    {title}
+                  </Text>
+                )}
                 {right}
               </View>
             </View>
@@ -618,6 +625,7 @@ const styles = StyleSheet.create({
     paddingBottom: BottomTabInset + Spacing.four,
     gap: Spacing.three,
   },
+  fit: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center' },
   underHero: { paddingTop: Spacing.two, paddingHorizontal: Spacing.four, gap: Spacing.two },
   scrollAboveFooter: { paddingBottom: Spacing.four },
   footer: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: Spacing.three, paddingTop: Spacing.two, gap: Spacing.two },

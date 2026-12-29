@@ -91,12 +91,13 @@ import {
   attachDoneBlocks,
   setRoutineStepDone,
 } from "../src/db/actions";
-import { planWorkbook, readPlanFile, sheetRecap, checkProgramDraft, sessionDrafts, stepField, type ExerciseDraft, habitDraft, habitPlan, NEW_HABIT, type HabitDraft, buildNewPlan, EMPTY_WEEK, newTimes, placeSession, typicalWeek, NEW_EXERCISE, canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, lateDays, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
+import { addDays, weekView, planWorkbook, readPlanFile, sheetRecap, checkProgramDraft, sessionDrafts, stepField, type ExerciseDraft, habitDraft, habitPlan, NEW_HABIT, type HabitDraft, buildNewPlan, EMPTY_WEEK, newTimes, placeSession, typicalWeek, NEW_EXERCISE, canResume, doneTitle, eveningSessions, partialLabel, sessionDone, sessionHistory as history58, CHECKIN_STEP, habitStep, serializeRoutine, PREPARE_DONE_KEY, preparedOf, prepareTags, prepareText, weekPlan, lateDays, doneBeforeRoutine, morningChecklist, parseRoutine, isRoutineHeld, routineSkips, isFreeSession, lastNotedExercise, sessionModels, buildXlsx, parsePlanSheet, planReimport, PLAN_SHEET_COLUMNS, INTERVAL_PRESETS, practicesBetween, dayFlow, parseProgram, timeAt, loadByHand, startLoad, LOAD_TOUCHED, sessionsBetween, sessionHistory, todoItems, weeklyVolume, exerciseDetail, lastSets, doneExercises, setsDoneForSlot, addDays, mondayOf, sessionProgram, toKey } from "../src/logic";
 import { addQuickNote } from "../src/db/quick-note";
 import { dumpDatabase, restoreDatabase } from "../src/db/backup";
 import { loadSettings, saveSettings } from "../src/db/settings";
 import { loadData } from "../src/db/repo";
 import { undoable } from "../src/db/undo";
+import { doneInWeek, moveInWeek, removeInWeek } from "../src/db/week";
 import { mergeExercises, undoMerge } from "../src/db/merge";
 import { databaseKey, KeyLostError, openFailure, swapBase } from "../src/db/rescue";
 import { DB_VERSION, migrate } from "../src/db/schema";
@@ -3701,6 +3702,84 @@ async function main() {
     await saveGoal(db as never, { ...weight, start: 81.5 }, "2026-12-30", id);
     await restoreDatabase(copy as never, JSON.parse(JSON.stringify(await dumpDatabase(db as never))));
     assert.deepEqual((await seen(copy)).at(-1), ["Poids", "Santé", 81.5]);
+  });
+
+  await t("lot 63a : recaler depuis Semaine garde le raté, « C’était fait », « Supprimer », et « Annuler »", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const load = () => loadData(db as never);
+    const [mon, today] = ["2026-12-28", "2026-12-31"];
+    const k = (i: number) => addDays(mon, i);
+    const add = async (i: number, title: string, extra: Record<string, unknown> = {}) => addSlot(db as never, { date: k(i), start: "18:00", end: "19:00", title, habitId: null, ...extra }, await load(), k(i));
+    await add(0, "Push", { kind: "seance" });
+    db.raw.exec("UPDATE slots SET done = 1");
+    const pull = await add(1, "Pull", { kind: "seance" });
+    await add(1, "Dentiste", { kind: "rdv" });
+    await add(2, "Vidange");
+    await addRule(db as never, { title: "Équipe", start: "09:00", end: "10:00", habitId: null, type: "custom", days: [2], from: mon });
+    await setSessionState(db as never, { id: pull, date: k(1), habitId: null }, "echec");
+    await setFailCause(db as never, k(1), pull, "cause-flemme", true);
+    const view = async () => weekView(await load(), mon, today);
+    const line = async (i: number) => (await view()).days[i].line.map((x) => `${x.slot.title} ${x.state}${x.to ? ` ${x.to}` : ""}`);
+    const item = async (i: number, title: string) => (await view()).days[i].line.find((x) => x.slot.title === title)!;
+    const rows = () => JSON.stringify([db.raw.prepare("SELECT * FROM slots ORDER BY id").all(), db.raw.prepare("SELECT * FROM session_fails").all(), db.raw.prepare("SELECT * FROM fail_causes").all()].map((l) => l.map((x) => ({ ...(x as object), updated_at: 0 }))));
+    const { pct } = await view();
+    assert.equal(pct, 20); // 1 sur 5 : Pull, Dentiste, Équipe et Vidange ratés
+
+    // Chaque sorte d'activité, samedi : le jour prévu dit où elle est partie, le pourcentage ne bouge pas, « Annuler » remet tout.
+    for (const [i, title] of [[1, "Pull"], [1, "Dentiste"], [1, "Équipe"], [2, "Vidange"]] as const) {
+      await ensureOccurrences(db as never, await load(), k(1));
+      const before = rows();
+      const back = await moveInWeek(db as never, await load(), (await item(i, title)).slot, k(5), today, "12:00");
+      assert.ok((await line(i)).includes(`${title} recale ${k(5)}`), title);
+      assert.deepEqual(await line(5), [`${title} avenir`]);
+      assert.equal((await view()).pct, pct, title);
+      assert.equal((await load()).slots[k(5)][0].start, title === "Équipe" ? "09:00" : "18:00"); // un raté garde son heure
+      await back();
+      assert.equal(rows(), before, title);
+    }
+    // Recalée, puis encore d'un jour : le premier raté reste, sans en ajouter un autre.
+    await moveInWeek(db as never, await load(), (await item(1, "Pull")).slot, k(4), today, "12:00");
+    await moveInWeek(db as never, await load(), (await item(4, "Pull")).slot, k(6), today, "12:00");
+    assert.ok((await line(1)).includes(`Pull recale ${k(6)}`));
+    assert.deepEqual([(await line(4)), (await view()).pct, (await load()).slots[k(6)].length], [[], pct, 1]);
+    // Pas encore ratée : déplacée, rien d'autre.
+    const labo = await add(5, "Labo");
+    await moveInWeek(db as never, await load(), (await item(5, "Labo")).slot, k(4), today, "12:00");
+    assert.deepEqual([(await load()).slots[k(4)].map((s) => [s.id, s.carried])], [[[labo, 0]]]);
+
+    // « C'était fait » : l'échec noté et sa cause s'effacent, « Annuler » les remet.
+    const jambes = await add(2, "Jambes", { kind: "seance" });
+    await setSessionState(db as never, { id: jambes, date: k(2), habitId: null }, "echec");
+    await setFailCause(db as never, k(2), jambes, "cause-fatigue", true);
+    const noted = rows();
+    const redo = await doneInWeek(db as never, await load(), await item(2, "Jambes"));
+    assert.ok((await line(2)).includes("Jambes fait"));
+    assert.equal((await load()).failCauses[k(2)], undefined);
+    await redo();
+    assert.equal(rows(), noted);
+    // Tâche reportée de lundi à jeudi, faite en vrai mardi : elle y revient, seul lundi reste manqué.
+    const banque = await add(3, "Banque", { untimed: true, start: "", end: "" });
+    db.raw.prepare("UPDATE slots SET carried = 3 WHERE id = ?").run(banque);
+    const late = (await view()).days[1].items.find((x) => x.slot.title === "Banque")!;
+    const waiting = rows();
+    const undoDone = await doneInWeek(db as never, await load(), late);
+    assert.deepEqual([(await line(0)).at(-1), (await line(1)).at(-1), await line(3)], [`Banque recale ${k(1)}`, "Banque fait", []]);
+    await undoDone();
+    assert.equal(rows(), waiting);
+
+    // Supprimer une tâche ratée : la copie qui l'attend part avec elle ; une répétition ne perd que ce jour-là.
+    db.raw.exec(`INSERT OR REPLACE INTO settings (key, value) VALUES ('missed_from', '${mon}'), ('carry_from', '${mon}')`);
+    await carryOverTasks(db as never, today);
+    assert.ok((await line(3)).includes("Vidange avenir"));
+    const both = rows();
+    const undoRemove = await removeInWeek(db as never, await load(), (await item(2, "Vidange")).slot);
+    assert.equal(Object.values((await load()).slots).flat().filter((s) => s.title === "Vidange").length, 0);
+    await undoRemove();
+    assert.equal(rows(), both);
+    await removeInWeek(db as never, await load(), (await item(1, "Équipe")).slot);
+    assert.ok(!(await line(1)).some((x) => x.startsWith("Équipe")));
+    assert.equal((await load()).rules[0].until ?? null, null);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);
