@@ -72,7 +72,7 @@ export default function AnalyseHabitudeScreen() {
                   title: `Arrêter ${habit.name}\u00a0?`,
                   note: 'Elle quitte tes habitudes. Son historique reste.',
                   actions: [
-                    { label: 'Garder', spoken: `Garder ${habit.name}` },
+                    { label: 'Garder' },
                     { label: 'Arrêter', spoken: `Oui, arrêter ${habit.name}`, danger: true, onPress: stop },
                   ],
                 },
