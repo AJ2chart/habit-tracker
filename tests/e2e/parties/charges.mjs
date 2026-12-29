@@ -154,7 +154,7 @@ export async function chargesPass(browser) {
     if (!(await page.locator('[data-pose="sit"]').filter({ visible: true }).count())) report(where.current, 'pose', 'le bonhomme n’est pas assis');
     await shot('arretee');
     await page.goto(`${BASE}/seances`);
-    await has(/^Arrêtée à 2 séries sur 17\. Prochaine\s: Push B, demain 07:00$/, 'dans l’onglet, au-dessus du titre');
+    await has(/^Arrêtée à 2 séries sur 17\.\nProchaine\s: Push B, demain 07:00$/, 'dans l’onglet, au-dessus du titre');
     // Lot 65b3 : tout tient sans défiler, la séance hors programme de ces données en plus.
     const box = (name) => btn(page, name).boundingBox();
     const [last, extra, again, edit] = await Promise.all(['Composer une séance', 'Commencer Séance libre du soir', 'Reprendre Pull A', 'Modifier la séance faite Pull A'].map(box));
