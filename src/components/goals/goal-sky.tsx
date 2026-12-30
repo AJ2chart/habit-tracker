@@ -14,6 +14,8 @@ const HEIGHT = 300;
 /** Page d'un objectif : pas de petite ligne sous le titre, le ciel est plus bas. */
 const HEIGHT_PAGE = 270;
 const HILLS = 80;
+/** Un titre d'objectif en grand ne descend pas plus petit. */
+const NAME_MIN = 22;
 const SKY_TEXT = '#D5D1C7';
 const STAR = '#F4F2EC';
 /** Zone de toucher d'une étoile : plus grande, elle couvrirait sa voisine. Les lignes sous le ciel ouvrent la même page. */
@@ -136,8 +138,8 @@ function SmallArea({ area, spot, onPress }: { area: GoalArea; spot: number[]; on
   );
 }
 
-/** Retour, nom de l'écran, et une action à droite. */
-function Bar({ title, onBack, action }: { title: string; onBack: () => void; action: { icon: LineIconName; label: string; onPress: () => void } }) {
+/** Retour, nom de l'écran, et une action à droite : une icône, ou un mot. */
+function Bar({ title, onBack, action }: { title: string; onBack: () => void; action: { icon?: LineIconName; label: string; onPress: () => void } }) {
   const c = useTheme();
   const icon = (name: LineIconName, label: string, onPress: () => void) => (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.hit, pressed && styles.pressed]}>
@@ -150,22 +152,28 @@ function Bar({ title, onBack, action }: { title: string; onBack: () => void; act
       <Text style={[styles.screen, { color: c.text }]} numberOfLines={1}>
         {title}
       </Text>
-      {icon(action.icon, action.label, action.onPress)}
+      {action.icon ? (
+        icon(action.icon, action.label, action.onPress)
+      ) : (
+        <Pressable onPress={action.onPress} accessibilityRole="button" style={({ pressed }) => [styles.word, pressed && styles.pressed]}>
+          <Text style={styles.sub}>{action.label}</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
 
-/** Petite ligne, nombre en grand, précision. Le nombre rétrécit pour tenir sur une ligne ; `room` : part de la largeur libre. */
-function Title({ sub, title, note, bad, room }: { sub: string; title: string; note?: string; bad?: boolean; room: number }) {
+/** Petite ligne, nombre en grand, précision. Le nombre rétrécit pour tenir sur une ligne ; `room` : part de la largeur libre. `name` : c'est un nom, il finit par « … » plutôt que d'être illisible. */
+function Title({ sub, title, note, bad, room, name }: { sub: string; title: string; note?: string; bad?: boolean; room: number; name?: boolean }) {
   const c = useTheme();
   const { width } = useWindowDimensions();
-  const fontSize = Math.min(38, (Math.min(width, MaxContentWidth) * room - 48) / (title.length * 0.55));
+  const fontSize = Math.max(name ? NAME_MIN : 0, Math.min(38, (Math.min(width, MaxContentWidth) * room - 48) / (title.length * 0.55)));
   return (
     <>
       <Text style={styles.sub} numberOfLines={1}>
         {sub}
       </Text>
-      <Text style={[styles.title, { color: c.text, fontSize }]} accessibilityRole="header">
+      <Text style={[styles.title, name && styles.name, { color: c.text, fontSize }]} accessibilityRole="header" numberOfLines={name ? 1 : undefined}>
         {title}
       </Text>
       {note ? <Text style={[styles.sub, styles.note, bad && { color: c.miss }]}>{note}</Text> : null}
@@ -207,6 +215,18 @@ export function GoalSky({ goals, id, name, sub, title, note, bad, onEdit, onBack
   );
 }
 
+/** « Ton plan » (lot 62e1) : le même ciel, l'étoile de l'objectif allumée, ce qu'il vise en grand. */
+export function PlanSky({ goals, id, sub, title, note, name, onLater, onBack }: { goals: GoalView[]; id: string; sub: string; title: string; note: string; name: boolean; onLater: () => void; onBack: () => void }) {
+  return (
+    <Night goals={goals} lit={id}>
+      <Bar title="Ton plan" onBack={onBack} action={{ label: 'Plus tard', onPress: onLater }} />
+      <View style={styles.now}>
+        <Title sub={sub} title={title} note={note} room={1} name={name} />
+      </View>
+    </Night>
+  );
+}
+
 const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
   clip: { overflow: 'hidden' },
@@ -220,10 +240,13 @@ const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center' },
   bar: { flexDirection: 'row', alignItems: 'center', paddingTop: 10, paddingHorizontal: 10 },
   hit: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  word: { height: 44, paddingHorizontal: 14, justifyContent: 'center' },
   screen: { flex: 1, minWidth: 0, fontSize: 16, fontWeight: '500' },
   now: { paddingTop: 4, paddingHorizontal: 24 },
   beside: { width: '78%', paddingRight: 0 },
   sub: { fontSize: 15, lineHeight: 20, color: SKY_TEXT },
   title: { fontFamily: Display.medium, lineHeight: 44, letterSpacing: -0.8 },
+  /** Coupé à une ligne : la hauteur entière des lettres, sans pousser le reste. */
+  name: { lineHeight: 50, marginVertical: -3 },
   note: { fontSize: 14 },
 });

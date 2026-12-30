@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { applyGoalPlan, extendGoalPlan, syncGoalPlans } from "../src/db/goal-plan";
+import type { GoalAnswer } from "../src/logic";
+
 import {
   addHabit,
   addGoalAmount,
@@ -4175,6 +4178,90 @@ async function main() {
     assert.equal(await seen(), "Tractions 0, Curl 32");
     await change(["Tractions", "Oiseau"]);
     assert.equal(await seen(), "Tractions 0, Oiseau 0");
+  });
+
+  await t("lot 62e1 : le plan d'un objectif dans le planning, l'objectif retiré, repris, et le montant qui change", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const load = () => loadData(db as never);
+    const today = "2026-12-29";
+    const make = async (p: object) => saveGoal(db as never, { title: "But", area: "Finances", target: null, start: null, unit: "", due: null, typeId: null, ...p }, today);
+    const goalOf = async (id: string) => (await load()).goals.find((g) => g.id === id)!;
+    const coming = async (from = today) => Object.entries((await load()).slots).filter(([d]) => d >= from).flatMap(([, l]) => l).filter((s) => !s.done).map((s) => `${s.date} ${s.title}`.replace(/\u00a0/g, " ")).sort();
+    // Fin du lot : « Épargne, 10 000 €, fin 2027 », le 5.
+    const money = await make({ title: "Épargne", target: 10_000, unit: "€", due: "2027-12-31" });
+    const apply = async (id: string, answer: GoalAnswer, step = "") => applyGoalPlan(db as never, await load(), await goalOf(id), answer, step, today);
+    await apply(money, { do: "mois", day: 5 });
+    assert.deepEqual([(await coming()).length, (await coming())[0]], [12, "2027-01-05 Mettre 834 € de côté"]);
+    await apply(money, { do: "mois", day: 28 });
+    assert.equal((await coming()).length, 12, "un second plan ne double rien");
+    // Cochée, la tâche ne note aucun montant ; janvier à 500 : 864 dès février.
+    const jan = (await load()).slots["2027-01-05"][0];
+    await setSlotDone(db as never, jan, true);
+    assert.equal((await goalOf(money)).amounts.length, 0);
+    await addGoalAmount(db as never, money, "2027-01-05", 500);
+    await syncGoalPlans(db as never, await load(), "2027-02-02", new Set(["slots"]));
+    assert.equal((await coming())[0], "2027-02-05 Mettre 834 € de côté", "rien qui concerne le montant : rien ne bouge");
+    await syncGoalPlans(db as never, await load(), "2027-02-02", new Set(["jour"]));
+    assert.equal((await coming())[0], "2027-02-05 Mettre 864 € de côté");
+    // Retiré : les tâches à venir partent, la faite reste ; « Annuler » les ramène.
+    await setGoalRemoved(db as never, money, true, "2027-02-02");
+    assert.deepEqual([(await coming()).length, (await load()).slots["2027-01-05"].length], [0, 1]);
+    await setGoalRemoved(db as never, money, false, "2027-02-02");
+    assert.equal((await coming()).length, 11);
+    // Date repoussée de deux mois.
+    const later = { ...(await goalOf(money)), due: "2028-02-29" };
+    await saveGoal(db as never, later, today, money);
+    await extendGoalPlan(db as never, await load(), later, "2027-02-02");
+    assert.deepEqual((await coming()).slice(-2).map((x) => x.slice(0, 10)), ["2028-01-05", "2028-02-05"]);
+    await setGoalRemoved(db as never, money, true, today);
+
+    // Pesée : chaque lundi, jusqu'à ce que l'objectif soit retiré.
+    const weight = await make({ title: "Poids", area: "Santé", target: 75, start: 82, unit: "kg", due: "2027-06-30" });
+    await apply(weight, { do: "pesee", weekday: 1 });
+    const rule = async () => (await load()).rules.map((r) => [r.title, r.days, r.until]);
+    assert.deepEqual(await rule(), [["Me peser", [1], "2027-06-30"]]);
+    await ensureOccurrences(db as never, await load(), "2027-01-04");
+    assert.deepEqual(await coming(), ["2027-01-04 Me peser"]);
+    await setGoalRemoved(db as never, weight, true, today);
+    assert.deepEqual([await coming(), (await rule())[0][2]], [[], "2026-12-28"]);
+    await setGoalRemoved(db as never, weight, false, today);
+    assert.equal((await rule())[0][2], "2027-06-30");
+    await setGoalRemoved(db as never, weight, true, today);
+
+    // Première étape : cochée d'un côté, cochée de l'autre ; la même étape n'est pas écrite deux fois.
+    const vae = await make({ title: "VAE", area: "Travail" });
+    await addGoalStep(db as never, vae, "Dossier");
+    await apply(vae, { do: "etape", date: "2026-12-30", start: "18:30", end: "19:30" }, "  dossier ");
+    const step = async () => (await goalOf(vae)).steps.map((s) => [s.title, s.doneOn]);
+    assert.deepEqual([await step(), await coming()], [[["Dossier", null]], ["2026-12-30 dossier"]]);
+    const block = (await load()).slots["2026-12-30"][0];
+    await setSlotDone(db as never, block, true);
+    assert.deepEqual(await step(), [["Dossier", "2026-12-30"]]);
+    await setSlotDone(db as never, block, false);
+    assert.deepEqual(await step(), [["Dossier", null]]);
+    // Ratée puis recopiée sans heure (lot 53) : la copie coche aussi l'étape.
+    await carryOverTasks(db as never, "2026-12-29");
+    await carryOverTasks(db as never, "2026-12-31");
+    const copy = (await load()).slots["2026-12-31"][0];
+    assert.equal(copy.copyOf, block.id);
+    await setSlotDone(db as never, copy, true);
+    assert.deepEqual(await step(), [["Dossier", "2026-12-31"]]);
+    // Faite sur la page avant l'heure : sa tâche à venir s'en va, et revient si on décoche.
+    await apply(vae, { do: "etape", date: "2027-01-02", start: "10:00", end: "11:00" }, "Livret");
+    const livret = (await goalOf(vae)).steps[1].id;
+    await setGoalStepDone(db as never, livret, "2027-01-01");
+    assert.deepEqual(await coming("2026-12-31"), []);
+    for (const removed of [true, false]) await setGoalRemoved(db as never, vae, removed, "2027-01-01");
+    assert.deepEqual(await coming("2026-12-31"), [], "remis, l'objectif ne ramène pas la tâche d'une étape faite");
+    await setGoalStepDone(db as never, livret, null);
+    assert.deepEqual(await coming("2026-12-31"), ["2027-01-02 Livret"]);
+    await deleteGoalParts(db as never, [livret]);
+    assert.deepEqual(await coming("2026-12-31"), []);
+    // « Viser novembre » change la date, rien d'autre.
+    const dips = await make({ title: "Dips", area: "Sport", target: 50, unit: "kg", due: "2027-06-30" });
+    await apply(dips, { do: "date", due: "2027-11-30" });
+    assert.deepEqual([(await goalOf(dips)).due, (await goalOf(dips)).target, await coming("2026-12-31")], ["2027-11-30", 50, []]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

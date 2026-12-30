@@ -78,7 +78,8 @@ export function failForTests(kind: string) {
  * `?seed=objectifs` : le ciel de la maquette, sept objectifs de Sport, Travail et Finances (lot 62a) ; `?seed=objectifs-3` : trois de Sport ;
  * `?seed=objectifs-atteints` : tous atteints ; `?seed=objectifs-dates` : une date passée et un objectif jamais avancé ;
  * `?seed=objectifs-sante` : un poids qui baisse, un poids atteint, un tour de bras qui monte ; `?seed=objectifs-cinq` : les cinq composantes (lot 62b bis) ;
- * `?seed=objectifs-rythme` : chaque phrase du rythme et du mois, à temps, trop lent, absent, tout neuf, en retard, en avance (lot 62d1).
+ * `?seed=objectifs-rythme` : chaque phrase du rythme et du mois, à temps, trop lent, absent, tout neuf, en retard, en avance (lot 62d1) ;
+ * `?seed=objectifs-plan` : un objectif par question de « Ton plan », et trois séances à venir sans dips (lot 62e1).
  * `?seed=programme` : programme de 4 semaines en 3e semaine, échecs avec et sans cause (lot 48a) ; `?seed=programme-long` : 12 semaines.
  * `?seed=programme-sept` : le même, avec sept exercices dans Push A, le premier au nom long (lot 61).
  * `?seed=programme-regle` : le même, avec deux séances un samedi, une Pull A réglée à part et une variante « Pull A · S4 » (lot 57a).
@@ -715,7 +716,7 @@ const GOAL_SEED: GoalSeed = { title: '', area: 'Sport', target: null, start: nul
 
 /**
  * `?seed=objectifs` (lot 62a) : les objectifs de la maquette. Une séance par mois et par exercice, « Push A » prévue aujourd'hui
- * et « Pull A » dans deux jours. `variant` : un nombre d'objectifs de Sport, `atteints`, `dates`, `sante`, `cinq` ou `rythme`.
+ * et « Pull A » dans deux jours. `variant` : un nombre d'objectifs de Sport, `atteints`, `dates`, `sante`, `cinq`, `rythme` ou `plan`.
  */
 async function seedObjectifs(db: SQLiteDatabase, variant: string) {
   const today = toKey(new Date());
@@ -772,6 +773,22 @@ async function seedObjectifs(db: SQLiteDatabase, variant: string) {
       for (const [ago, amount] of noted) await addGoalAmount(db, id, addDays(today, -ago), amount);
     }
     return;
+  }
+  if (variant === 'plan') {
+    const june = `${year}-06-30`;
+    const legs = await saveProgram(db, { name: 'Jambes', exercises: [ex('Fentes', 'reps', 12, 20)] });
+    const chest = await saveProgram(db, { name: 'Haut A', exercises: [ex('Développé couché', 'reps', 5, 60)] });
+    const types = await loadData(db);
+    for (const [title, programId, days] of [['Jambes', legs, 3], ['Haut A', chest, 5]] as const) await addSlot(db, { date: addDays(today, days), start: '18:00', end: '19:00', habitId: null, kind: 'seance', title, programId }, types);
+    // Dips une fois par semaine, un peu plus lourd : la charge monte, pas assez vite.
+    await addMeasures(db, [22, 15, 8].map((ago) => ({ date: addDays(today, -ago), typeId: typeOf('Dips'), value: 6, load: 42.5, time: '07:10', slotId: null })));
+    await goal({ ...sport[2], target: 80, due: june });
+    await goal(sport[0]);
+    await goal({ title: 'Développé couché', target: 60, unit: 'kg', due: june, typeId: types.programs.flatMap((p) => p.exercises).find((e) => e.name === 'Développé couché')!.measureTypeId! }, today);
+    await goal({ title: 'Perdre du poids', area: 'Santé', target: 75, start: 82, unit: 'kg', due: june }, today);
+    const vae = await goal({ title: 'VAE', area: 'Travail', due: june }, today);
+    for (const title of ['Remplir le dossier', 'Livret envoyé']) await addGoalStep(db, vae, title);
+    return void (await goal({ title: 'Apprendre le piano', area: 'Perso' }, today));
   }
   if (variant === 'rythme') {
     const june = `${year}-06-30`;

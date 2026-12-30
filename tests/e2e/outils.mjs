@@ -371,3 +371,30 @@ export function excelLikeXlsx(rows) {
     'xl/worksheets/sheet1.xml': strToU8(`<worksheet><sheetData>${data}</sheetData></worksheet>`),
   });
 }
+
+/** L'écran Objectifs, ouvert sur des données de test (lot 62a), et ce que ses parties en lisent. */
+export async function openGoals(browser, viewport, seed, where) {
+  const context = await browser.newContext({ viewport, colorScheme: 'dark', locale: 'fr-FR' });
+  const page = await context.newPage();
+  watchConsole(page, where);
+  await page.clock.install({ time: new Date(MORNING) });
+  await page.goto(`${BASE}/objectifs?seed=${seed}`);
+  const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true });
+  await button('Nouvel objectif').first().waitFor({ timeout: 180_000 });
+  // Rouvert sans les données de test : c'est là seulement que BASE_LENTE ralentit la base.
+  await page.goto(`${BASE}/objectifs`);
+  await button('Nouvel objectif').first().waitFor({ timeout: 60_000 });
+  const title = async (name) => page.getByRole('heading', { name, exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'ciel', `titre « ${name} » absent`));
+  /** Texte attendu à l'écran visible, une fois les données arrivées. */
+  const see = async (text, what) => {
+    const found = typeof text === 'string' ? page.getByText(text, { exact: true }) : page.getByText(text);
+    await found.filter({ visible: true }).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'texte absent', `« ${text} » absent ${what}`));
+  };
+  const shot = async (name) => { await page.waitForTimeout(500); await page.screenshot({ path: `${OUT}/objectifs-${viewport.width}-${name}.png` }); };
+  /** Tout tient sans défiler (téléphone de l'utilisateur). */
+  const fits = async (name) => {
+    const over = await page.evaluate(() => Math.max(0, ...[...document.querySelectorAll('*')].filter((e) => e.checkVisibility() && e.clientHeight > innerHeight / 2 && /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.scrollHeight - e.clientHeight)));
+    if (over > 1) report(where.current, 'écran qui défile', `${name} : ${over} px de trop, tout doit tenir sans défiler`);
+  };
+  return { context, page, button, title, see, shot, fits };
+}

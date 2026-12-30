@@ -1,40 +1,14 @@
-import { BASE, MORNING, OUT, VIEWPORTS, check, gotoToday, numberIs, report, watchConsole } from '../outils.mjs';
+import { BASE, OUT, VIEWPORTS, check, gotoToday, numberIs, openGoals, report } from '../outils.mjs';
 import { together } from '../lanceur.mjs';
 
 /**
  * Objectifs (lot 62a) : le ciel étoilé, une composante à la fois, la page d'un objectif et ses trois sortes, la fiche.
  * Chaque texte qui n'apparaît que dans certains cas est affiché une fois : arrêté, trop lent, date passée, atteint, à découper, vide.
  */
-async function open(browser, viewport, seed, where) {
-  const context = await browser.newContext({ viewport, colorScheme: 'dark', locale: 'fr-FR' });
-  const page = await context.newPage();
-  watchConsole(page, where);
-  await page.clock.install({ time: new Date(MORNING) });
-  await page.goto(`${BASE}/objectifs?seed=${seed}`);
-  const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true });
-  await button('Nouvel objectif').first().waitFor({ timeout: 180_000 });
-  // Rouvert sans les données de test : c'est là seulement que BASE_LENTE ralentit la base.
-  await page.goto(`${BASE}/objectifs`);
-  await button('Nouvel objectif').first().waitFor({ timeout: 60_000 });
-  const title = async (name) => page.getByRole('heading', { name, exact: true }).filter({ visible: true }).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'ciel', `titre « ${name} » absent`));
-  /** Texte attendu à l'écran visible, une fois les données arrivées. */
-  const see = async (text, what) => {
-    const found = typeof text === 'string' ? page.getByText(text, { exact: true }) : page.getByText(text);
-    await found.filter({ visible: true }).first().waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'texte absent', `« ${text} » absent ${what}`));
-  };
-  const shot = async (name) => { await page.waitForTimeout(500); await page.screenshot({ path: `${OUT}/objectifs-${viewport.width}-${name}.png` }); };
-  /** Tout tient sans défiler (téléphone de l'utilisateur). */
-  const fits = async (name) => {
-    const over = await page.evaluate(() => Math.max(0, ...[...document.querySelectorAll('*')].filter((e) => e.checkVisibility() && e.clientHeight > innerHeight / 2 && /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.scrollHeight - e.clientHeight)));
-    if (over > 1) report(where.current, 'écran qui défile', `${name} : ${over} px de trop, tout doit tenir sans défiler`);
-  };
-  return { context, page, button, title, see, shot, fits };
-}
-
 async function main(browser, viewport) {
   const where = { current: `objectifs · ${viewport.width}` };
   const step = (s) => { where.current = `objectifs · ${viewport.width} · ${s}`; };
-  const { context, page, button, title, see, shot, fits } = await open(browser, viewport, 'objectifs', where);
+  const { context, page, button, title, see, shot, fits } = await openGoals(browser, viewport, 'objectifs', where);
   const phone = viewport.width >= 390 && viewport.width < 800;
   const texts = async (list, what) => { for (const x of list) await see(x, what); };
   const stars = () => page.getByTestId(/^etoile-\d$/).filter({ visible: true }).count();
@@ -158,7 +132,7 @@ async function main(browser, viewport) {
 /** Fin du lot : « Dips lestés, 50 kg », rien d'autre à taper, et la charge des anciennes séances est déjà là. */
 async function create(browser, viewport) {
   const where = { current: `objectifs · ${viewport.width} · créer` };
-  const { context, page, button, title, see, shot } = await open(browser, viewport, 'objectifs-2', where);
+  const { context, page, button, title, see, shot } = await openGoals(browser, viewport, 'objectifs-2', where);
   const field = (name) => page.getByLabel(name, { exact: true }).filter({ visible: true });
   await button('Nouvel objectif').click();
   await field('Quoi ?').fill('Dips lestés');
@@ -194,7 +168,8 @@ async function create(browser, viewport) {
   // Sans chiffre : pas encore d'étape. Une composante neuve s'ouvre sur le nouvel objectif.
   await button('Nouvel objectif').click();
   await field('Quoi ?').fill('Apprendre le piano');
-  await button('Créer').click();
+  await button('Voir mon plan').click();
+  await button('Plus tard').click();
   await title('À découper');
   await check(page, `${where.current} · sans étape`);
   await button('Retour').click();
@@ -224,7 +199,7 @@ async function create(browser, viewport) {
 /** Lot 62b bis : les cinq composantes tiennent sur une ligne, et quatre petites constellations dans le ciel. */
 async function five(browser, viewport) {
   const where = { current: `objectifs · ${viewport.width} · cinq composantes` };
-  const { context, page, button, title, see, shot } = await open(browser, viewport, 'objectifs-cinq', where);
+  const { context, page, button, title, see, shot } = await openGoals(browser, viewport, 'objectifs-cinq', where);
   const names = ['Sport', 'Santé', 'Travail', 'Finances', 'Perso'];
   const oneLine = async () => {
     // Lues d'un coup : une par une, elles changent pendant que la fiche glisse à l'ouverture (fausse alerte vue sur appareil ralenti).
@@ -254,7 +229,7 @@ async function five(browser, viewport) {
 /** Lot 62b bis : un chiffre qui baisse, depuis un point de départ. */
 async function weight(browser, viewport) {
   const where = { current: `objectifs · ${viewport.width} · santé` };
-  const { context, page, button, title, see, shot } = await open(browser, viewport, 'objectifs-sante', where);
+  const { context, page, button, title, see, shot } = await openGoals(browser, viewport, 'objectifs-sante', where);
   const field = (name) => page.getByLabel(name, { exact: true }).filter({ visible: true });
   await see('Atteint', 'du tour de taille');
   await check(page, where.current);
@@ -299,7 +274,7 @@ async function weight(browser, viewport) {
   // Lot 62d1 : trop vite, puis la date plus sage d'un toucher.
   await field('Pour quand ? Facultatif').fill('janvier 2027');
   await see('Trop rapide : tu perdrais aussi du muscle.', 'de la fiche');
-  if (!(await button('Créer').isEnabled())) report(where.current, 'fiche', 'une perte trop rapide empêche « Créer »');
+  if (!(await button('Voir mon plan').isEnabled())) report(where.current, 'fiche', 'une perte trop rapide empêche « Voir mon plan »');
   await check(page, `${where.current} · trop rapide`);
   await shot('fiche-trop-rapide');
   await button('Viser février 2027').click();
@@ -309,7 +284,8 @@ async function weight(browser, viewport) {
   await see('De 82 à 75 kg. Tu notes où tu en es.', 'de la fiche');
   await check(page, where.current);
   await shot('fiche-poids');
-  await button('Créer').click();
+  await button('Voir mon plan').click();
+  await button('Plus tard').click();
   await title('Encore 7 kg');
   await see('Départ : 82 kg', 'de la page neuve');
   await check(page, `${where.current} · page neuve`);
@@ -319,7 +295,7 @@ async function weight(browser, viewport) {
 /** Lot 62d1 : chaque phrase du rythme et du mois, puis la fiche qui répond, clavier ouvert. */
 async function pace(browser, viewport) {
   const where = { current: `objectifs · ${viewport.width} · rythme` };
-  const { context, page, button, title, see, shot, fits } = await open(browser, viewport, 'objectifs-rythme', where);
+  const { context, page, button, title, see, shot, fits } = await openGoals(browser, viewport, 'objectifs-rythme', where);
   const field = (name) => page.getByLabel(name, { exact: true }).filter({ visible: true });
   await title('60 sur 80\u00a0kg');
   await see('N’avance plus : Développé couché', 'du ciel');
@@ -365,7 +341,7 @@ async function pace(browser, viewport) {
     const due = field('Pour quand ? Facultatif');
     await due.evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await shot(name);
-    for (const [what, item] of [...lines.map((x) => [x, page.getByText(x, { exact: true }).filter({ visible: true })]), ['Créer', button('Créer')], ['Pour quand ?', due]]) {
+    for (const [what, item] of [...lines.map((x) => [x, page.getByText(x, { exact: true }).filter({ visible: true })]), ['Voir mon plan', button('Voir mon plan')], ['Pour quand ?', due]]) {
       // Visible : dans l'écran, et rien ne le recouvre en son milieu.
       const seen = await item.evaluate((e, h) => {
         const r = e.getBoundingClientRect();
@@ -410,7 +386,7 @@ async function pace(browser, viewport) {
 /** Lot 62b : en séance, l'objectif sur la ligne de la dernière fois, puis l'étoile quand la série réglée l'atteint. */
 async function inSession(browser, viewport) {
   const where = { current: `objectifs · ${viewport.width} · en séance` };
-  const { context, page, button, see, shot } = await open(browser, viewport, 'objectifs', where);
+  const { context, page, button, see, shot } = await openGoals(browser, viewport, 'objectifs', where);
   await gotoToday(page);
   await button(/^Push A, .*Ouvrir$/).first().click();
   await button('Commencer la séance').click();
@@ -462,7 +438,7 @@ async function inSession(browser, viewport) {
 /** Les ciels qu'on ne voit pas tous les jours : vide, tout atteint, date passée, et chaque nombre d'objectifs. */
 async function rare(browser, viewport, seed, name, texts, run = async () => {}) {
   const where = { current: `objectifs · ${viewport.width} · ${seed}` };
-  const { context, page, button, title, see, shot } = await open(browser, viewport, seed, where);
+  const { context, page, button, title, see, shot } = await openGoals(browser, viewport, seed, where);
   await title(name);
   for (const x of texts) await see(x, `(${seed})`);
   await check(page, where.current);
@@ -493,7 +469,7 @@ export async function objectifsPass(browser) {
   ]);
   // Les noms et les nombres les plus longs, dans les quatre composantes, puis la page de chaque sorte.
   const where = { current: 'objectifs · extrême' };
-  const { context, page, button, shot } = await open(browser, petit, 'extreme', where);
+  const { context, page, button, shot } = await openGoals(browser, petit, 'extreme', where);
   for (const [area, row] of [['Finances', /^Épargne /], ['Travail', /^Étapes /], ['Santé', /^Poids /], ['Sport', /^Record /]]) {
     where.current = `objectifs · extrême · ${area}`;
     await button(area).click();

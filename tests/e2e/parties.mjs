@@ -26,6 +26,7 @@ export const PARTS = [
   ['sommeil', 'lot5'],
   ['semaine', 'lot5'],
   ['objectifs'],
+  ['monplan', 'objectifs'],
   ['etoiles', 'lot5'],
   ['partage'],
   ['liste'],

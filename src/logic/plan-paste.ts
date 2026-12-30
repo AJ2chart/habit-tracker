@@ -208,12 +208,13 @@ export function exerciseLines(data: Data, today: DayKey, last: Plan | null): str
     .map((x) => (x.done ? `- ${x.name} : ${x.done}` : `- ${x.name}`));
 }
 
-/** « Demander un programme à Claude » : les questions à poser d'abord, les exercices de l'utilisateur, le mode d'emploi. */
-export function askClaude(data: Data, today: DayKey, last: Plan | null): string {
+/** « Demander un programme à Claude » : les questions à poser d'abord, les exercices de l'utilisateur, le mode d'emploi. `aim` : le but à atteindre (lot 62e1). */
+export function askClaude(data: Data, today: DayKey, last: Plan | null, aim = ""): string {
   const lines = exerciseLines(data, today, last);
   return [
     "Prépare-moi un programme de sport pour mon appli Aube.",
-    "Avant de l’écrire, pose-moi tes questions : objectif, nombre de semaines, jours disponibles, durée d’une séance, matériel, ce que je veux garder ou éviter.",
+    ...(aim ? [aim] : []),
+    `Avant de l’écrire, pose-moi tes questions : ${aim ? "" : "objectif, "}nombre de semaines, jours disponibles, durée d’une séance, matériel, ce que je veux garder ou éviter.`,
     "Une fois d’accord, donne le programme entier dans un seul bloc de code, au format décrit plus bas.",
     ...(lines.length ? ["", "Mes exercices, avec ce que j’ai fait la dernière fois. Quand tu en reprends un, écris exactement ce nom :", ...lines] : []),
     "",

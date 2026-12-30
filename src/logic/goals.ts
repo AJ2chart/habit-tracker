@@ -16,8 +16,8 @@ const PACE_DAYS = 28;
 /** « Trop lent » (lot 62d1) : l'arrivée prévue couvre moins de 80 % du chemin entre le départ et le but. */
 const ENOUGH = 0.8;
 /** En dessous, un rythme par mois ne veut plus rien dire : « Il te reste 5 kg et 9 jours ». */
-const LAST_DAYS = 14;
-const MONTH_DAYS = 365.25 / 12;
+export const LAST_DAYS = 14;
+export const MONTH_DAYS = 365.25 / 12;
 /** Au-delà, une perte de poids coûte aussi du muscle : part du poids de départ, par semaine. Repère général, pas un avis médical. */
 const FAST_LOSS = 0.007;
 /** Le rythme se lit sur la même période que la courbe : quatre mois. */
@@ -33,7 +33,7 @@ export const isBest = (g: Pick<Goal, "area">) => g.area === "Sport";
 /** Suivi depuis un point de départ (82 kg, pour arriver à 75) : le dernier chiffre noté compte. */
 export const isReading = (g: Pick<Goal, "start" | "target" | "typeId">): g is Goal & { start: number; target: number } => g.start != null && goalKind(g) === "chiffre";
 /** Les chiffres notés s'ajoutent (épargne, livres lus) : jugés par mois finis (lot 62d1). */
-const isSum = (g: Goal) => goalKind(g) === "chiffre" && !isBest(g) && !isReading(g);
+export const isSum = (g: Goal) => goalKind(g) === "chiffre" && !isBest(g) && !isReading(g);
 /** 1 : le chiffre doit monter, -1 : il doit baisser. */
 const direction = (g: Goal) => (isReading(g) && g.start > g.target ? -1 : 1);
 
@@ -119,18 +119,18 @@ export interface GoalView {
   months: { month: DayKey; value: number | null }[];
 }
 
-const daysBetween = (a: DayKey, b: DayKey) => Math.round((fromKey(b).getTime() - fromKey(a).getTime()) / 86_400_000);
+export const daysBetween = (a: DayKey, b: DayKey) => Math.round((fromKey(b).getTime() - fromKey(a).getTime()) / 86_400_000);
 /** 1er du mois, `n` mois plus tôt. */
-const monthsBack = (day: DayKey, n: number): DayKey => {
+export const monthsBack = (day: DayKey, n: number): DayKey => {
   const d = fromKey(day);
   return toKey(new Date(d.getFullYear(), d.getMonth() - n, 1));
 };
 
 /** Mois entiers entre deux jours : janvier → mars = 2. */
-const monthsBetween = (a: DayKey, b: DayKey) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
-type GoalData = Pick<Data, "measures" | "measureTypes" | "daysOff">;
+export const monthsBetween = (a: DayKey, b: DayKey) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
+export type GoalData = Pick<Data, "measures" | "measureTypes" | "daysOff">;
 /** Jours écoulés de `a` à `b`, sans ceux marqués Vacances. */
-const activeDays = (data: GoalData, a: DayKey, b: DayKey) => daysBetween(a, b) - Object.keys(data.daysOff).filter((d) => data.daysOff[d] === "vacances" && d > a && d <= b).length;
+export const activeDays = (data: GoalData, a: DayKey, b: DayKey) => daysBetween(a, b) - Object.keys(data.daysOff).filter((d) => data.daysOff[d] === "vacances" && d > a && d <= b).length;
 
 /** Épargne, livres… avec une date : ce qu'il faut ce mois-ci, et ce qu'a donné le mois fini. */
 export interface GoalMonthly {
@@ -258,16 +258,19 @@ export function goalView(data: GoalData, goal: Goal, today: DayKey): GoalView {
   return { goal, kind, current, down: way < 0, total, share: Math.max(0, Math.min(1, share)), done, trouble, lastProgress, still, eta, pace, paceOn, forecast, absent, monthly: sum?.monthly ?? null, months };
 }
 
+/** « Dips » → « dips », mais « RDL » reste tel quel. */
+export const lowerName = (name: string) => (/^\p{Lu}(?!\p{Lu})/u.test(name) ? name[0].toLowerCase() + name.slice(1) : name);
+/** « de dips », « d’abdos » */
+export const ofExercise = (name: string) => `${/^[aeiou]/.test(plain(name)) ? "d’" : "de "}${lowerName(name)}`;
+
 /** « pas de dips depuis 4 semaines », « pas fait depuis… » si le nom est long ; vacances non comptées ; '' si l'exercice a été fait depuis. */
 function absentText(data: GoalData, goal: Goal, today: DayKey): string {
   const type = goalExercise(data.measureTypes, goal.typeId);
   if (!type) return "";
   const last = Object.keys(data.measures).filter((d) => d <= today && data.measures[d].some((m) => m.typeId === type.id)).sort().at(-1) ?? goal.createdOn;
   if (activeDays(data, last, today) < STALL_DAYS) return "";
-  // « Dips » → « dips », mais « RDL » reste tel quel.
-  const name = /^\p{Lu}(?!\p{Lu})/u.test(type.name) ? type.name[0].toLowerCase() + type.name.slice(1) : type.name;
   // Un nom long ferait deux lignes, et il est déjà en haut de la page.
-  const what = name.length > 12 ? "fait" : `${/^[aeiou]/.test(plain(name)) ? "d’" : "de "}${name}`;
+  const what = type.name.length > 12 ? "fait" : ofExercise(type.name);
   return `pas ${what} depuis ${stillText(daysBetween(last, today))}`;
 }
 
@@ -296,7 +299,7 @@ export function goalValue(v: GoalView): string {
 export const goalHeading = (v: GoalView) => goalValue(v).replace(/^./, (x) => x.toUpperCase());
 
 const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
-const monthOf = (day: DayKey) => MONTHS[Number(day.slice(5, 7)) - 1];
+export const monthOf = (day: DayKey) => MONTHS[Number(day.slice(5, 7)) - 1];
 export const shortMonth = (day: DayKey) => ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."][Number(day.slice(5, 7)) - 1];
 
 /** « juin 2027 », « fin 2027 », « 15 mars 2027 ». */
@@ -326,14 +329,14 @@ export function etaText(v: GoalView, today: DayKey): string {
 /** Unités qui finissent par « s » même pour un seul. */
 const SAME_ALONE = /^(fois|mois|pas|bras|repas|temps|cours|poids)$/i;
 /** « 834 € », « 1 livre », « 12 livres », « 2 reps ». */
-const said = (g: Goal, n: number) => {
+export const said = (g: Goal, n: number) => {
   const unit = g.unit || (goalKind(g) === "seances" ? "reps" : "");
   return goalAmount(n, Math.abs(n) >= 2 ? unit : unit.split(" ").map((w) => (w.length > 3 && !SAME_ALONE.test(w) ? w.replace(/s$/, "") : w)).join(" "));
 };
 /** À 0,5 près, à l'unité au-dessus de 10. */
-const rough = (n: number) => (Math.abs(n) > 10 ? Math.round(n) : Math.round(n * 2) / 2);
+export const rough = (n: number) => (Math.abs(n) > 10 ? Math.round(n) : Math.round(n * 2) / 2);
 /** « +8 kg », « −3,5 kg », « moins de 0,5 kg » ; `bare` : sans l'unité. */
-function paceText(g: Goal, n: number, bare = false): string {
+export function paceText(g: Goal, n: number, bare = false): string {
   const x = rough(n);
   const low = !x && Math.abs(n) > 0.001;
   const size = low ? 0.5 : Math.abs(x);
@@ -345,7 +348,7 @@ function atDue(due: DayKey, today?: DayKey): string {
   const text = due === monthEnd(due) ? `fin ${dueText(due)}` : forDue(due);
   return today && due < monthsBack(today, -11) ? text.slice(0, -5) : text;
 }
-const inTime = (v: GoalView) => v.forecast === v.total;
+export const inTime = (v: GoalView) => v.forecast === v.total;
 /** « 37 kg fin juin » */
 function forecastText(v: GoalView, today?: DayKey): string {
   // Un petit chemin (82 à 75 kg) se lit au demi près ; des répétitions, une somme ou des kilomètres, à l'unité.
@@ -610,7 +613,20 @@ export interface GoalPlan {
   lines: { text: string; bad: boolean }[];
   /** Poids à perdre trop vite : date plus sage, à poser d'un toucher (« mars 2027 ») */
   wiser: string;
+  /** Aube a un plan à proposer une fois l'objectif créé (lot 62e1) : « Voir mon plan » */
+  asks: boolean;
   canSave: boolean;
+}
+
+/** Ce qu'Aube sait proposer pour un objectif (lot 62e1) ; null : rien à demander (atteint, sans date, chiffre qu'elle ne sait pas planifier). */
+export type PlanKind = "seances" | "epargne" | "poids" | "etapes";
+export function planKind(v: GoalView, today: DayKey): PlanKind | null {
+  const { goal } = v;
+  if (v.done) return null;
+  if (v.kind === "etapes") return "etapes";
+  if (v.kind === "seances") return goal.due && goal.due >= today ? "seances" : null;
+  if (isReading(goal)) return goal.unit === "kg" && goal.area === "Santé" ? "poids" : null;
+  return isSum(goal) && goal.unit === "€" && v.monthly && v.monthly.every === 1 ? "epargne" : null;
 }
 
 /** Ce que la fiche a compris de la saisie. `editing` : l'objectif modifié, qui garde sa place dans sa composante. */
@@ -645,8 +661,10 @@ export function goalPlan(data: GoalData & Pick<Data, "goals" | "programs">, d: G
   const missing = asksStart && !from && NEEDS_START.test(aim.unit);
   const say = wrong || (!title ? "" : !aim ? "Tu coches des étapes." : missing ? "Écris d’où tu pars." : from ? `De ${goalNumber(from.target)} à ${goalAmount(aim.target, aim.unit)}. Tu notes où tu en es.` : typeId ? "Mesuré par tes séances. Rien à noter." : sport ? "Tu notes tes résultats toi-même." : "Tu notes le chiffre toi-même.");
   const values = { title, area, target: aim?.target ?? null, start: from?.target ?? null, unit: aim?.unit ?? "", due, typeId };
-  const told = !wrong && !missing && title && aim ? goalAdvice(data, { ...(editing ?? { id: "", createdOn: today, steps: [], amounts: [] }), ...values }, today) : { lines: [], wiser: "" };
-  return { ...values, ...told, asksStart, exercises: sport ? exercises : [], say, wrong: !!wrong, canSave: !!title && !!area && !wrong && !missing };
+  const draft: Goal = { ...(editing ?? { id: "", createdOn: today, steps: [], amounts: [] }), ...values };
+  const canSave = !!title && !!area && !wrong && !missing;
+  const told = canSave && aim ? goalAdvice(data, draft, today) : { lines: [], wiser: "" };
+  return { ...values, ...told, asks: canSave && !editing && !!planKind(goalView(data, draft, today), today), asksStart, exercises: sport ? exercises : [], say, wrong: !!wrong, canSave };
 }
 
 /** Ce que la fiche répond avant même de créer : elle informe, sans jamais empêcher « Créer ». */

@@ -2,6 +2,7 @@ import { useIsFocused } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
+import { syncGoalPlans } from '@/db/goal-plan';
 import { createDataStore, type DataState, type DataStore } from '@/db/live-data';
 import { loadSettings } from '@/db/settings';
 import { useDatabase } from '@/hooks/use-database';
@@ -21,9 +22,11 @@ const Store = createContext<DataStore | null>(null);
  */
 export function AppDataProvider({ children }: { children: ReactNode }) {
   const { db: raw, fail } = useDatabase();
-  const [store] = useState(() =>
-    createDataStore(raw, {
+  const [store] = useState(() => {
+    const created = createDataStore(raw, {
       afterLoad(data, changed) {
+        // Lot 62e1 : le montant du mois a pu changer, les tâches d'épargne à venir suivent. Raté, ce sera au prochain chargement.
+        syncGoalPlans(created.db, data, created.get().today, changed).catch(() => undefined);
         // Rien qui les concerne (mesures, séances, objectifs…) : rappels et widgets restent tels quels.
         if (!affectsReminders(changed)) return;
         // Widgets Android : copie des blocs des 7 prochains jours et de la charge de Volt (rien d'autre).
@@ -31,8 +34,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         // Rappels du matin et du soir : reprogrammés selon l'état des journées (sans bloquer l'affichage).
         void loadSettings(raw).then((s) => syncReminders(data, parseReminderSettings(s), parseMorningSettings(s)));
       },
-    }),
-  );
+    });
+    return created;
+  });
 
   useEffect(() => {
     // Premier chargement impossible (fichier abîmé plus loin que son début) : écran de secours.

@@ -6,6 +6,7 @@ export * from "./habit-path";
 export * from "./evening";
 export * from "./journal";
 export * from "./goals";
+export * from "./goal-plan";
 export * from "./search";
 export * from "./insights";
 export * from "./time";

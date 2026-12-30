@@ -5,6 +5,7 @@ import { LineIcon } from '@/components/line-icon';
 import { Sheet, Unfold } from '@/components/ui';
 import { Display, Radius } from '@/constants/theme';
 import { deleteGoalParts, saveGoal } from '@/db/actions';
+import { extendGoalPlan } from '@/db/goal-plan';
 import { useAppData } from '@/hooks/use-app-data';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
@@ -12,8 +13,8 @@ import { formatDayShort, GOAL_AREAS, GOAL_TITLE_MAX, goalAmount, goalDraft, goal
 
 export type GoalTarget = { goal: Goal | null };
 
-/** Fiche d'un objectif (lot 62a), la même pour créer et modifier. « Créer » reste au-dessus du clavier. */
-export function GoalForm({ target, onClose, onSaved, onRemove }: { target: GoalTarget | null; onClose: () => void; onSaved?: (id: string, area: string) => void; onRemove?: (g: Goal) => void }) {
+/** Fiche d'un objectif (lot 62a), la même pour créer et modifier. « Créer » reste au-dessus du clavier ; il devient « Voir mon plan » si Aube a quelque chose à proposer (lot 62e1). */
+export function GoalForm({ target, onClose, onSaved, onRemove }: { target: GoalTarget | null; onClose: () => void; onSaved?: (id: string, area: string, asks: boolean) => void; onRemove?: (g: Goal) => void }) {
   const c = useTheme();
   const { db, data, today, reload } = useAppData();
   const editing = target?.goal ?? null;
@@ -46,9 +47,11 @@ export function GoalForm({ target, onClose, onSaved, onRemove }: { target: GoalT
     try {
       const id = await saveGoal(db, plan, today, editing?.id);
       if (gone.length) await deleteGoalParts(db, gone);
+      // Date repoussée : les mois ajoutés reçoivent leur tâche (lot 62e1).
+      if (editing && plan.due !== editing.due) await extendGoalPlan(db, data, { ...editing, title: plan.title, area: plan.area, target: plan.target, start: plan.start, unit: plan.unit, due: plan.due, typeId: plan.typeId, amounts: editing.amounts.filter((a) => !gone.includes(a.id)) }, today);
       await reload();
       onClose();
-      onSaved?.(id, plan.area);
+      onSaved?.(id, plan.area, plan.asks);
     } catch {
       setSaving(false);
       setError('L’objectif n’a pas pu être enregistré. Réessaie.');
@@ -98,7 +101,7 @@ export function GoalForm({ target, onClose, onSaved, onRemove }: { target: GoalT
             ) : null}
           </View>
           <Pressable onPress={() => void save()} disabled={!enabled} accessibilityRole="button" accessibilityState={{ disabled: !enabled }} style={({ pressed }) => [styles.submit, { backgroundColor: enabled ? c.accent : c.backgroundSelected }, pressed && styles.pressed]}>
-            <Text style={[styles.submitText, { color: enabled ? c.onAccent : c.textSecondary }]}>{editing ? 'Enregistrer' : 'Créer'}</Text>
+            <Text style={[styles.submitText, { color: enabled ? c.onAccent : c.textSecondary }]}>{editing ? 'Enregistrer' : plan.asks ? 'Voir mon plan' : 'Créer'}</Text>
           </Pressable>
         </>
       }>

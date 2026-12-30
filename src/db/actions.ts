@@ -59,6 +59,7 @@ import {
 } from '@/logic';
 
 import { foldDeloadModels, refreshDeload, writeDeloadWeeks } from './deload';
+import { dropStepSlot, planFollowsGoal, slotFollowsStep, stepFollowsSlot } from './goal-links';
 import { joinPlan } from './plan-join';
 import { freezePastSessions } from './merge';
 import { newId, parsePauses } from './repo';
@@ -139,6 +140,7 @@ export async function setSlotDone(
 ) {
   if (slot.habitId) return setHabitChecked(db, slot.date, slot.habitId, done);
   await db.runAsync("UPDATE slots SET done = ?, updated_at = datetime('now') WHERE id = ?", done ? 1 : 0, slot.id);
+  await stepFollowsSlot(db, slot, done);
   // Lot 53 : une tâche ratée cochée après coup était faite, sa copie n'a plus lieu d'être (décochée, `carryOverTasks` la refait).
   if (!done) return;
   await db.runAsync(
@@ -166,9 +168,9 @@ export async function addSlot(
   today: DayKey = toKey(new Date()),
   /** Séance d'un programme : elle lui revient (lot 65a) ; false pour une copie, qui reste à part */
   join = true,
+  id = newId(),
 ) {
   const done = s.habitId ? isChecked(data, s.date, s.habitId) : false;
-  const id = newId();
   await db.runAsync(
     'INSERT INTO slots (id, date, start_time, end_time, title, habit_id, rule_id, done, kind, untimed, reminder_min, measure_ids, program_id, category_id, practice, note, placed) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
@@ -191,8 +193,7 @@ export async function addSlot(
   return id;
 }
 
-export async function addRule(db: SQLiteDatabase, r: Omit<RecurringRule, 'id'>) {
-  const id = newId();
+export async function addRule(db: SQLiteDatabase, r: Omit<RecurringRule, 'id'>, id = newId()) {
   await db.runAsync(
     'INSERT INTO recurring_rules (id, title, start_time, end_time, habit_id, type, days, from_date, until_date, kind, untimed, reminder_min, work, measure_ids, program_id, category_id, practice, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
@@ -681,18 +682,24 @@ export async function saveGoal(db: SQLiteDatabase, g: Pick<Goal, 'title' | 'area
   return created;
 }
 
-/** Retire un objectif (rien n'est effacé), ou le remet (« Annuler »). */
-export async function setGoalRemoved(db: SQLiteDatabase, id: string, removed: boolean) {
-  await db.runAsync("UPDATE star_goals SET archived = ?, updated_at = datetime('now') WHERE id = ?", removed ? 1 : 0, id);
+/** Retire un objectif (rien n'est effacé), ou le remet (« Annuler ») ; ce que son plan a mis dans le planning suit (lot 62e1). */
+export async function setGoalRemoved(db: SQLiteDatabase, id: string, removed: boolean, today: DayKey = toKey(new Date())) {
+  await inTransaction(db, async () => {
+    await db.runAsync("UPDATE star_goals SET archived = ?, updated_at = datetime('now') WHERE id = ?", removed ? 1 : 0, id);
+    await planFollowsGoal(db, id, removed, today);
+  });
 }
 
-export async function addGoalStep(db: SQLiteDatabase, goalId: string, title: string) {
-  await db.runAsync('INSERT INTO goal_steps (id, goal_id, title) VALUES (?, ?, ?)', newId(), goalId, title);
+export async function addGoalStep(db: SQLiteDatabase, goalId: string, title: string): Promise<string> {
+  const id = newId();
+  await db.runAsync('INSERT INTO goal_steps (id, goal_id, title) VALUES (?, ?, ?)', id, goalId, title);
+  return id;
 }
 
 /** Coche une étape à la date `day`, ou la décoche (null). */
 export async function setGoalStepDone(db: SQLiteDatabase, id: string, day: DayKey | null) {
   await db.runAsync('UPDATE goal_steps SET done_on = ? WHERE id = ?', day, id);
+  await slotFollowsStep(db, id, day);
 }
 
 export async function addGoalAmount(db: SQLiteDatabase, goalId: string, date: DayKey, amount: number): Promise<string> {
@@ -705,6 +712,7 @@ export async function addGoalAmount(db: SQLiteDatabase, goalId: string, date: Da
 export async function deleteGoalParts(db: SQLiteDatabase, ids: string[]) {
   await inTransaction(db, async () => {
     for (const id of ids) {
+      await dropStepSlot(db, id);
       await db.runAsync('DELETE FROM goal_steps WHERE id = ?', id);
       await db.runAsync('DELETE FROM goal_amounts WHERE id = ?', id);
     }

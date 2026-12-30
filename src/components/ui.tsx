@@ -36,7 +36,7 @@ export function BackButton({ fallback }: { fallback: Href }) {
 const VEIL_SCROLL = 24;
 const VEIL_FADE = 14;
 /** Sous l'heure et la caméra, un ciel qui défile emporterait ses titres : le noir y vient dès que la page bouge (lot 65b2). */
-function StatusVeil({ scrolled }: { scrolled: SharedValue<number> }) {
+export function StatusVeil({ scrolled }: { scrolled: SharedValue<number> }) {
   const { top } = useSafeAreaInsets();
   const shown = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, scrolled.get() / VEIL_SCROLL)) }));
   const height = top + VEIL_FADE;

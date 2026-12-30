@@ -12,7 +12,7 @@ import { Display, Radius } from '@/constants/theme';
 import { addGoalAmount, addGoalStep, deleteGoalParts, setGoalRemoved, setGoalStepDone } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { GOAL_TITLE_MAX, goalAmount, goalAreas, goalDue, goalFacts, goalHeading, goalLate, goalMeasureLabel, goalThisMonth, isBest, isReading, nextSessionFor, parseGoalAmount } from '@/logic';
+import { GOAL_TITLE_MAX, goalAmount, goalAreas, goalDue, goalFacts, goalHeading, goalLate, goalMeasureLabel, goalThisMonth, isBest, isReading, needsPlan, nextSessionFor, parseGoalAmount } from '@/logic';
 
 /** Page d'un objectif (lot 62a) : ses étapes à cocher, ou sa courbe, ce qu'il faut et ce qui est fait (lot 62d1) ; un chiffre se note à la main s'il ne vient pas des séances. */
 export default function GoalScreen() {
@@ -120,6 +120,12 @@ export default function GoalScreen() {
           ) : null}
           {goalFacts(v, today).map((f) => fact(f.label, f.value, f.bad))}
           {fact('Prochaine séance', nextSessionFor(data, goal, today))}
+          {needsPlan(data, v, today) ? (
+            <Pressable onPress={() => router.push({ pathname: '/plan-objectif', params: { id: goal.id } })} accessibilityRole="button" style={({ pressed }) => [styles.fact, pressed && styles.pressed]}>
+              <Text style={[styles.text, { color: c.text }]}>Faire mon plan</Text>
+              <LineIcon name="droite" size={20} color={c.textSecondary} />
+            </Pressable>
+          ) : null}
         </View>
         {v.kind === 'seances' ? <Muted>Mesuré par tes séances. Rien à noter.</Muted> : null}
         {v.kind === 'seances' ? null : (
@@ -159,7 +165,7 @@ export default function GoalScreen() {
         onRemove={(g) => {
           setForm(null);
           router.dismissTo({ pathname: '/objectifs', params: { retire: g.id, nom: g.title, quand: String(Date.now()) } });
-          void setGoalRemoved(db, g.id, true).then(reload);
+          void setGoalRemoved(db, g.id, true, today).then(reload);
         }}
       />
     </View>

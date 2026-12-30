@@ -33,7 +33,7 @@ export default function GoalsScreen() {
     setUndo({
       text: `${nom} retiré`,
       undo: async () => {
-        await setGoalRemoved(db, retire, false);
+        await setGoalRemoved(db, retire, false, today);
         await reload();
       },
     });
@@ -93,9 +93,10 @@ export default function GoalsScreen() {
       <GoalForm
         target={form}
         onClose={() => setForm(null)}
-        onSaved={(id, name) => {
+        onSaved={(id, name, asks) => {
           setPicked(name);
-          show(id);
+          if (asks) router.push({ pathname: '/plan-objectif', params: { id } });
+          else show(id);
         }}
       />
     </View>

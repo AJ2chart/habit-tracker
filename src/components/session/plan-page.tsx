@@ -1,10 +1,11 @@
 import { useRef, type ComponentRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
+import { useSharedValue } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LineIcon, type LineIconName } from '@/components/line-icon';
-import { Button, RevealContext, useReveal } from '@/components/ui';
+import { Button, RevealContext, StatusVeil, useReveal } from '@/components/ui';
 import { Display, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { glued } from '@/logic';
@@ -15,6 +16,7 @@ const FOOTER = 76;
 /**
  * Écran d'un programme (lot 57a) : noir, une barre fine (retour, d'où l'on vient), un grand titre, des lignes, et le
  * bouton du bas qui reste au-dessus du clavier. Une partie qui s'ouvre (`Unfold`) est montrée en entier.
+ * `hero` (lot 62e1) : un ciel derrière la barre d'état, avec sa propre barre, à la place de la barre fine ; il défile.
  */
 export function PlanPage({
   label,
@@ -27,6 +29,7 @@ export function PlanPage({
   notice,
   locked,
   atEnd,
+  hero,
   children,
 }: {
   label: string;
@@ -44,6 +47,7 @@ export function PlanPage({
   locked?: boolean;
   /** S'ouvre en bas de la page (exercices qu'on vient d'ajouter) */
   atEnd?: boolean;
+  hero?: ReactNode;
   children?: ReactNode;
 }) {
   const c = useTheme();
@@ -52,15 +56,18 @@ export function PlanPage({
   const offset = useRef(0);
   const placed = useRef(false);
   const reveal = useReveal(scroll, offset);
+  const scrolled = useSharedValue(0);
+  const bottom = { paddingBottom: (hero ? Spacing.three : Spacing.five) + (footer ? 0 : insets.bottom) };
   return (
-    <SafeAreaView edges={['top']} style={[styles.page, { backgroundColor: c.background }]}>
-      <PlanBar label={label} onBack={onBack} right={right} />
+    <SafeAreaView edges={hero ? [] : ['top']} style={[styles.page, { backgroundColor: c.background }]}>
+      {hero ? null : <PlanBar label={label} onBack={onBack} right={right} />}
       <KeyboardAwareScrollView
         ref={scroll}
         scrollEnabled={!locked}
         bottomOffset={footer ? FOOTER + Spacing.three : Spacing.five}
         onScroll={(e) => {
           offset.current = e.nativeEvent.contentOffset.y;
+          if (hero) scrolled.set(offset.current);
         }}
         onContentSizeChange={() => {
           if (atEnd && !placed.current) scroll.current?.scrollToEnd({ animated: false });
@@ -68,10 +75,14 @@ export function PlanPage({
         }}
         keyboardShouldPersistTaps="handled"
         style={styles.flex}
-        contentContainerStyle={[styles.content, { paddingBottom: Spacing.five + (footer ? 0 : insets.bottom) }]}>
-        <PlanTitle title={title} faint={faint} sub={sub} />
-        <RevealContext.Provider value={reveal}>{children}</RevealContext.Provider>
+        contentContainerStyle={hero ? undefined : [styles.content, bottom]}>
+        {hero}
+        <View style={hero ? [styles.content, bottom] : undefined}>
+          <PlanTitle title={title} faint={faint} sub={sub} />
+          <RevealContext.Provider value={reveal}>{children}</RevealContext.Provider>
+        </View>
       </KeyboardAwareScrollView>
+      {hero ? <StatusVeil scrolled={scrolled} /> : null}
       {notice}
       {footer ? (
         <KeyboardStickyView offset={{ opened: insets.bottom }} style={[styles.footer, { backgroundColor: c.background, paddingBottom: Spacing.two + insets.bottom }]}>
