@@ -1495,6 +1495,8 @@ async function main() {
   await t("lot 53 : une tâche à heure fixe ratée revient en une seule copie, le jour raté garde la sienne", async () => {
     const db = fakeDb();
     await migrate(db as never);
+    // Une base neuve se croit installée le jour où le test tourne : sans cette date, il cassait dès le 30 déc. 2026.
+    db.raw.exec("UPDATE settings SET value = '2026-12-26' WHERE key = 'carry_from'");
     const load = () => loadData(db as never);
     let data = await load();
     const add = (date: string, title: string, extra: Record<string, unknown> = {}, today = date) => addSlot(db as never, { date, start: "10:00", end: "11:00", title, habitId: null, ...extra }, data, today);
