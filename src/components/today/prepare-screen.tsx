@@ -386,6 +386,6 @@ const styles = StyleSheet.create({
   tagsContent: { paddingRight: EDGE },
   tagHit: { minWidth: 44, minHeight: 44, paddingHorizontal: 7, alignItems: 'center', justifyContent: 'center' },
   tag: { fontSize: 14, lineHeight: 20 },
-  ownRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  ownRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   ownInput: { flex: 1, minWidth: 0, minHeight: 44, fontSize: 14, padding: 0 },
 });
