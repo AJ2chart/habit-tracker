@@ -4,7 +4,7 @@ import { BASE, OUT, VIEWPORTS, btn, check, fiche, habitName, longPress, openTile
 /**
  * Lot 54a : « Prépare ta journée ». Le ciel le propose une fois la routine finie, le texte s'écrit en plein écran (800 mots,
  * clavier simulé), une ligne devient une tâche, les étiquettes, « C'est parti », la note qui rouvre l'écran, la recherche,
- * puis « Nouvelle habitude » dans la routine.
+ * puis « Nouvelle habitude » dans la routine. Enfin « C'est parti » sans texte : une ligne dans Notes permet encore de l'écrire.
  */
 export async function preparerPass(browser) {
   await together(['maquette', 'petit'].map(async (vp) => {
@@ -218,6 +218,49 @@ export async function preparerPass(browser) {
     await shot('6-etape');
     await button('Commencer').click();
     await wait(button('Étape 5, Boire de l’eau. Régler'), 'habitude créée et ajoutée d’un coup');
+
+    step('c’est parti sans texte');
+    await today('06:40', 'preparer');
+    await tick('Étirements');
+    await tick('Push ups');
+    await openTile(page, 'Check-in');
+    await button('Énergie bonne').click();
+    await button('Enregistrer').click();
+    await wait(button('Commencer : Prépare ta journée'), '« Prépare ta journée » dans le ciel');
+    const toWrite = button('Écrire le texte du matin');
+    if (await toWrite.count()) report(where.current, 'ligne trop tôt', '« Écrire le texte du matin » avant « C’est parti »');
+    await button('Commencer : Prépare ta journée').click();
+    await button('C’est parti').click();
+    await gone(close, 'écran fermé par « C’est parti »');
+    await wait(toWrite, 'ligne « Écrire le texte du matin » dans Notes repliées');
+    if ((await button('Notes').getAttribute('aria-expanded')) !== 'false') report(where.current, 'notes', 'elles ne sont pas repliées');
+    if (await button(/ : Prépare ta journée$/).count()) report(where.current, 'reproposé', 'le ciel propose encore « Prépare ta journée »');
+    await toWrite.scrollIntoViewIfNeeded();
+    await shot('7-a-ecrire');
+    for (const [go, back] of [['Jour précédent', 'Jour suivant'], ['Jour suivant', 'Jour précédent']]) {
+      await button(go).click();
+      await wait(button('Revenir à aujourd\'hui'), 'autre jour affiché');
+      if (await toWrite.count()) report(where.current, 'ligne de trop', `« Écrire le texte du matin » après « ${go} »`);
+      await button(back).click();
+      await gone(button('Revenir à aujourd\'hui'), 'retour au jour même');
+    }
+    await today('09:20'); // appli rouverte plus tard
+    await wait(toWrite, 'ligne gardée, appli rouverte');
+    await toWrite.click();
+    await wait(close, 'écran ouvert par la ligne');
+    await page.locator('[role=dialog]').getByRole('button', { name: 'Écrire le texte du matin', exact: true }).click();
+    await field.fill('Bien dormi, jambes légères.');
+    await button('Terminé').click();
+    await close.click();
+    await gone(close, 'écran fermé');
+    const late = button('Texte du matin, 09:20 : Bien dormi, jambes légères.. Ouvrir');
+    await wait(late, 'texte écrit, dans Notes');
+    await gone(toWrite, 'la ligne grise reste sous le texte écrit');
+    await late.scrollIntoViewIfNeeded();
+    await shot('8-ecrit');
+    await today('09:30');
+    await wait(late, 'texte enregistré, appli rouverte');
+    if (await toWrite.count()) report(where.current, 'ligne de trop', 'la ligne grise revient malgré le texte');
     await context.close();
   }));
 }

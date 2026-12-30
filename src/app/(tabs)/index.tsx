@@ -337,6 +337,8 @@ export default function TodayScreen() {
     prepare: settingsRead && settings[PREPARE_DONE_KEY] !== today,
   });
   const prepared = preparedOf(data, day);
+  /** « C'est parti » touché sans rien écrire : le ciel ne le propose plus, une ligne dans Notes permet encore d'écrire. */
+  const stillToWrite = isToday && !prepared.text && settings[PREPARE_DONE_KEY] === today;
   const sky = skyState(data, { day, today, now, routine, checkInDone });
 
   const showReview = isToday && fromKey(today).getDay() === 0 && !data.reviews[mondayOf(today)]?.change;
@@ -607,7 +609,7 @@ export default function TodayScreen() {
           key={`notes-${day}`}
           notes={notes}
           notepad={notepadOfDay(data.notepad, day)}
-          morning={prepared.text ? { text: prepared.text, time: prepared.at, onOpen: () => setOpenKey('prepare') } : undefined}
+          morning={prepared.text || stillToWrite ? { text: prepared.text, time: prepared.at, onOpen: () => setOpenKey('prepare') } : undefined}
           onNew={() => setNotesOpen('new')}
           onOpen={(id) => {
             setNotesEdit(id);

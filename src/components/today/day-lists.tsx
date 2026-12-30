@@ -258,12 +258,12 @@ export function NotesFold({
   onOpen: (id: string) => void;
   /** « Il y a un an » : contenu affiché une fois déplié (absent sans journal l'an dernier) */
   lastYear?: ReactNode;
-  /** Texte de « Prépare ta journée » (lot 54a) : une ligne toujours visible, même notes repliées ; la toucher le rouvre */
+  /** Texte de « Prépare ta journée » (lot 54a) : une ligne toujours visible, même notes repliées ; la toucher le rouvre. Texte vide : ligne grise pour l'écrire. */
   morning?: { text: string; time: string; onOpen: () => void };
 }) {
   const c = useTheme();
   const [open, setOpen] = useState(false);
-  const count = notes.length + notepad.length + (morning ? 1 : 0);
+  const count = notes.length + notepad.length + (morning?.text ? 1 : 0);
   // Notes du jour et du bloc-notes mêlées par heure, la plus récente d'abord.
   const items = [...notes.map((n) => ({ day: n, time: n.time })), ...notepad.map((p) => ({ pad: p.note, time: p.time }))].sort((a, b) =>
     a.time < b.time ? 1 : a.time > b.time ? -1 : 0,
@@ -275,15 +275,15 @@ export function NotesFold({
         <Pressable
           onPress={morning.onOpen}
           accessibilityRole="button"
-          accessibilityLabel={`Texte du matin, ${morning.time} : ${morning.text}. Ouvrir`}
+          accessibilityLabel={morning.text ? `Texte du matin, ${morning.time} : ${morning.text}. Ouvrir` : 'Écrire le texte du matin'}
           style={({ pressed }) => [rowStyles.line, pressed && { opacity: 0.6 }]}>
           <View style={rowStyles.icon}>
             <LineIcon name="crayon" color={c.textSecondary} />
           </View>
-          <Text style={[rowStyles.title, styles.taskTitle, { color: c.text }]} numberOfLines={1}>
-            {morning.text.trim().replace(/\s+/g, ' ')}
+          <Text style={[rowStyles.title, styles.taskTitle, { color: morning.text ? c.text : c.textSecondary }]} numberOfLines={1}>
+            {morning.text.trim().replace(/\s+/g, ' ') || 'Écrire le texte du matin'}
           </Text>
-          <Text style={[rowStyles.value, NUM, { color: c.textSecondary }]}>{morning.time}</Text>
+          {morning.text ? <Text style={[rowStyles.value, NUM, { color: c.textSecondary }]}>{morning.time}</Text> : null}
         </Pressable>
       ) : null}
       {open ? (
@@ -317,7 +317,7 @@ export function NotesFold({
                 </Pressable>
               ) : null,
             )
-          ) : morning ? null : (
+          ) : morning?.text ? null : (
             <Text style={[styles.hint, { color: c.textSecondary }]}>Pas encore de note aujourd’hui.</Text>
           )}
           {lastYear}
