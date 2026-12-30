@@ -64,8 +64,7 @@ export function addRanges(before, ranges) {
 }
 
 /** Les morceaux d'un fichier (fonctions, constantes, types… au premier niveau) : nom, début, fin. */
-export function declarations(path, text) {
-  const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+export function declarations(path, text, file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)) {
   return file.statements.flatMap((node) => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return [];
     const names = ts.isVariableStatement(node)

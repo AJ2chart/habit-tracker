@@ -1,19 +1,20 @@
-# Contrôle béton : toutes les vérifications automatiques, lancées à la main (complet ou partiel : voir AGENTS.md), et
-# complet chaque nuit sur main si l'appli a changé depuis le dernier contrôle complet (lot 66).
+# Contrôle béton : toutes les vérifications automatiques, lancées à la main, et complètes chaque nuit sur main si l'appli
+# a changé depuis le dernier contrôle complet (lot 66). Case « parties » vide : l'outil choisit quoi contrôler d'après ce
+# qui a changé (scripts/choix.mjs, lot 66b2), partiel ou complet, et dit pourquoi dans le résumé de l'exécution.
 # Le code est vérifié sur une machine, le contrôle visuel réparti sur dix autres au plus (tests/e2e/parties.mjs), puis un
-# seul rapport réunit tout. Un partiel ouvre toujours chaque écran une fois (partie « tour »). Rien ne s'arrête à la première panne ; le contrôle échoue à la fin s'il reste une alerte,
-# si une partie n'a pas tourné ou si une machine est tombée en panne.
+# seul rapport réunit tout. Un partiel ouvre toujours chaque écran une fois (partie « tour »). Rien ne s'arrête à la
+# première panne ; le contrôle échoue à la fin s'il reste une alerte, si une partie n'a pas tourné ou si une machine est tombée en panne.
 # Rapport : branche controle-beton-rapport ; le dernier complet reste aussi sur controle-complet-rapport ; toutes les
 # captures : artefacts « machine-N » de l'exécution. Un contrôle réussi laisse une preuve à l'empreinte de ce contenu :
 # sans elle, rien ne se publie (scripts/publication.mjs, lot 66a).
 name: Contrôle béton
-run-name: ${{ github.event_name == 'schedule' && 'Contrôle de nuit' || inputs.parties && format('Contrôle partiel ({0})', inputs.parties) || 'Contrôle complet' }}
+run-name: ${{ github.event_name == 'schedule' && 'Contrôle de nuit' || inputs.parties && (inputs.parties == 'tout' && 'Contrôle complet' || format('Contrôle à la main ({0})', inputs.parties)) || 'Contrôle béton' }}
 
 on:
   workflow_dispatch:
     inputs:
       parties:
-        description: Seulement ces parties du contrôle visuel (ex. fin,retex) ; vide = contrôle complet
+        description: Vide = l'outil choisit. « tout » = complet (version Android). Des parties (ex. fin,retex) = pour travailler, ne permet pas de publier
         default: ''
       essai:
         description: Essai de l'alerte (un test échoue exprès, le téléphone de l'utilisateur doit sonner)
@@ -29,18 +30,18 @@ permissions:
 
 env:
   CI: 1
-  ONLY: ${{ inputs.parties && format('{0},tour', inputs.parties) || '' }}
-  COUVERTURE: ${{ inputs.parties && '' || '1' }}
 
 jobs:
   # La nuit : rien à refaire si ce contenu a déjà réussi un contrôle complet. À la main : toujours.
   utile:
-    name: Utile ?
+    name: Quoi contrôler ?
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       go: ${{ steps.nuit.outputs.go || 'oui' }}
       machines: ${{ steps.machines.outputs.machines }}
+      parties: ${{ steps.choix.outputs.parties }}
+      sorte: ${{ steps.choix.outputs.sorte }}
       essai: ${{ inputs.essai || steps.essai.outputs.essai == 'oui' }}
     steps:
       - uses: actions/checkout@v5
@@ -48,6 +49,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          cache: npm
 
       # Fin du lot 66a : la toute première nuit, un test échoue exprès, pour voir l'alerte arriver. À retirer ensuite.
       - name: Première nuit ?
@@ -66,8 +68,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/publication.mjs nuit
 
+      - name: Installer les dépendances
+        if: steps.nuit.outputs.go != 'non'
+        run: npm install --no-audit --no-fund
+
+      - name: Choisir les parties
+        id: choix
+        if: steps.nuit.outputs.go != 'non'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTIES: ${{ github.event_name == 'schedule' && 'tout' || inputs.parties }}
+        run: mkdir -p e2e-out && node scripts/publication.mjs choix
+
+      - name: Garder la carte de départ
+        if: steps.choix.outputs.sorte == 'choisi'
+        uses: actions/upload-artifact@v6
+        with:
+          name: carte
+          path: e2e-out/carte.json
+          if-no-files-found: error
+
       - name: Combien de machines ?
         id: machines
+        env:
+          ONLY: ${{ steps.choix.outputs.parties }}
         run: node tests/e2e/parties.mjs machines | tee -a "$GITHUB_OUTPUT"
 
   code:
@@ -151,7 +175,7 @@ jobs:
         run: |
           mkdir -p e2e-out
           set -o pipefail
-          { npx --yes tsx tests/logic.test.ts && npx --yes tsx tests/db.test.ts && npx --yes tsx tests/backup.test.ts && node tests/publication.test.mjs && bash scripts/test-widgets.sh && bash scripts/compile-widgets-android.sh; } 2>&1 | tee e2e-out/tests.txt
+          { npx --yes tsx tests/logic.test.ts && npx --yes tsx tests/db.test.ts && npx --yes tsx tests/backup.test.ts && node tests/publication.test.mjs && node tests/choix.test.mjs && bash scripts/test-widgets.sh && bash scripts/compile-widgets-android.sh; } 2>&1 | tee e2e-out/tests.txt
 
       - name: Garder les résultats
         if: always()
@@ -195,6 +219,8 @@ jobs:
       - name: Contrôle visuel (débordements, textes, erreurs, interactions)
         env:
           MACHINE: ${{ matrix.machine }}
+          ONLY: ${{ needs.utile.outputs.parties }}
+          COUVERTURE: ${{ needs.utile.outputs.sorte != 'partiel' && '1' || '' }}
         run: node tests/e2e/visual.mjs
 
       - name: Garder les résultats et les captures
@@ -212,6 +238,9 @@ jobs:
     if: always() && needs.utile.outputs.go == 'oui'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      ONLY: ${{ needs.utile.outputs.parties }}
+      COUVERTURE: ${{ needs.utile.outputs.sorte != 'partiel' && '1' || '' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -257,8 +286,10 @@ jobs:
       - name: Preuve du contrôle réussi
         uses: actions/upload-artifact@v6
         with:
-          name: controle-${{ inputs.parties && 'partiel' || 'complet' }}-${{ needs.code.outputs.empreinte }}
-          path: e2e-out/rapport.md
+          name: controle-${{ needs.utile.outputs.sorte }}-${{ needs.code.outputs.empreinte }}
+          path: |
+            e2e-out/rapport.md
+            e2e-out/couverture.json
           if-no-files-found: error
           retention-days: 90
 

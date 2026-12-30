@@ -1,33 +1,24 @@
-// Lot 66a : rien ne part sur le téléphone sans contrôle réussi de ce contenu exact.
-// Chaque Contrôle béton réussi laisse sur GitHub une preuve à son nom : controle-complet-<empreinte> ou
-// controle-partiel-<empreinte>. L'empreinte résume le contenu de l'appli, sans les documents : une fusion ne la change pas.
+// Lots 66a et 66b2 : rien ne part sur le téléphone sans contrôle réussi de ce contenu exact.
+// Chaque Contrôle béton réussi laisse sur GitHub une preuve à son nom : controle-complet-<empreinte>, ou
+// controle-choisi-<empreinte> pour un partiel dont l'outil a choisi les parties (scripts/choix.mjs). Un partiel aux parties
+// choisies à la main ne laisse qu'un controle-partiel-<empreinte>, qui ne permet pas de publier.
+// L'empreinte résume le contenu de l'appli, sans les documents : une fusion ne la change pas.
 // La branche version-publiee ne contient qu'un fichier, version.txt : le numéro de la version partie sur le téléphone.
 //   node scripts/publication.mjs empreinte        l'empreinte du dépôt
 //   node scripts/publication.mjs changement       l'appli a-t-elle changé depuis la dernière publication ?
+//   node scripts/publication.mjs choix            quoi contrôler ? (PARTIES : « tout », ou des parties à la main)
 //   node scripts/publication.mjs verrou           refuse sans contrôle ; RAISON=… force (contrôle en panne)
 //   node scripts/publication.mjs verrou-android   exige un contrôle complet, sans exception
 //   node scripts/publication.mjs nuit             le contrôle de nuit est-il utile ?
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /** Tout sauf les documents. Le mode d'emploi du programme compte : l'appli en contient une copie. */
 export const isApp = (path) => path === 'docs/format-programme.md' || !(path.startsWith('docs/') || path.endsWith('.md'));
-
-/** Ce que tous les écrans partagent, la base et les outils du contrôle : un contrôle partiel ne suffit pas. */
-const SHARED = [
-  /^src\/db\/(schema|repo|backup|merge|encryption|files(\.web)?|live-data|open|rescue|serial|deload|plan-join|test-seed)\.ts$/,
-  /^src\/components\/(ui|database-gate)\.tsx$/,
-  /^src\/hooks\/(use-app-data\.tsx|use-database\.ts|use-keyboard\.ts|use-theme\.ts|use-color-scheme(\.web)?\.ts)$/,
-  /^src\/constants\//,
-  /(^|\/)_layout\.tsx$/,
-  /^(modules|plugins|\.github)\//,
-  /^[^/]+$/, // réglages à la racine : package.json, app.json, metro.config.js…
-  /^tests\/(e2e\/(?!parties\/)|migrations\.mjs)/,
-  /^scripts\/publication\.mjs$/,
-];
-export const needsFull = (paths) => paths.filter((p) => isApp(p) && SHARED.some((r) => r.test(p)));
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 26 });
 
@@ -70,39 +61,70 @@ export function published() {
 // Comparé aux fichiers du disque : package-lock.json complété par l'installation compte aussi (bibliothèques changées).
 const changedSince = (sha) => git('diff', '--name-only', '--no-renames', '-z', sha).split('\0').filter((p) => p && isApp(p));
 
+/** Au plus tant de versions déjà contrôlées sont comparées : les plus récentes. */
+const STARTS = 6;
+
 /**
- * Ce qui empêche de se contenter d'un contrôle partiel ; vide = il suffit. On part de la version publiée ou d'une version
- * qui a déjà eu son contrôle complet : un petit correctif après un complet se contrôle en partiel.
+ * Quoi contrôler, d'après la version déjà contrôlée qui demande le moins. Un partiel choisi par l'outil sert aussi de
+ * départ : sa carte est celle du départ d'avant, remise à jour par les parties qu'il a rejouées.
  */
-function blockers() {
-  let least = null;
-  const compare = (sha) => {
-    const found = needsFull(changedSince(sha));
-    if (!least || found.length < least.length) least = found;
-  };
-  const last = published();
-  if (last) compare(last);
-  if (least?.length === 0) return least;
-  const complete = [1, 2, 3].flatMap((page) => proofs(`&page=${page}`)).filter((a) => a.name.startsWith('controle-complet-'));
-  for (const sha of new Set(complete.map((a) => a.workflow_run.head_sha))) {
+async function pick() {
+  const { choose } = await import('./choix.mjs');
+  const { PARTS } = await import('../tests/e2e/parties.mjs');
+  const parts = PARTS.map(([name]) => name);
+  const seconds = JSON.parse(readFileSync(new URL('../tests/e2e/durees.json', import.meta.url), 'utf8'));
+  const time = (choice) => (choice.full.length ? Infinity : choice.parts.reduce((sum, p) => sum + (seconds[p] ?? 60), 0));
+  const read = (path) => {
     try {
-      git('fetch', '-q', 'origin', sha);
-      compare(sha);
+      return readFileSync(path, 'utf8');
     } catch {
-      // version effacée de GitHub : on se passe d'elle, au pire un complet est demandé
+      return null;
     }
-    if (least?.length === 0) break;
+  };
+  let best = null;
+  const starts = [1, 2, 3].flatMap((page) => proofs(`&page=${page}`)).filter((a) => /^controle-(complet|choisi)-/.test(a.name));
+  const seen = new Set();
+  for (const start of starts.slice(0, 3 * STARTS)) {
+    const sha = start.workflow_run.head_sha;
+    const content = start.name.split('-').at(-1);
+    if (seen.has(content) || seen.size >= STARTS) continue;
+    try {
+      git('fetch', '-q', '--depth=1', 'origin', sha);
+    } catch {
+      continue; // version effacée de GitHub
+    }
+    const map = mapFrom(start);
+    if (!map) continue; // contrôle d'avant le lot 66b2
+    seen.add(content);
+    const show = (path) => git('show', `${sha}:${path}`);
+    const files = git('diff', '--name-status', '--no-renames', '-z', sha).split('\0').flatMap((x, i, all) => (i % 2 ? [{ status: all[i - 1], path: x }] : [])).filter((f) => isApp(f.path));
+    const tree = git('ls-tree', '-rz', '--name-only', sha, 'src').split('\0').filter((p) => /\.tsx?$/.test(p) && !p.endsWith('.d.ts'));
+    const choice = { sha, ...choose({ files, before: show, after: read, sources: new Map(tree.map((p) => [p, show(p)])), map, parts }) };
+    if (!best || time(choice) < time(best)) best = choice;
+    if (!best.full.length && !best.parts.length) break;
   }
-  return least ?? ['aucune version de départ connue'];
+  return best ?? { full: ['aucune version de départ connue, avec sa carte'], parts: [] };
+}
+
+/** La carte rangée avec une preuve ; null si elle n'en a pas. */
+function mapFrom(proof) {
+  const zip = join(mkdtempSync(join(tmpdir(), 'carte-')), 'preuve.zip');
+  writeFileSync(zip, execFileSync('gh', ['api', `repos/${process.env.GITHUB_REPOSITORY}/actions/artifacts/${proof.id}/zip`], { maxBuffer: 1 << 28 }));
+  try {
+    return JSON.parse(execFileSync('unzip', ['-p', zip, 'couverture.json'], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] }));
+  } catch {
+    return null;
+  }
 }
 
 const say = (text) => {
   console.log(text);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
 };
+const output = (name, value) => process.env.GITHUB_OUTPUT && appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
 const answer = (go, text) => {
   say(text);
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `go=${go ? 'oui' : 'non'}\n`);
+  output('go', go ? 'oui' : 'non');
 };
 const refuse = (text) => {
   say(`Refusé, rien n'est parti sur le téléphone. ${text}`);
@@ -116,14 +138,32 @@ const COMMANDS = {
     const changed = !last || changedSince(last).length > 0;
     answer(changed, changed ? "L'appli a changé depuis la dernière publication." : "Rien à publier : l'appli est la même que sur le téléphone.");
   },
+  async choix() {
+    const asked = (process.env.PARTIES ?? '').trim();
+    if (asked && asked !== 'tout') {
+      say(`Parties choisies à la main : ${asked}. Utile pour travailler, mais ne permet pas de publier.`);
+      output('sorte', 'partiel');
+      return output('parties', `${asked},tour`);
+    }
+    const choice = asked ? { full: ['demandé'], parts: [] } : await pick();
+    output('sorte', choice.full.length ? 'complet' : 'choisi');
+    if (choice.full.length) {
+      say(`Contrôle COMPLET. Pourquoi :\n${choice.full.map((x) => `- ${x}`).join('\n')}`);
+      return output('parties', '');
+    }
+    writeFileSync(process.env.CARTE ?? 'e2e-out/carte.json', JSON.stringify(choice.map));
+    const names = [...new Set([...choice.parts, 'tour'])];
+    say(`Contrôle partiel, ${names.length} partie(s), comparé à la version contrôlée ${choice.sha.slice(0, 7)} :\n${names.map((p) => `- ${p} : ${choice.why.get(p) ?? 'toujours'}`).join('\n')}`);
+    if (choice.unseen.length) say(`Jamais exécuté par le contrôle visuel, même complet, à vérifier autrement :\n${choice.unseen.map((x) => `- ${x}`).join('\n')}`);
+    output('parties', names.join(','));
+  },
   verrou() {
     const reason = (process.env.RAISON ?? '').trim();
     if (reason) return say(`Publication FORCÉE, sans contrôle. Raison : ${reason}. À noter dans docs/decisions.md.`);
     if (controlled('complet')) return say('Contrôle complet réussi pour ce contenu exact.');
-    if (!controlled('partiel')) return refuse("Aucun contrôle réussi pour ce contenu exact : fusionner main, lancer le Contrôle béton, puis relancer « Mise à jour de l'appli ».");
-    const why = blockers();
-    if (why.length) return refuse(`Contrôle partiel réussi, mais il en faut un complet à cause de : ${why.join(', ')}.`);
-    say('Contrôle partiel réussi pour ce contenu exact, et il suffit.');
+    if (controlled('choisi')) return say("Contrôle partiel réussi pour ce contenu exact, avec les parties choisies par l'outil.");
+    if (controlled('partiel')) return refuse("Contrôle partiel réussi, mais ses parties ont été choisies à la main : relancer le Contrôle béton, case « parties » vide.");
+    refuse("Aucun contrôle réussi pour ce contenu exact : fusionner main, lancer le Contrôle béton, puis relancer « Mise à jour de l'appli ».");
   },
   'verrou-android'() {
     if (controlled('complet')) return say('Contrôle complet réussi pour ce contenu exact.');
@@ -138,5 +178,5 @@ const COMMANDS = {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const command = COMMANDS[process.argv[2]];
   if (!command) throw new Error(`Commande inconnue : ${process.argv[2] ?? '(vide)'}. Au choix : ${Object.keys(COMMANDS).join(', ')}`);
-  command();
+  void command(); // une panne arrête le programme en erreur
 }

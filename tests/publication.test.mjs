@@ -1,4 +1,4 @@
-// Lot 66a : le verrou de publication, joué pour de vrai dans un petit dépôt temporaire (GitHub est remplacé par un faux `gh`).
+// Lots 66a et 66b2 : le verrou de publication, joué pour de vrai dans un petit dépôt temporaire (GitHub est remplacé par un faux `gh`).
 // node tests/publication.test.mjs
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -6,7 +6,8 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isApp, needsFull } from '../scripts/publication.mjs';
+import { isApp } from '../scripts/publication.mjs';
+import { PARTS } from './e2e/parties.mjs';
 
 const script = fileURLToPath(new URL('../scripts/publication.mjs', import.meta.url));
 const migrations = fileURLToPath(new URL('migrations.mjs', import.meta.url));
@@ -36,7 +37,7 @@ function depot() {
   git('config', 'commit.gpgsign', 'false');
   git('remote', 'add', 'origin', dir); // le script va chercher les versions contrôlées sur « origin »
   let artifacts = [];
-  writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncat "${bin}/reponse.json"\n`);
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncase "$2" in */zip) i=\${2%/zip}; cat "${bin}/\${i##*/}.zip" ;; *) cat "${bin}/reponse.json" ;; esac\n`);
   chmodSync(join(bin, 'gh'), 0o755);
   const run = (command, env = {}) => {
     writeFileSync(join(bin, 'reponse.json'), JSON.stringify({ artifacts }));
@@ -45,13 +46,20 @@ function depot() {
     const r = spawnSync('node', [script, ...command.split(' ')], {
       cwd: dir,
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, GITHUB_REPOSITORY: 'a/b', GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: '', RAISON: '', ...env },
+      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, GITHUB_REPOSITORY: 'a/b', GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: '', RAISON: '', PARTIES: '', CARTE: join(bin, 'carte.json'), ...env },
     });
-    return { ok: r.status === 0, text: r.stdout + r.stderr, go: /go=(\w+)/.exec(readFileSync(out, 'utf8'))?.[1] };
+    const said = Object.fromEntries(readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+    return { ok: r.status === 0, text: r.stdout + r.stderr, ...said };
   };
   /** Un contrôle réussi de ce qui est dans le dépôt à cet instant. */
-  const controle = (kind, more = {}) =>
-    artifacts.push({ name: `controle-${kind}-${run('empreinte').text.trim()}`, expired: false, workflow_run: { head_sha: git('rev-parse', 'HEAD'), repository_id: 1, head_repository_id: 1 }, ...more });
+  const controle = (kind, more = {}, map = null) => {
+    const id = artifacts.length + 1;
+    const files = mkdtempSync(join(bin, 'preuve-'));
+    writeFileSync(join(files, 'rapport.md'), 'x');
+    if (map) writeFileSync(join(files, 'couverture.json'), JSON.stringify(map));
+    execFileSync('zip', ['-qrj', join(bin, `${id}.zip`), files]);
+    artifacts.unshift({ id, name: `controle-${kind}-${run('empreinte').text.trim()}`, expired: false, workflow_run: { head_sha: git('rev-parse', 'HEAD'), repository_id: 1, head_repository_id: 1 }, ...more });
+  };
   const publier = (sha = git('rev-parse', 'HEAD')) => {
     const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: dir, input: `${sha}\n`, encoding: 'utf8' }).trim();
     const tree = execFileSync('git', ['mktree'], { cwd: dir, input: `100644 blob ${blob}\tversion.txt\n`, encoding: 'utf8' }).trim();
@@ -59,7 +67,8 @@ function depot() {
   };
   const base = () => spawnSync('node', [migrations], { cwd: dir, encoding: 'utf8' }).status === 0;
   commit({ 'src/app/note.tsx': '1', 'src/db/schema.ts': '1', 'package-lock.json': '1', 'docs/plan.md': '1', 'docs/format-programme.md': '1' });
-  return { git, write, commit, run, controle, publier, base };
+  const carteEcrite = () => JSON.parse(readFileSync(join(bin, 'carte.json'), 'utf8'));
+  return { git, write, carteEcrite, commit, run, controle, publier, base };
 }
 const t = (name, fn) => {
   fn(depot());
@@ -72,12 +81,6 @@ t('documents et appli', () => {
   for (const p of ['docs/format-programme.md', 'src/app/note.tsx', 'package-lock.json', '.github/workflows/mise-a-jour.yml', 'src/docs/a.ts']) assert.equal(isApp(p), true, p);
 });
 
-t('ce qui demande un contrôle complet', () => {
-  for (const p of ['src/db/schema.ts', 'src/db/repo.ts', 'src/db/backup.ts', 'src/components/ui.tsx', 'src/hooks/use-app-data.tsx', 'src/app/_layout.tsx', 'src/app/(tabs)/_layout.tsx', 'src/constants/theme.ts', 'package.json', 'app.json', 'modules/aube-wake/a.kt', 'tests/e2e/outils.mjs', '.github/workflows/controle-beton.yml', 'scripts/publication.mjs'])
-    assert.deepEqual(needsFull([p]), [p]);
-  assert.deepEqual(needsFull(['src/app/note.tsx', 'src/logic/week.ts', 'tests/e2e/parties/fin.mjs', 'tests/logic.test.ts', 'docs/plan.md']), []);
-});
-
 t('sans contrôle : refusé', (d) => {
   d.publier();
   d.commit({ 'src/app/note.tsx': '2' });
@@ -87,28 +90,51 @@ t('sans contrôle : refusé', (d) => {
   assert.match(r.text, /aucun contrôle réussi/i);
 });
 
-t('contrôle partiel : suffit pour un écran, pas pour la base', (d) => {
+t('partiel aux parties choisies à la main : refusé ; choisies par l’outil : accepté', (d) => {
   d.publier();
   d.commit({ 'src/app/note.tsx': '2' });
-  d.controle('partiel');
-  assert.equal(d.run('verrou').ok, true);
-  d.commit({ 'src/db/schema.ts': '2' });
   d.controle('partiel');
   const r = d.run('verrou');
   assert.equal(r.ok, false);
-  assert.match(r.text, /complet.*src\/db\/schema\.ts/s);
-  d.controle('complet');
+  assert.match(r.text, /à la main/);
+  d.controle('choisi');
   assert.equal(d.run('verrou').ok, true);
+  d.commit({ 'src/app/note.tsx': '3' });
+  assert.equal(d.run('verrou').ok, false);
 });
 
-t('petit correctif après un contrôle complet : le partiel suffit', (d) => {
-  d.publier();
-  d.commit({ 'src/db/schema.ts': '2' });
+/** Une carte où seules ces parties passent quelque part. */
+const carte = (some) => ({ ...Object.fromEntries(PARTS.map(([name]) => [name, {}])), ...some });
+const NOTE = 'export default function Note({ a }) {\n  return a ? <B /> : <C />;\n}\n';
+
+t('le choix : partiel pour un écran, complet pour la base, d’après la version contrôlée la plus proche', (d) => {
+  d.commit({ 'src/app/note.tsx': NOTE });
+  assert.deepEqual([d.run('choix').sorte, d.run('choix').parties], ['complet', '']); // rien pour comparer
   d.controle('complet');
-  d.commit({ 'src/app/note.tsx': '2' });
-  assert.equal(d.run('verrou').ok, false);
-  d.controle('partiel');
-  assert.equal(d.run('verrou').ok, true);
+  assert.equal(d.run('choix').sorte, 'complet'); // preuve d'avant le lot 66b2, sans carte
+  d.controle('complet', {}, carte({ fin: { 'src/app/note.tsx#Note': '0,1' }, retex: { 'src/app/note.tsx#Note': '0,2' } }));
+  assert.deepEqual([d.run('choix').sorte, d.run('choix').parties], ['choisi', 'tour']); // rien n'a changé
+  d.commit({ 'src/app/note.tsx': NOTE.replace('<B />', '(a.b ? <B /> : <D />)') });
+  const r = d.run('choix');
+  assert.deepEqual([r.sorte, r.parties], ['choisi', 'fin,tour']);
+  assert.match(r.text, /fin : src\/app\/note\.tsx#Note~1/);
+  // Ce partiel réussi sert de départ au suivant, avec sa carte remise à jour.
+  const map = d.carteEcrite();
+  assert.deepEqual(map.retex, { 'src/app/note.tsx#Note': '0,4' });
+  d.controle('choisi', {}, { ...map, fin: { 'src/app/note.tsx#Note': '0-2' } });
+  d.commit({ 'src/app/note.tsx': NOTE.replace('<B />', '(a.b ? <B /> : <D />)').replace('<C />', '<E />') });
+  assert.deepEqual(d.run('choix').parties, 'retex,tour');
+  d.commit({ 'src/db/schema.ts': '2' });
+  const base = d.run('choix');
+  assert.deepEqual([base.sorte, base.parties], ['complet', '']);
+  assert.match(base.text, /src\/db\/schema\.ts/);
+});
+
+t('le choix : à la main ou tout, sur demande', (d) => {
+  const main = d.run('choix', { PARTIES: 'fin,retex' });
+  assert.deepEqual([main.sorte, main.parties], ['partiel', 'fin,retex,tour']);
+  const all = d.run('choix', { PARTIES: 'tout' });
+  assert.deepEqual([all.sorte, all.parties], ['complet', '']);
 });
 
 t('le contenu compte, pas le numéro d’envoi : fusion, document et package-lock.json', (d) => {
@@ -116,9 +142,7 @@ t('le contenu compte, pas le numéro d’envoi : fusion, document et package-loc
   d.git('switch', '-qc', 'lot');
   d.commit({ 'src/app/note.tsx': '2' });
   d.write({ 'package-lock.json': '2' }); // npm install vient de le compléter, pendant le contrôle
-  d.controle('partiel');
-  assert.equal(d.run('verrou').ok, false); // des bibliothèques ont changé : complet
-  d.controle('complet');
+  d.controle('choisi');
   d.git('checkout', '-q', 'package-lock.json');
   d.git('switch', '-q', 'main');
   d.commit({ 'docs/plan.md': '2' });
@@ -138,27 +162,13 @@ t('deux sessions : la deuxième est bloquée, même avec son propre contrôle', 
   d.controle('complet');
   d.git('switch', '-q', 'main');
   d.commit({ 'src/app/note.tsx': '2' });
-  d.controle('partiel');
+  d.controle('choisi');
   assert.equal(d.run('verrou').ok, true);
   d.publier();
   d.git('merge', '-q', '--no-edit', 'deuxieme');
   assert.equal(d.run('verrou').ok, false);
-  d.controle('partiel');
+  d.controle('choisi');
   assert.equal(d.run('verrou').ok, true);
-});
-
-t('deux sessions sur la base : complet une fois réunies', (d) => {
-  d.publier();
-  d.git('switch', '-qc', 'deuxieme');
-  d.commit({ 'src/db/repo.ts': '2' });
-  d.controle('complet');
-  d.git('switch', '-q', 'main');
-  d.commit({ 'src/db/schema.ts': '2' });
-  d.controle('complet');
-  d.publier();
-  d.git('merge', '-q', '--no-edit', 'deuxieme');
-  d.controle('partiel');
-  assert.equal(d.run('verrou').ok, false);
 });
 
 t('documents seuls : rien à publier ; après une appli refusée, elle n’est ni envoyée ni oubliée', (d) => {
@@ -197,25 +207,16 @@ t('publication forcée : seulement avec une raison', (d) => {
 
 t('version Android : contrôle complet exigé, jamais forcée', (d) => {
   d.publier();
-  d.controle('partiel');
+  d.controle('choisi');
   assert.equal(d.run('verrou-android', { RAISON: 'pressé' }).ok, false);
   d.controle('complet');
   assert.equal(d.run('verrou-android').ok, true);
 });
 
-t('rien de publié connu : il faut un contrôle complet', (d) => {
+t('version publiée inconnue ou introuvable : l’appli compte comme changée', (d) => {
   assert.equal(d.run('changement').go, 'oui');
-  d.controle('partiel');
-  assert.equal(d.run('verrou').ok, false);
-  d.controle('complet');
-  assert.equal(d.run('verrou').ok, true);
-});
-
-t('version publiée devenue introuvable : il faut un contrôle complet', (d) => {
   d.publier('0'.repeat(40));
-  d.controle('partiel');
   assert.equal(d.run('changement').go, 'oui');
-  assert.equal(d.run('verrou').ok, false);
 });
 
 t('base : comparée à ce qui est sur le téléphone, pas à main', (d) => {
@@ -230,7 +231,7 @@ t('base : comparée à ce qui est sur le téléphone, pas à main', (d) => {
 });
 
 t('la nuit : refait tant qu’un contrôle complet n’a pas réussi', (d) => {
-  d.controle('partiel');
+  d.controle('choisi');
   assert.equal(d.run('nuit').go, 'oui');
   d.controle('complet');
   assert.equal(d.run('nuit').go, 'non');

@@ -18,16 +18,18 @@ const machines = results
   .sort((a, b) => Number(a.machine) - Number(b.machine))
   .map((r) => `- Machine ${r.machine} : ${(r.parts.reduce((sum, p) => sum + p.seconds, 0) / 60).toFixed(1)} min`);
 const parts = [...done].sort((a, b) => b.seconds - a.seconds).map((p) => `- ${p.name} : ${p.seconds} s, ${p.alerts} alerte(s), machine ${p.machine}`);
-// Carte « partie → morceaux de l'appli » (lot 66b1), relevée par un contrôle complet : une partie sans carte est une alerte,
+// Carte « partie → zones de l'appli » (lots 66b1 et 66b2) : une partie sans carte est une alerte,
 // sinon l'outil qui choisit quoi contrôler croirait qu'elle ne passe nulle part.
 const maps = readdirSync(RECU, { recursive: true }).filter((f) => f.endsWith('couverture.json')).map((f) => JSON.parse(readFileSync(join(RECU, f), 'utf8')));
 if (process.env.COUVERTURE) {
-  const map = Object.assign({}, ...maps);
+  // Partiel choisi par l'outil (lot 66b2) : la carte de départ, remise à jour par les parties rejouées.
+  const start = join(RECU, 'carte', 'carte.json');
+  const map = Object.assign({}, ...(only ? [JSON.parse(readFileSync(start, 'utf8'))] : []), ...maps);
   for (const { name } of done)
     if (name !== 'selftest' && !Object.keys(map[name] ?? {}).length) issues.push({ where: name, kind: 'carte absente', detail: `aucun morceau de l'appli relevé pour « ${name} »` });
   writeFileSync(join(OUT, 'couverture.json'), `${JSON.stringify(map)}\n`);
 }
-const title = only ? `# Contrôle PARTIEL (${only}) : le verrou dit s'il suffit pour publier` : '# Contrôle béton complet';
+const title = only ? `# Contrôle PARTIEL (${only}), ${process.env.COUVERTURE ? "choisi par l'outil" : 'à la main : ne permet pas de publier'}` : '# Contrôle béton complet';
 const text = [
   title,
   process.env.SOURCE ?? '',
