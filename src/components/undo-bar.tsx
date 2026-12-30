@@ -40,7 +40,7 @@ export function UndoBar({ item, onUndo, onDone, system = false, inline = false }
       <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.bar, inline && styles.inlineBar]}>
         <Text style={[styles.text, { color: c.text }]}>{item.text}</Text>
         {item.plain ? null : (
-          <Pressable onPress={onUndo} accessibilityRole="button" accessibilityLabel={`Annuler : ${item.text}`} style={({ pressed }) => [styles.button, pressed && { opacity: 0.6 }]}>
+          <Pressable onPress={onDone} accessibilityRole="button" accessibilityLabel={`Annuler : ${item.text}`} style={({ pressed }) => [styles.button, pressed && { opacity: 0.6 }]}>
             <Text style={[styles.buttonText, { color: c.accent }]}>Annuler</Text>
           </Pressable>
         )}
