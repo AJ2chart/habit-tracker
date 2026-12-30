@@ -149,8 +149,10 @@ async function known(browser, viewport) {
   await create('Lire', '20 livres', 'fin 2027');
   await see(/^Tu as déjà « Lire 20 pages », faite \d jours? sur 7\.$/, 'de « Ton plan »');
   await pick('Presque rien');
-  await see(/Le chemin repart à 0, ton historique reste\.$/, 'sous l’escalier');
-  if (viewport.width > 400) await fits('habitude déjà là');
+  await see(/Tu repars à 0, ton historique\s?reste\.$/, 'sous l’escalier');
+  await fits('habitude déjà là');
+  const rows = await page.getByRole('radio').filter({ visible: true }).evaluateAll((l) => new Set(l.map((e) => Math.round(e.getBoundingClientRect().top))).size);
+  if (rows !== 1) report(where.current, 'réponses', `les trois réponses prennent ${rows} lignes`);
   await check(page, where.current);
   await shot('deja');
   await button('C’est parti').click();
@@ -219,5 +221,6 @@ async function linked(browser, viewport) {
 }
 
 export async function lecturePass(browser) {
-  await together([SIEN, VIEWPORTS.petit].flatMap((v) => [fresh(browser, v), known(browser, v), linked(browser, v)]));
+  // 393 px : entre les deux, là où les trois réponses tiennent de justesse.
+  await together([...[SIEN, VIEWPORTS.petit].flatMap((v) => [fresh(browser, v), known(browser, v), linked(browser, v)]), known(browser, { width: 393, height: 851 })]);
 }

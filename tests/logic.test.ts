@@ -6445,7 +6445,7 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
     for (const k of ["2026-12-05", "2026-12-12", "2026-12-20", "2026-12-28"]) tick(d, k, k);
     assert.equal(L.readingFact(d, "2027-01-01"), "Tu as déjà « Lire 20 pages », faite 1 jour sur 7.");
     const p = reading(d, 5);
-    assert.deepEqual([p.habit.base?.id, p.habit.fields.name, p.habit.fields.pathFrom, p.needsStop, p.says.endsWith("Le chemin repart à 0, ton historique reste.")], ["lire", "Lire", "2027-01-01", false, true]);
+    assert.deepEqual([p.habit.base?.id, p.habit.fields.name, p.habit.fields.pathFrom, p.needsStop, nb(p.says).endsWith("Tu repars à 0, ton historique reste.")], ["lire", "Lire", "2027-01-01", false, true]);
     // Déjà cochée aujourd'hui : ce jour-là était à l'ancienne allure.
     tick(d, "2027-01-01", "2027-01-01");
     assert.equal(reading(d, 5).habit.fields.pathFrom, "2027-01-02");

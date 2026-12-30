@@ -99,7 +99,7 @@ export function readingPlan(data: Data, v: GoalView, pages: number, hour: string
   return {
     steps,
     tooMuch: to > PAGES_MAX ? `Il faudrait ${to > PAGES_SHOWN ? `plus de ${PAGES_SHOWN}` : to} pages par jour. Baisse le but ou repousse la date.` : "",
-    says: `En lisant 9 jours sur 10, tu finis ${booksText(books)} de 300\u00a0pages.${restart && track && doneDays(track, today) ? " Le chemin repart à 0, ton historique reste." : ""}`,
+    says: `En lisant 9 jours sur 10, tu finis ${booksText(books)} de 300\u00a0pages.${restart && track && doneDays(track, today) ? " Tu repars à 0, ton historique\u00a0reste." : ""}`,
     title: `${verb} ${pagesText(pages)}`,
     habit: {
       base,
@@ -156,7 +156,7 @@ export function goalHabitLine(data: Data, g: Goal, today: DayKey): GoalHabitLine
   const hour = habitRules(data, habit.id, today).find((r) => !r.untimed)?.start;
   return {
     habit,
-    label: `${nameAt(habit, daysBefore(data, habit, today))}${hour ? `, à\u00a0${hour}` : ""}`,
+    label: `${nameAt(habit, daysBefore(data, habit, today)).replace(/(\d) (?=\S+$)/, "$1\u00a0")}${hour ? `, à\u00a0${hour}` : ""}`,
     held: days.length ? `${plural(n.held, "jour")} sur ${days.length}` : from > today ? "dès demain" : "dès aujourd’hui",
     bad: days.length >= 7 && n.held * 10 < n.goal * 7,
     week: Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)).map((day) => ({ day, mark: day < from ? "hors" : markOf(track, day, today) })),

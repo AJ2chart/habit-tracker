@@ -45,6 +45,8 @@ function Stairs({ steps }: { steps: ReadingPlan['steps'] }) {
 /** « Tu lis combien, en ce moment ? » (lot 62e2) : trois réponses, puis l'escalier et l'heure ; `hour` null : elle garde ses heures. */
 export function ReadingAnswer({ level, onLevel, plan, hour, onHour }: { level: number | null; onLevel: (i: number) => void; plan: ReadingPlan | null; hour: string | null; onHour: (v: string) => void }) {
   const c = useTheme();
+  // Les trois réponses tiennent sur une ligne, même en 360 px.
+  const small = useWindowDimensions().width < 400;
   const daily = plan ? `${plan.title}, tous les jours` : '';
   return (
     <>
@@ -53,7 +55,7 @@ export function ReadingAnswer({ level, onLevel, plan, hour, onHour }: { level: n
           const on = i === level;
           return (
             <Pressable key={x.label} onPress={() => onLevel(i)} accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on} style={({ pressed }) => [styles.level, pressed && styles.pressed]}>
-              <Text style={[styles.levelText, { color: on ? c.text : c.textSecondary, borderBottomColor: on ? c.text : 'transparent' }]}>{x.label}</Text>
+              <Text style={[styles.levelText, small && styles.levelSmall, { color: on ? c.text : c.textSecondary, borderBottomColor: on ? c.text : 'transparent' }]}>{x.label}</Text>
             </Pressable>
           );
         })}
@@ -80,6 +82,7 @@ const styles = StyleSheet.create({
   levels: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20 },
   level: { minHeight: 48, justifyContent: 'center' },
   levelText: { fontSize: 16, borderBottomWidth: 2, paddingBottom: 3 },
+  levelSmall: { fontSize: 14 },
   stairs: { height: STAIRS, marginTop: 6 },
   pages: { position: 'absolute', fontFamily: Display.medium, fontSize: 17, lineHeight: 22 },
   under: { position: 'absolute', fontSize: 14, lineHeight: 18 },

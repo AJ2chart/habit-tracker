@@ -441,7 +441,7 @@ export function goalFacts(v: GoalView, today: DayKey): GoalFact[] {
   if (m) {
     if (m.every > 1) return [...fact("Il te faut", `${said(goal, 1)} tous les ${m.every} mois`), ...(v.trouble === "arret" ? stopped : [])];
     return [
-      ...fact("Il te faut", m.started ? "" : `${said(goal, m.need)} ${m.left > 1 ? "par mois, dès" : "en"} ${monthOf(m.first)}`),
+      ...fact("Il te faut", m.started ? "" : `${said(goal, m.need)} ${m.left > 1 ? "par mois, dès" : "en"}\u00a0${monthOf(m.first)}`),
       ...fact(v.current ? "Prochain livre fini" : "Premier livre fini", m.next ? `vers le ${dayOf(m.next)}` : ""),
       ...(m.last && !m.late ? fact(capital(monthOf(m.last.month)), `${goalNumber(m.last.value)} sur ${said(goal, m.last.need ?? m.base)}`, m.last.missed) : []),
       ...fact("En avance de", m.ahead ? said(goal, m.ahead) : ""),
