@@ -36,7 +36,7 @@ const lastDays = (t: HabitTrack, from: DayKey, today: DayKey): MarkedDay[] =>
 
 export const READING_QUESTION = "Tu lis combien, en ce moment ?";
 export const READ_NOW = [
-  { label: "Presque rien", pages: 5 },
+  { label: "5 ou moins", pages: 5 },
   { label: "10 pages par jour", pages: 10 },
   { label: "20 ou plus", pages: 20 },
 ];

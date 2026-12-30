@@ -45,7 +45,7 @@ async function fresh(browser, viewport) {
   await shot('question');
 
   step('l’escalier');
-  await pick('Presque rien');
+  await pick('5 ou moins');
   await see('En lisant 9 jours sur 10, tu finis 20 livres de 300 pages.', 'sous l’escalier');
   for (const x of ['20 pages par jour', '20 déc.', '10 min', '20 min', '40 min']) await see(x, 'de l’escalier');
   if (big) await fits('escalier');
@@ -60,7 +60,7 @@ async function fresh(browser, viewport) {
   await shot('suffit');
 
   step('heure réglée sur place');
-  await pick('Presque rien');
+  await pick('5 ou moins');
   await button('Lire 5 pages, tous les jours : 21:00').click();
   await button('Lire 5 pages, tous les jours, heure 20').click();
   await button('Lire 5 pages, tous les jours : 20:00').waitFor({ timeout: 10_000 });
@@ -103,7 +103,7 @@ async function fresh(browser, viewport) {
   step('trop de livres');
   await page.goto(`${BASE}/objectifs`);
   await create('Lire', '100 livres', 'fin 2027');
-  await pick('Presque rien');
+  await pick('5 ou moins');
   await see(/^Il faudrait (plus de )?\d+ pages par jour\. Baisse le but ou repousse la date\.$/, 'de « Ton plan »');
   await locked('alors qu’il faudrait trop de pages');
   await absent('C’est assez.', 'alors que c’est trop');
@@ -148,7 +148,7 @@ async function known(browser, viewport) {
   step('la question');
   await create('Lire', '20 livres', 'fin 2027');
   await see(/^Tu as déjà « Lire 20 pages », faite \d jours? sur\s7\.$/, 'de « Ton plan »');
-  await pick('Presque rien');
+  await pick('5 ou moins');
   await see(/Tu repars à 0, ton historique\s?reste\.$/, 'sous l’escalier');
   await fits('habitude déjà là');
   const rows = await page.getByRole('radio').filter({ visible: true }).evaluateAll((l) => new Set(l.map((e) => Math.round(e.getBoundingClientRect().top))).size);
