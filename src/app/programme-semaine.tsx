@@ -13,7 +13,7 @@ import { removePlan, setPlanDeload, updateSlotBlock } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useTheme } from '@/hooks/use-theme';
-import { buildXlsx, comingPlan, currentPlanWeek, dayWord, longDay, partialLabel, plural, planSheetFileName, planUpcoming, planWeeks, planWorkbook, shortDay, weekDays, weekRange, XLSX_MIME, type Data, type Slot, type WeekDay, type WeekSessionState } from '@/logic';
+import { buildXlsx, currentPlanWeek, dayWord, longDay, otherPlans, partialLabel, plural, planSheetFileName, planUpcoming, planWeeks, planWorkbook, shortDay, weekDays, weekRange, XLSX_MIME, type Data, type Slot, type WeekDay, type WeekSessionState } from '@/logic';
 
 const leave = () => (router.canGoBack() ? router.back() : router.navigate('/seances'));
 
@@ -93,7 +93,8 @@ export default function PlanWeekScreen() {
     try {
       await removePlan(db, plan.id, today);
       // On quitte d'abord : relu ici, l'écran dirait que ce programme n'existe plus.
-      leave();
+      if (upcoming) leave();
+      else router.dismissTo('/programmes-finis'); // fini : son bilan, d'où l'on vient, n'existe plus
       await reload();
     } catch {
       setError('Le programme n’a pas pu être retiré. Réessaie.');
@@ -101,15 +102,19 @@ export default function PlanWeekScreen() {
   };
   /** Séances que « Retirer » enlève : la même règle que l'écriture */
   const upcoming = planUpcoming(data, plan.id, today).length;
-  // Déjà créé pour la suite : on y revient d'ici, l'onglet Séances ne montre que celui en cours.
-  const next = comingPlan({ ...data, imports: data.imports.filter((p) => p.id !== plan.id) }, today);
+  // Déjà créé pour la suite, ou commencé avant la fin de celui-ci : l'onglet Séances n'en montre qu'un.
+  const others = otherPlans(data, plan.id, today);
   const menu: Panel = {
     title: plan.name,
     actions: [
       { icon: 'plus', label: 'Nouveau programme', spoken: 'Nouveau programme', onPress: () => router.push('/nouveau-programme') },
-      ...(next ? [{ icon: 'calendrier' as const, label: 'Prochain programme', spoken: 'Prochain programme', hint: dayWord(next.start, today), onPress: () => router.push({ pathname: '/programme-semaine', params: { plan: next.id } }) }] : []),
+      ...others.map((p) => {
+        const label = others.length > 1 ? p.name : p.start > today ? 'Prochain programme' : 'L’autre programme';
+        return { icon: 'calendrier' as const, label, spoken: label, hint: p.start > today ? dayWord(p.start, today) : 'en cours', onPress: () => router.push({ pathname: '/programme-semaine', params: { plan: p.id } }) };
+      }),
       { icon: 'drapeau', label: 'Programmes finis', spoken: 'Programmes finis', onPress: () => router.push('/programmes-finis') },
       { icon: 'exporter', label: 'Exporter en tableau Excel', spoken: 'Exporter en tableau Excel', onPress: () => void share() },
+      { icon: 'liste', label: 'Mes séances', spoken: 'Mes séances', onPress: () => router.push('/mes-seances') },
       { icon: 'haltere', label: 'Mes exercices', spoken: 'Mes exercices', onPress: () => router.push('/mes-exercices') },
       {
         icon: 'poubelle',

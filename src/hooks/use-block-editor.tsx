@@ -337,12 +337,12 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
       if (id && missedTask && b.kind === 'tache' && b.repeat === 'once') await linkCopy(db, id, missedTask, b.date, today);
     });
 
-  /** « Séance libre » choisie dans la fiche (lot P3b) : les tuiles s'ouvrent, le bloc est écrit à « Commencer ». */
-  const composeFree = (b: BlockDraft) => {
+  /** « Séance libre » choisie dans la fiche (lot P3b) : les tuiles s'ouvrent, le bloc est écrit à « Commencer » ; « Nouvelle séance » (lot 57e2), à « Créer la séance ». */
+  const compose = (pathname: '/seance-libre' | '/ma-seance') => (b: BlockDraft) => {
     const s = editingSlot;
     setEditor(null);
     if (b.reminderMin != null && !b.untimed) void requestReminderPermission();
-    router.push({ pathname: '/seance-libre', params: { bloc: JSON.stringify(b), ...(s ? { slot: s.id } : {}) } });
+    router.push({ pathname, params: { bloc: JSON.stringify(b), ...(s ? { slot: s.id } : {}) } });
   };
 
   const deleteBlock = (scope: EditScope) => {
@@ -379,7 +379,8 @@ export function useBlockEditor({ tabs = true }: { tabs?: boolean } = {}) {
       sky={editor ? skyNow() : null}
       onClose={() => setEditor(null)}
       onSave={saveBlock}
-      onFree={composeFree}
+      onFree={compose('/seance-libre')}
+      onCreate={compose('/ma-seance')}
       onDuplicate={duplicateBlock}
       onDelete={deleteBlock}
     />

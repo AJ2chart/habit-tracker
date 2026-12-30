@@ -70,7 +70,7 @@ function weekLine(data: Data, s: Slot): string {
   const p = sessionProgram(data, s);
   if (!p) return "Sans exercices";
   const partial = partialLabel(data, s);
-  return [plural(p.exercises.length, "exercice"), plural(totalSets(p), "série"), partial ? `${partial} faits` : sessionStarted(data, s) && !sessionDone(data, s) ? "commencée" : setApart(data, s) ? "modifiée" : ""].filter(Boolean).join(", ");
+  return [plural(p.exercises.length, "exercice"), plural(totalSets(p), "série"), partial ? `${partial} faits`.replaceAll(" ", "\u00a0") : sessionStarted(data, s) && !sessionDone(data, s) ? "commencée" : setApart(data, s) ? "modifiée" : ""].filter(Boolean).join(", ");
 }
 
 // ——— « Tu changes quoi ? » ———

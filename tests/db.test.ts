@@ -18,6 +18,7 @@ import {
   archiveHabit,
   saveHabit,
   archiveProgram,
+  saveOwnSession,
   addMeasure,
   addMeasures,
   addMeasureType,
@@ -3167,6 +3168,33 @@ async function main() {
     } finally {
       rmSync(dir, { recursive: true });
     }
+  });
+
+  await t("lot 57e2 : une séance hors programme créée, renommée, changée ; le passé garde la sienne ; ne plus proposer, annulé", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const today = "2026-12-23";
+    const load = () => loadData(db as never);
+    const set = (target: number) => ({ name: "Pompes", kind: "reps" as const, sets: 3, target, restSec: 60 });
+    const id = await saveOwnSession(db as never, { name: "Push", exercises: [set(10)] }, today);
+    const add = async (date: string, title = "Push") => addSlot(db as never, { date, start: "07:00", end: "07:20", title, habitId: null, kind: "seance", programId: id }, await load());
+    const done = await add("2026-12-22");
+    await startWorkout(db as never, { id: done, date: "2026-12-22", programId: id }, new Date(2026, 11, 22, 7).getTime());
+    const [next, byHand] = [await add("2026-12-24"), await add("2026-12-25", "Avec Léa")];
+    assert.equal(await saveOwnSession(db as never, { id, name: " Pompes du matin ", exercises: [set(15)] }, today), id);
+    const read = async (slotId: string) => {
+      const d = await load();
+      const s = Object.values(d.slots).flat().find((x) => x.id === slotId)!;
+      return [s.title, sessionProgram(d, s)!.exercises[0].target];
+    };
+    assert.deepEqual([(await read(done))[1], await read(next), await read(byHand)], [10, ["Pompes du matin", 15], ["Avec Léa", 15]]);
+    await assert.rejects(saveOwnSession(db as never, { id, name: " ", exercises: [set(1)] }, today));
+    await assert.rejects(saveOwnSession(db as never, { id: "inconnue", name: "X", exercises: [set(1)] }, today));
+    const offered = async () => sessionModels(await load()).map((p) => p.name);
+    await archiveProgram(db as never, id);
+    assert.deepEqual(await offered(), []);
+    await archiveProgram(db as never, id, false);
+    assert.deepEqual(await offered(), ["Pompes du matin"]);
   });
 
   await t("lot 57e1 : « Modifier » une séance de la routine, avant, pendant et après, passé inchangé, blocs compris", async () => {

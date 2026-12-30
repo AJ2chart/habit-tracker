@@ -1,21 +1,20 @@
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BackHandler, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ActionPanel, type Panel } from '@/components/action-panel';
 import { LineIcon, type LineIconName } from '@/components/line-icon';
 import { ExerciseRow, joinPanel, tileNote } from '@/components/session/exercise-row';
+import { NameField } from '@/components/session/name-field';
 import { PlanPage } from '@/components/session/plan-page';
 import { Muted, Unfold } from '@/components/ui';
 import { undoOnReturn } from '@/components/undo-bar';
-import { Display } from '@/constants/theme';
 import { renameExercise, setExerciseType } from '@/db/actions';
 import { mergeExercises, undoMerge } from '@/db/merge';
 import { useAppData } from '@/hooks/use-app-data';
-import { useAutoGrow } from '@/hooks/use-auto-grow';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
-import { canMerge, exerciseList, exerciseTiles, exerciseTypeOf, joinNote, NAME_MAX, plural, renameExerciseTo, TYPE_TABS, typeLabel, undoableMerges, type Data, type ExerciseItem, type ExerciseType } from '@/logic';
+import { canMerge, exerciseList, exerciseTiles, exerciseTypeOf, joinNote, plural, renameExerciseTo, TYPE_TABS, typeLabel, undoableMerges, type Data, type ExerciseItem, type ExerciseType } from '@/logic';
 
 const leave = () => (router.canGoBack() ? router.back() : router.navigate('/mes-exercices'));
 
@@ -39,8 +38,6 @@ function ExerciseCard({ data, item }: { data: Data; item: ExerciseItem }) {
   const c = useTheme();
   const { id, name: saved } = item.type;
   const [name, setName] = useState(saved);
-  const [typing, setTyping] = useState(false);
-  const field = useAutoGrow(name, 50, 170);
   const [typeOpen, setTypeOpen] = useState(false);
   /** « Réunir » : la liste des autres, à la place de la fiche */
   const [joining, setJoining] = useState(false);
@@ -149,23 +146,7 @@ function ExerciseCard({ data, item }: { data: Data; item: ExerciseItem }) {
   return (
     <View style={styles.flex}>
       <PlanPage key="fiche" label="Mes exercices" onBack={back}>
-        <TextInput
-          ref={field}
-          value={name}
-          onChangeText={(t) => setName(t.replace(/\s*\n\s*/g, ' '))}
-          onFocus={() => setTyping(true)}
-          onBlur={() => {
-            setTyping(false);
-            void commit();
-          }}
-          accessibilityLabel="Nom de l’exercice"
-          autoCorrect={false}
-          maxLength={NAME_MAX}
-          multiline
-          submitBehavior="blurAndSubmit"
-          returnKeyType="done"
-          style={[styles.name, { color: c.text, borderBottomColor: typing ? c.text : c.faint }]}
-        />
+        <NameField value={name} onChange={setName} onDone={() => void commit()} label="Nom de l’exercice" />
         <Text style={[styles.sub, { color: c.textSecondary }]}>{[summary, item.sets ? `${plural(item.sets, 'série')} ${item.sets > 1 ? 'notées' : 'notée'}` : 'aucune série notée'].filter(Boolean).join(', ')}</Text>
         {problem}
         {item.sets ? <CardRow icon="progres" label="Progression" onPress={() => void after(() => router.push({ pathname: '/analyse-exercice', params: { exercice: id, periode: 'all' } }))()} /> : null}
@@ -245,7 +226,6 @@ function CardRow({ icon, label, value, open, onPress }: { icon: LineIconName; la
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   air: { height: 14 },
-  name: { fontFamily: Display.medium, fontSize: 32, lineHeight: 38, letterSpacing: -0.3, minHeight: 50, paddingHorizontal: 0, paddingTop: 4, paddingBottom: 7, marginTop: 14, marginBottom: 10, borderBottomWidth: 1, textAlignVertical: 'top', outlineStyle: 'solid', outlineWidth: 0 },
   sub: { fontSize: 15, lineHeight: 21, marginBottom: 12 },
   error: { fontSize: 14, lineHeight: 20, marginTop: 8, marginBottom: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 64 },

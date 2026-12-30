@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { router, useIsFocused } from 'expo-router';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { LineIcon } from '@/components/line-icon';
@@ -8,6 +9,7 @@ import { HabitSheet, type HabitTarget } from '@/components/habits/habit-sheet';
 import { SkyScreen } from '@/components/today/sky-screen';
 import { Button, Card, Chip, Muted, Row, Sheet, TextButton } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
+import { takeStep } from '@/hooks/step-on-return';
 import { useTheme } from '@/hooks/use-theme';
 import {
   CHECKIN_STEP,
@@ -61,6 +63,12 @@ export function RoutineCard({ data, today, tiles, steps, onChange, onDragChange 
     setAdding(false);
     if (s) onChange([...list, s]);
   };
+  // Séance créée depuis « Ajouter une étape » : de retour ici, elle devient la dernière étape.
+  const focused = useIsFocused();
+  useEffect(() => {
+    const id = focused ? takeStep() : null;
+    if (id) onChange([...list, sessionStep(id)]);
+  });
   const has = (id: string) => list.some((s) => s.id === id);
   const habits = data.habits.filter((h) => !h.archived && !has(`habit-${h.id}`));
   const models = sessionModels(data).filter((p) => !has(`session-${p.id}`));
@@ -109,6 +117,10 @@ export function RoutineCard({ data, today, tiles, steps, onChange, onDragChange 
           models={models}
           habits={habits}
           onAdd={add}
+          onNewSession={() => {
+            setAdding(false);
+            router.push({ pathname: '/ma-seance', params: { etape: '1' } });
+          }}
           onNewHabit={() => setForm({ mode: 'new' })}
           onClose={() => setAdding(false)}
           sheets={
@@ -179,6 +191,7 @@ function AddStepScreen({
   models,
   habits,
   onAdd,
+  onNewSession,
   onNewHabit,
   onClose,
   sheets,
@@ -189,6 +202,7 @@ function AddStepScreen({
   models: Program[];
   habits: Habit[];
   onAdd: (s: RoutineStep | null) => void;
+  onNewSession: () => void;
   onNewHabit: () => void;
   onClose: () => void;
   /** Fiche ouverte d'ici, dans cette fenêtre */
@@ -235,10 +249,11 @@ function AddStepScreen({
           </View>
         );
       })}
-      {models.length ? <GroupTitle text="Séances" /> : null}
+      <GroupTitle text="Séances" />
       {models.map((p) => (
         <StepRow key={p.id} icon={<Glyph icon="seance" color={c.textSecondary} />} label={p.name} spoken={`Ajouter la séance ${p.name}`} onPress={() => onAdd(sessionStep(p.id))} />
       ))}
+      <StepRow icon={<LineIcon name="plus" color={c.textSecondary} />} label="Nouvelle séance" spoken="Nouvelle séance" onPress={onNewSession} />
       <GroupTitle text="Habitudes" />
       {habits.map((h) => (
         <StepRow key={h.id} icon={<Glyph icon={nameIcon(h.name) ?? 'tache'} color={c.textSecondary} />} label={h.name} spoken={`Ajouter l’habitude ${h.name}`} onPress={() => onAdd(habitStep(h.id))} />

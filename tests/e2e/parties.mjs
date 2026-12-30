@@ -73,6 +73,7 @@ export const PARTS = [
   ['pratique'],
   ['exercices'],
   ['mesexercices', 'seances'],
+  ['messeances', 'seances'],
   ['modeles'],
   ['semaines'],
   ['libre'],

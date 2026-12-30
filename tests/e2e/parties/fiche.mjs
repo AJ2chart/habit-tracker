@@ -202,16 +202,16 @@ export async function fichePass(browser) {
   await page.getByRole('button', { name: 'Ajouter un bloc', exact: true }).click();
   await btn(page, 'Type : Séance').click();
   if (!(await page.getByRole('button', { name: 'Rappel : 15 min avant', exact: true }).count())) report(where.current, 'rappel par défaut', 'type Séance : le rappel 15 min n’est pas proposé par défaut');
-  await btn(page, 'Modèle : aucun').click();
+  await btn(page, 'Séance : aucune').click();
   // Lot 15b : modèles du programme importé d'abord (il commence lundi : « à venir »), Normal / Deload, puis les autres.
   where.current = 'Fiche · choix du modèle';
-  await page.getByText(/^PROGRAMME À VENIR · PROGRAMME IMPORTÉ /).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'programme absent', '« PROGRAMME À VENIR · … » absent du choix du modèle'));
-  if (!(await page.getByText('AUTRES MODÈLES', { exact: true }).count())) report(where.current, 'texte absent', '« AUTRES MODÈLES » absent du choix du modèle');
+  await page.getByText(/^Programme à venir, Programme importé /).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'programme absent', '« Programme à venir, … » absent du choix du modèle'));
+  if (!(await page.getByText('Autres séances', { exact: true }).count())) report(where.current, 'texte absent', '« Autres séances » absent du choix du modèle');
   if ((await btn(page, 'Versions : Normal').getAttribute('aria-selected').catch(() => null)) !== 'true') report(where.current, 'version par défaut', '« Normal » n’est pas choisi par défaut');
-  const imported = (deload) => page.getByRole('button', { name: deload ? 'Modèle : Semaine légère – Déload' : 'Modèle : Séance A importée', exact: true }).filter({ visible: true });
+  const imported = (deload) => page.getByRole('button', { name: deload ? 'Séance : Semaine légère – Déload' : 'Séance : Séance A importée', exact: true }).filter({ visible: true });
   if (!(await imported(false).count()) || (await imported(true).count())) report(where.current, 'versions mêlées', 'en « Normal », la séance normale doit être listée, pas la deload');
   const yPlan = (await imported(false).first().boundingBox())?.y ?? 0;
-  const yOther = (await btn(page, 'Modèle : Haut du corps', false).boundingBox())?.y ?? 0;
+  const yOther = (await btn(page, 'Séance : Haut du corps', false).boundingBox())?.y ?? 0;
   if (!yPlan || !yOther || yPlan > yOther) report(where.current, 'ordre', 'les modèles du programme ne sont pas avant les autres modèles');
   await check(page, `${where.current} · Normal`);
   await btn(page, 'Versions : Deload').click();
@@ -220,7 +220,7 @@ export async function fichePass(browser) {
   await check(page, `${where.current} · Deload`);
   await shot('fiche-choix-modele');
   where.current = 'Fiche · nouvelle séance';
-  await page.getByRole('button', { name: /^Modèle : Haut du corps/ }).filter({ visible: true }).first().click();
+  await page.getByRole('button', { name: /^Séance : Haut du corps/ }).filter({ visible: true }).first().click();
   await page.waitForTimeout(400);
   if (await page.getByRole('button', { name: /^Catégorie : / }).count()) report(where.current, 'catégorie en trop', 'une séance montre la ligne Catégorie (elle vient du modèle)');
   if (await page.getByLabel('Description', { exact: true }).count()) report(where.current, 'description en trop', 'description proposée pour une séance');

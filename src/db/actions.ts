@@ -1300,9 +1300,31 @@ export async function keepFreeSession(db: SQLiteDatabase, programId: string, raw
   });
 }
 
-/** Archive un modèle : il n'est plus proposé ; les blocs liés et les mesures restent. */
-export async function archiveProgram(db: SQLiteDatabase, id: string) {
-  await db.runAsync("UPDATE programs SET archived = 1, updated_at = datetime('now') WHERE id = ?", id);
+/**
+ * Crée (`id` absent) ou change une séance hors programme (lot 57e2). Les séances passées, faites ou commencées gardent
+ * la leur ; à venir, leur titre suit le nouveau nom, sauf s'il a été écrit à la main. Renvoie son identifiant.
+ */
+export async function saveOwnSession(db: SQLiteDatabase, p: { id?: string; name: string; exercises: ExerciseInput[] }, today: DayKey): Promise<string> {
+  if (!p.id) return saveProgram(db, p);
+  const { id } = p;
+  const name = p.name.trim();
+  if (!name) throw new Error('Nom de séance attendu.');
+  const exercises = checkExercises(p.exercises);
+  if (!exercises.length) throw new Error('Au moins un exercice attendu.');
+  await inTransaction(db, async () => {
+    const old = await db.getFirstAsync<{ name: string }>('SELECT name FROM programs WHERE id = ?', id);
+    if (!old) throw new Error('Séance introuvable.');
+    await freezePastSessions(db, id, today, '');
+    await writeProgram(db, { id, isNew: false, name, exercises });
+    if (name === old.name) return;
+    for (const table of ['slots', 'recurring_rules']) await db.runAsync(`UPDATE ${table} SET title = ? WHERE program_id = ? AND title = ?`, name, id, old.name);
+  });
+  return id;
+}
+
+/** « Ne plus proposer » une séance, ou la proposer de nouveau (`on` faux) ; les blocs liés et les mesures restent. */
+export async function archiveProgram(db: SQLiteDatabase, id: string, on = true) {
+  await db.runAsync("UPDATE programs SET archived = ?, updated_at = datetime('now') WHERE id = ?", on ? 1 : 0, id);
 }
 
 // ——— Séance réalisée ———

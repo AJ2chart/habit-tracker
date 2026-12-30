@@ -281,7 +281,11 @@ export function SessionsHome({ planId }: { planId?: string }) {
         {detail != null ? (
           details(sessions[detail])
         ) : review && (list || planId != null) ? (
-          <PlanReviewLines data={data} review={review} list={list} onList={setList} />
+          <>
+            <PlanReviewLines data={data} review={review} list={list} onList={setList} />
+            {/* Fini, il se relit, s'exporte et se retire depuis ses semaines (lot 57e2). */}
+            {list ? null : <ClimbLine icon="calendrier" label="Semaine par semaine" onPress={() => router.push({ pathname: '/programme-semaine', params: { plan: climb!.plan.id } })} />}
+          </>
         ) : (
           <>
             {over && !doneSlot ? details(over) : null}

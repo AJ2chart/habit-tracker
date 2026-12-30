@@ -970,7 +970,7 @@ t("lot 15 : fiche Nouveau bloc — trois types, lignes Quand et Rappel, résumé
   assert.equal(L.whenLabel({ date: "2026-12-17", untimed: false, start: "14:00", end: "14:45" }), "Jeu. 17 déc. · 14:00 → 14:45");
   assert.deepEqual([null, 0, 30, 60].map(L.reminderRowLabel), ["Aucun", "À l’heure", "30 min avant", "1 h avant"]);
   const model = { programs: [{ id: "p", name: "Pull B", exercises: [{ id: "e", name: "Tractions", kind: "reps" as const, sets: 3, target: 10, restSec: 90, measureTypeId: null }] }], workouts: [], slots: {} };
-  assert.equal(L.modelSummary(model as never, "p"), "1 exercice · ~5 min");
+  assert.equal(L.modelSummary(model as never, "p"), "Tractions, 3 × 10");
   assert.equal(L.modelMinutes(model as never, "p"), 5);
   assert.equal(L.modelSummary(model as never, "absent"), "");
   assert.equal(L.DEFAULT_REMINDER_BY_KIND.rdv, 30);
@@ -5284,7 +5284,7 @@ t("bilan : échecs, causes et progression (lot 48c)", () => {
       Array.from({ length: n }, (_, i) => ({ id: `${id}${typeId}${i}`, date: s.date, typeId, value, time: "07:10", slotId: id, load: load ?? null, seconds: null }))) as Data["measures"][string];
   };
   const review = () => L.planReview(d, L.climbOf(d, "2026-11-22")!);
-  assert.deepEqual([review().fails.length, review().causes, review().exercises, review().best], [12, "pas notée 12", [], null]); // rien de fait
+  assert.deepEqual([review().fails.length, review().causes, review().exercises, review().best], [12, "pas\u00a0notée\u00a012", [], null]); // rien de fait
 
   done("s0", { t: [4, 5], c: [4, 5, 40], f: [3, 12], s: [4, 8, 60], m: [4, 8, 40], u: [3, 10], g: [3, 45] });
   done("s6", { t: [4, 8], c: [4, 5, 50], f: [3, 10], s: [4, 8, 60], m: [4, 6, 45], g: [3, 50] });
@@ -5310,11 +5310,11 @@ t("bilan : échecs, causes et progression (lot 48c)", () => {
   const cause = (id: string, ...ids: string[]) => ((d.failCauses[slotOf(d, id).date] ??= {})[id] = ids);
   cause("s1", "flemme");
   cause("s2", "fatigue", "flemme");
-  assert.equal(review().causes, "flemme 2, fatigue 1, pas notée 7");
+  assert.equal(review().causes, "flemme\u00a02, fatigue\u00a01, pas\u00a0notée\u00a07"); // insécables : jamais « fatigue / 1 » en fin de ligne (lot 57e2)
   cause("s3", "flemme", "fatigue", "travail", "météo", "genou");
-  assert.equal(review().causes, "flemme 3, fatigue 2, travail 1, 2 autres, pas notée 6");
+  assert.equal(review().causes, "flemme\u00a03, fatigue\u00a02, travail\u00a01, 2\u00a0autres, pas\u00a0notée\u00a06");
   assert.deepEqual([review().fails[0], review().fails[8]].map((s) => L.failCause(d, s)), ["flemme", "pas notée"]);
-  assert.deepEqual([L.someNames(["A"]), L.someNames(["A", "B"]), L.someNames(["A", "B", "C"]), L.someNames(["A", "B", "C", "D"])], ["A", "A, B", "A, B et 1 autre", "A, B et 2 autres"]);
+  assert.deepEqual([L.someNames(["A"]), L.someNames(["A", "B"]), L.someNames(["A", "B", "C"]), L.someNames(["A", "B", "C", "D"])], ["A", "A, B", "A, B et 1\u00a0autre", "A, B et 2\u00a0autres"]);
 });
 
 console.log(`${passed} groupes au total (avec lot 45b1)`);
@@ -5426,6 +5426,26 @@ t("relief : plusieurs séances par jour restent séparées et sous le titre (lot
   assert.equal(r.sessions.length, 90);
   for (let i = 1; i < r.spots.length; i++) assert.ok(r.spots[i].x - r.spots[i - 1].x > 2);
   for (let x = 0; x <= 400; x += 5) assert.ok(r.ground(x) > 145 && r.ground(x) <= 262);
+});
+
+t("lot 57e2 : mes séances, hors programme, nom déjà pris, et l'autre programme quand deux se chevauchent", () => {
+  const today = "2026-11-25";
+  const d = freeData(["2026-11-21"]);
+  d.imports = [{ id: "force", name: "Force", weeks: 4, start: "2026-11-02" }, { id: "cardio", name: "Cardio", weeks: 4, start: "2026-11-16" }, { id: "ete", name: "Été", weeks: 4, start: "2026-06-01" }, { id: "parti", name: "Parti", weeks: 4, start: "2026-11-02", removed: true }] as Data["imports"];
+  const ex = d.programs[0].exercises[0];
+  const p = (id: string, x: object) => ({ id, name: id, exercises: [ex, ex], ...x });
+  d.programs.push(...([p("Haut-du-corps léger", {}), p("du programme", { planId: "force" }), p("programme retiré", { planId: "parti" }), p("masquée", { archived: true })] as Data["programs"]));
+  assert.deepEqual(L.ownSessions(d).map((x) => x.program.name), ["Haut-du-corps léger", "programme retiré", "Pull B", "Vide"]);
+  assert.equal(L.ownSessions(d)[2].line, "Tractions, 4 × 8");
+  assert.match(L.ownSessions(d)[0].line, /^2 exercices, environ \d+ min$/);
+  assert.ok(L.ownNameTaken(d, " HAUT-DU-CORPS LÉGER ") && L.ownNameTaken(d, "pull b"));
+  assert.ok(!L.ownNameTaken(d, "pull b", "b"), "la séance elle-même garde son nom");
+  assert.ok(!L.ownNameTaken(d, "masquée") && !L.ownNameTaken(d, "du programme"));
+  const slot = (id: string, date: string, planId: string) => (d.slots[date] ??= []).push({ ...slotOf(d, "s0"), id, date, planId, done: false });
+  slot("f", "2026-11-27", "force");
+  slot("c", "2026-11-28", "cardio");
+  slot("e", "2026-06-03", "ete");
+  assert.deepEqual([L.otherPlans(d, "force", today).map((x) => x.id), L.otherPlans(d, "cardio", today).map((x) => x.id)], [["cardio"], ["force"]]);
 });
 
 t("sans programme : titre, séance prévue aujourd'hui, programme à venir (lot 48b)", () => {

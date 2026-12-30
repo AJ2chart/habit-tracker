@@ -8,22 +8,13 @@ import { abandonPanel } from '@/components/session/draft-session';
 import type { BlockDraft } from '@/components/today/block-sheet';
 import { Button, Muted, Screen } from '@/components/ui';
 import { createFreeSession } from '@/db/actions';
+import { readBlock } from '@/hooks/block-param';
 import { useAppData } from '@/hooks/use-app-data';
 import { catchUp, writeBlock } from '@/hooks/use-block-editor';
 import { useExerciseComposer } from '@/hooks/use-exercise-composer';
 import { useOnChange } from '@/hooks/use-on-change';
 import { useTheme } from '@/hooks/use-theme';
 import { checkProgramDraft, draftChanged, FREE_SESSION, missedTwin, plural, programToDraft, sessionHistory, sessionProgram, type DayKey, type ExerciseDraft, type Slot } from '@/logic';
-
-/** Bloc préparé dans la fiche d'une Séance (jour, heure, rappel…), passé en paramètre ; null s'il est illisible ou absent. */
-function readBlock(raw: string | undefined): BlockDraft | null {
-  try {
-    const b = raw ? (JSON.parse(raw) as BlockDraft) : null;
-    return b && typeof b.date === 'string' ? b : null;
-  } catch {
-    return null;
-  }
-}
 
 /** Séance libre lancée depuis l'onglet Séances : un bloc d'aujourd'hui, sans heure. */
 const todayBlock = (date: DayKey, categoryId: string | null, title: string): BlockDraft => ({

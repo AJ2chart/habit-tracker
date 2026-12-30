@@ -40,6 +40,7 @@ import { lot5Pass } from './parties/lot5.mjs';
 import { matinPass } from './parties/matin.mjs';
 import { menuPass } from './parties/menu.mjs';
 import { mesExercicesPass } from './parties/mesexercices.mjs';
+import { mesSeancesPass } from './parties/messeances.mjs';
 import { lenteurPass } from './parties/lenteur.mjs';
 import { modelesPass } from './parties/modeles.mjs';
 import { modifierPass } from './parties/modifier.mjs';
@@ -151,6 +152,7 @@ const RUN = {
   pratique: pratiquePass,
   exercices: exercicesPass,
   mesexercices: mesExercicesPass,
+  messeances: mesSeancesPass,
   modeles: modelesPass,
   semaines: semainesPass,
   libre: librePass,

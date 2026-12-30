@@ -43,7 +43,7 @@ function causesLine(data: Data, fails: ClimbSession[]): string {
   }
   const list = [...counts].sort((a, b) => b[1] - a[1]);
   const more = list.length - MAX_CAUSES;
-  return [...list.slice(0, MAX_CAUSES).map(([name, n]) => `${name} ${n}`), more > 0 ? `${more} autre${more > 1 ? "s" : ""}` : "", none ? `${NO_CAUSE} ${none}` : ""].filter(Boolean).join(", ");
+  return [...list.slice(0, MAX_CAUSES).map(([name, n]) => `${name}\u00a0${n}`), more > 0 ? `${more}\u00a0autre${more > 1 ? "s" : ""}` : "", none ? `${NO_CAUSE.replace(" ", "\u00a0")}\u00a0${none}` : ""].filter(Boolean).join(", ");
 }
 
 /** Écart en part de la première séance : kilos soulevés si l'exercice a une charge les deux fois, sinon répétitions, durée ou distance. */
@@ -56,7 +56,7 @@ function gain(first: ExerciseDone, last: ExerciseDone): number {
 /** « Squat, Curl » ; au-delà de deux, « Squat, Curl et 3 autres ». */
 export function someNames(names: string[]): string {
   const more = names.length - 2;
-  return names.slice(0, 2).join(", ") + (more > 0 ? ` et ${more} autre${more > 1 ? "s" : ""}` : "");
+  return names.slice(0, 2).join(", ") + (more > 0 ? ` et ${more}\u00a0autre${more > 1 ? "s" : ""}` : "");
 }
 
 /** Première et dernière séance faite de chaque exercice, séances deload exclues (une série de moins n'est pas une baisse). */

@@ -59,7 +59,7 @@ export async function sessionPass(browser) {
   await page.waitForTimeout(500);
   if (await btn(page, 'Commencer la séance').count()) report(where.current, 'écran resté ouvert', 'la préparation reste affichée derrière la fiche');
   // Lot 15 : une séance liée à un modèle montre la carte du modèle à la place du titre.
-  if (!(await btn(page, 'Modèle : Haut du corps').count())) report(where.current, 'autre bloc', 'la fiche ouverte n’est pas celle de la séance (carte « Modèle : Haut du corps » absente)');
+  if (!(await btn(page, 'Séance : Haut du corps').count())) report(where.current, 'autre bloc', 'la fiche ouverte n’est pas celle de la séance (carte « Séance : Haut du corps » absente)');
   if (await page.getByLabel('Titre du bloc').count()) report(where.current, 'titre en double', 'séance liée à un modèle : le champ titre est encore affiché');
   await check(page, where.current);
   await page.keyboard.press('Escape');
@@ -652,19 +652,19 @@ export async function sessionPass(browser) {
   await page.getByRole('button', { name: 'Ajouter un bloc', exact: true }).click();
   await page.getByRole('button', { name: 'Type : Séance', exact: true }).click();
   await page.waitForTimeout(400);
-  await btn(page, 'Modèle : aucun').click();
-  await btn(page, 'Modèle : Haut du corps', false).waitFor({ timeout: 10_000 }).catch(() => {});
-  if ((await page.getByRole('button', { name: /^Modèle : Haut du corps/ }).count()) !== 1) report(where.current, 'choix absent ou en double', '« Haut du corps » absent ou proposé deux fois (copie du jour) dans le choix du modèle');
-  if (await page.getByRole('button', { name: /^Modèle : Programme / }).count()) report(where.current, 'modèle archivé proposé', 'le modèle archivé est proposé dans le choix du modèle');
-  await has(/^\d+ exercices? · ~/, 'dans le choix du modèle (résumé : exercices et durée)');
+  await btn(page, 'Séance : aucune').click();
+  await btn(page, 'Séance : Haut du corps', false).waitFor({ timeout: 10_000 }).catch(() => {});
+  if ((await page.getByRole('button', { name: /^Séance : Haut du corps/ }).count()) !== 1) report(where.current, 'choix absent ou en double', '« Haut du corps » absent ou proposé deux fois (copie du jour) dans le choix du modèle');
+  if (await page.getByRole('button', { name: /^Séance : Programme / }).count()) report(where.current, 'modèle archivé proposé', 'le modèle archivé est proposé dans le choix du modèle');
+  await has(/^\d+ exercices?, environ /, 'dans le choix du modèle (résumé : exercices et durée)');
   await check(page, `${where.current} · choix du modèle`);
-  await page.getByRole('button', { name: /^Modèle : Haut du corps/ }).click();
+  await page.getByRole('button', { name: /^Séance : Haut du corps/ }).click();
   await page.waitForTimeout(300);
   // Le modèle choisi donne le titre et la catégorie Sport : plus de champ titre ni de ligne Catégorie.
-  if (!(await btn(page, 'Modèle : Haut du corps').count())) report(where.current, 'modèle non choisi', 'carte « Modèle : Haut du corps » absente après le choix');
+  if (!(await btn(page, 'Séance : Haut du corps').count())) report(where.current, 'modèle non choisi', 'carte « Séance : Haut du corps » absente après le choix');
   if (await page.getByLabel('Titre du bloc').count()) report(where.current, 'titre en double', 'le champ titre reste affiché une fois le modèle choisi');
   if ((await page.getByText('Haut du corps', { exact: true }).filter({ visible: true }).count()) > 1) report(where.current, 'nom en double', 'le nom du modèle est écrit deux fois dans la fiche');
-  await has(/· Sport$/, 'sur la carte du modèle (catégorie)');
+  await has(/, Sport$/, 'sur la carte du modèle (catégorie)');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/feuille-nouveau-bloc-seance.png` });
   await page.keyboard.press('Escape');
@@ -677,9 +677,9 @@ export async function sessionPass(browser) {
   await page.getByRole('button', { name: 'Ajouter un bloc', exact: true }).click();
   await page.getByRole('button', { name: 'Type : Séance', exact: true }).click();
   await page.waitForTimeout(400);
-  await btn(page, 'Modèle : aucun').click();
+  await btn(page, 'Séance : aucune').click();
   await page.waitForTimeout(400);
-  await has('Aucun modèle de séance pour l’instant : crée-le dans Séances › Modèles, puis choisis-le ici.', 'dans le choix du modèle, sans modèle');
+  await has('Gardée pour la refaire', 'sous « Nouvelle séance », sans aucune séance');
   if (!(await btn(page, 'Séance libre').count())) report(where.current, 'choix absent', '« Séance libre » non proposée sans modèle');
   await check(page, where.current);
   await page.keyboard.press('Escape');

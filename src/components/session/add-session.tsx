@@ -31,15 +31,16 @@ export function AddSession({
   onBack,
   onSame,
   onDone,
+  action,
 }: {
   data: Data;
   today: DayKey;
   /** D'où l'on vient, dans la barre du haut */
   label: string;
-  /** « Lundi » */
+  /** « Lundi », ou « Nouvelle séance » */
   day: string;
-  /** Jour écrit à côté de l'heure (« Lundi 7 décembre ») */
-  when: string;
+  /** Jour écrit à côté de l'heure (« Lundi 7 décembre ») ; absent, hors programme : ni jour ni heure, et un nom à changer sur place */
+  when?: string;
   /** Noms des séances à reprendre */
   others: string[];
   /** Noms déjà pris */
@@ -52,6 +53,8 @@ export function AddSession({
   onBack: () => void;
   onSame: (name: string) => void;
   onDone: (name: string, drafts: ExerciseDraft[], hour: string) => void;
+  /** Bouton qui valide, à la place de « Ajouter à lundi » */
+  action?: string;
 }) {
   const c = useTheme();
   const { height } = useWindowDimensions();
@@ -88,6 +91,7 @@ export function AddSession({
       <DraftSession
         data={data}
         today={today}
+        label={when ? undefined : day}
         name={name}
         when={when}
         initial={picks.map((p) => p.d)}
@@ -95,11 +99,12 @@ export function AddSession({
         hour={hour}
         suggested={hour}
         fresh
-        action={`Ajouter à ${day.toLowerCase()}`}
+        action={action ?? `Ajouter à ${day.toLowerCase()}`}
+        rename={!when}
         error={error}
         busy={busy}
         onBack={() => setSettling(false)}
-        onSave={(drafts, h) => onDone(name, drafts, h)}
+        onSave={(drafts, h, given) => onDone(given, drafts, h)}
       />
     );
   }

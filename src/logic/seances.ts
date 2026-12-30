@@ -5,7 +5,7 @@ import { formatDuration } from "./sleep";
 import { exerciseKey } from "./exercises";
 import { setLabel } from "./live-set";
 import { formatClock, formatSeconds } from "./timer";
-import { exerciseSets, formatDistance, formatLoad, fillSets, LOAD_TOUCHED, opensSession, setsByExercise, shareLabel, slotMeasures, sumSets } from "./workout";
+import { exerciseSets, exerciseSummary, formatDistance, formatLoad, fillSets, LOAD_TOUCHED, opensSession, setsByExercise, shareLabel, slotMeasures, sumSets } from "./workout";
 import type { Data, DayKey, Exercise, Measure, Plan, Program, Slot, Workout } from "./types";
 
 const isSession = (s: Slot) => s.kind === "seance" && !s.skipped;
@@ -131,6 +131,18 @@ export const canResume = (data: Data, s: Slot, today: DayKey): boolean => s.date
 
 /** Modèles de séance listés (ni archivés, ni copies « juste aujourd'hui »). */
 export const sessionModels = (data: Pick<Data, "programs">): Program[] => data.programs.filter((p) => !p.archived && !p.sourceId);
+
+/** « Mes séances » (lot 57e2) : gardées pour les refaire, hors programme, par ordre alphabétique. */
+export function ownSessions(data: Data): { program: Program; line: string }[] {
+  const plans = new Set(data.imports.filter((p) => !p.removed).map((p) => p.id));
+  return sessionModels(data)
+    .filter((p) => !p.planId || !plans.has(p.planId))
+    .sort((a, b) => a.name.localeCompare(b.name, "fr"))
+    .map((program) => ({ program, line: modelSummary(data, program.id) }));
+}
+
+/** Nom déjà pris par une autre de « Mes séances » ; tirets, accents et majuscules ignorés. */
+export const ownNameTaken = (data: Data, name: string, except?: string): boolean => ownSessions(data).some((x) => x.program.id !== except && exerciseKey(x.program.name) === exerciseKey(name));
 
 /**
  * Écran Modèles rangé par programme (lot 29) : un groupe par programme non retiré qui a des modèles (en cours, puis
@@ -505,13 +517,14 @@ export function setCells(e: Pick<Exercise, "kind">, m: Pick<Measure, "value" | "
   return { main, end: e.kind === "distance" && m.seconds ? formatClock(m.seconds) : "" };
 }
 
-/** Résumé d'un modèle de séance dans la fiche : « 6 exercices · ~55 min ». */
+/** Résumé d'une séance : « 6 exercices, environ 55 min » ; un exercice seul est dit en entier, « Pompes, 3 × 20 ». */
 export function modelSummary(data: Data, programId: string): string {
   const p = data.programs.find((x) => x.id === programId);
   if (!p) return "";
-  const probe = { id: "", date: "", start: "", end: "", title: "", habitId: null, ruleId: null, done: false, programId } satisfies Slot;
-  const est = estimateLabel(data, probe);
-  return [plural(p.exercises.length, "exercice"), est].filter(Boolean).join(" · ");
+  const [only, ...more] = p.exercises;
+  if (only && !more.length) return `${only.name}, ${exerciseSummary(only)}`;
+  const min = modelMinutes(data, programId);
+  return [plural(p.exercises.length, "exercice"), min ? `environ ${formatDuration(min)}` : ""].filter(Boolean).join(", ");
 }
 
 /** Durée estimée d'un modèle, en minutes (null sans estimation) : donne la fin d'une séance à son choix. */

@@ -5,6 +5,7 @@ import { BackHandler, Keyboard, Pressable, StyleSheet, Text, View } from 'react-
 import { ActionPanel, type Panel } from '@/components/action-panel';
 import { ExerciseChoice, type Picked } from '@/components/session/exercise-choice';
 import { ExerciseList, type RowDraft } from '@/components/session/exercise-list';
+import { NameField } from '@/components/session/name-field';
 import { PlanPage } from '@/components/session/plan-page';
 import { TimeRow } from '@/components/time-field';
 import { newId } from '@/db/repo';
@@ -30,7 +31,7 @@ export function DraftSession({
   data,
   today,
   label = 'Séance',
-  name,
+  name: startName,
   sub,
   from,
   when,
@@ -45,6 +46,8 @@ export function DraftSession({
   onBack,
   onSave,
   onRemove,
+  onHide,
+  rename,
 }: {
   data: Data;
   today: DayKey;
@@ -66,12 +69,17 @@ export function DraftSession({
   error?: string;
   busy?: boolean;
   onBack: () => void;
-  onSave: (drafts: ExerciseDraft[], hour: string) => void;
+  onSave: (drafts: ExerciseDraft[], hour: string, name: string) => void;
   onRemove?: () => void;
+  /** « Ne plus proposer » une séance hors programme (lot 57e2) */
+  onHide?: () => void;
+  /** Le nom se change sur place */
+  rename?: boolean;
 }) {
   const c = useTheme();
   const isNew = (d: ExerciseDraft) => d.kind !== 'intervalles' && !findExercise(data.measureTypes, d.name, d.kind);
   const [rows, setRows] = useState<RowDraft[]>(() => initial.map((d) => ({ key: newId(), d, fresh: isNew(d) })));
+  const [name, setName] = useState(startName);
   const [hour, setHour] = useState(startHour);
   const [open, setOpen] = useState<string | null>(() => (!when && rows.length === 1 ? rows[0].key : null));
   const [dragging, setDragging] = useState(false);
@@ -81,7 +89,7 @@ export function DraftSession({
   const [error, setError] = useState('');
 
   const drafts = rows.map((r) => r.d);
-  const dirty = draftChanged(initial, drafts) || hour !== startHour;
+  const dirty = draftChanged(initial, drafts) || hour !== startHour || name.trim() !== startName;
   const change = (next: RowDraft[]) => {
     setError('');
     setRows(next);
@@ -114,7 +122,7 @@ export function DraftSession({
     Keyboard.dismiss();
     const r = checkProgramDraft({ name, exercises: drafts });
     if (!r.ok) return setError(r.error);
-    onSave(drafts, hour);
+    onSave(drafts, hour, r.value.name);
   };
   const questions = <ActionPanel panel={panel} onClose={() => setPanel(null)} />;
 
@@ -150,11 +158,21 @@ export function DraftSession({
         key="seance"
         label={label}
         onBack={back}
-        title={name}
+        title={rename ? undefined : name}
         sub={sub}
         locked={dragging}
         atEnd={added}
         footer={{ label: action, onPress: save, disabled: !rows.length || busy || (!fresh && !dirty) }}>
+        {rename ? (
+          <NameField
+            value={name}
+            label="Nom de la séance"
+            onChange={(v) => {
+              setError('');
+              setName(v);
+            }}
+          />
+        ) : null}
         {when ? (
           <View style={[styles.when, { borderBottomColor: c.line }]}>
             <TimeRow
@@ -168,7 +186,7 @@ export function DraftSession({
               }}
             />
           </View>
-        ) : (
+        ) : rename ? null : (
           <View style={styles.air} />
         )}
         <ExerciseList
@@ -191,6 +209,11 @@ export function DraftSession({
         {onRemove ? (
           <Pressable onPress={onRemove} accessibilityRole="button" style={({ pressed }) => [styles.remove, pressed && { opacity: 0.6 }]}>
             <Text style={[styles.removeText, { color: c.miss }]}>Supprimer la séance</Text>
+          </Pressable>
+        ) : null}
+        {onHide ? (
+          <Pressable onPress={() => (dirty ? ask(onHide) : onHide())} disabled={busy} accessibilityRole="button" style={({ pressed }) => [styles.remove, pressed && { opacity: 0.6 }]}>
+            <Text style={[styles.removeText, { color: c.textSecondary }]}>Ne plus proposer</Text>
           </Pressable>
         ) : null}
       </PlanPage>

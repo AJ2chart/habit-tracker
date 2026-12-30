@@ -109,7 +109,7 @@ type Page = 'main' | 'model' | 'link' | 'practiceTile';
 type Fold = 'quand' | 'repeat' | 'reminder' | 'category' | 'kind';
 
 const PAGE_TITLES: Record<Exclude<Page, 'main'>, string> = {
-  model: 'Modèle',
+  model: 'Séance',
   link: 'Habitude ou pratique',
   practiceTile: 'Pratique',
 };
@@ -331,6 +331,7 @@ export function BlockEditor({
   onClose,
   onSave,
   onFree,
+  onCreate,
   onDuplicate,
   onDelete,
 }: {
@@ -344,6 +345,8 @@ export function BlockEditor({
   onSave: (d: BlockDraft, scope: EditScope) => void;
   /** « Séance libre » (lot P3b) : le bloc tel que saisi, à écrire une fois la séance composée */
   onFree: (d: BlockDraft) => void;
+  /** « Nouvelle séance » (lot 57e2) : gardée pour la refaire, le bloc est écrit une fois qu'elle est créée */
+  onCreate: (d: BlockDraft) => void;
   onDuplicate: () => void;
   onDelete: (scope: EditScope) => void;
 }) {
@@ -432,6 +435,11 @@ export function BlockEditor({
     onFree({ ...finalDraft(), title, programId: null, ...(sport ? { categoryId: sport.id } : {}) });
   };
 
+  const pickNew = () => {
+    const sport = sportCategory(data);
+    onCreate({ ...finalDraft(), programId: null, ...(sport ? { categoryId: sport.id } : {}) });
+  };
+
   const finalDraft = (): BlockDraft => ({
     ...d,
     title: d.title.trim(),
@@ -510,18 +518,19 @@ export function BlockEditor({
     const both = ch.normal.length > 0 && ch.deload.length > 0;
     const planModels = both ? (deloadView ? ch.deload : ch.normal) : [...ch.normal, ...ch.deload];
     const option = (p: (typeof planModels)[number]) => (
-      <Option key={p.id} label={p.name} a11y={`Modèle : ${p.name}`} sub={modelSummary(data, p.id)} selected={d.programId === p.id} onPress={() => pickModel(p.id)} />
+      <Option key={p.id} label={p.name} a11y={`Séance : ${p.name}`} sub={modelSummary(data, p.id)} selected={d.programId === p.id} onPress={() => pickModel(p.id)} />
     );
     body = (
       <>
         <View>
-          <Option label={FREE_SESSION} a11y="Séance libre" sub="Sans modèle : touche les exercices à faire" selected={isFreeSession(program)} onPress={pickFree} />
+          <Option label={FREE_SESSION} a11y="Séance libre" sub="Juste cette fois" selected={isFreeSession(program)} onPress={pickFree} />
+          <Option label="Nouvelle séance" a11y="Nouvelle séance" sub="Gardée pour la refaire" selected={false} onPress={pickNew} />
         </View>
         {ch.plan ? (
           <View style={styles.modelGroup}>
             <View style={styles.sectionHead}>
               <Text style={[styles.kicker, styles.flex, { color: c.textSecondary }]} numberOfLines={1}>
-                {`${ch.upcoming ? 'PROGRAMME À VENIR' : 'PROGRAMME EN COURS'} · ${ch.plan.name.toUpperCase()}`}
+                {`${ch.upcoming ? 'Programme à venir' : 'Programme en cours'}, ${ch.plan.name}`}
               </Text>
               {both ? (
                 <View style={[styles.segment, { borderColor: c.line }]}>
@@ -548,11 +557,10 @@ export function BlockEditor({
         ) : null}
         {ch.others.length ? (
           <View style={styles.modelGroup}>
-            <Text style={[styles.kicker, { color: c.textSecondary }]}>{ch.plan ? 'AUTRES MODÈLES' : 'MODÈLES'}</Text>
+            <Text style={[styles.kicker, { color: c.textSecondary }]}>{ch.plan ? 'Autres séances' : 'Mes séances'}</Text>
             <View>{ch.others.map(option)}</View>
           </View>
         ) : null}
-        {planModels.length || ch.others.length ? null : <Muted>Aucun modèle de séance pour l’instant : crée-le dans Séances › Modèles, puis choisis-le ici.</Muted>}
       </>
     );
   } else if (page === 'link') {
@@ -612,7 +620,7 @@ export function BlockEditor({
   } else {
     /** Séance avec modèle : son titre vient du modèle, il ne se modifie pas ici. */
     const fromModel = seance && !!d.programId;
-    /** Bloc nommé comme son modèle : le nom est déjà en titre, la ligne « Modèle » ne le répète pas. */
+    /** Bloc nommé comme son modèle : le nom est déjà en titre, la ligne « Séance » ne le répète pas. */
     const sameName = !!program && program.name === d.title;
     body = (
       <View>
@@ -660,11 +668,11 @@ export function BlockEditor({
         {seance ? (
           <SettingRow
             icon="haltere"
-            label="Modèle"
+            label="Séance"
             value={sameName ? undefined : program ? program.name : 'Aucun'}
-            sub={program ? [modelSummary(data, program.id), category?.name].filter(Boolean).join(' · ') : undefined}
+            sub={program ? [modelSummary(data, program.id), category?.name].filter(Boolean).join(', ') : undefined}
             empty={!program}
-            a11y={`Modèle : ${program ? program.name : 'aucun'}`}
+            a11y={`Séance : ${program ? program.name : 'aucune'}`}
             onPress={() => {
               setDeloadView(!!program && isDeload(program.name));
               openPage('model');
@@ -854,7 +862,7 @@ const styles = StyleSheet.create({
   foot: { justifyContent: 'space-between', marginTop: Spacing.one },
   footBtn: { minHeight: 48, justifyContent: 'center' },
   footText: { fontSize: 15 },
-  kicker: { fontSize: 11, letterSpacing: 0.7 },
+  kicker: { fontSize: 14, lineHeight: 20 },
   rowLeft: { flex: 1, minWidth: 0, gap: 1 },
   rowSub: { fontSize: 12, lineHeight: 16 },
   dot: { width: 9, height: 9, borderRadius: 5 },

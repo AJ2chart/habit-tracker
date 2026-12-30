@@ -175,7 +175,7 @@ export async function librePass(browser) {
       await pickLater(page, days);
       await fiche(page).click();
     }
-    await btn(page, 'Modèle : aucun').click();
+    await btn(page, 'Séance : aucune').click();
     await btn(page, 'Séance libre').waitFor({ timeout: 10_000 });
     await page.waitForTimeout(400);
     await check(page, `${where.current} · fiche`);

@@ -1,4 +1,5 @@
 import { addDays, plural } from "./dates";
+import { planUpcoming } from "./plan-times";
 import { exerciseKey } from "./exercises";
 import { DEFAULT_SESSION_MIN, parseHour, toHM, toMin } from "./program-import";
 import { planWeekOf } from "./program-sheet";
@@ -112,3 +113,7 @@ export function deloadPairs<T extends Pick<Program, "id" | "name" | "planId">>(m
   }
   return out;
 }
+
+/** Autres programmes qui ont encore des séances à venir, le premier commencé d'abord : à venir, ou à cheval sur celui-ci (lot 57e2). */
+export const otherPlans = (data: Data, planId: string, today: DayKey): Plan[] =>
+  data.imports.filter((p) => !p.removed && p.id !== planId && planUpcoming(data, p.id, today).length > 0).sort((a, b) => a.start.localeCompare(b.start));
