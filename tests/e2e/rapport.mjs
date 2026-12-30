@@ -24,7 +24,7 @@ const maps = readdirSync(RECU, { recursive: true }).filter((f) => f.endsWith('co
 if (process.env.COUVERTURE) {
   const map = Object.assign({}, ...maps);
   for (const { name } of done)
-    if (name !== 'selftest' && !map[name]?.length) issues.push({ where: name, kind: 'carte absente', detail: `aucun morceau de l'appli relevé pour « ${name} »` });
+    if (name !== 'selftest' && !Object.keys(map[name] ?? {}).length) issues.push({ where: name, kind: 'carte absente', detail: `aucun morceau de l'appli relevé pour « ${name} »` });
   writeFileSync(join(OUT, 'couverture.json'), `${JSON.stringify(map)}\n`);
 }
 const title = only ? `# Contrôle PARTIEL (${only}) : le verrou dit s'il suffit pour publier` : '# Contrôle béton complet';

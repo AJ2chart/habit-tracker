@@ -6,7 +6,7 @@ import * as L from "../src/logic";
 import type { Data, NotepadNote, Slot } from "../src/logic";
 import { machineCount, mergeResults, PARTS, selectParts, splitParts } from "./e2e/parties.mjs";
 import { changedBlocks } from "./migrations.mjs";
-import { declarations } from "./e2e/couverture.mjs";
+import { addRanges, declarations, pack, unpack, zoneAt, zones } from "./e2e/couverture.mjs";
 
 let passed = 0;
 const t = (name: string, fn: () => void) => {
@@ -5943,6 +5943,19 @@ t("lot 66b1 : la carte du contrôle nomme chaque morceau d'un fichier", () => {
   assert.deepEqual(found.map((d) => d.name), ["x", "y", "f", "T", "Ecran", "(hors fonction)"]);
   assert.equal(text.slice(found[2].start, found[2].end), "export function f() {}");
   assert.deepEqual(declarations("src/b.ts", "export default () => 1;").map((d) => d.name), ["(hors fonction)"]);
+});
+t("lot 66b2 : la carte descend jusqu'aux zones (fonctions et conditions)", () => {
+  const text = "const Ecran = () => {\n  const f = () => a();\n  if (vide) return null;\n  return ouvert && x ? <B onPress={() => c()} /> : d;\n};";
+  const list = zones(declarations("src/a.tsx", text)[0].node);
+  assert.deepEqual(list.map((z) => [text.slice(z.start, z.end).slice(0, 12), z.parent]), [["{\n  const f ", -1], ["a()", 0], ["return null;", 0], ["x", 0], ["<B onPress={", 0], ["c()", 4], ["d", 0]]);
+  assert.deepEqual([zoneAt(list, text.indexOf("c()")), zoneAt(list, text.indexOf("vide")), zoneAt(list, 0)], [5, 0, -1]);
+  // Une fonction jamais lancée dans un code qui a tourné ; un second relevé s'ajoute au premier.
+  const once = addRanges(undefined, [{ startOffset: 0, endOffset: 6, count: 1 }, { startOffset: 2, endOffset: 5, count: 0 }]);
+  assert.deepEqual([...once], [1, 1, 0, 0, 0, 1]);
+  assert.deepEqual([...addRanges(once, [{ startOffset: 3, endOffset: 4, count: 2 }])], [1, 1, 0, 1, 0, 1]);
+  const ids = ["src/a.tsx#X~0", "src/a.tsx#X~1", "src/a.tsx#X~2", "src/a.tsx#X~11", "src/b.ts#y~3"];
+  assert.deepEqual(pack(ids), { "src/a.tsx#X": "0-2,11", "src/b.ts#y": "3" });
+  assert.deepEqual(unpack(pack(ids)), ids);
 });
 console.log(`${passed} groupes au total (avec le contrôle visuel)`);
 
