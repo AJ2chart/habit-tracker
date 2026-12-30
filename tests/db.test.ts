@@ -1500,8 +1500,6 @@ async function main() {
     const load = () => loadData(db as never);
     let data = await load();
     const add = (date: string, title: string, extra: Record<string, unknown> = {}, today = date) => addSlot(db as never, { date, start: "10:00", end: "11:00", title, habitId: null, ...extra }, data, today);
-    // La création de la base note la vraie date du jour : sans cette ligne, le test échouait dès le 30 déc. 2026 (lot 66b2).
-    await db.runAsync("UPDATE settings SET value = '2026-12-26' WHERE key = 'carry_from'");
     await add("2026-12-26", "Avant la mise à jour");
     assert.equal(await carryOverTasks(db as never, "2026-12-27"), 0); // premier passage : le passé ne remonte pas
     const tv = await add("2026-12-27", "Vidange", { note: "Huile 5W30", categoryId: "cat-perso", reminderMin: 15 });

@@ -91,7 +91,7 @@ export function selectParts(only, parts = PARTS) {
 }
 
 /** Temps visé par machine, et leur nombre au plus : GitHub en donne 20 à la fois, et deux sessions peuvent contrôler ensemble. */
-const TARGET = 150;
+const TARGET = 100; // un petit correctif et « tour » vont chacun sur leur machine : moins de 5 min (lot 66b2)
 const MOST = 10;
 
 const usual = (seconds) => {
