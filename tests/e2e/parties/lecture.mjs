@@ -147,7 +147,7 @@ async function known(browser, viewport) {
   const { context, page, button, see, fits, where, step, pick, shot, onPage, create } = await start(browser, viewport, 'déjà là', 'cinq');
   step('la question');
   await create('Lire', '20 livres', 'fin 2027');
-  await see(/^Tu as déjà « Lire 20 pages », faite \d jours? sur 7\.$/, 'de « Ton plan »');
+  await see(/^Tu as déjà « Lire 20 pages », faite \d jours? sur\s7\.$/, 'de « Ton plan »');
   await pick('Presque rien');
   await see(/Tu repars à 0, ton historique\s?reste\.$/, 'sous l’escalier');
   await fits('habitude déjà là');

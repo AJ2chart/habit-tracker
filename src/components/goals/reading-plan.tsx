@@ -67,7 +67,7 @@ export function ReadingAnswer({ level, onLevel, plan, hour, onHour }: { level: n
       ) : plan ? (
         <>
           {plan.steps.length > 1 ? <Stairs steps={plan.steps} /> : <Text style={[styles.says, { color: c.text }]}>{`${pagesText(plan.steps[0].pages)} par jour suffisent, environ ${plan.minutes}\u00a0min.`}</Text>}
-          <Text accessibilityLiveRegion="polite" style={[styles.note, { color: c.textSecondary }]}>
+          <Text accessibilityLiveRegion="polite" style={[styles.note, small && styles.noteSmall, { color: c.textSecondary }]}>
             {plan.says}
           </Text>
           {hour == null ? <Text style={[styles.says, { color: c.text }]}>{`${daily}, à tes heures habituelles.`}</Text> : <TimeRow label={daily} value={hour} onChange={onHour} />}
@@ -82,6 +82,7 @@ const styles = StyleSheet.create({
   levels: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20 },
   level: { minHeight: 48, justifyContent: 'center' },
   levelText: { fontSize: 16, borderBottomWidth: 2, paddingBottom: 3 },
+  noteSmall: { fontSize: 14, lineHeight: 20 },
   levelSmall: { fontSize: 14 },
   stairs: { height: STAIRS, marginTop: 6 },
   pages: { position: 'absolute', fontFamily: Display.medium, fontSize: 17, lineHeight: 22 },

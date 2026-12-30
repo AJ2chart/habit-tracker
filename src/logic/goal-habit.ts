@@ -21,7 +21,7 @@ function often(t: HabitTrack, today: DayKey): string {
   const days = lastDays(t, t.start, today);
   if (days.length < 7) return "";
   const n = countDays(days, 7).held;
-  return `faite ${plural(n ? Math.max(1, Math.round((n * 7) / days.length)) : 0, "jour")} sur 7`;
+  return `faite ${plural(n ? Math.max(1, Math.round((n * 7) / days.length)) : 0, "jour")} sur\u00a07`;
 }
 
 /** Les 30 derniers jours suivis depuis `from` ; aujourd'hui ne compte pas tant qu'il n'est pas noté. */
