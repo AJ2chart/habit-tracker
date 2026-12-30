@@ -5919,6 +5919,7 @@ t("contrôle visuel : aucune partie oubliée, aucune machine en panne passée so
   assert.equal(machineCount(["a", "b"], { a: 100, b: 100 }), 2);
   assert.equal(machineCount(["a", "b"], { a: 20, b: 30 }), 1);
   const seconds = JSON.parse(readFileSync("tests/e2e/durees.json", "utf8"));
+  assert.equal(machineCount(["preparer", "tour"], seconds), 2); // petit correctif en moins de 5 min
   assert.equal(machineCount(all, seconds), 10);
   assert.deepEqual(all.filter((n: string) => !(n in seconds)), [], "partie sans durée mesurée : tests/e2e/durees.json");
   assert.deepEqual(selectParts("extreme").length, 5);
