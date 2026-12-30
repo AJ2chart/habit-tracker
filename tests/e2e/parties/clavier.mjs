@@ -24,12 +24,15 @@ export async function clavierPass(browser) {
       await page.getByRole('button', { name: / : ajouter une cause$/ }).filter({ visible: true }).last().click();
       return page.getByLabel('Nouvelle cause', { exact: true });
     }],
-    // P3a : heure d'une séance ajoutée au programme (écran Semaines).
-    ['heure d’une séance du programme', '2026-11-25T09:42:00', null, async (page) => {
-      await page.goto(`${BASE}/programmes`);
-      await page.getByRole('button', { name: /^Semaines du programme / }).filter({ visible: true }).first().click();
-      await btn(page, '+ Ajouter une séance').click();
-      return page.getByLabel('Heure de la séance', { exact: true });
+    // Lot 57e2 : dernier champ d'un exercice en intervalles, dans une séance qu'on crée.
+    ['retour au calme d’un exercice en intervalles', '2026-11-25T09:42:00', null, async (page) => {
+      await page.goto(`${BASE}/ma-seance`);
+      await btn(page, /^Cardio, /, false).click({ timeout: 60_000 });
+      await page.getByLabel('Chercher ou créer un exercice').filter({ visible: true }).fill('Côtes');
+      await btn(page, 'Créer « Côtes »').click();
+      await btn(page, 'Ajouter 1 exercice').click();
+      await page.getByRole('tab', { name: 'Intervalles' }).filter({ visible: true }).click();
+      return page.getByLabel('Retour au calme de Côtes', { exact: true });
     }],
     // Lot 57a : dernier champ d'un exercice déplié ; « Enregistrer » reste au-dessus du clavier.
     ['note d’un exercice', '2026-11-25T09:42:00', null, async (page) => {

@@ -190,8 +190,8 @@ export async function pleineSeancePass(browser) {
     const got = await page.getByLabel('Répétitions', { exact: true }).filter({ visible: true }).last().inputValue();
     if (got !== '16') report(where.current, 'réglage perdu', `${got} répétitions au lieu de 16`);
     // L'autre séance de la même liste a changé aussi.
-    await page.goto(`${BASE}/modeles`);
-    await btn(page, 'Modifier le modèle Haut du corps').click({ timeout: 60_000 });
+    await page.goto(`${BASE}/mes-seances`);
+    await btn(page, /^Haut du corps, /, false).click({ timeout: 60_000 });
     await has(/^4 × 16/, 'dans la liste des prochaines fois');
     await context.close();
   }));

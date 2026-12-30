@@ -197,7 +197,7 @@ export default function IntervalsScreen() {
           <Text style={[styles.hint, { color: c.textSecondary }]}>
             {tile
               ? 'Il a peut-être été supprimé : choisis-en un autre par un appui long sur la tuile.'
-              : 'Choisis un préréglage dans Réglages (routine du matin) ou dans le modèle de séance.'}
+              : 'Choisis un préréglage dans Réglages (routine du matin) ou dans l’exercice de ta séance.'}
           </Text>
         </View>
         <BigButton label="Retour" variant="ghost" onPress={back} />

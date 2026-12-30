@@ -161,6 +161,7 @@ export function DraftSession({
         title={rename ? undefined : name}
         sub={sub}
         locked={dragging}
+        error={message}
         atEnd={added}
         footer={{ label: action, onPress: save, disabled: !rows.length || busy || (!fresh && !dirty) }}>
         {rename ? (
@@ -201,11 +202,6 @@ export function DraftSession({
           lastOf={(d) => lastTime(data, { id: '', date: today, programId: from ?? null }, d)}
           loadOf={(d) => comingLoad(data, { id: '', date: today, programId: from ?? null }, d)}
         />
-        {message ? (
-          <Text style={[styles.error, { color: c.miss }]} accessibilityRole="alert">
-            {message}
-          </Text>
-        ) : null}
         {onRemove ? (
           <Pressable onPress={onRemove} accessibilityRole="button" style={({ pressed }) => [styles.remove, pressed && { opacity: 0.6 }]}>
             <Text style={[styles.removeText, { color: c.miss }]}>Supprimer la séance</Text>
@@ -226,7 +222,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   when: { paddingBottom: 8, marginBottom: 8, borderBottomWidth: 1 },
   air: { height: 14 },
-  error: { fontSize: 14, lineHeight: 20, marginTop: 8 },
   remove: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start', marginTop: 20 },
   removeText: { fontSize: 16, lineHeight: 22 },
 });

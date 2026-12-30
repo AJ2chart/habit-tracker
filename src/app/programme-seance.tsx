@@ -306,6 +306,7 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
         title={!running ? slot.title : isFreeSession(program) ? 'Modifier la séance' : `Modifier ${slot.title}`}
         sub={running ? 'Tes séries notées restent, quel que soit l’ordre.' : undefined}
         locked={dragging}
+        error={error}
         atEnd={added}
         footer={footer}>
         {running ? <View style={styles.air} /> : null}
@@ -361,11 +362,6 @@ function SessionEditor({ data, slot, program, running }: { data: Data; slot: Slo
           loadOf={(d) => comingLoad(data, slot, d)}
           doneOf={doneOf}
         />
-        {error ? (
-          <Text style={[styles.error, { color: c.miss }]} accessibilityRole="alert">
-            {error}
-          </Text>
-        ) : null}
         {todo && !dirty && slot.date !== today ? (
           <Pressable onPress={() => void doNow()} accessibilityRole="button" style={({ pressed }) => [styles.add, pressed && { opacity: 0.6 }]}>
             <LineIcon name="haltere" size={20} color={c.text} />
@@ -405,6 +401,5 @@ const styles = StyleSheet.create({
   air: { height: 10 },
   name: { flexShrink: 1, minWidth: 0, fontSize: 16, lineHeight: 22 },
   add: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 56, alignSelf: 'stretch' },
-  error: { fontSize: 14, lineHeight: 20, marginTop: 8 },
   remove: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start', marginTop: 20 },
 });

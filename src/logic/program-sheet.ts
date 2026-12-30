@@ -67,7 +67,7 @@ const HELP: string[] = [
   "Semaine : 1 = semaine du lundi de départ du programme.",
   "Jour : Lundi … Dimanche.",
   "Heure : 18:30, ou vide pour une séance sans heure fixe.",
-  "Séance : nom du modèle de séance (ex. Push A). Un nom qui contient « deload » (Push A deload) met sa semaine en deload, avec le modèle Push A.",
+  "Séance : nom de la séance (ex. Push A). Un nom qui contient « deload » (Push A deload) met sa semaine en deload, avec les exercices de Push A.",
   "Semaine deload : le tableau garde les séries normales ; l'appli en retire une par exercice pendant cette semaine.",
   "Type : Push, Pull, Jambes (ou Legs), Gainage ou Cardio. Un seul par exercice : le changer ici le change dans toute l'appli ; vide = inchangé.",
   "Séries : nombre de séries.",
@@ -256,7 +256,7 @@ export function parsePlanSheet(bytes: Uint8Array): SheetCheck {
     const time = sheetHour(get(r, "time"));
     if (time === undefined) err(r, "« Heure » doit s’écrire 18:30, ou rester vide pour une séance sans heure.");
     const title = asText(get(r, "session"));
-    if (!title) err(r, "« Séance » vide : le nom du modèle de séance (ex. Push A).");
+    if (!title) err(r, "« Séance » vide : écris son nom (ex. Push A).");
     const name = asText(get(r, "name"));
     if (!name) err(r, "« Exercice » vide.");
     const typeText = asText(get(r, "type"));
@@ -358,7 +358,7 @@ export function sheetExercises(data: Pick<Data, "programs">, planId: string | nu
       }
       const same = known.find((x) => x.intervals && exerciseKey(x.name) === exerciseKey(e.name));
       if (!same?.intervals) {
-        err(e.line, `« ${e.name} » en intervalles n’existe pas encore dans l’appli : crée sa séquence dans l’appli (modèle de séance) ou en JSON, puis réimporte.`);
+        err(e.line, `« ${e.name} » en intervalles n’existe pas encore dans l’appli : crée sa séquence dans l’appli (« Mes séances ») ou en JSON, puis réimporte.`);
         continue;
       }
       list.push({ name: e.name, kind: "intervalles", sets: 1, target: same.target, restSec: 0, load: null, note: e.note, intervals: same.intervals });

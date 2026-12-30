@@ -23,7 +23,6 @@ import { enCoursPass } from './parties/encours.mjs';
 import { pleineSeancePass } from './parties/pleineseance.mjs';
 import { enRetardPass } from './parties/enretard.mjs';
 import { etoilesPass } from './parties/etoiles.mjs';
-import { exercicesPass } from './parties/exercices.mjs';
 import { fichePass } from './parties/fiche.mjs';
 import { finPass } from './parties/fin.mjs';
 import { gardesPass } from './parties/gardes.mjs';
@@ -42,7 +41,6 @@ import { menuPass } from './parties/menu.mjs';
 import { mesExercicesPass } from './parties/mesexercices.mjs';
 import { mesSeancesPass } from './parties/messeances.mjs';
 import { lenteurPass } from './parties/lenteur.mjs';
-import { modelesPass } from './parties/modeles.mjs';
 import { modifierPass } from './parties/modifier.mjs';
 import { notesDuJourChecks } from './parties/notesdujour.mjs';
 import { importerPass } from './parties/importer.mjs';
@@ -64,7 +62,6 @@ import { seancesPass } from './parties/seances.mjs';
 import { secoursPass } from './parties/secours.mjs';
 import { selfTest } from './parties/selftest.mjs';
 import { semainePass } from './parties/semaine.mjs';
-import { semainesPass } from './parties/semaines.mjs';
 import { sessionPass } from './parties/session.mjs';
 import { sommeilPass } from './parties/sommeil.mjs';
 import { sportPass } from './parties/sport.mjs';
@@ -150,11 +147,8 @@ const RUN = {
   fiche: fichePass,
   retour: retourPass,
   pratique: pratiquePass,
-  exercices: exercicesPass,
   mesexercices: mesExercicesPass,
   messeances: mesSeancesPass,
-  modeles: modelesPass,
-  semaines: semainesPass,
   libre: librePass,
   blocnotes: blocNotesPass,
   notesdujour: notesDuJourChecks,

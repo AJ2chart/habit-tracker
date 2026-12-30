@@ -16,7 +16,7 @@ Ce document décrit le texte JSON que l'appli Aube (Carnet d'aube) sait lire : N
 - Les durées s'écrivent en secondes (`90`) ou en texte (`"1:30"`, `"45 s"`, `"2 min"`).
 - Les distances sont en kilomètres, avec un point décimal (`5`, `0.4`).
 - Les charges sont en kilos (`22.5`).
-- En cas d'erreur, l'appli affiche jusqu'à 8 messages en français, avec le numéro de ligne et le champ concerné, par exemple : `Ligne 14 : modèle "force-a", exercice 2 : « reps » (répétitions par série) doit être un nombre entier positif.`
+- En cas d'erreur, l'appli affiche jusqu'à 8 messages en français, avec le numéro de ligne et le champ concerné, par exemple : `Ligne 14 : séance « Force A », exercice 2 : « reps » (répétitions par série) doit être un nombre entier positif.`
 
 ## Le programme
 
@@ -25,10 +25,10 @@ Ce document décrit le texte JSON que l'appli Aube (Carnet d'aube) sait lire : N
 | `version` | oui | toujours `1` |
 | `nom` | oui | nom du programme (ex. `"Prépa 10 km"`) |
 | `semaines` | oui | durée en semaines, nombre entier de 1 à 52 |
-| `modeles` | oui | liste des modèles de séance (au moins un) |
+| `modeles` | oui | liste des séances types (au moins une) |
 | `seances` | oui | liste des séances datées (au moins une, 400 au plus) |
 
-## Un modèle de séance (`modeles`)
+## Une séance type (`modeles`)
 
 | Champ | Obligatoire | Valeur |
 |---|---|---|
@@ -68,15 +68,15 @@ Un groupe : `repetitions` (1 à 99, 1 par défaut) et `etapes`, une liste d'éta
 |---|---|---|
 | `semaine` | oui | numéro de la semaine, de 1 à `semaines` |
 | `jour` | oui | `"lundi"` … `"dimanche"`, ou un nombre de 1 (lundi) à 7 (dimanche) |
-| `modele` | oui | l'`id` d'un modèle de `modeles` |
+| `modele` | oui | l'`id` d'une séance type de `modeles` |
 | `heure` | non | heure de début, `"18:30"` (ou `"18h30"`) ; sans heure, la séance se fait « dans la journée » |
 | `duree` | non | durée prévue du bloc en minutes, de 5 à 600 (60 par défaut) ; la séance doit finir avant minuit |
 
 ## Faire évoluer une séance d'une semaine à l'autre
 
-Un modèle vaut pour toutes les semaines où il est placé. Pour monter les charges ou les répétitions en cours de programme, crée un autre modèle avec ` · S` et le numéro de la semaine où il commence : `"Push A"` pour les semaines 1 et 2, `"Push A · S3"` à partir de la semaine 3. L'appli les reconnaît comme la même séance.
+Une séance type vaut pour toutes les semaines où elle est placée. Pour monter les charges ou les répétitions en cours de programme, crée une autre séance type avec ` · S` et le numéro de la semaine où elle commence : `"Push A"` pour les semaines 1 et 2, `"Push A · S3"` à partir de la semaine 3. L'appli les reconnaît comme la même séance.
 
-Pour une semaine allégée, crée un modèle du même nom suivi de `deload`, avec les séries normales (`"Push A deload"`, à côté de `"Push A"`), et place-le cette semaine-là : l'appli retire elle-même une série par exercice.
+Pour une semaine allégée, crée une séance type du même nom suivi de `deload`, avec les séries normales (`"Push A deload"`, à côté de `"Push A"`), et place-la cette semaine-là : l'appli retire elle-même une série par exercice.
 
 ## Exemple complet (2 semaines)
 

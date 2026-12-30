@@ -27,6 +27,7 @@ export function PlanPage({
   sub,
   footer,
   notice,
+  error,
   locked,
   atEnd,
   hero,
@@ -43,6 +44,8 @@ export function PlanPage({
   footer?: { label: string; onPress: () => void; disabled?: boolean } | null;
   /** Ligne au-dessus du bouton du bas (« Annuler ») */
   notice?: ReactNode;
+  /** Ce qui empêche d'enregistrer, au-dessus du bouton : visible même quand la page est longue (éditeur d'intervalles) */
+  error?: string;
   /** Glisser en cours : le doigt déplace la ligne, pas la page */
   locked?: boolean;
   /** S'ouvre en bas de la page (exercices qu'on vient d'ajouter) */
@@ -87,6 +90,11 @@ export function PlanPage({
       {footer ? (
         <KeyboardStickyView offset={{ opened: insets.bottom }} style={[styles.footer, { backgroundColor: c.background, paddingBottom: Spacing.two + insets.bottom }]}>
           {notice ? null : <View pointerEvents="none" style={styles.fade} />}
+          {error ? (
+            <Text style={[styles.error, { color: c.miss }]} accessibilityRole="alert">
+              {error}
+            </Text>
+          ) : null}
           <Button label={footer.label} onPress={footer.onPress} disabled={footer.disabled} style={styles.big} />
         </KeyboardStickyView>
       ) : null}
@@ -148,6 +156,7 @@ export function BarButton({ icon, label, onPress, disabled }: { icon: LineIconNa
 }
 
 const styles = StyleSheet.create({
+  error: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingBottom: Spacing.two, fontSize: 14, lineHeight: 20 },
   page: { flex: 1 },
   flex: { flex: 1 },
   bar: { flexDirection: 'row', alignItems: 'center', width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', minHeight: 52, paddingHorizontal: 10 },

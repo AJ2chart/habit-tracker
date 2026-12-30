@@ -110,7 +110,7 @@ export function SessionEnd({ data, slot, program, share, sets, onResume }: {
       if (writing.what === 'note') await setWorkoutNote(db, slot.id, writing.text);
       else await keepFreeSession(db, program.id, writing.text);
       await reload();
-      if (writing.what === 'nom') setToast('Gardée. Elle est dans Modèles.');
+      if (writing.what === 'nom') setToast('Gardée. Elle est dans « Mes séances ».');
       leave();
     } catch {
       setError(texts.failed);

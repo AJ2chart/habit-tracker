@@ -83,7 +83,7 @@ export function ExerciseList({
                     {r.d.name}
                   </Text>
                   <Text style={[styles.summary, { color: !summary ? c.miss : dim ? c.off : on ? c.text : c.textSecondary }]} numberOfLines={2}>
-                    {summary ?? 'À compléter'}
+                    {summary?.replace(/(\d) (s|min)\b/g, '$1\u00a0$2') ?? 'À compléter'}
                   </Text>
                 </Pressable>
               </View>

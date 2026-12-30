@@ -187,7 +187,7 @@ export function stepField(d: ExerciseDraft, f: DraftField, dir: 1 | -1): Exercis
   return withNumber(d, f, Math.max(min, Math.min(max, now + dir * step)));
 }
 
-/** Un exercice créé se compte en répétitions, en durée ou en distance. */
+/** Un exercice créé se compte en répétitions, en durée, en distance ou en intervalles. */
 export function setDraftKind(d: ExerciseDraft, kind: ExerciseKind): ExerciseDraft {
   if (d.kind === kind) return d;
   const next = { ...d, kind, target: DEFAULT_TARGET[kind], sets: kind === "distance" ? "1" : "3", load: "", loadSet: undefined };

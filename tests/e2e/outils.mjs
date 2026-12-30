@@ -95,11 +95,9 @@ export async function numberIs(page, where, label, value, what) {
   report(where.current, 'nombre', `« ${label} » : ${got ?? 'absent'} au lieu de ${value} ${what}`);
 }
 
-/** Menu « ⋮ » d'un programme (lot 39, écran Programmes) : ouvre la feuille et rend la ligne demandée. */
-export const planMenu = (page, plan) => page.getByRole('button', { name: plan }).filter({ visible: true }).first();
-
-export async function openPlanMenu(page, plan, action) {
-  await planMenu(page, plan).click();
+/** Menu « ⋮ » d'un écran : ouvre la feuille et rend la ligne demandée. */
+export async function openPlanMenu(page, menu, action) {
+  await page.getByRole('button', { name: menu }).filter({ visible: true }).first().click();
   const row = btn(page, action);
   await row.waitFor({ timeout: 15_000 });
   await page.waitForTimeout(400); // fin de la montée de la feuille

@@ -1,9 +1,8 @@
 import { BASE, MORNING, OUT, VIEWPORTS, btn, check, fiche, gotoToday, openPlanMenu, pickLater, report, waitReady, watchConsole } from '../outils.mjs';
 
 /**
- * P3b : tuiles d'exercices et séance libre. Modèle composé en touchant des tuiles filtrées sur Push, sans rien taper ;
- * type choisi dans Exercices ; séance libre depuis l'onglet Séances (composée, faite, dans l'Historique, absente de
- * Modèles, puis « La garder pour la refaire ») et depuis la fiche d'une Séance, aujourd'hui et un autre jour.
+ * P3b : tuiles d'exercices (filtre, fiche d'un exercice, glisser) et séance libre, sans rien taper ; séance libre depuis l'onglet Séances (composée, faite, dans l'Historique, absente de
+ * « Mes séances », puis « La garder pour la refaire ») et depuis la fiche d'une Séance, aujourd'hui et un autre jour.
  */
 export async function librePass(browser) {
   const full = VIEWPORTS.petit;
@@ -26,48 +25,80 @@ export async function librePass(browser) {
   await page.goto(`${BASE}/?seed=extreme`);
   await waitReady(page);
 
-  // a) Type d'un exercice : deviné, « type à choisir » quand le nom ne dit rien, corrigé d'un toucher.
-  where.current = 'P3b · type dans Exercices';
-  await page.goto(`${BASE}/exercices`);
-  const row = (name) => page.getByRole('button', { name: new RegExp(`^${name}, `) }).filter({ visible: true }).first();
-  await row('Pompes').waitFor({ timeout: 60_000 });
-  if (!/^Pompes, Push/.test((await row('Pompes').getAttribute('aria-label')) ?? '')) report(where.current, 'type absent', '« Pompes » n’est pas deviné Push');
-  await has(/^type à choisir/, 'pour un exercice au nom inconnu');
-  await row('Tractions').click();
-  await btn(page, 'Type de l’exercice : Pull').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'type absent', 'pas de choix du type dans la fiche de l’exercice'));
-  if ((await btn(page, 'Type de l’exercice : Pull').getAttribute('aria-selected')) !== 'true') report(where.current, 'type non repris', '« Tractions » n’est pas sur Pull');
-  await page.waitForTimeout(500);
+  // a) Tuiles : marque « déjà ajouté », filtre par type, toucher sans rien taper.
+  where.current = 'P3b · tuiles';
+  await page.goto(`${BASE}/seance-libre`);
+  await tile('Pompes').click({ timeout: 60_000 });
+  await has('AJOUTER UN EXERCICE', 'sous la liste d’une séance');
   await check(page, where.current);
-  await shot('p3b-type');
-  await btn(page, 'Type de l’exercice : Push').click();
-  await page.waitForTimeout(500);
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /^Tractions, Push/ }).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'type non enregistré', '« Tractions » n’est pas passé en Push'));
-
-  // b) Modèle composé en touchant des tuiles filtrées sur Push, sans rien taper.
-  where.current = 'P3b · tuiles d’un modèle';
-  await page.goto(`${BASE}/modeles`);
-  await page.getByRole('button', { name: 'Modifier le modèle Haut du corps' }).filter({ visible: true }).click();
-  await has('AJOUTER UN EXERCICE', 'sous la liste d’un modèle');
-  await atBottom('Enregistrer le modèle');
-  await check(page, where.current);
-  await shot('p3b-modele', true);
   const all = await tiles();
-  if (!all.some((l) => /^Ajouter Pompes, 4 × \d+.*, déjà ajouté$/.test(l))) report(where.current, 'marque absente', `« Pompes » n’est pas marqué « déjà ajouté » (${all.join(' | ')})`);
+  if (!all.some((l) => /^Ajouter Pompes, .*, déjà ajouté$/.test(l))) report(where.current, 'marque absente', `« Pompes » n’est pas marqué « déjà ajouté » (${all.join(' | ')})`);
   if (!(await text('✓').count())) report(where.current, 'marque absente', '✓ absent des tuiles déjà ajoutées');
   await btn(page, 'Type Push').click();
   await page.waitForTimeout(300);
   const push = await tiles();
-  if (!push.length || push.length >= all.length || push.some((l) => /Squat|Footing|Gainage/.test(l)) || !push.some((l) => /^Ajouter Tractions/.test(l))) report(where.current, 'filtre', `tuiles Push inattendues : ${push.join(' | ')}`);
+  if (!push.length || push.length >= all.length || push.some((l) => /Squat|Footing|Gainage|Tractions/.test(l)) || !push.some((l) => /^Ajouter Pompes/.test(l))) report(where.current, 'filtre', `tuiles Push inattendues : ${push.join(' | ')}`);
   await tile('Pompes').click();
-  await page.waitForTimeout(400);
   await has('✓ 2', 'après avoir ajouté « Pompes » une 2e fois');
-  if (!(await page.getByLabel('Déplacer l’exercice 4, Pompes', { exact: true }).count())) report(where.current, 'ajout', '« Pompes » n’est pas ajouté en fin de séance');
-  if (await page.getByLabel('Nom de l’exercice 4').count()) report(where.current, 'saisie demandée', 'toucher une tuile ouvre la fiche de l’exercice');
+  if (!(await page.getByLabel('Déplacer l’exercice 2, Pompes', { exact: true }).count())) report(where.current, 'ajout', '« Pompes » n’est pas ajouté en fin de séance');
+  if (await page.getByLabel('Nom de l’exercice 2').count()) report(where.current, 'saisie demandée', 'toucher une tuile ouvre la fiche de l’exercice');
   await check(page, `${where.current} · Push`);
   await shot('p3b-push');
-  await btn(page, 'Enregistrer le modèle').click();
-  await has('Pompes · Gainage · Tractions · Pompes', 'dans la carte du modèle après l’ajout par tuile');
+
+  // b) Fiche d'un exercice : erreurs de saisie, modes, intervalles, puis glisser-déposer.
+  where.current = 'P3b · fiche d’un exercice, erreurs';
+  await btn(page, '+ Nouvel exercice').click();
+  await page.getByLabel('Nom de l’exercice 3').waitFor({ timeout: 30_000 });
+  await btn(page, 'OK').click();
+  await page.waitForTimeout(400);
+  await has('À compléter', 'sur un exercice sans nom');
+  await btn(page, 'Commencer · 3 exercices').click();
+  await has('Exercice 3 : donne-lui un nom.', 'pour un exercice sans nom');
+  await page.getByLabel('Nom de l’exercice 3').fill('Dips');
+  await btn(page, 'Mode Durée').click();
+  await page.getByLabel('Durée par série de l’exercice 3').fill('abc');
+  await btn(page, 'OK').click();
+  await btn(page, 'Commencer · 3 exercices').click();
+  // L'erreur s'affiche dans la feuille rouverte (sinon la feuille la recouvre).
+  await page.getByRole('alert').filter({ hasText: 'durée par série invalide' }).first().waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'erreur cachée', 'l’erreur de l’exercice n’est pas affichée dans sa feuille'));
+  await has('Exercice 3 : durée par série invalide (ex. 0:45 ou 45).', 'pour une durée illisible');
+  await check(page, `${where.current} · feuille`);
+  await shot('p3b-fiche-erreur');
+  where.current = 'P3b · fiche d’un exercice, modes';
+  await btn(page, 'Mode Distance').click();
+  await has('DISTANCE (KM)', 'en mode distance');
+  await btn(page, 'Mode Intervalles').click();
+  await has('Échauffement', 'en mode intervalles');
+  await btn(page, 'Fractionné 45/15 ×12').click();
+  await page.waitForTimeout(400);
+  await check(page, where.current);
+  await shot('p3b-fiche-intervalles');
+  await btn(page, 'Mode Durée').click();
+  await page.getByLabel('Durée par série de l’exercice 3').fill('0:30');
+  await btn(page, 'OK').click();
+  await page.waitForTimeout(400);
+  if (await page.getByRole('alert').filter({ visible: true }).count()) report(where.current, 'erreur restée', 'l’erreur reste affichée une fois l’exercice corrigé');
+  // Appui long sur ≡ de l'exercice 3 puis glisser d'une ligne vers le haut ; le relâcher n'ouvre pas la feuille.
+  where.current = 'P3b · glisser-déposer';
+  const grip = page.getByLabel('Déplacer l’exercice 3, Dips', { exact: true });
+  await grip.scrollIntoViewIfNeeded();
+  const held = await grip.boundingBox();
+  if (!held) report(where.current, 'poignée absente', '≡ de l’exercice 3 introuvable');
+  else {
+    const [x, y] = [held.x + held.width / 2, held.y + held.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.waitForTimeout(700); // durée de l'appui long
+    for (let k = 1; k <= 8; k++) {
+      await page.mouse.move(x, y - k * 9);
+      await page.waitForTimeout(30);
+    }
+    await shot('p3b-souleve');
+    await page.mouse.up();
+    await page.getByLabel('Déplacer l’exercice 2, Dips', { exact: true }).waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'ordre inchangé', 'Dips n’est pas monté d’un cran après le glisser'));
+    if (await page.getByLabel('Nom de l’exercice 2').count()) report(where.current, 'toucher au relâcher', 'relâcher le glisser a ouvert la feuille de l’exercice');
+  }
+  await check(page, where.current);
 
   // c) Séance libre depuis l'onglet Séances.
   where.current = 'P3b · séance libre';
@@ -112,11 +143,11 @@ export async function librePass(browser) {
   await has(/^Séance libre/, 'en tête de la séance');
   await check(page, `${where.current} · en cours`);
 
-  // d) Modifier la séance libre : pas de nom ni de modèle, un seul bouton.
+  // d) Modifier la séance libre : pas de nom, un seul bouton.
   where.current = 'P3b · modifier la séance libre';
   await (await openPlanMenu(page, 'Options de la séance', 'Modifier la séance')).click();
   await atBottom('Reprendre la séance');
-  if (await page.getByLabel('Nom du modèle').filter({ visible: true }).count()) report(where.current, 'champ de trop', 'un nom de modèle est demandé pour une séance libre');
+  if (await page.getByLabel('Nom de la séance').filter({ visible: true }).count()) report(where.current, 'champ de trop', 'un nom est demandé pour une séance libre');
   await page.getByRole('button', { name: /^Tractions, / }).filter({ visible: true }).last().click();
   const sets = page.getByLabel('Séries', { exact: true }).filter({ visible: true }).last();
   await sets.fill('1');
@@ -130,14 +161,14 @@ export async function librePass(browser) {
   await has(/série 1 sur 1$/, 'après la modification');
   await validate.click();
 
-  // e) Fin : « La garder pour la refaire », nom vide refusé, « Enregistrer » au-dessus du clavier simulé, modèle créé.
+  // e) Fin : « La garder pour la refaire », nom vide refusé, « Enregistrer » au-dessus du clavier simulé, séance ajoutée à la liste.
   where.current = 'P3b · garder pour la refaire';
   await has('Séance libre, faite', 'après la dernière série');
   await check(page, `${where.current} · ligne`);
   await shot('p3b-fin', true);
-  await page.goto(`${BASE}/modeles`);
-  await page.getByRole('button', { name: /^Modifier le modèle / }).filter({ visible: true }).first().waitFor({ timeout: 60_000 });
-  if (await text('Séance libre').count()) report(where.current, 'modèle de trop', 'la séance libre est listée dans Modèles');
+  await page.goto(`${BASE}/mes-seances`);
+  await page.getByRole('button', { name: /^Haut du corps, / }).filter({ visible: true }).first().waitFor({ timeout: 60_000 });
+  if (await text('Séance libre').count()) report(where.current, 'séance de trop', 'la séance libre est listée dans « Mes séances »');
   await page.goBack();
   await has('Séance libre, faite', 'en revenant à la séance');
   await btn(page, 'La garder pour la refaire').click();
@@ -156,13 +187,13 @@ export async function librePass(browser) {
   await btn(page, 'Enregistrer').click();
   await page.setViewportSize(full);
   await has('Tirage d’été, faite', 'après « Enregistrer »');
-  await has('Gardée. Elle est dans Modèles.', 'après « Enregistrer »');
+  await has('Gardée. Elle est dans « Mes séances ».', 'après « Enregistrer »');
   if (await btn(page, 'La garder pour la refaire').count()) report(where.current, 'ligne en trop', 'une séance déjà gardée est encore proposée');
   await check(page, `${where.current} · gardé`);
   await btn(page, 'Terminer').click();
   await page.waitForTimeout(800);
-  await page.goto(`${BASE}/modeles`);
-  await btn(page, 'Modifier le modèle Tirage d’été').waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'modèle absent', '« Tirage d’été » absent de Modèles'));
+  await page.goto(`${BASE}/mes-seances`);
+  await btn(page, /^Tirage d’été, /, false).waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'séance absente', '« Tirage d’été » absente de « Mes séances »'));
 
   // f) Séance libre depuis la fiche d'une Séance : aujourd'hui, elle démarre et compte dans l'Historique.
   const freeFromSheet = async (days) => {

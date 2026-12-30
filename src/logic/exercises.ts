@@ -72,19 +72,6 @@ export function duplicateSuggestions(list: ExerciseItem[]): [ExerciseItem, Exerc
 
 /** « Nom », sans coupure de ligne entre le nom et ses guillemets. */
 export const quoted = (name: string) => `«\u00a0${name}\u00a0»`;
-const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} et ${names[names.length - 1]}` : names[0]);
-
-/** Ce que fera la fusion, dit avant de la lancer (lot 31b) : qui disparaît, qui reste, séries déplacées, modèles touchés. */
-export function mergeSummary(keep: ExerciseItem, drop: ExerciseItem): string[] {
-  const [k, d] = [quoted(keep.type.name), quoted(drop.type.name)];
-  const n = drop.sets;
-  return [
-    `${d} disparaît, ${k} est gardé.`,
-    n ? `${n} série${n > 1 ? "s passent" : " passe"} sur ${k}.` : "Aucune série à déplacer.",
-    drop.models.length ? `${list(drop.models)} ${drop.models.length > 1 ? "utiliseront" : "utilisera"} ${k}.` : "Aucun modèle ne change.",
-  ];
-}
-
 /** « Les 57 séries sont réunies sous ce nom. » (lot 57e1) ; sans rien de noté, ce que la réunion change quand même. */
 export const joinNote = (sets: number): string => (sets > 1 ? `Les ${sets} séries sont réunies sous ce nom.` : "Les deux deviennent un seul exercice.");
 
@@ -105,13 +92,6 @@ export const NAME_MAX = 60;
 
 /** Exercices fusionnés dans celui-ci et qu'on peut encore en séparer (une ligne « Séparer » chacun). */
 export const undoableMerges = (types: MeasureType[], keptId: string): MeasureType[] => types.filter((t) => t.mergedInto === keptId && t.canUndoMerge);
-
-/** Ligne « Exercices » de l'onglet Séances : « 12 », ou « 12 · 2 doublons » s'il y a des doublons possibles. */
-export function exercisesLabel(data: Pick<Data, "programs" | "measureTypes" | "measures">): string {
-  const list = exerciseList(data);
-  const n = duplicateSuggestions(list).length;
-  return n ? `${list.length} · ${n} doublon${n > 1 ? "s" : ""}` : String(list.length);
-}
 
 // ——— Lot P3b : type d'un exercice et tuiles « Ajouter un exercice » ———
 

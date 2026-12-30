@@ -392,3 +392,9 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code. Les
   - Épargne : un mois déjà payé n'a pas de tâche ; un titre réécrit à la main n'est plus modifié ; date repoussée, les mois ajoutés reçoivent leur tâche. Sans date, il n'y a rien à découper : la fiche garde « Créer ».
   - Séances : « Faire mon plan » reste sur la page tant que le rythme ne suffit pas, même après « Garder mes séances ». Moins d'un mois de recul : « Tu commences comment ? ». Trois séances du même exercice par semaine ou plus : Aube n'en propose pas une de plus.
   - Étape : deux créneaux libres d'une heure proposés, un en semaine (18:30 ou 20:00), un le week-end (10:00, 14:00 ou 16:00), à partir de demain. Une autre heure se règle ensuite dans le planning.
+- 30 déc. 2026 — Lot 57e2, captures de la vraie appli validées par l'utilisateur : « Mes séances » remplace l'écran Modèles, et les sept anciens écrans sont supprimés, pour n'avoir qu'un seul style et un seul mot, « séance ».
+- 30 déc. 2026 — Lot 57e2, détails choisis par Claude Code, à confirmer à l'usage :
+  - « Ne plus proposer » remplace « Archiver » : la séance quitte les listes, son historique reste, et une étape de la routine du matin qui l'utilise la garde. « Annuler » la remet.
+  - Deux séances hors programme n'ont pas le même nom. Changer une séance ne change pas celles déjà faites.
+  - Un exercice créé peut aussi se compter en intervalles : seul l'ancien éditeur savait le faire. Le réglage des intervalles prend le style des autres réglages (lignes, sans boîte).
+  - Ce qui empêche d'enregistrer une séance s'affiche juste au-dessus du bouton, visible même sur une longue page.

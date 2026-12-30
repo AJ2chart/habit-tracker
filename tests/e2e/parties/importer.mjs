@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { together } from '../lanceur.mjs';
-import { BASE, OUT, VIEWPORTS, btn, check, excelLikeXlsx, openPlanMenu, planMenu, report, waitReady, watchConsole, yellowCountOnce } from '../outils.mjs';
+import { BASE, OUT, VIEWPORTS, btn, check, excelLikeXlsx, report, waitReady, watchConsole, yellowCountOnce } from '../outils.mjs';
 
 /** Lots 57d1 et 57d2 : un programme collé depuis Claude ou lu dans un tableau Excel, ses heures, ses erreurs, et la demande faite à Claude. */
 export async function importerPass(browser) {
@@ -179,9 +179,11 @@ export async function importerPass(browser) {
     const { context, page, where, has, none, hasRow, tap, shot, yellow, step } = x;
     const start = () => page.goto(`${BASE}/nouveau-programme`);
     step('exporté');
-    await page.goto(`${BASE}/programmes`);
-    await planMenu(page, 'Options du programme Force').waitFor({ timeout: 60_000 });
-    const line = await openPlanMenu(page, 'Options du programme Force', 'Exporter en tableau');
+    await page.goto(`${BASE}/seances`);
+    await btn(page, /^Programme, semaine/, false).click({ timeout: 60_000 });
+    await btn(page, 'Options du programme').click({ timeout: 60_000 });
+    const line = btn(page, 'Exporter en tableau Excel');
+    await line.waitFor({ timeout: 20_000 });
     const [file] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), line.click()]);
     const bytes = new Uint8Array(readFileSync(await file.path()));
 
@@ -245,9 +247,15 @@ export async function importerPass(browser) {
     await hasRow(/^Push A, Lundi 7 décembre à 08:15/, 'à l’heure de cette semaine');
     await tap('Semaine suivante');
     await hasRow(/^Push A, Lundi 14 décembre à 07:00/, 'à l’heure des autres semaines');
-    await page.goto(`${BASE}/programmes`);
-    await planMenu(page, 'Options du programme Force hiver').waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'programme absent', 'le nouveau programme n’est pas dans la liste'));
-    if (!(await page.getByRole('button', { name: 'Options du programme Force', exact: true }).filter({ visible: true }).count())) report(where.current, 'programme perdu', 'le programme en cours a disparu');
+    // Lot 57e2 : deux programmes à la fois ; le menu de l'un mène à l'autre.
+    step('deux programmes');
+    await page.goto(`${BASE}/seances`);
+    await btn(page, /^Programme, semaine/, false).click({ timeout: 60_000 });
+    await btn(page, 'Options du programme').click({ timeout: 60_000 });
+    await btn(page, /^Prochain programme/, false).waitFor({ timeout: 20_000 }).catch(() => report(where.current, 'programme absent', 'le nouveau programme n’est pas dans le menu de celui en cours'));
+    await shot('deux-programmes');
+    await btn(page, /^Prochain programme/, false).click();
+    await hasRow(/^Push A, Lundi 7 décembre à 08:15/, 'du programme ouvert par le menu');
     await context.close();
   };
 

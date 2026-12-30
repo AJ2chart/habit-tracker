@@ -1104,7 +1104,7 @@ async function writeProgram(
 /** Crée (id absent) ou modifie un modèle de séance. Tout passe ou rien ne change. Renvoie l'id du modèle. */
 export async function saveProgram(db: SQLiteDatabase, p: { id?: string; name: string; exercises: ExerciseInput[] }): Promise<string> {
   const name = p.name.trim();
-  if (!name) throw new Error('Nom du modèle attendu.');
+  if (!name) throw new Error('Nom de la séance attendu.');
   const exercises = checkExercises(p.exercises);
   const id = p.id ?? newId();
   await inTransaction(db, () => writeProgram(db, { id, isNew: !p.id, name, exercises }));
@@ -1119,7 +1119,7 @@ export async function saveProgram(db: SQLiteDatabase, p: { id?: string; name: st
  */
 export async function saveProgramForSlot(db: SQLiteDatabase, slotId: string, p: { name: string; exercises: ExerciseInput[] }): Promise<string> {
   const name = p.name.trim();
-  if (!name) throw new Error('Nom du modèle attendu.');
+  if (!name) throw new Error('Nom de la séance attendu.');
   const exercises = checkExercises(p.exercises);
   let id = '';
   await inTransaction(db, async () => {
@@ -1134,7 +1134,7 @@ async function writeForSlot(db: SQLiteDatabase, slotId: string, name: string, ex
     'SELECT p.id, p.source_id, p.plan_id FROM slots s JOIN programs p ON p.id = s.program_id WHERE s.id = ?',
     slotId,
   );
-  if (!cur) throw new Error('Bloc sans modèle de séance.');
+  if (!cur) throw new Error('Bloc sans séance choisie.');
   const shared = cur.source_id && (await db.getFirstAsync('SELECT 1 FROM slots WHERE program_id = ? AND id <> ?', cur.id, slotId));
   if (cur.source_id && !shared) {
     await writeProgram(db, { id: cur.id, isNew: false, name, exercises, forSlot: true });
@@ -1168,7 +1168,7 @@ async function writeForComing(db: SQLiteDatabase, slotId: string, today: DayKey,
     'SELECT m.id, m.name, m.source_id AS sourceId, s.deload FROM slots s JOIN programs p ON p.id = s.program_id JOIN programs m ON m.id = COALESCE(p.source_id, p.id) WHERE s.id = ?',
     slotId,
   );
-  if (!model) throw new Error('Bloc sans modèle de séance.');
+  if (!model) throw new Error('Bloc sans séance choisie.');
   await freezePastSessions(db, model.id, today, slotId);
   let own = exercises;
   if (isDeloadSession({ deload: model.deload === 1 }, model)) {
@@ -1291,7 +1291,7 @@ export async function createFreeSession(db: SQLiteDatabase, list: ExerciseInput[
 /** « La garder pour la refaire » : la séance libre devient un modèle de ce nom (listé, son historique avec lui). */
 export async function keepFreeSession(db: SQLiteDatabase, programId: string, rawName: string) {
   const name = rawName.trim();
-  if (!name) throw new Error('Nom du modèle attendu.');
+  if (!name) throw new Error('Nom de la séance attendu.');
   await inTransaction(db, async () => {
     const r = await db.runAsync("UPDATE programs SET name = ?, source_id = NULL, updated_at = datetime('now') WHERE id = ? AND source_id = id", name, programId);
     if (!r.changes) throw new Error('Séance libre introuvable.');
@@ -1534,7 +1534,7 @@ export async function importPlan(db: SQLiteDatabase, p: ImportedProgram, start: 
   const monday = mondayOf(start);
   const models = p.models.map((m) => ({ key: m.key, id: newId(), name: m.name.trim(), exercises: checkExercises(m.exercises) }));
   const sessions = datedSessions(p, monday);
-  if (sessions.some((s) => !models.some((m) => m.key === s.model))) throw new Error('Séance liée à un modèle inconnu.');
+  if (sessions.some((s) => !models.some((m) => m.key === s.model))) throw new Error('Séance datée sans ses exercices.');
   await inTransaction(db, async () => {
     await db.runAsync('INSERT INTO program_plans (id, name, weeks, start_date) VALUES (?, ?, ?, ?)', planId, p.name.trim(), p.weeks, monday);
     for (const m of models) await writeProgram(db, { id: m.id, isNew: true, name: m.name, exercises: m.exercises, planId });
@@ -1557,7 +1557,7 @@ export async function savePlanSession(db: SQLiteDatabase, planId: string, today:
   if (s.date < today) throw new Error('Jour passé.');
   await inTransaction(db, async () => {
     if (!s.id) {
-      if (!s.model) throw new Error('Modèle de séance attendu.');
+      if (!s.model) throw new Error('Séance à choisir.');
       await insertPlanSlot(db, { ...s, title: s.model.name.trim(), programId: s.model.id, planId });
     } else {
       const r = await db.runAsync(
@@ -1638,7 +1638,7 @@ export async function removePlan(db: SQLiteDatabase, planId: string, today: DayK
  */
 export async function replacePlanSessions(db: SQLiteDatabase, planId: string, today: DayKey, r: Reimport): Promise<number> {
   const models = r.models.map((m) => ({ ...m, id: m.id ?? newId(), isNew: !m.id, exercises: checkExercises(m.exercises) }));
-  if (r.sessions.some((s) => !models[s.model])) throw new Error('Séance liée à un modèle inconnu.');
+  if (r.sessions.some((s) => !models[s.model])) throw new Error('Séance datée sans ses exercices.');
   await inTransaction(db, async () => {
     for (const m of models) if (m.changed) await writeProgram(db, { id: m.id, isNew: m.isNew, name: m.name.trim(), exercises: m.exercises, planId });
     await db.runAsync(

@@ -204,18 +204,18 @@ export function parseProgram(text: string): ImportCheck {
   if (weeks == null) err("semaines", "", `« semaines » doit être un nombre entier entre 1 et ${MAX_PLAN_WEEKS}.`);
 
   const models: ImportedProgram["models"] = [];
-  if (!Array.isArray(root.modeles) || !root.modeles.length) err("modeles", "", "« modeles » doit être une liste d’au moins un modèle de séance, entre [ ].");
+  if (!Array.isArray(root.modeles) || !root.modeles.length) err("modeles", "", "« modeles » doit être une liste d’au moins une séance type, entre [ ].");
   else
     root.modeles.forEach((m: unknown, mi: number) => {
       const mp = `modeles.${mi}`;
-      const mw = `modèle ${mi + 1}`;
+      const mw = `« modeles », n° ${mi + 1}`;
       if (!isObj(m)) return err(mp, mw, "doit être un objet entre { }.");
       const mName = text_(m.nom);
-      const where = mName ? `modèle « ${mName} »` : mw;
+      const where = mName ? `séance « ${mName} »` : mw;
       unknownKeys(m, KEYS.model, mp, where);
       const key = text_(m.id);
       if (!key) err(`${mp}.id`, where, "« id » manquant (un mot court, repris dans « seances »).");
-      else if (models.some((x) => x.key === key)) err(`${mp}.id`, where, `« id » "${key}" déjà utilisé par un autre modèle.`);
+      else if (models.some((x) => x.key === key)) err(`${mp}.id`, where, `« id » "${key}" déjà utilisé par une autre séance type.`);
       if (!mName) err(`${mp}.nom`, mw, "« nom » manquant ou vide.");
       const exercises: ExerciseValue[] = [];
       if (!Array.isArray(m.exercices) || !m.exercices.length) err(`${mp}.exercices`, where, "« exercices » doit être une liste d’au moins un exercice.");
@@ -309,7 +309,7 @@ export function parseProgram(text: string): ImportCheck {
       if (day < 0) err(`${sp}.jour`, sw, "« jour » doit être un jour de la semaine (\"lundi\" … \"dimanche\") ou un nombre de 1 (lundi) à 7.");
       const model = typeof s.modele === "string" ? s.modele.trim() : "";
       const declared = Array.isArray(root.modeles) && root.modeles.some((m: unknown) => isObj(m) && typeof m.id === "string" && m.id.trim() === model);
-      if (!model || !declared) err(`${sp}.modele`, sw, model ? `« modele » "${model}" ne correspond à aucun « id » de « modeles ».` : "« modele » manquant (l’« id » d’un modèle).");
+      if (!model || !declared) err(`${sp}.modele`, sw, model ? `« modele » "${model}" ne correspond à aucun « id » de « modeles ».` : "« modele » manquant (l’« id » d’une séance type).");
       let time: string | null = null;
       if (s.heure !== undefined && s.heure !== null) {
         const t = typeof s.heure === "string" ? /^([01]?\d|2[0-3])[:h]([0-5]\d)$/.exec(s.heure.trim()) : null;
@@ -345,76 +345,8 @@ export function datedSessions(p: ImportedProgram, start: DayKey) {
     .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
 }
 
-/** Aperçu : nombre de séances, période couverte (du lundi de la semaine 1 au dimanche de la dernière). */
-export function planPreview(p: ImportedProgram, start: DayKey) {
-  const monday = mondayOf(start);
-  return { sessions: p.sessions.length, models: p.models.length, from: monday, to: addDays(monday, p.weeks * 7 - 1) };
-}
-
-// ——— S4 : une heure par jour de la semaine, choisie à l'import ———
-
 /** Heure tapée (« 18:30 », « 18h », « 7H05 », « 18 ») → "HH:MM" ; null si illisible. */
 export function parseHour(raw: string): string | null {
   const t = /^([01]?\d|2[0-3])(?:\s*[:hH]\s*([0-5]\d)?)?$/.exec(raw.trim());
   return t ? `${t[1].padStart(2, "0")}:${t[2] ?? "00"}` : null;
-}
-
-/**
- * Saisie d'une heure au clavier des chiffres : seuls les chiffres comptent (4 au plus) et les deux-points se placent
- * d'eux-mêmes après l'heure (« 1830 » → « 18:30 »). Une heure déjà écrite (« 18:30 ») reste telle quelle.
- */
-export function formatHourInput(raw: string): string {
-  const d = raw.replace(/\D/g, "").slice(0, 4);
-  return d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d;
-}
-
-export interface DayTime {
-  /** 0 = lundi … 6 = dimanche */
-  weekday: number;
-  /** Modèles prévus ce jour-là (noms, dans l'ordre du fichier, sans doublon) */
-  models: string[];
-  /** Heure de départ : la plus fréquente du fichier pour ce jour ; "" = sans heure */
-  time: string;
-  /** Plusieurs séances le même jour d'une même semaine : heures du fichier gardées, pas de champ */
-  several: boolean;
-}
-
-/** Jours de la semaine utilisés par le programme, avec l'heure proposée (lundi d'abord). */
-export function dayTimes(p: ImportedProgram): DayTime[] {
-  const out: DayTime[] = [];
-  for (let wd = 0; wd < 7; wd++) {
-    const list = p.sessions.filter((s) => s.weekday === wd);
-    if (!list.length) continue;
-    const models = [...new Set(list.map((s) => p.models.find((m) => m.key === s.model)?.name.trim() ?? s.model))];
-    const count = new Map<string, number>();
-    for (const s of list) count.set(s.time ?? "", (count.get(s.time ?? "") ?? 0) + 1);
-    // Heure la plus fréquente ; à égalité, la plus tôt (sans heure en dernier).
-    const time = [...count.entries()].sort((a, b) => b[1] - a[1] || (a[0] || "99").localeCompare(b[0] || "99"))[0][0];
-    const weeks = list.map((s) => s.week);
-    out.push({ weekday: wd, models, time, several: new Set(weeks).size < weeks.length });
-  }
-  return out;
-}
-
-/**
- * Applique les heures saisies (par jour de la semaine ; vide = sans heure) à toutes les séances de ce jour.
- * Les jours à plusieurs séances (ou absents de `times`) gardent les heures du fichier.
- */
-export function applyDayTimes(p: ImportedProgram, times: Record<number, string>): { ok: true; program: ImportedProgram } | { ok: false; error: string } {
-  const parsed = new Map<number, string | null>();
-  for (const d of dayTimes(p)) {
-    if (d.several || times[d.weekday] === undefined) continue;
-    const raw = times[d.weekday].trim();
-    const day = WEEKDAYS_FR[d.weekday];
-    if (!raw) {
-      parsed.set(d.weekday, null);
-      continue;
-    }
-    const time = parseHour(raw);
-    if (!time) return { ok: false, error: `Heure du ${day} invalide : écris-la comme 18:30 (ou laisse vide).` };
-    const longest = Math.max(...p.sessions.filter((s) => s.weekday === d.weekday).map((s) => s.durationMin));
-    if (toMin(time) + longest > 24 * 60) return { ok: false, error: `Le ${day}, la séance finirait après minuit : choisis une heure plus tôt.` };
-    parsed.set(d.weekday, time);
-  }
-  return { ok: true, program: { ...p, sessions: p.sessions.map((s) => (parsed.has(s.weekday) ? { ...s, time: parsed.get(s.weekday)! } : s)) } };
 }

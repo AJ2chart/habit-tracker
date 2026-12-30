@@ -122,7 +122,7 @@ export async function seancesPass(browser) {
   await page.getByLabel('Nom du préréglage').waitFor({ timeout: 10_000 }).catch(() => {}); // le menu se ferme d'abord
   await expect('Modifier le préréglage', 'du titre de l’éditeur');
   await page.getByRole('button', { name: 'Séquence', exact: true }).click();
-  await expect('Groupe 1', 'de l’éditeur de séquence');
+  await expect('Nombre de fois', 'de l’éditeur de séquence');
   await check(page, where.current);
   await page.screenshot({ path: `${OUT}/seances-tuile-editeur.png`, fullPage: true });
   await page.getByLabel('Répétitions du groupe 1').fill('3');
@@ -225,18 +225,11 @@ export async function seancesPass(browser) {
   where.current = 'Séances · liens';
   await open();
   await btn(page, 'Programme, commence lundi').click();
-  // Lot 57a : la semaine 1 d'un programme pas encore commencé ; les anciens écrans restent jusqu'au lot 57e2, sans ligne dans « ··· » (57e1).
+  // Lot 57a : la semaine 1 d'un programme pas encore commencé.
   await visible(/^Semaine 1 sur \d+$/).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', '« Programme » n’ouvre pas la semaine 1 d’un programme qui commence lundi'));
   await page.waitForTimeout(500);
   await check(page, `${where.current} · semaine`);
   await page.screenshot({ path: `${OUT}/seances-programme-a-venir.png` });
-  await page.goto(`${BASE}/programmes`);
-  await page.getByRole('button', { name: 'Importer un programme' }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', 'Programme n’ouvre pas la liste des programmes'));
-  await expect(/^Programme importé /, 'de l’écran Programmes');
-  await check(page, `${where.current} · Programmes`);
-  await btn(page, /^Modèles, \d+$/, false).click();
-  await page.getByRole('button', { name: 'Modifier le modèle Haut du corps' }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', 'Modèles n’ouvre pas la liste des modèles'));
-  await check(page, `${where.current} · Modèles`);
   where.current = 'Séances · historique';
   await open();
   await page.getByRole('button', { name: /^Historique, / }).click();
@@ -274,14 +267,5 @@ export async function seancesPass(browser) {
   await page.goto(`${BASE}/historique`);
   await visible(/^Aucune séance faite/).first().waitFor({ timeout: 30_000 }).catch(() => {});
   await expect('Aucune séance faite pour l’instant. Elles s’ajoutent ici à la fin de chaque séance.', 'de l’historique vide');
-  await page.goto(`${BASE}/programmes`);
-  await visible('Importer un programme').first().waitFor({ timeout: 30_000 }).catch(() => {});
-  await expect('Un programme de plusieurs semaines (en JSON) remplit le planning de ses séances.', 'des programmes vides');
-  await check(page, `${where.current} · programmes`);
-  // Lot 39 : l'écran d'import ne cite plus de fichier du dépôt.
-  await page.goto(`${BASE}/import-programme`);
-  await page.getByLabel('Texte du programme').waitFor({ timeout: 60_000 });
-  await expect('Colle ici le programme préparé par Claude, au format JSON.', 'de l’écran d’import');
-  if (await page.getByText(/docs\/|\.md/).count()) report(where.current, 'texte technique', 'l’écran d’import cite un fichier du dépôt');
   await context.close();
 }

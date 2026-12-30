@@ -308,7 +308,6 @@ function NewPlan({ data }: { data: Data }) {
         { icon: 'drapeau', label: 'Programmes finis', spoken: 'Programmes finis', onPress: () => router.push('/programmes-finis') },
         { icon: 'liste', label: 'Mes séances', spoken: 'Mes séances', onPress: () => router.push('/mes-seances') },
         { icon: 'haltere', label: 'Mes exercices', spoken: 'Mes exercices', onPress: () => router.push('/mes-exercices') },
-        { icon: 'liste', label: 'Tous les programmes', spoken: 'Tous les programmes', onPress: () => router.push('/programmes') },
       ],
     };
     const start = (icon: LineIconName, label: string, hint: string, onPress: () => void) => (

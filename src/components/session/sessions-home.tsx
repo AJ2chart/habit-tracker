@@ -105,7 +105,7 @@ export function SessionsHome({ planId }: { planId?: string }) {
   if (!data) return <Screen title="Séances" subtitle="Chargement…" />;
   if (planId != null && !climb)
     return (
-      <Screen title="Bilan" back="/programmes">
+      <Screen title="Bilan" back="/programmes-finis">
         <Muted>Ce programme n’existe plus.</Muted>
       </Screen>
     );

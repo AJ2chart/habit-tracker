@@ -1,6 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { strFromU8, unzipSync } from 'fflate';
-import { BASE, MORNING, OUT, VIEWPORTS, btn, check, closePanel, excelLikeXlsx, expectText, feel, felt, fiche, gotoToday, numberIs, openPlanMenu, planMenu, report, waitReady, watchConsole } from '../outils.mjs';
+import { BASE, MORNING, OUT, VIEWPORTS, btn, check, expectText, feel, felt, fiche, gotoToday, numberIs, openPlanMenu, report, waitReady, watchConsole } from '../outils.mjs';
 
 // ——— Séance : série, repos, durée, reprise, fin ; programmes dans Réglages ; lien dans Nouveau bloc ———
 export async function sessionPass(browser) {
@@ -400,253 +398,21 @@ export async function sessionPass(browser) {
   await validate.waitFor({ timeout: 30_000 });
   await has(/série 2 sur 20$/, 'après « Juste aujourd’hui » (séries déjà faites gardées)');
   await number('Répétitions', '12', 'après « Juste aujourd’hui » (copie non appliquée)');
-  await page.goto(`${BASE}/modeles`);
-  const extremeModel = page.getByRole('button', { name: /^Modifier le modèle Programme / });
+  await page.goto(`${BASE}/mes-seances`);
+  const extremeModel = page.getByRole('button', { name: /^Programme / }).filter({ visible: true });
   await extremeModel.first().waitFor({ timeout: 60_000 });
-  if ((await extremeModel.count()) !== 1) report(where.current, 'copie listée', 'la copie « juste aujourd’hui » apparaît dans la liste des modèles');
-  // Lot 29 : la liste ne montre plus les séries ; on les lit en ouvrant le modèle.
+  if ((await extremeModel.count()) !== 1) report(where.current, 'copie listée', 'la copie « juste aujourd’hui » apparaît dans « Mes séances »');
   await extremeModel.first().click();
-  await page.getByLabel('Nom du modèle').filter({ visible: true }).waitFor({ timeout: 30_000 });
-  await has(/^20 × 9999/, 'dans le modèle : il reste à 9999 (modifié juste aujourd’hui)');
+  await page.getByLabel('Nom de la séance', { exact: true }).filter({ visible: true }).waitFor({ timeout: 30_000 });
+  await has(/^20 × 9999/, 'dans la séance : elle reste à 9999 (modifiée juste aujourd’hui)');
 
-  // h) Éditeur de modèle (Séances › Modèles) : erreurs de saisie, modes, intervalles, glisser-déposer, archivage.
-  where.current = 'Modèle · erreurs';
-  await page.goto(`${BASE}/modeles`);
-  await page.getByRole('button', { name: 'Modifier le modèle Haut du corps' }).click();
-  await page.getByLabel('Nom du modèle').waitFor({ timeout: 30_000 });
-  await page.getByRole('button', { name: '+ Nouvel exercice' }).click();
-  await page.getByLabel('Nom de l’exercice 4').waitFor({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'OK', exact: true }).click();
-  await page.waitForTimeout(400);
-  await has('À compléter', 'sur un exercice sans nom');
-  await page.getByRole('button', { name: 'Enregistrer le modèle' }).click();
-  await has('Exercice 4 : donne-lui un nom.', 'pour un exercice sans nom');
-  await page.getByLabel('Nom de l’exercice 4').fill('Dips');
-  await page.getByRole('button', { name: 'Mode Durée' }).click();
-  await page.getByLabel('Durée par série de l’exercice 4').fill('abc');
-  await page.getByRole('button', { name: 'OK', exact: true }).click();
-  await page.getByRole('button', { name: 'Enregistrer le modèle' }).click();
-  // L'erreur s'affiche dans la feuille rouverte (sinon la feuille la recouvre).
-  if (!(await page.getByRole('alert').filter({ hasText: 'durée par série invalide' }).count())) report(where.current, 'erreur cachée', 'l’erreur de l’exercice n’est pas affichée dans sa feuille');
-  await has('Exercice 4 : durée par série invalide (ex. 0:45 ou 45).', 'pour une durée illisible');
-  await check(page, `${where.current} · feuille`);
-  await page.screenshot({ path: `${OUT}/modele-feuille.png` });
-  await page.getByLabel('Durée par série de l’exercice 4').fill('0:30');
-  await page.getByLabel('Note de l’exercice 4').fill('Coudes serrés');
+  // h) « Ne plus proposer » : la séance quitte la liste, et le choix d'une séance (k).
+  where.current = 'Mes séances · ne plus proposer';
+  await btn(page, 'Ne plus proposer').click();
+  await page.getByRole('button', { name: /^Haut du corps, / }).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+  if (await extremeModel.count()) report(where.current, 'séance encore là', 'la séance qui n’est plus proposée est encore listée');
 
-  where.current = 'Modèle · modes';
-  await page.getByRole('button', { name: 'Mode Distance' }).click();
-  await has('DISTANCE (KM)', 'en mode distance');
-  await page.getByRole('button', { name: 'Mode Intervalles' }).click();
-  await has('ÉCHAUFFEMENT (FACULTATIF)', 'en mode intervalles');
-  await page.getByRole('button', { name: 'Fractionné 45/15 ×12' }).click();
-  await page.waitForTimeout(400);
-  await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/modele-intervalles.png`, fullPage: true });
-  await page.getByRole('button', { name: 'Mode Durée' }).click();
-  await page.getByLabel('Durée par série de l’exercice 4').fill('0:30');
-  await page.getByRole('button', { name: 'OK', exact: true }).click();
-  await page.waitForTimeout(400);
-
-  if (await page.getByRole('alert').filter({ visible: true }).count()) report(where.current, 'erreur restée', 'l’erreur reste affichée au-dessus du bouton une fois l’exercice corrigé');
-  // Glisser-déposer : appui long sur ≡ de l'exercice 4 puis glisser d'une ligne vers le haut ; le relâcher n'ouvre pas la feuille.
-  where.current = 'Modèle · glisser-déposer';
-  const grip = page.getByLabel('Déplacer l’exercice 4, Dips', { exact: true });
-  await page.getByLabel('Nom du modèle').scrollIntoViewIfNeeded(); // retour en haut : la liste est au-dessus des tuiles
-  const box = await grip.boundingBox();
-  if (!box) report(where.current, 'poignée absente', '≡ de l’exercice 4 introuvable');
-  else {
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.waitForTimeout(700);
-    for (let k = 1; k <= 8; k++) {
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - k * 9);
-      await page.waitForTimeout(30);
-    }
-    await page.screenshot({ path: `${OUT}/modele-souleve.png` });
-    await page.mouse.up();
-    await page.waitForTimeout(600);
-    if (await page.getByLabel('Nom de l’exercice 3').count()) report(where.current, 'toucher au relâcher', 'relâcher le glisser a ouvert la feuille de l’exercice');
-    if (!(await page.getByLabel('Déplacer l’exercice 3, Dips', { exact: true }).count())) report(where.current, 'ordre inchangé', 'Dips n’est pas monté d’un cran après le glisser');
-  }
-  await check(page, where.current);
-  await page.getByRole('button', { name: 'Enregistrer le modèle' }).click();
-  await page.waitForTimeout(1000);
-  await has('Pompes · Gainage · Dips · Tractions', 'dans la carte après modification (Dips monté d’un cran)');
-  await page.getByRole('button', { name: 'Modifier le modèle Haut du corps' }).filter({ visible: true }).click();
-  await page.getByLabel('Déplacer l’exercice 3, Dips', { exact: true }).filter({ visible: true }).waitFor({ timeout: 30_000 });
-  await has(/^3 × 30 s/, 'dans le modèle rouvert (durée de Dips gardée)');
-  await page.goto(`${BASE}/modeles`);
-
-  where.current = 'Modèle · archivage';
-  await page.getByRole('button', { name: /^Modifier le modèle Programme / }).click();
-  await page.getByRole('button', { name: 'Archiver le modèle' }).click();
-  await has('Il ne sera plus proposé. Les séances déjà notées restent dans l’historique.', 'avant d’archiver');
-  await page.getByRole('button', { name: 'Archiver', exact: true }).click();
-  await page.waitForTimeout(1000);
-  if (await page.getByRole('button', { name: /^Modifier le modèle Programme / }).count()) report(where.current, 'modèle non archivé', 'le modèle archivé est encore listé');
-  await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/seances-modeles.png`, fullPage: true });
-
-  // j) Import : erreurs avec la ligne, aperçu, import, puis « Retirer ce programme ».
-  where.current = 'Import · erreurs';
-  await page.goto(`${BASE}/import-programme`);
-  const paste = page.getByLabel('Texte du programme');
-  await paste.waitFor({ timeout: 30_000 });
-  await paste.fill('{\n  "version": 1,\n  "nom": "Test",\n  "semaines": 0,\n  "modeles": [],\n  "seances": []\n}');
-  await page.getByRole('button', { name: 'Vérifier' }).click();
-  await has('À corriger', 'pour un programme faux');
-  await has(/^Ligne 4 : /, 'pour un nombre de semaines faux');
-  await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/import-erreurs.png`, fullPage: true });
-  where.current = 'Import · aperçu';
-  await paste.fill(JSON.stringify({ version: 1, nom: 'Prépa 10 km', semaines: 2, modeles: [{ id: 'eb', nom: 'Endurance', exercices: [{ nom: 'Footing', mode: 'distance', series: 1, distance: 6 }] }], seances: [{ semaine: 1, jour: 'mardi', modele: 'eb', heure: '18h30' }, { semaine: 2, jour: 'samedi', modele: 'eb' }, { semaine: 2, jour: 'samedi', modele: 'eb', heure: '17:00' }] }, null, 2));
-  await page.getByRole('button', { name: 'Vérifier' }).click();
-  await has('LA SEMAINE 1 COMMENCE LE', 'dans l’aperçu');
-  await page.getByRole('button', { name: 'Semaine suivante' }).click();
-  // S4 : une heure par jour de la semaine, proposée d'après le fichier ; un jour à deux séances garde celles du fichier.
-  await has('HEURE DES SÉANCES', 'dans l’aperçu');
-  await has('Mardi · Endurance', 'dans les heures par jour');
-  await has('heures du fichier', 'pour le samedi (deux séances)');
-  await has('Laisse vide pour un jour sans heure fixe. Un jour à plusieurs séances garde les heures du fichier.', 'sous les heures par jour');
-  const tuesday = page.getByLabel('Heure des séances du mardi');
-  if ((await tuesday.inputValue().catch(() => '')) !== '18:30') report(where.current, 'heure non reprise', 'l’heure du mardi n’est pas reprise du fichier (18:30)');
-  await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/import-apercu.png`, fullPage: true });
-  where.current = 'Import · heure fausse';
-  await tuesday.fill('2500');
-  await page.getByRole('button', { name: 'Importer 3 séances' }).click();
-  await has('Heure du mardi invalide : écris-la comme 18:30 (ou laisse vide).', 'pour une heure fausse');
-  await check(page, where.current);
-  await tuesday.fill('0715');
-  await page.getByRole('button', { name: 'Importer 3 séances' }).click();
-  await planMenu(page, 'Options du programme Prépa 10 km').waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'programme absent', '« Prépa 10 km » non listé dans Programmes après import'));
-  await has('2 semaines · du 7 déc. au 20 déc.', 'dans Programmes après import (semaine 1 décalée d’une semaine)');
-  // L'heure choisie pour le mardi est appliquée : séance du mardi 8 déc. à 07:15 dans le planning.
-  where.current = 'Import · heure appliquée';
-  await page.goto(`${BASE}/?w=1&day=2026-12-08`);
-  await page.getByRole('button', { name: 'Écrire une note' }).first().waitFor({ timeout: 120_000 });
-  await page.waitForTimeout(600);
-  // Heure lue sur la séance « Endurance » elle-même : un autre bloc de test est aussi à 07:15 ce jour-là.
-  const importedTime = await page.getByText('Endurance', { exact: true }).filter({ visible: true }).first().locator('xpath=ancestor::*[@role="button"][1]').innerText().catch(() => '');
-  if (!/\b07:15\b/.test(importedTime)) report(where.current, 'heure non appliquée', `la séance importée du mardi 8 déc. n’est pas à 07:15 (lu : « ${importedTime.replace(/\s+/g, ' ')} »)`);
-  const shown = async (text, what) => {
-    if (!(await page.getByText(text, { exact: true }).filter({ visible: true }).count())) report(where.current, 'texte absent', `« ${text} » absent ${what}`);
-  };
-  // P2a : « Exporter en tableau » : un fichier .xlsx téléchargé (menu Partager sur le téléphone), lisible, une ligne
-  // par exercice ; l'heure choisie à l'import y figure (le tableau suit les séances, pas le fichier d'import).
-  where.current = 'Programmes · exporter en tableau';
-  await page.goto(`${BASE}/programmes`);
-  await planMenu(page, 'Options du programme Prépa 10 km').waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'bouton absent', '« ⋮ » absent du programme Prépa 10 km'));
-  await check(page, `${where.current} · liste`);
-  // Lot 39 : les actions sont dans le « ⋮ », plus en boutons empilés dans la carte.
-  for (const name of ['Exporter en tableau', 'Importer un tableau', 'Retirer ce programme'])
-    if (await page.getByRole('button', { name }).filter({ visible: true }).count()) report(where.current, 'bouton en trop', `« ${name} » visible hors du menu « ⋮ »`);
-  await page.screenshot({ path: `${OUT}/programmes-liste.png`, fullPage: true });
-  const exportBtn = await openPlanMenu(page, 'Options du programme Prépa 10 km', 'Exporter en tableau');
-  // La feuille porte le nom du programme : on voit à quoi l'action s'applique (nom dans la carte + titre).
-  if ((await page.getByText('Prépa 10 km', { exact: true }).filter({ visible: true }).count()) < 2) report(where.current, 'nom absent', 'le menu « ⋮ » ne porte pas le nom du programme');
-  await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/programmes-exporter.png`, fullPage: true });
-  const download = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), exportBtn.click()]).then(([d]) => d).catch(() => null);
-  if (!download) report(where.current, 'fichier absent', '« Exporter en tableau » ne produit aucun fichier');
-  else {
-    if (download.suggestedFilename() !== 'Prépa 10 km.xlsx') report(where.current, 'nom de fichier', `fichier nommé « ${download.suggestedFilename()} » au lieu de « Prépa 10 km.xlsx »`);
-    const bytes = readFileSync(await download.path());
-    let sheet = '';
-    try {
-      sheet = strFromU8(unzipSync(new Uint8Array(bytes))['xl/worksheets/sheet1.xml']);
-    } catch (e) {
-      report(where.current, 'fichier illisible', `le tableau exporté n’est pas un .xlsx lisible (${e.message})`);
-    }
-    const cells = [...sheet.matchAll(/<t xml:space="preserve">([^<]*)<\/t>/g)].map((m) => m[1]);
-    for (const want of ['Semaine', 'Reps / durée / distance', 'Mardi', '07:15', 'Endurance', 'Footing', '6 km', 'Samedi'])
-      if (!cells.includes(want)) report(where.current, 'tableau incomplet', `« ${want} » absent du tableau exporté`);
-    const rows = (sheet.match(/<row /g) ?? []).length;
-    if (rows !== 4) report(where.current, 'tableau incomplet', `${rows - 1} ligne(s) d’exercice au lieu de 3 (une par séance de Prépa 10 km)`);
-  }
-  if (await page.getByText('Le tableau n’a pas pu être créé ou partagé.').filter({ visible: true }).count()) report(where.current, 'erreur affichée', 'message d’erreur après « Exporter en tableau »');
-  // P2b : « Importer un tableau » sur le programme de test (semaine 1 : lundi 30 nov. 18:30, mardi coché ; semaine 2 :
-  // jeudi sans heure). Fichier « comme Excel » (chaînes partagées, heures et durées changées en nombres). D'abord un
-  // tableau faux (erreur avec la ligne), puis le bon : aperçu (modèle modifié, variante « · S3 », nouveau modèle,
-  // séance cochée ignorée, semaine en plus), remplacement, séance ajoutée visible dans le planning.
-  where.current = 'Programmes · importer un tableau';
-  await page.goto(`${BASE}/import-tableau?plan=inconnu`);
-  await page.getByText('Ce programme n’existe plus.').filter({ visible: true }).first().waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'texte absent', '« Ce programme n’existe plus. » absent pour un programme inconnu'));
-  await page.goto(`${BASE}/programmes`);
-  await planMenu(page, /^Options du programme Programme importé /).waitFor({ timeout: 60_000 });
-  await (await openPlanMenu(page, /^Options du programme Programme importé /, 'Importer un tableau')).click();
-  const chooseBtn = page.getByRole('button', { name: 'Choisir le fichier' }).filter({ visible: true }).first();
-  await chooseBtn.waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'écran absent', '« Importer un tableau » n’ouvre pas son écran'));
-  await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/import-tableau.png`, fullPage: true });
-  const H = ['Semaine', 'Jour', 'Heure', 'Séance', 'Exercice', 'Type', 'Séries', 'Reps / durée / distance', 'kg', 'Repos (s)', 'Note'];
-  const pick = async (button, rows) => {
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 30_000 }), button.click()]);
-    await chooser.setFiles({ name: 'Programme modifié.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(excelLikeXlsx(rows)) });
-  };
-  where.current = 'Programmes · tableau faux';
-  await pick(chooseBtn, [H, [1, 'Lundi', 0.770833333, 'Séance A importée', 'Fentes', null, 3, 10, null, 60, null], [2, 'Jeudo', null, 'Séance A importée', 'Fentes', null, 3, 10, null, 60, null]]);
-  await page.getByText('À corriger').filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'erreur absente', '« À corriger » absent pour un tableau faux'));
-  await shown('Ligne 3 : « Jour » doit être un jour de la semaine (Lundi … Dimanche).', 'pour un jour mal écrit');
-  await shown('Corrige le tableau dans Excel, enregistre-le, puis choisis-le de nouveau.', 'sous les erreurs');
-  await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/import-tableau-erreurs.png`, fullPage: true });
-  where.current = 'Programmes · tableau aperçu';
-  await pick(page.getByRole('button', { name: 'Choisir un autre fichier' }).filter({ visible: true }).first(), [
-    H,
-    [1, 'Lundi', 0.770833333, 'Séance A importée', 'Fentes', null, 4, 12, null, 60, null],
-    [1, 'Mardi', null, 'Séance A importée', 'Fentes', null, 4, 12, null, 60, null],
-    [2, 'Jeudi', null, 'Séance A importée', 'Fentes', null, 4, 12, null, 60, null],
-    [3, 'Lundi', 0.770833333, 'Séance A importée', 'Fentes', null, 3, 10, null, 60, null],
-    [3, 'Samedi', 0.416666667, 'Gainage du samedi', 'Planche', 'Gainage', 3, 0.03125, null, 30, 'Bassin neutre'],
-    [3, 'Samedi', 0.416666667, 'Gainage du samedi', 'Tractions', 'Gainage', 3, 8, null, 60, null],
-  ]);
-  const replaceBtn = page.getByRole('button', { name: 'Remplacer par 4 séances' }).filter({ visible: true }).first();
-  await replaceBtn.waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'aperçu absent', 'pas d’aperçu « Remplacer par 4 séances » pour le bon tableau'));
-  await shown('Programme modifié.xlsx', 'sous « Choisir un autre fichier »');
-  await shown('4 séances à venir (au lieu de 2)', 'dans l’aperçu');
-  await shown('Nouveaux modèles', 'dans l’aperçu');
-  await shown('Séance A importée · S3\nGainage du samedi', 'dans l’aperçu (variante et nouvelle séance, un par ligne)');
-  await shown('Modèle modifié', 'dans l’aperçu');
-  await shown('Séance A importée', 'dans l’aperçu (modèle modifié)');
-  await shown('1 séance du tableau ignorée : passée, faite ou commencée.', 'dans l’aperçu (séance cochée)');
-  await shown('Le programme passe de 2 à 3 semaines.', 'dans l’aperçu');
-  // P3b : colonne Type, seulement ce qui change (Planche est déjà « Gainage »).
-  await shown('Type d’exercice modifié', 'dans l’aperçu (Tractions passe de Pull à Gainage)');
-  await shown('Tractions : Gainage', 'dans l’aperçu');
-  if (await page.getByText('À corriger').filter({ visible: true }).count()) report(where.current, 'erreur restée', '« À corriger » reste affiché avec le bon tableau');
-  await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/import-tableau-apercu.png`, fullPage: true });
-  where.current = 'Programmes · tableau importé';
-  await replaceBtn.click();
-  await page.getByText(/^3 semaines · du 30 nov\. au 20 déc\.$/).filter({ visible: true }).first().waitFor({ timeout: 30_000 })
-    .catch(() => report(where.current, 'programme non mis à jour', 'après « Remplacer », le programme de test ne dure pas 3 semaines (30 nov. au 20 déc.)'));
-  await page.goto(`${BASE}/?w=1&day=2026-12-19`);
-  await page.getByRole('button', { name: 'Écrire une note' }).first().waitFor({ timeout: 120_000 });
-  await page.waitForTimeout(600);
-  const saturday = await page.getByText('Gainage du samedi', { exact: true }).filter({ visible: true }).first().locator('xpath=ancestor::*[@role="button"][1]').innerText().catch(() => '');
-  if (!/\b10:00\b/.test(saturday)) report(where.current, 'séance absente', `la séance « Gainage du samedi » n’est pas le samedi 19 déc. à 10:00 (lu : « ${saturday.replace(/\s+/g, ' ')} »)`);
-  await page.screenshot({ path: `${OUT}/import-tableau-planning.png`, fullPage: true });
-  await page.goto(`${BASE}/programmes`);
-  await page.getByRole('button', { name: /^Options du programme / }).nth(1).waitFor({ timeout: 60_000 }).catch(() => {});
-  where.current = 'Import · retirer';
-  await has(/^Programme importé /, 'dans Programmes (données de test)');
-  await (await openPlanMenu(page, /^Options du programme Programme importé /, 'Retirer ce programme')).click();
-  await has('Ses séances à venir quittent le planning. Les séances déjà faites restent.', 'avant de retirer');
-  await check(page, where.current);
-  await page.screenshot({ path: `${OUT}/programmes-retirer.png`, fullPage: true });
-  // « Retour » revient au menu, sans rien retirer ; un second retour le ferme.
-  await btn(page, 'Retour').click();
-  await btn(page, 'Exporter en tableau').waitFor({ timeout: 10_000 }).catch(() => report(where.current, 'retour au menu', '« Retour » ne revient pas au menu du programme'));
-  await closePanel(page, 'Exporter en tableau');
-  if ((await page.getByRole('button', { name: /^Options du programme / }).filter({ visible: true }).count()) !== 2) report(where.current, 'programme retiré', 'fermer le menu a retiré le programme');
-  await (await openPlanMenu(page, /^Options du programme Programme importé /, 'Retirer ce programme')).click();
-  await btn(page, 'Retirer').click();
-  await page.waitForTimeout(1000);
-  if ((await page.getByRole('button', { name: /^Options du programme / }).filter({ visible: true }).count()) !== 1) report(where.current, 'programme non retiré', '« Retirer » n’a pas retiré le programme');
-
-  // k) Nouveau bloc de type Séance : choix du modèle (ni archivé, ni copie du jour).
+  // k) Nouveau bloc de type Séance : choix de la séance (ni archivé, ni copie du jour).
   where.current = 'Séance · Nouveau bloc';
   await gotoToday(page);
   await page.getByRole('button', { name: 'Ajouter un bloc', exact: true }).click();
@@ -654,10 +420,10 @@ export async function sessionPass(browser) {
   await page.waitForTimeout(400);
   await btn(page, 'Séance : aucune').click();
   await btn(page, 'Séance : Haut du corps', false).waitFor({ timeout: 10_000 }).catch(() => {});
-  if ((await page.getByRole('button', { name: /^Séance : Haut du corps/ }).count()) !== 1) report(where.current, 'choix absent ou en double', '« Haut du corps » absent ou proposé deux fois (copie du jour) dans le choix du modèle');
-  if (await page.getByRole('button', { name: /^Séance : Programme / }).count()) report(where.current, 'modèle archivé proposé', 'le modèle archivé est proposé dans le choix du modèle');
-  await has(/^\d+ exercices?, environ /, 'dans le choix du modèle (résumé : exercices et durée)');
-  await check(page, `${where.current} · choix du modèle`);
+  if ((await page.getByRole('button', { name: /^Séance : Haut du corps/ }).count()) !== 1) report(where.current, 'choix absent ou en double', '« Haut du corps » absent ou proposé deux fois (copie du jour) dans le choix de la séance');
+  if (await page.getByRole('button', { name: /^Séance : Programme / }).count()) report(where.current, 'modèle archivé proposé', 'le modèle archivé est proposé dans le choix de la séance');
+  await has(/^\d+ exercices?, environ /, 'dans le choix de la séance (résumé : exercices et durée)');
+  await check(page, `${where.current} · choix de la séance`);
   await page.getByRole('button', { name: /^Séance : Haut du corps/ }).click();
   await page.waitForTimeout(300);
   // Le modèle choisi donne le titre et la catégorie Sport : plus de champ titre ni de ligne Catégorie.

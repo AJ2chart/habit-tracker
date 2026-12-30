@@ -101,11 +101,10 @@ export async function rattraperPass(browser) {
   const plan = async (yes) => {
     const o = await open(VIEWPORTS.petit, `programme, ${yes ? 'oui' : 'non'}`);
     const { page, tab } = o;
-    await page.goto(`${BASE}/programmes`);
-    await btn(page, /^Semaines du programme Force/, false).click();
-    await btn(page, '+ Ajouter une séance').click();
-    await btn(page, 'Modèle : Jambes').click();
-    await btn(page, 'Enregistrer la séance').click();
+    await page.goto(`${BASE}/seances`);
+    await btn(page, /^Programme, semaine /, false).click({ timeout: 60_000 });
+    await btn(page, /, ajouter une séance$/, false).first().click({ timeout: 20_000 });
+    await btn(page, 'Reprendre Jambes').click();
     await ask(o);
     await btn(page, yes ? 'Oui, la rattraper' : 'Non, une de plus').click();
     await page.waitForTimeout(1000);

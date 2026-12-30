@@ -79,7 +79,7 @@ export function PlannedDoneCard({ detail, today }: { detail: ExerciseDetail; tod
   const list = [...detail.sessions].reverse();
   return (
     <Card title="Prévu et fait">
-      {detail.unknownPlan ? <Muted>Prévu inconnu pour certaines séances (faites avant cette mise à jour, ou notées après un changement du modèle) : seul le fait est montré.</Muted> : null}
+      {detail.unknownPlan ? <Muted>Prévu inconnu pour certaines séances (faites avant cette mise à jour, ou notées après un changement de la séance) : seul le fait est montré.</Muted> : null}
       {list.slice(0, shown).map((s) => (
         <View key={s.id} style={[styles.session, { borderTopColor: c.line }]}>
           <View style={styles.between}>

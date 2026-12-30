@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { LineIcon } from '@/components/line-icon';
-import { IntervalEditor } from '@/components/session/exercise-sheet';
+import { IntervalEditor } from '@/components/session/interval-editor';
 import { Unfold } from '@/components/ui';
 import { Display } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -12,6 +12,7 @@ const KINDS: { kind: ExerciseKind; label: string }[] = [
   { kind: 'reps', label: 'Reps' },
   { kind: 'duree', label: 'Durée' },
   { kind: 'distance', label: 'Distance' },
+  { kind: 'intervalles', label: 'Intervalles' },
 ];
 const TARGET: Record<ExerciseKind, string> = { reps: 'Répétitions', duree: 'Durée', distance: 'Distance (km)', intervalles: '' };
 
@@ -24,7 +25,7 @@ export function ExerciseSettings({ draft: d, origin, last, fresh, flush, onChang
       {fresh ? <TextTabs label="Se compte en" items={KINDS.map((k) => ({ key: k.kind, label: k.label }))} value={d.kind} onPick={(k) => onChange(setDraftKind(d, k))} /> : null}
       {origin ? <Text style={[styles.last, styles.origin, { color: c.text }]}>{origin}</Text> : null}
       {last ? <Text style={[styles.last, { color: c.textSecondary }]}>{`Dernière fois : ${last}`}</Text> : null}
-      {d.week?.light ? <Text style={[styles.last, { color: c.textSecondary }]}>{`Semaine normale : ${plural(d.week.normal, 'série')}`}</Text> : null}
+      {d.week?.light && d.kind !== 'intervalles' ? <Text style={[styles.last, { color: c.textSecondary }]}>{`Semaine normale : ${plural(d.week.normal, 'série')}`}</Text> : null}
       {d.kind === 'intervalles' ? (
         <IntervalEditor of={`de ${d.name}`} value={d.intervals} onChange={(intervals) => onChange({ ...d, intervals })} onPreset={(_, intervals) => onChange({ ...d, intervals })} />
       ) : (

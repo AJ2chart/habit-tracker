@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
+import ts from "typescript";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import * as L from "../src/logic";
 import type { Data, NotepadNote, Slot } from "../src/logic";
@@ -699,7 +700,7 @@ t("saisie d'un programme : durées tapées, erreurs simples, aller-retour", () =
     const r = L.checkProgramDraft({ name: "P", exercises: [{ ...L.NEW_EXERCISE, name: "A", ...ex }], ...d });
     return r.ok ? "" : r.error;
   };
-  assert.equal(err({ name: " " }), "Donne un nom au modèle.");
+  assert.equal(err({ name: " " }), "Donne un nom à la séance.");
   assert.equal(err({ exercises: [] }), "Ajoute au moins un exercice.");
   assert.equal(err({}, { name: "" }), "Exercice 1 : donne-lui un nom.");
   assert.equal(err({}, { sets: "0" }), "Exercice 1 : nombre de séries entre 1 et 20.");
@@ -1148,8 +1149,6 @@ t("lot 15c : doublons d'exercices — clé (tirets, accents, majuscules), noms p
   assert.deepEqual(L.duplicateSuggestions(list).map(([k, d]) => [k.type.id, d.type.id]), [["c", "d"], ["b", "a"]]);
   assert.ok(!L.canMerge(t("x", "Gainage", "duree", ""), t("y", "Gainage", "nombre")));
   assert.ok(!L.canMerge(t("x", "Course", "nombre", "m"), t("y", "Course")));
-  assert.equal(L.exercisesLabel(data as never), "7 · 2 doublons");
-  assert.equal(L.exercisesLabel({ ...data, programs: [] } as never), "0");
 });
 
 t("lot 15b : choix du modèle — programme en cours, versions deload (tirets, accents, majuscules), autres modèles", () => {
@@ -1178,25 +1177,6 @@ t("lot 15b : choix du modèle — programme en cours, versions deload (tirets, a
   // Sans programme importé : tout dans « autres ».
   const none = L.modelChoices({ programs, imports: [] }, "2026-12-15");
   assert.deepEqual([none.plan, ids(none.others)], [null, ["pa", "pad", "fb", "nx"]]);
-});
-
-t("lot 29 : modèles rangés par programme — en cours, à venir, terminés, puis « Mes modèles »", () => {
-  const p = (id: string, more: object = {}) => ({ id, name: id, exercises: [], ...more });
-  const programs = [
-    p("mien1"), p("fini1", { planId: "fini" }), p("push", { planId: "cours" }), p("futur1", { planId: "futur" }), p("pull", { planId: "cours" }),
-    p("mien2"), p("archive", { planId: "cours", archived: true }), p("copie", { planId: "cours", sourceId: "push" }), p("libre", { sourceId: "libre" }),
-    p("orphelin", { planId: "retire" }),
-  ];
-  const plan = (id: string, start: string, more: object = {}) => ({ id, name: id, weeks: 2, start, ...more });
-  const imports = [plan("vide", "2026-12-07"), plan("fini", "2026-11-02"), plan("futur", "2027-01-04"), plan("retire", "2026-12-07", { removed: true }), plan("cours", "2026-12-07")];
-  const groups = (day: string, i = imports) => L.modelGroups({ programs, imports: i }, day).map((g) => [g.plan?.id ?? null, g.models.map((m) => m.id)]);
-  // Programme sans modèle non affiché ; modèle d'un programme retiré rangé dans « Mes modèles », jamais perdu.
-  const mine = [null, ["mien1", "mien2", "orphelin"]];
-  assert.deepEqual(groups("2026-12-20"), [["cours", ["push", "pull"]], ["futur", ["futur1"]], ["fini", ["fini1"]], mine]);
-  // Le lendemain du dernier jour, le programme est terminé.
-  assert.deepEqual(groups("2026-12-21"), [["futur", ["futur1"]], ["fini", ["fini1"]], ["cours", ["push", "pull"]], mine]);
-  assert.deepEqual(imports.map((x) => x.id), ["vide", "fini", "futur", "retire", "cours"]); // données partagées non triées sur place
-  assert.deepEqual(L.modelGroups({ programs: [], imports: [] }, "2026-12-20"), [{ plan: null, models: [] }]);
 });
 
 t("lot 3 : répétition choisie dans l'éditeur (chaque semaine = jour du bloc)", () => {
@@ -1461,7 +1441,6 @@ t("lot 4 : import d'un programme — erreurs lisibles avec la ligne, dates des s
     ["2026-12-07", "18:30", "19:30"],
     ["2026-12-20", "", ""],
   ]);
-  assert.deepEqual(L.planPreview(ok.program, "2026-12-10"), { sessions: 2, models: 1, from: "2026-12-07", to: "2026-12-20" });
   assert.equal(L.defaultPlanStart("2026-12-07"), "2026-12-07"); // lundi
   assert.equal(L.defaultPlanStart("2026-12-06"), "2026-12-07"); // dimanche → lendemain
   assert.equal(L.defaultPlanStart("2026-12-08"), "2026-12-14");
@@ -1478,10 +1457,10 @@ t("lot 4 : import d'un programme — erreurs lisibles avec la ligne, dates des s
   ]);
   assert.deepEqual(errs(prog(",")), ["Ligne 19 : virgule en trop avant « ] »."]);
   assert.deepEqual(errs(prog("").replace('"reps": 12', '"reps": "douze"')), [
-    "Ligne 10 : modèle « Haut », exercice 1 (« Pompes ») : « reps » (répétitions par série) doit être un nombre entier positif.",
+    "Ligne 10 : séance « Haut », exercice 1 (« Pompes ») : « reps » (répétitions par série) doit être un nombre entier positif.",
   ]);
   assert.deepEqual(errs(prog("").replace('"mode": "distance"', '"mode": "velo"')), [
-    "Ligne 11 : modèle « Haut », exercice 2 (« Course ») : « mode » doit valoir \"reps\", \"duree\", \"distance\" ou \"intervalles\".",
+    "Ligne 11 : séance « Haut », exercice 2 (« Course ») : « mode » doit valoir \"reps\", \"duree\", \"distance\" ou \"intervalles\".",
   ]);
   assert.deepEqual(errs(prog("").replace('"version": 1', '"version": 2')), ["Ligne 2 : « version » doit valoir 1 (seule version connue)."]);
   assert.deepEqual(errs(prog("").replace('"heure": "18h30"', '"heure": "23:30", "duree": 90')), ["Ligne 17 : séance 1 : la séance finirait après minuit : avance l’heure ou raccourcis la durée."]);
@@ -1490,7 +1469,7 @@ t("lot 4 : import d'un programme — erreurs lisibles avec la ligne, dates des s
   const iv = L.parseProgram(prog("").replace('{ "nom": "Course", "mode": "distance", "distance": 5 }', '{ "nom": "HIIT", "mode": "intervalles", "intervalles": { "echauffement": "5:00", "groupes": [ { "repetitions": 10, "etapes": [ { "nom": "Effort", "duree": 30 }, { "nom": "Récup", "duree": "0:30" } ] } ] } }'));
   assert.ok(iv.ok && iv.program.models[0].exercises[1].target === 900 && iv.program.models[0].exercises[1].intervals?.warmupSec === 300);
   assert.deepEqual(errs(prog("").replace('{ "nom": "Course", "mode": "distance", "distance": 5 }', '{ "nom": "HIIT", "mode": "intervalles", "intervalles": { "groupes": [ { "repetitions": 10, "etapes": [ { "nom": "Effort", "duree": "trente" } ] } ] } }')), [
-    "Ligne 11 : modèle « Haut », exercice 2 (« HIIT ») : durée de « Effort » invalide (ex. 0:30 ou 30).",
+    "Ligne 11 : séance « Haut », exercice 2 (« HIIT ») : durée de « Effort » invalide (ex. 0:30 ou 30).",
   ]);
 });
 
@@ -1675,9 +1654,7 @@ t("lot 4 : l'exemple de docs/format-programme.md est accepté tel quel (4 modèl
   assert.equal(r.program.models[1].exercises[0].target, 300 + 600 + 300);
   assert.equal(r.program.models[2].exercises[0].target, 5000);
   assert.equal(r.program.models[3].exercises[0].intervals?.sound, "gong");
-  const p = L.planPreview(r.program, "2026-12-07");
-  assert.equal(p.sessions, 8);
-  assert.equal(p.from, "2026-12-07");
+  assert.equal(L.datedSessions(r.program, "2026-12-07")[0].date, "2026-12-07");
 });
 
 console.log(`${passed} groupes au total (avec lots 3 et 4)`);
@@ -3443,43 +3420,15 @@ t("S3b : tuiles, créer et modifier un préréglage (minuteur, séquence, erreur
   assert.deepEqual(L.parseTiles(L.serializeTiles(all)), all);
 });
 
-t("S4 : import, une heure par jour de la semaine (proposée d'après le fichier, vide = sans heure, minuit, plusieurs séances)", () => {
-  const ses = (week: number, weekday: number, model: string, time: string | null, durationMin = 60) => ({ week, weekday, model, time, durationMin });
+t("S4 : heure tapée à l'import (18h, 7H05, vide, illisible), séance datée avec sa fin", () => {
+  assert.deepEqual([" 18h ", "7:05", "21H30", "18", "25:00", "18-30", ""].map(L.parseHour), ["18:00", "07:05", "21:30", "18:00", null, null, null]);
   const p: L.ImportedProgram = {
     name: "Force",
-    weeks: 2,
-    models: [{ key: "push", name: "Push", exercises: [] }, { key: "jambes", name: " Jambes ", exercises: [] }, { key: "pull", name: "Pull", exercises: [] }],
-    sessions: [
-      ses(1, 0, "push", "18:30"), ses(2, 0, "push", "18:30"),
-      ses(1, 2, "jambes", null), ses(2, 2, "jambes", "07:00"), // égalité : l'heure l'emporte sur « sans heure »
-      ses(1, 3, "pull", "19:00"), ses(2, 3, "pull", "18:00"), // égalité : la plus tôt
-      ses(1, 5, "push", "10:00"), ses(1, 5, "pull", "17:00"), // deux séances le samedi : heures du fichier
-      ses(2, 6, "push", null, 120),
-    ],
+    weeks: 1,
+    models: [{ key: "push", name: "Push", exercises: [] }],
+    sessions: [{ week: 1, weekday: 0, model: "push", time: "18:00", durationMin: 60 }, { week: 1, weekday: 2, model: "push", time: null, durationMin: 60 }],
   };
-  assert.deepEqual(L.dayTimes(p), [
-    { weekday: 0, models: ["Push"], time: "18:30", several: false },
-    { weekday: 2, models: ["Jambes"], time: "07:00", several: false },
-    { weekday: 3, models: ["Pull"], time: "18:00", several: false },
-    { weekday: 5, models: ["Push", "Pull"], time: "10:00", several: true },
-    { weekday: 6, models: ["Push"], time: "", several: false },
-  ]);
-  const r = L.applyDayTimes(p, { 0: " 18h ", 2: "", 3: "7:05", 5: "12:00", 6: "21H30" });
-  assert.ok(r.ok);
-  if (!r.ok) return;
-  assert.deepEqual(r.program.sessions.map((s) => s.time), ["18:00", "18:00", null, null, "07:05", "07:05", "10:00", "17:00", "21:30"]);
-  assert.equal(p.sessions[0].time, "18:30"); // l'original n'est pas modifié sur place
-  // Un jour absent des heures saisies garde celles du fichier.
-  assert.deepEqual(L.applyDayTimes(p, {}), { ok: true, program: p });
-  // Erreurs : heure illisible, séance qui finirait après minuit (durée la plus longue du jour).
-  assert.deepEqual(L.applyDayTimes(p, { 0: "25:00" }), { ok: false, error: "Heure du lundi invalide : écris-la comme 18:30 (ou laisse vide)." });
-  assert.deepEqual(L.applyDayTimes(p, { 3: "18-30" }), { ok: false, error: "Heure du jeudi invalide : écris-la comme 18:30 (ou laisse vide)." });
-  assert.deepEqual(L.applyDayTimes(p, { 6: "22:30" }), { ok: false, error: "Le dimanche, la séance finirait après minuit : choisis une heure plus tôt." });
-  assert.ok(L.applyDayTimes(p, { 6: "22:00" }).ok);
-  // Les séances datées suivent les nouvelles heures (fin = début + durée).
-  const dated = L.datedSessions(r.program, "2026-12-14");
-  assert.deepEqual(dated.find((s) => s.date === "2026-12-14"), { ...r.program.sessions[0], date: "2026-12-14", start: "18:00", end: "19:00" });
-  assert.equal(dated.find((s) => s.date === "2026-12-16")!.start, "");
+  assert.deepEqual(L.datedSessions(p, "2026-12-14").map((s) => [s.date, s.start, s.end]), [["2026-12-14", "18:00", "19:00"], ["2026-12-16", "", ""]]);
 });
 
 t("P1 : séances à venir d'un programme importé, ni faites ni commencées", () => {
@@ -4161,7 +4110,7 @@ t("P2b : réimport — séances à venir remplacées, variantes, historique gard
   assert.deepEqual(r3, {
     ok: false,
     errors: [
-      "Ligne 4 : « Tabata » en intervalles n’existe pas encore dans l’appli : crée sa séquence dans l’appli (modèle de séance) ou en JSON, puis réimporte.",
+      "Ligne 4 : « Tabata » en intervalles n’existe pas encore dans l’appli : crée sa séquence dans l’appli (« Mes séances ») ou en JSON, puis réimporte.",
       "Ligne 8 : la séance « Push A » de 23:30 finirait après minuit : avance l’heure.",
     ],
   });
@@ -4185,19 +4134,6 @@ t("P2b : aller-retour — le tableau exporté, relu tel quel, ne change rien", (
   assert.equal(r.value.replaced, 1);
 });
 
-t("heure tapée au clavier des chiffres : deux-points placés d'eux-mêmes", () => {
-  assert.equal(L.formatHourInput(""), "");
-  assert.equal(L.formatHourInput("1"), "1");
-  assert.equal(L.formatHourInput("18"), "18");
-  assert.equal(L.formatHourInput("183"), "18:3");
-  assert.equal(L.formatHourInput("1830"), "18:30");
-  assert.equal(L.formatHourInput("18300"), "18:30"); // 4 chiffres au plus
-  assert.equal(L.formatHourInput("18:30"), "18:30"); // heure déjà écrite (proposée d'après le fichier)
-  assert.equal(L.formatHourInput("18:"), "18"); // effacer après les deux-points
-  assert.equal(L.formatHourInput("7h15"), "71:5");
-  assert.equal(L.parseHour(L.formatHourInput("0715")), "07:15");
-  assert.equal(L.parseHour(L.formatHourInput("18")), "18:00");
-});
 t("P3a : semaines d'un programme — deload, états, saisie d'une séance, doubles deload", () => {
   const e = (name: string, sets: number) => ({ id: name, name, kind: "reps" as const, sets, target: 10, restSec: 60, load: 40, measureTypeId: name });
   const programs = [
@@ -4232,20 +4168,8 @@ t("P3a : semaines d'un programme — deload, états, saisie d'une séance, doubl
   const s4 = slots[3] as never;
   assert.deepEqual(L.sessionProgram(data, s4)!.exercises.map((x) => [x.sets, x.target, x.load]), [[3, 10, 40], [1, 10, 40]]);
   assert.equal(programs[0].exercises[0].sets, 4);
-  assert.equal(L.planSessionSummary(data, s4), "2 exercices · 4 séries");
   // Modèle déjà « deload » : jamais allégé deux fois.
   assert.equal(L.sessionProgram(data, { ...slots[3], programId: "o" } as never)!.exercises[0].sets, 3);
-
-  // Saisie : durée gardée, copie du jour gardée si le modèle ne change pas, durée du modèle sinon.
-  const check = (d: object, s: unknown) => L.checkPlanSession(data, d as never, s as never);
-  assert.deepEqual(L.planSessionDraft(data, slots[4] as never), { date: "2026-12-17", time: "", model: "a" });
-  assert.deepEqual(check({ date: "2026-12-18", time: "7:30", model: "a" }, s4), { ok: true, value: { id: "s4", date: "2026-12-18", start: "07:30", end: "08:15", untimed: false } });
-  assert.deepEqual(check({ date: "2026-12-18", time: "", model: "a" }, slots[4]), { ok: true, value: { id: "s5", date: "2026-12-18", start: "", end: "", untimed: true } });
-  const added = check({ date: "2026-12-18", time: "18", model: "a" }, null);
-  assert.ok(added.ok && !added.value.id && added.value.model?.name === "Push A" && added.value.end > "18:00");
-  assert.deepEqual(check({ date: "2026-12-18", time: "18", model: null }, null), { ok: false, error: "Choisis un modèle de séance." });
-  assert.ok(!check({ date: "2026-12-18", time: "25:00", model: "a" }, s4).ok);
-  assert.ok(!check({ date: "2026-12-18", time: "23:30", model: "a" }, s4).ok);
 
   // Doubles : tirets, accents, majuscules, variante d'un tableau ; jamais d'un programme à l'autre ni sans version normale.
   const m = (id: string, name: string, planId: string | null = "p") => ({ id, name, planId });
@@ -4276,17 +4200,10 @@ t("P3b : type d'un exercice deviné d'après son nom (accents, tirets, majuscule
   assert.equal(L.findExercise(types, "Zercher", "reps"), undefined);
 });
 
-t("lot 31b : fusion annoncée en clair, nom fusionné tapé dans un modèle, annulation proposée", () => {
+t("lot 31b : nom fusionné tapé dans un modèle, annulation proposée", () => {
   const mt = (id: string, name: string, o = {}) => ({ id, name, unit: "répétitions", kind: "nombre" as const, ...o });
-  const item = (name: string, sets: number, models: string[]) => ({ type: mt(name, name), sets, models });
   const text = (x: string) => x.replace(/\u00a0/g, " "); // guillemets collés au nom par des espaces insécables
-  const summary = (a: ReturnType<typeof item>, d: ReturnType<typeof item>) => L.mergeSummary(a, d).map(text);
   const warning = (name: string) => text(L.mergedNameWarning(types, name, "reps") ?? "");
-  const keep = item("Tirage vertical", 5, ["Pull A"]);
-  assert.deepEqual(summary(keep, item("Vertical Pull", 12, ["Pull B"])), ["« Vertical Pull » disparaît, « Tirage vertical » est gardé.", "12 séries passent sur « Tirage vertical ».", "Pull B utilisera « Tirage vertical »."]);
-  assert.deepEqual(summary(keep, item("X", 1, ["A", "B", "C"])).slice(1), ["1 série passe sur « Tirage vertical ».", "A, B et C utiliseront « Tirage vertical »."]);
-  assert.deepEqual(summary(keep, item("X", 0, [])).slice(1), ["Aucune série à déplacer.", "Aucun modèle ne change."]);
-
   const types = [mt("t", "Tirage vertical"), mt("s", "Tirage-vertical prise serrée", { archived: true, mergedInto: "t", canUndoMerge: true }), mt("l", "Lat pull-down", { archived: true, mergedInto: "t" }), mt("d", "Dips")];
   assert.deepEqual(L.undoableMerges(types, "t").map((x) => x.id), ["s"]);
   assert.match(warning(" TIRAGE VERTICAL prise serree "), /^« TIRAGE VERTICAL prise serree » est fusionné avec « Tirage vertical » : .*sa fiche dans « Mes exercices »\.$/);
@@ -5705,6 +5622,10 @@ t("lot 57a : réglages d'un exercice (− et +, clavier, façon de compter)", ()
   for (const [f, text] of [["sets", ""], ["sets", "0"], ["sets", "21"], ["target", "abc"], ["load", "-5"], ["load", "12,"], ["rest", "1:7"]] as const) assert.equal(L.typeField(d, f, text), null, `${f} ${text}`);
   assert.equal(L.typeField(time, "target", "0"), null);
   assert.deepEqual([L.setDraftKind(d, "distance").target, L.setDraftKind(d, "duree").load, L.setDraftKind(d, "reps")], ["5", "", d]);
+  // Lot 57e2 : un exercice créé peut se compter en intervalles, prêt à enregistrer, et revenir aux répétitions.
+  const hiit = L.setDraftKind(d, "intervalles");
+  assert.ok(L.draftSummary(hiit));
+  assert.equal(L.draftSummary(L.setDraftKind(hiit, "reps")), "3 × 10");
   // Aucun réglage ne fabrique un exercice refusé à l'enregistrement.
   for (const kind of ["reps", "duree", "distance"] as const) for (const f of ["sets", "target", "load", "rest"] as const) for (const dir of [1, -1] as const) {
     let x = L.setDraftKind(d, kind);
@@ -6592,3 +6513,17 @@ t("lot 66 : un bloc de base déjà publié ne change plus", () => {
 });
 
 console.log(`${passed} groupes au total (avec lot 63a)`);
+
+t("lot 57e2 : le mot « modèle » n'apparaît dans aucun texte de l'appli (textes seuls, pas les commentaires)", () => {
+  const found: string[] = [];
+  for (const f of readdirSync("src", { recursive: true, encoding: "utf8" }).filter((x) => /\.tsx?$/.test(x) && !x.endsWith(".d.ts"))) {
+    const src = ts.createSourceFile(f, readFileSync(`src/${f}`, "utf8"), ts.ScriptTarget.Latest, true, f.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const visit = (n: ts.Node) => {
+      const text = ts.isStringLiteralLike(n) || ts.isJsxText(n) || ts.isTemplateHead(n) || ts.isTemplateMiddleOrTemplateTail(n) ? n.text : "";
+      if (/mod[èÈ]le/i.test(text.normalize("NFC"))) found.push(`${f} : ${text.trim().slice(0, 80)}`);
+      ts.forEachChild(n, visit);
+    };
+    visit(src);
+  }
+  assert.deepEqual(found, []);
+});

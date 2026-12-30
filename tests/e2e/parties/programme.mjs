@@ -157,12 +157,7 @@ export async function programmePass(browser) {
     for (const t of ['séance 15 sur 24', 'Commencer', 'Programme']) await has(t, 'après « Revenir à aujourd’hui »');
 
     if (vp === VIEWPORTS.telephone) {
-      // Programmes : Modèles et Exercices ; note de la dernière fois avant la première série ; « Faire maintenant ».
-      where.current = 'Programme · écran Programmes';
-      await page.goto(`${BASE}/programmes`); // plus de ligne dans « ··· » depuis le lot 57e1 ; supprimé au 57e2
-      await btn(page, /^Modèles, \d+$/, false).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'ligne absente', '« Modèles » absent de Programmes'));
-      await btn(page, /^Exercices, /, false).waitFor({ timeout: 15_000 }).catch(() => report(where.current, 'ligne absente', '« Exercices » absent de Programmes'));
-      await check(page, where.current);
+      // Note de la dernière fois avant la première série ; « Faire maintenant ».
       where.current = 'Programme · séance du jour';
       await tab();
       await btn(page, 'Commencer Pull A').click();

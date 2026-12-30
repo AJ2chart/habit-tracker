@@ -96,6 +96,33 @@ async function listAt(browser, vp) {
   await wait(button(/^Morning push ups, Pompes, 3 × 20$/), 'séance créée');
   await shot('creee');
 
+  // Ce que seul l'ancien éditeur savait faire : un exercice créé en intervalles, l'erreur au-dessus du bouton.
+  step('intervalles');
+  await btn(page, 'Nouvelle séance').click();
+  await compose('Cardio', []);
+  await page.getByLabel('Chercher ou créer un exercice').filter({ visible: true }).fill('Côtes');
+  await btn(page, 'Créer « Côtes »').click();
+  await btn(page, 'Ajouter 1 exercice').click();
+  await page.getByRole('tab', { name: 'Intervalles' }).filter({ visible: true }).click();
+  await btn(page, 'Fractionné 45/15 ×12').click();
+  await name.scrollIntoViewIfNeeded();
+  await shot('intervalles');
+  const effort = page.getByLabel('Durée de l’intervalle 1 du groupe 1', { exact: true }).filter({ visible: true });
+  await effort.fill('abc');
+  await btn(page, 'Créer la séance').click();
+  const alert = page.getByRole('alert').filter({ visible: true });
+  await wait(alert, 'erreur d’une durée illisible');
+  const [told, create] = [await alert.first().boundingBox(), await btn(page, 'Créer la séance').boundingBox()];
+  if (!told || !create || told.y < 0 || told.y + told.height > create.y + 1) report(where.current, 'erreur cachée', 'l’erreur n’est pas entière au-dessus du bouton');
+  await shot('intervalles-erreur');
+  await effort.fill('0:50');
+  await btn(page, 'Ajouter un groupe').click();
+  await page.getByRole('tab', { name: 'Son : bip' }).filter({ visible: true }).scrollIntoViewIfNeeded();
+  await shot('intervalles-bas');
+  await btn(page, 'Retirer le groupe 2').click();
+  await btn(page, 'Créer la séance').click();
+  await wait(button(/^Cardio.*, Côtes, /), 'séance en intervalles créée');
+
   step('vide');
   await page.goto(`${BASE}/ma-seance?id=inconnue`);
   await wait(seen('Cette séance n’est plus dans ta liste.'), 'séance inconnue');

@@ -338,7 +338,7 @@ export type ProgramCheck = { ok: true; value: { name: string; exercises: Exercis
 /** Vérifie la saisie et donne un message simple pour la première erreur. */
 export function checkProgramDraft(d: ProgramDraft): ProgramCheck {
   const name = d.name.trim();
-  if (!name) return { ok: false, error: "Donne un nom au modèle." };
+  if (!name) return { ok: false, error: "Donne un nom à la séance." };
   if (!d.exercises.length) return { ok: false, error: "Ajoute au moins un exercice." };
   const exercises: ExerciseValue[] = [];
   for (const [i, e] of d.exercises.entries()) {

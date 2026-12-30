@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ActionPanel, type Panel } from '@/components/action-panel';
-import { IntervalEditor } from '@/components/session/exercise-sheet';
+import { IntervalEditor } from '@/components/session/interval-editor';
 import { Button, Chip, Field, Muted, Row, Sheet, TextButton } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
