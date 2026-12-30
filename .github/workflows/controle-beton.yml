@@ -16,10 +16,6 @@ on:
       parties:
         description: Vide = l'outil choisit. « tout » = complet (version Android). Des parties (ex. fin,retex) = pour travailler, ne permet pas de publier
         default: ''
-      essai:
-        description: Essai de l'alerte (un test échoue exprès, le téléphone de l'utilisateur doit sonner)
-        type: boolean
-        default: false
   schedule:
     - cron: '17 1 * * *' # 1 h 17 UTC : 2 h 17 à Paris l'hiver, 3 h 17 l'été
 
@@ -42,7 +38,6 @@ jobs:
       machines: ${{ steps.machines.outputs.machines }}
       parties: ${{ steps.choix.outputs.parties }}
       sorte: ${{ steps.choix.outputs.sorte }}
-      essai: ${{ inputs.essai || steps.essai.outputs.essai == 'oui' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -51,19 +46,9 @@ jobs:
           node-version: 22
           cache: npm
 
-      # Fin du lot 66a : la toute première nuit, un test échoue exprès, pour voir l'alerte arriver. À retirer ensuite.
-      - name: Première nuit ?
-        id: essai
-        if: github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          deja=$(gh api -X GET "repos/$GITHUB_REPOSITORY/issues" -f state=all -f per_page=100 --jq '[.[] | select(.title | startswith("Contrôle de nuit"))] | length')
-          if [ "$deja" = 0 ]; then echo essai=oui >> "$GITHUB_OUTPUT"; fi
-
       - name: Déjà contrôlé ?
         id: nuit
-        if: github.event_name == 'schedule' && steps.essai.outputs.essai != 'oui'
+        if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/publication.mjs nuit
@@ -101,7 +86,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
-      bilan: lint=${{ steps.lint.outcome }} tsc=${{ steps.tsc.outcome }} doctor=${{ steps.doctor.outcome }} tests=${{ steps.unit.outcome }} base-publiee=${{ steps.migrations.outcome }} ${{ steps.essai.outcome == 'failure' && 'essai-voulu=failure' || '' }}
+      bilan: lint=${{ steps.lint.outcome }} tsc=${{ steps.tsc.outcome }} doctor=${{ steps.doctor.outcome }} tests=${{ steps.unit.outcome }} base-publiee=${{ steps.migrations.outcome }}
       empreinte: ${{ steps.empreinte.outputs.empreinte }}
     steps:
       - uses: actions/checkout@v5
@@ -119,12 +104,6 @@ jobs:
         run: |
           empreinte=$(node scripts/publication.mjs empreinte)
           echo "empreinte=$empreinte" >> "$GITHUB_OUTPUT"
-
-      - name: Essai de l'alerte (échoue exprès)
-        id: essai
-        if: needs.utile.outputs.essai == 'true'
-        continue-on-error: true
-        run: echo "Test qui échoue exprès, pour essayer l'alerte. L'appli n'a rien."; exit 1
 
       - name: Lint (zéro alerte)
         id: lint
@@ -298,7 +277,7 @@ jobs:
   alerte:
     name: Alerte
     needs: [utile, code, visuel, rapport]
-    if: always() && (github.event_name == 'schedule' || inputs.essai) && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    if: always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -307,11 +286,8 @@ jobs:
       - name: Prévenir l'utilisateur
         env:
           GH_TOKEN: ${{ github.token }}
-          TITRE: ${{ github.event_name == 'schedule' && 'Contrôle de nuit' || 'Essai de l’alerte' }}
-          TEXTE: >-
-            ${{ needs.utile.outputs.essai == 'true'
-            && 'essai voulu : un test a échoué exprès. Si c’est la seule alerte du rapport, l’appli n’a rien.'
-            || 'le contrôle de cette nuit a échoué. Ouvre une session Claude Code sur Aube : elle lira le rapport et corrigera.' }}
+          TITRE: Contrôle de nuit
+          TEXTE: le contrôle de cette nuit a échoué. Ouvre une session Claude Code sur Aube, elle lira le rapport et corrigera.
           LIEN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$TITRE du $(date -u +%d/%m/%Y) : alerte" -f body="@$GITHUB_REPOSITORY_OWNER $TEXTE

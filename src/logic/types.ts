@@ -147,6 +147,9 @@ export interface Goal {
   due: DayKey | null;
   /** Exercice qui le mesure (type de mesure, peut-être fusionné depuis) ; null = aucun */
   typeId: string | null;
+  /** Habitude qui y mène (base v35), et le jour où son plan commence ; null ou absent = aucune */
+  habitId?: string | null;
+  habitFrom?: DayKey | null;
   createdOn: DayKey;
   steps: GoalStep[];
   /** Chiffres notés à la main, dans l'ordre des dates */

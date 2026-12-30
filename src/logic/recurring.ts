@@ -1,4 +1,5 @@
 import { weekday } from "./dates";
+import { atStage } from "./habit-path";
 import type { Data, DayKey, DayOffKind, RecurringRule, Slot } from "./types";
 
 const WD_FULL = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
@@ -66,7 +67,7 @@ export function missingOccurrences(
  */
 export function plannedOccurrences(data: Data, day: DayKey, newId: () => string): Slot[] {
   const existing = [...(data.slots[day] ?? []), ...(data.skipped[day] ?? [])];
-  return missingOccurrences(day, data.rules, existing, (h) => (data.checks[day] ?? []).includes(h), newId, data.daysOff[day]);
+  return missingOccurrences(day, data.rules, existing, (h) => (data.checks[day] ?? []).includes(h), newId, data.daysOff[day]).map((s) => atStage(data, s, day));
 }
 
 /** Blocs sans heure d'abord (« dans la journée »), puis par heure de début. */

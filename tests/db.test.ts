@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { applyGoalPlan, extendGoalPlan, syncGoalPlans } from "../src/db/goal-plan";
-import type { GoalAnswer } from "../src/logic";
+import { applyReadingPlan, linkHabit, syncStages } from "../src/db/goal-habit";
+import { goalView, readingPlan, type GoalAnswer } from "../src/logic";
 
 import {
   addHabit,
@@ -4290,6 +4291,141 @@ async function main() {
     const dips = await make({ title: "Dips", area: "Sport", target: 50, unit: "kg", due: "2027-06-30" });
     await apply(dips, { do: "date", due: "2027-11-30" });
     assert.deepEqual([(await goalOf(dips)).due, (await goalOf(dips)).target, await coming("2026-12-31")], ["2027-11-30", 50, []]);
+  });
+
+  await t("lot 62e2 : le plan de lecture — habitude, activité et lien d'un coup, paliers, déjà planifiée, 6e habitude, arrêts", async () => {
+    const db = fakeDb();
+    await migrate(db as never);
+    const load = () => loadData(db as never);
+    const day = "2027-01-01";
+    const make = (p: object = {}) => saveGoal(db as never, { title: "Lire", area: "Perso", target: 20, start: null, unit: "livres", due: "2027-12-31", typeId: null, ...p }, day);
+    const goalOf = async (id: string) => (await load()).goals.find((g) => g.id === id)!;
+    const go = async (id: string, pages = 5, now = "10:00", on = day, stop: string | null = null) => {
+      const data = await load();
+      const goal = await goalOf(id);
+      await applyReadingPlan(db as never, data, goal, readingPlan(data, goalView(data, goal, on), pages, "21:00", on, now), "21:00", on, stop);
+    };
+    const blocks = async (d: string) => {
+      await ensureOccurrences(db as never, await load(), d);
+      return ((await load()).slots[d] ?? []).map((s) => `${s.title} ${s.start}-${s.end}`);
+    };
+    // Fin du lot : « Lire 5 pages » à 21:00 le jour même, relié, et la cocher coche l'habitude.
+    const books = await make();
+    await go(books);
+    const habit = (await load()).habits[0];
+    assert.deepEqual([habit.name, habit.ramp, (await goalOf(books)).habitId, (await goalOf(books)).habitFrom], ["Lire", { from: 5, to: 20, unit: "pages" }, habit.id, day]);
+    assert.deepEqual(await blocks(day), ["Lire 5 pages 21:00-21:10"]);
+    await setSlotDone(db as never, (await load()).slots[day][0], true);
+    assert.deepEqual((await load()).checks[day], [habit.id]);
+    // Refaire le plan ne double rien.
+    await go(books);
+    assert.deepEqual([(await load()).habits.length, (await load()).rules.length], [1, 1]);
+    // 22 jours faits : le bloc déjà créé du 23e jour passe à 10 pages ; une table sans rapport ne le relit pas.
+    await blocks("2027-01-24");
+    for (let i = 1; i < 22; i++) await setHabitChecked(db as never, `2027-01-${String(i + 1).padStart(2, "0")}`, habit.id, true);
+    await syncStages(db as never, await load(), "2027-01-23", new Set(["measures"]));
+    assert.equal((await load()).slots["2027-01-24"][0].title, "Lire 5 pages");
+    await syncStages(db as never, await load(), "2027-01-23", new Set(["habit_checks"]));
+    assert.deepEqual([await blocks("2027-01-24"), await blocks("2027-01-25"), (await load()).slots[day][0].title], [["Lire 10 pages 21:00-21:20"], ["Lire 10 pages 21:00-21:20"], "Lire 5 pages"]);
+    // Objectif retiré : l'habitude et son activité restent. Habitude arrêtée : son activité s'arrête, l'objectif reste.
+    await setGoalRemoved(db as never, books, true, "2027-01-23");
+    assert.deepEqual([(await load()).goals.length, (await load()).habits[0].archived, await blocks("2027-01-26")], [0, false, ["Lire 10 pages 21:00-21:20"]]);
+    await setGoalRemoved(db as never, books, false, "2027-01-23");
+    assert.equal((await goalOf(books)).habitId, habit.id, "remis, l'objectif retrouve son habitude");
+    await archiveHabit(db as never, habit.id, "2027-01-25");
+    assert.deepEqual([(await load()).goals.length, await blocks("2027-01-26"), await blocks("2027-01-30"), (await load()).slots["2027-01-24"].length], [1, [], [], 1]);
+    // Modifier l'objectif garde le lien.
+    const { id: _id, ...draft } = await goalOf(books);
+    await saveGoal(db as never, { ...draft, target: 25 }, "2027-01-25", books);
+    assert.deepEqual([(await goalOf(books)).target, (await goalOf(books)).habitId, (await goalOf(books)).habitFrom], [25, habit.id, day]);
+  });
+
+  await t("lot 62e2 : après 21:00, déjà planifiée, planifiée à deux heures, et la 6e habitude", async () => {
+    const day = "2027-01-01";
+    const setup = async () => {
+      const db = fakeDb();
+      await migrate(db as never);
+      const id = await saveGoal(db as never, { title: "Lire", area: "Perso", target: 20, start: null, unit: "livres", due: "2027-12-31", typeId: null }, day);
+      const load = () => loadData(db as never);
+      const go = async (hour = "21:00", now = "10:00", stop: string | null = null) => {
+        const data = await load();
+        const plan = readingPlan(data, goalView(data, data.goals[0], day), 5, hour, day, now);
+        await applyReadingPlan(db as never, data, data.goals[0], plan, hour, day, stop);
+        return plan;
+      };
+      const blocks = async (d: string) => {
+        await ensureOccurrences(db as never, await load(), d);
+        return ((await load()).slots[d] ?? []).map((s) => `${s.title} ${s.start}-${s.end}`);
+      };
+      return { db, id, load, go, blocks };
+    };
+    const night = await setup();
+    await night.go("21:00", "21:30");
+    assert.deepEqual([await night.blocks(day), await night.blocks("2027-01-02"), (await night.load()).goals[0].habitFrom], [[], ["Lire 5 pages 21:00-21:10"], "2027-01-02"]);
+
+    // Déjà planifiée : la même activité, à l'heure choisie, sans doublon ; l'historique reste.
+    const known = await setup();
+    const old = await addHabit(known.db as never, "Lire 20 pages", 7);
+    await known.db.runAsync("UPDATE habits SET created_at = '2026-12-01 12:00:00' WHERE id = ?", old);
+    await setHabitChecked(known.db as never, "2026-12-20", old, true);
+    await addRule(known.db as never, { title: "Lire 20 pages", start: "20:00", end: "20:45", habitId: old, type: "daily", days: [], from: "2026-12-01" });
+    await known.blocks(day);
+    await known.go("20:00");
+    assert.deepEqual([await known.blocks(day), (await known.load()).rules.length, (await known.load()).habits.length, (await known.load()).checks["2026-12-20"]], [["Lire 5 pages 20:00-20:10"], 1, 1, [old]]);
+    // L'habitude arrêtée, une activité planifiée à la main reste.
+    await archiveHabit(known.db as never, old, day);
+    assert.equal((await known.load()).rules[0].until ?? null, null);
+
+    // Deux activités, semaine et week-end : heures et jours gardés.
+    const two = await setup();
+    const h = await addHabit(two.db as never, "Lire", 7);
+    for (const [start, end, days] of [["07:00", "07:10", [1, 2, 3, 4, 5]], ["22:00", "22:10", [0, 6]]] as [string, string, number[]][]) await addRule(two.db as never, { title: "Lire", start, end, habitId: h, type: "custom", days, from: "2026-12-01" });
+    await two.go();
+    assert.deepEqual([await two.blocks("2027-01-04"), await two.blocks("2027-01-03")], [["Lire 5 pages 07:00-07:10"], ["Lire 5 pages 22:00-22:10"]]);
+
+    // Cinq habitudes : une s'arrête pour lui faire une place, dans la même écriture.
+    const full = await setup();
+    const ids: string[] = [];
+    for (const n of ["A", "B", "C", "D", "E"]) ids.push(await addHabit(full.db as never, `Habitude ${n}`, 7));
+    assert.equal((await full.go("21:00", "10:00", ids[1])).needsStop, true);
+    assert.deepEqual((await full.load()).habits.filter((x) => !x.archived).map((x) => x.name), ["Habitude A", "Habitude C", "Habitude D", "Habitude E", "Lire"]);
+  });
+
+  await t("lot 62e2 : un autre chiffre relié à une habitude, migration v35 et sauvegardes", async () => {
+    const day = "2027-01-01";
+    const db = fakeDb();
+    await migrate(db as never);
+    const load = (d = db) => loadData(d as never);
+    const id = await saveGoal(db as never, { title: "Candidatures", area: "Travail", target: 60, start: null, unit: "candidatures", due: "2027-12-31", typeId: null }, day);
+    const daily = await addHabit(db as never, "Chercher une offre", 7);
+    const four = await addHabit(db as never, "Courir", 4);
+    await linkHabit(db as never, await load(), (await load()).goals[0], daily, "18:00", "10:00", day);
+    await linkHabit(db as never, await load(), (await load()).goals[0], daily, "18:00", "10:00", day);
+    const rules = async () => (await load()).rules.map((r) => `${r.title} ${r.start}-${r.end}`);
+    assert.deepEqual([(await load()).goals[0].habitId, await rules()], [daily, ["Chercher une offre 18:00-18:30"]]);
+    // Pas tous les jours : reliée, sans activité inventée.
+    await linkHabit(db as never, await load(), (await load()).goals[0], four, "18:00", "10:00", day);
+    assert.deepEqual([(await load()).goals[0].habitId, (await rules()).length], [four, 1]);
+
+    // Sauvegarde neuve : le lien revient. Sauvegarde d'avant la v35 : pas de lien, et rien d'autre de perdu.
+    const dump = await dumpDatabase(db as never);
+    const back = fakeDb();
+    await migrate(back as never);
+    await restoreDatabase(back as never, dump);
+    assert.deepEqual((await load(back)).goals, (await load()).goals);
+    const before = JSON.parse(JSON.stringify(dump));
+    before.schemaVersion = 34;
+    for (const row of before.tables.star_goals) { delete row.habit_id; delete row.habit_from; }
+    const aged = fakeDb();
+    await migrate(aged as never);
+    await restoreDatabase(aged as never, before);
+    const [g] = (await load(aged)).goals;
+    assert.deepEqual([g.id, g.target, g.habitId ?? null, g.habitFrom ?? null], [id, 60, null, null]);
+
+    // Un téléphone en v34 : les colonnes arrivent, les objectifs restent.
+    db.raw.exec("ALTER TABLE star_goals DROP COLUMN habit_id; ALTER TABLE star_goals DROP COLUMN habit_from; PRAGMA user_version = 34;");
+    await migrate(db as never);
+    assert.deepEqual([(await load()).goals[0].title, (await load()).goals[0].habitId], ["Candidatures", null]);
   });
 
   console.log(`${passed} groupes de tests base de données réussis`);

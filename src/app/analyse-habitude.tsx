@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ActionPanel, type Panel } from '@/components/action-panel';
+import { GoalLeadLine } from '@/components/goals/goal-habit-line';
 import { DayEditor, FillHint, MonthGrid, SkippedSection, WhySection } from '@/components/habits/habit-month';
 import { HabitSheet, type HabitTarget } from '@/components/habits/habit-sheet';
 import { HabitPathSky } from '@/components/habits/habit-sky';
@@ -11,7 +12,7 @@ import { addFailCause, archiveHabit, setFailCause, setHabitState, settleCause } 
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useTheme } from '@/hooks/use-theme';
-import { addDays, ANCHOR_DAYS, canFill, countDays, doneDays, eveningCauses, failReasons, fromKey, habitTracks, heldLately, isApart, lighterStart, markOf, monthCalendar, monthEnd, monthStart, notYet, ROUTINE_ID, routineSkips } from '@/logic';
+import { addDays, ANCHOR_DAYS, canFill, countDays, doneDays, eveningCauses, failReasons, fromKey, goalView, habitTracks, heldLately, isApart, lighterStart, markOf, monthCalendar, monthEnd, monthStart, notYet, ROUTINE_ID, routineSkips } from '@/logic';
 
 /** Une habitude, ou la routine du matin (lot 56a) : son chemin de 66 jours, son mois à compléter, et ce qui la fait rater ; « ··· » la gère (lot 56b). */
 export default function AnalyseHabitudeScreen() {
@@ -105,6 +106,11 @@ export default function AnalyseHabitudeScreen() {
       }>
       <View>
         {lately ? <Text style={[styles.lately, { color: c.text }]}>{notYet(lately)}</Text> : null}
+        {data.goals
+          .filter((g) => g.habitId === habit.id)
+          .map((g) => (
+            <GoalLeadLine key={g.id} view={goalView(data, g, today)} onPress={() => router.push({ pathname: '/objectif', params: { id: g.id } })} />
+          ))}
         <MonthGrid blanks={blanks} days={days} canFill={fillable} chosen={day} onChoose={setDay} />
         {day ? (
           <DayEditor

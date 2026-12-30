@@ -26,6 +26,7 @@ import {
   rescheduled,
   daySets,
   isDeloadSession,
+  habitRulePrefix,
   plannedOccurrences,
   parseAnswers,
   slotNote,
@@ -551,27 +552,33 @@ export async function addHabit(db: SQLiteDatabase, name: string, perWeek: number
  * arrêter pour lui faire une place, d'un seul tenant. Renvoie son identifiant.
  */
 export async function saveHabit(db: SQLiteDatabase, plan: Pick<HabitPlan, 'fields' | 'base'>, today: DayKey, stopId?: string | null) {
-  const { name, perWeek, after, ramp, pathFrom, anchored } = plan.fields;
-  let id = plan.base?.id ?? '';
+  let id = '';
   await inTransaction(db, async () => {
-    if (stopId) await archiveHabit(db, stopId, today);
-    if (!id) id = await addHabit(db, name, perWeek);
-    // Reprise : l'arrêt finit la veille ; arrêtée et reprise le même jour, il n'y a pas eu d'arrêt.
-    const pauses = (await pausesOf(db, id)).map((p) => ({ from: p.from, to: p.to ?? addDays(today, -1) })).filter((p) => p.to >= p.from);
-    await db.runAsync(
-      "UPDATE habits SET name = ?, per_week = ?, after_what = ?, ramp_from = ?, ramp_to = ?, unit = ?, path_from = ?, anchored = ?, pauses = ?, archived = 0, updated_at = datetime('now') WHERE id = ?",
-      name,
-      perWeek,
-      after,
-      ramp?.from ?? null,
-      ramp?.to ?? null,
-      ramp?.unit ?? '',
-      pathFrom,
-      anchored ? 1 : 0,
-      pauses.length ? JSON.stringify(pauses) : '',
-      id,
-    );
+    id = await writeHabit(db, plan, today, stopId);
   });
+  return id;
+}
+
+/** Le même, à appeler dans une transaction. */
+export async function writeHabit(db: SQLiteDatabase, plan: Pick<HabitPlan, 'fields' | 'base'>, today: DayKey, stopId?: string | null) {
+  const { name, perWeek, after, ramp, pathFrom, anchored } = plan.fields;
+  if (stopId) await archiveHabit(db, stopId, today);
+  const id = plan.base?.id ?? (await addHabit(db, name, perWeek));
+  // Reprise : l'arrêt finit la veille ; arrêtée et reprise le même jour, il n'y a pas eu d'arrêt.
+  const pauses = (await pausesOf(db, id)).map((p) => ({ from: p.from, to: p.to ?? addDays(today, -1) })).filter((p) => p.to >= p.from);
+  await db.runAsync(
+    "UPDATE habits SET name = ?, per_week = ?, after_what = ?, ramp_from = ?, ramp_to = ?, unit = ?, path_from = ?, anchored = ?, pauses = ?, archived = 0, updated_at = datetime('now') WHERE id = ?",
+    name,
+    perWeek,
+    after,
+    ramp?.from ?? null,
+    ramp?.to ?? null,
+    ramp?.unit ?? '',
+    pathFrom,
+    anchored ? 1 : 0,
+    pauses.length ? JSON.stringify(pauses) : '',
+    id,
+  );
   return id;
 }
 
@@ -581,6 +588,10 @@ const pausesOf = async (db: SQLiteDatabase, id: string) => parsePauses((await db
 export async function archiveHabit(db: SQLiteDatabase, id: string, today: DayKey) {
   const pauses = [...(await pausesOf(db, id)).filter((p) => p.to), { from: today, to: null }];
   await db.runAsync("UPDATE habits SET archived = 1, pauses = ?, updated_at = datetime('now') WHERE id = ?", JSON.stringify(pauses), id);
+  // L'activité créée par le plan d'un objectif s'arrête avec elle (lot 62e2) ; une activité que l'utilisateur a planifiée reste.
+  const mine = `${habitRulePrefix(id)}%`;
+  await db.runAsync("DELETE FROM slots WHERE rule_id LIKE ? AND date >= ? AND done = 0 AND note = ''", mine, today);
+  await db.runAsync("UPDATE recurring_rules SET until_date = ?, updated_at = datetime('now') WHERE id LIKE ? AND (until_date IS NULL OR until_date >= ?)", addDays(today, -1), mine, today);
 }
 
 // ——— Tâches répétées ———
@@ -595,39 +606,42 @@ async function clearFutureOccurrences(db: SQLiteDatabase, ruleId: string, fromDa
  * Type, sans heure, rappel, « lié au travail » et programme ne changent que s'ils sont fournis.
  */
 export async function updateRule(db: SQLiteDatabase, id: string, r: Omit<RecurringRule, 'id' | 'from' | 'until'>, today: DayKey) {
+  await inTransaction(db, () => writeRule(db, id, r, today));
+}
+
+/** Le même, à appeler dans une transaction. */
+export async function writeRule(db: SQLiteDatabase, id: string, r: Omit<RecurringRule, 'id' | 'from' | 'until'>, today: DayKey) {
   const has = (k: keyof typeof r) => Object.prototype.hasOwnProperty.call(r, k);
   const rem = reminder(r.reminderMin);
-  await inTransaction(db, async () => {
-    await clearFutureOccurrences(db, id, today);
-    await db.runAsync(
-      `UPDATE recurring_rules SET title = ?, start_time = ?, end_time = ?, habit_id = ?, type = ?, days = ?,
-         kind = COALESCE(?, kind), untimed = COALESCE(?, untimed), work = COALESCE(?, work),
-         reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, measure_ids = COALESCE(?, measure_ids),
-         program_id = CASE WHEN ? THEN ? ELSE program_id END,
-         category_id = CASE WHEN ? THEN ? ELSE category_id END,
-         practice = CASE WHEN ? THEN ? ELSE practice END, note = COALESCE(?, note),
-         updated_at = datetime('now') WHERE id = ?`,
-      r.title,
-      ...times(r),
-      r.habitId,
-      r.type,
-      JSON.stringify(r.days),
-      r.kind ?? null,
-      r.untimed == null ? null : r.untimed ? 1 : 0,
-      r.work == null ? null : r.work ? 1 : 0,
-      has('reminderMin') ? 1 : 0,
-      rem,
-      r.measureIds ? ids(r.measureIds) : null,
-      has('programId') ? 1 : 0,
-      r.programId ?? null,
-      has('categoryId') ? 1 : 0,
-      r.categoryId ?? null,
-      has('practice') ? 1 : 0,
-      r.practice ?? null,
-      r.note ?? null,
-      id,
-    );
-  });
+  await clearFutureOccurrences(db, id, today);
+  await db.runAsync(
+    `UPDATE recurring_rules SET title = ?, start_time = ?, end_time = ?, habit_id = ?, type = ?, days = ?,
+       kind = COALESCE(?, kind), untimed = COALESCE(?, untimed), work = COALESCE(?, work),
+       reminder_min = CASE WHEN ? THEN ? ELSE reminder_min END, measure_ids = COALESCE(?, measure_ids),
+       program_id = CASE WHEN ? THEN ? ELSE program_id END,
+       category_id = CASE WHEN ? THEN ? ELSE category_id END,
+       practice = CASE WHEN ? THEN ? ELSE practice END, note = COALESCE(?, note),
+       updated_at = datetime('now') WHERE id = ?`,
+    r.title,
+    ...times(r),
+    r.habitId,
+    r.type,
+    JSON.stringify(r.days),
+    r.kind ?? null,
+    r.untimed == null ? null : r.untimed ? 1 : 0,
+    r.work == null ? null : r.work ? 1 : 0,
+    has('reminderMin') ? 1 : 0,
+    rem,
+    r.measureIds ? ids(r.measureIds) : null,
+    has('programId') ? 1 : 0,
+    r.programId ?? null,
+    has('categoryId') ? 1 : 0,
+    r.categoryId ?? null,
+    has('practice') ? 1 : 0,
+    r.practice ?? null,
+    r.note ?? null,
+    id,
+  );
 }
 
 /**

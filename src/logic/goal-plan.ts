@@ -3,6 +3,7 @@
 import { addDays, monthEnd, weekday } from "./dates";
 import { weekdayName } from "./days";
 import { activeDays, dueText, forDue, goalAmount, goalExercise, goalMetric, goalNumber, goalView, inTime, LAST_DAYS, lowerName, MONTH_DAYS, daysBetween, monthOf, monthsBack, monthsBetween, ofExercise, paceText, planKind, rough, said, shortMonth, type GoalView, type PlanKind } from "./goals";
+import { habitAsk, goalHabit, READING_QUESTION } from "./goal-habit";
 import { toMin } from "./program-import";
 import { plannedOccurrences } from "./recurring";
 import { slotNoted } from "./relief";
@@ -159,7 +160,9 @@ export type GoalAnswer =
   | { do: "date"; due: DayKey }
   | { do: "mois"; day: number }
   | { do: "pesee"; weekday: number }
-  | { do: "etape"; date: DayKey; start: string; end: string };
+  | { do: "etape"; date: DayKey; start: string; end: string }
+  /** `id` null : une nouvelle, dans sa fiche */
+  | { do: "habitude"; id: string | null };
 
 export interface GoalChoice {
   label: string;
@@ -298,6 +301,8 @@ export function goalAsk(data: Data, v: GoalView, today: DayKey): GoalAsk | null 
   const kind = planKind(v, today);
   if (!kind) return null;
   if (kind === "seances") return { kind, step: "", ...askSessions(data, v, today) };
+  if (kind === "livres") return { kind, step: "", fact: "", question: READING_QUESTION, choices: [] };
+  if (kind === "habitude") return { kind, step: "", ...habitAsk(data, v, today) };
   if (kind === "epargne") return { kind, step: "", ...askSaving(v, today) };
   if (kind === "poids")
     return {
@@ -321,6 +326,7 @@ export function needsPlan(data: Data, v: GoalView, today: DayKey): boolean {
   const kind = planKind(v, today);
   if (!kind) return false;
   if (kind === "seances") return sessionPace(v, today) !== "assez";
+  if (kind === "livres" || kind === "habitude") return !goalHabit(data, v.goal);
   if (kind === "poids") return !data.rules.some((r) => r.id.startsWith(planPrefix(v.goal.id)) && (!r.until || r.until >= today));
   if (planSlots(data, v.goal.id).some((s) => waiting(s, today) && !s.skipped)) return false;
   return kind === "etapes" || monthTasks(data, v, today, 1).length > 0;

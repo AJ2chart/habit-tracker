@@ -1,4 +1,6 @@
 import { addDays, fromKey, monthEnd, plural, toKey } from "./dates";
+import { pathDays } from "./habit-path";
+import { booksByDay, readingLevels } from "./reading";
 import { exerciseKey, exerciseList, singular } from "./exercises";
 import { sessionProgram } from "./seances";
 import type { Data, DayKey, Exercise, Goal, Measure, MeasureType } from "./types";
@@ -34,6 +36,8 @@ export const isBest = (g: Pick<Goal, "area">) => g.area === "Sport";
 export const isReading = (g: Pick<Goal, "start" | "target" | "typeId">): g is Goal & { start: number; target: number } => g.start != null && goalKind(g) === "chiffre";
 /** Les chiffres notés s'ajoutent (épargne, livres lus) : jugés par mois finis (lot 62d1). */
 export const isSum = (g: Goal) => goalKind(g) === "chiffre" && !isBest(g) && !isReading(g);
+/** Des livres à lire : Aube sait passer des pages par jour aux livres finis (lot 62e2). */
+export const isBooks = (g: Goal) => isSum(g) && !/\b(ecrire|publier|vendre|traduire|imprimer)\b/.test(plain(g.title)) && (/^(livres?|bouquins?|romans?)$/.test(plain(g.unit)) || (!g.unit && /\b(lire|lecture|livres?)\b/.test(plain(g.title))));
 /** 1 : le chiffre doit monter, -1 : il doit baisser. */
 const direction = (g: Goal) => (isReading(g) && g.start > g.target ? -1 : 1);
 
@@ -128,7 +132,7 @@ export const monthsBack = (day: DayKey, n: number): DayKey => {
 
 /** Mois entiers entre deux jours : janvier → mars = 2. */
 export const monthsBetween = (a: DayKey, b: DayKey) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
-export type GoalData = Pick<Data, "measures" | "measureTypes" | "daysOff">;
+export type GoalData = Pick<Data, "measures" | "measureTypes" | "daysOff"> & Partial<Pick<Data, "habits" | "checks">>;
 /** Jours écoulés de `a` à `b`, sans ceux marqués Vacances. */
 export const activeDays = (data: GoalData, a: DayKey, b: DayKey) => daysBetween(a, b) - Object.keys(data.daysOff).filter((d) => data.daysOff[d] === "vacances" && d > a && d <= b).length;
 
@@ -147,14 +151,78 @@ export interface GoalMonthly {
   left: number;
   /** Mois entre deux chiffres quand il en faut moins d'un par mois (3 livres dans l'année : 4), sinon 1 */
   every: number;
-  last: { month: DayKey; value: number; missed: boolean } | null;
+  /** `need` : ce qu'il fallait ce mois-là, s'il n'est pas le même chaque mois (livres) */
+  last: { month: DayKey; value: number; missed: boolean; need?: number } | null;
   /** En retard sur le total : « 30 € de plus : il manquait 334 € en janvier. » */
   late: { more: number; short: number; month: DayKey; only: boolean } | null;
   ahead: number;
+  /** Livres : jour prévu du prochain livre fini, quand il n'en faut pas ce mois-ci */
+  next?: DayKey;
+}
+
+type Months = { empty: boolean; forecast: number | null; slow: boolean; monthly: GoalMonthly | null };
+/** « Trop lent » pour des livres : pas pour un seul livre de retard. */
+const BOOKS_LATE = 2;
+
+/**
+ * Livres avec une habitude reliée (lot 62e2) : chaque mois demande ce que les paliers permettent, pas une part égale, que
+ * les petits paliers du début feraient passer pour du retard. Null sans habitude comptée en pages.
+ */
+function bookMonths(data: GoalData, goal: Goal, today: DayKey): Months | null {
+  const { due, habitFrom: from } = goal;
+  const habit = data.habits?.find((h) => h.id === goal.habitId);
+  const levels = habit && readingLevels(habit);
+  if (!levels || !from || !due || due < today || due < from || !isBooks(goal)) return null;
+  const books = booksByDay(levels, pathDays({ checks: data.checks ?? {} }, habit, addDays(from, -1)), daysBetween(from, due) + 1);
+  const total = (list: Goal["amounts"]) => round(list.reduce((n, a) => n + a.amount, 0));
+  const noted = goal.amounts.filter((a) => a.date <= today);
+  // Déjà lus quand le plan a commencé : le chemin part de là.
+  const stock = total(noted.filter((a) => a.date <= from));
+  const paid = noted.filter((a) => a.date > from);
+  const aim = Math.max(0, round(goal.target! - stock));
+  /** Livres entiers prévus au soir de ce jour */
+  const planned = (day: DayKey) => (day < from ? 0 : Math.min(aim, Math.floor(books[Math.min(books.length - 1, daysBetween(from, day))] + 1e-9)));
+  const month = monthsBack(today, 0);
+  const first = monthsBack(from, 0);
+  const inMonth = (m: DayKey) => {
+    const value = total(paid.filter((a) => a.date.slice(0, 7) === m.slice(0, 7)));
+    const need = planned(monthEnd(m)) - planned(addDays(m, -1));
+    return { month: m, value, need, missed: value < need };
+  };
+  const months = Array.from({ length: Math.max(0, monthsBetween(first, month)) }, (_, i) => inMonth(monthsBack(first, -i)));
+  const now = inMonth(month);
+  const before = total(paid.filter((a) => a.date < month));
+  const expected = planned(addDays(month, -1));
+  const short = round(expected - before);
+  const left = monthsBetween(month, due) + 1;
+  const need = Math.max(0, Math.min(round(aim - before), now.need + (short > 0 ? Math.ceil(short / left) : 0)));
+  const last = months.at(-1);
+  const missed = months.filter((m) => m.missed);
+  // Jugé sur les mois finis ; rattrapé depuis, le mois en cours éteint le rouge, il ne l'allume jamais.
+  const read = total(paid);
+  const behind = Math.min(short, round(planned(today) - read));
+  const ratio = expected > 0 ? Math.max(before / expected, read / planned(today)) : 1;
+  const reach = Math.min(aim, books.at(-1)!) * ratio;
+  const late = behind >= BOOKS_LATE;
+  const next = need > 0 ? -1 : books.findIndex((n) => Math.floor(n + 1e-9) >= read + 1);
+  return {
+    empty: late && !!last && last.value <= 0 && now.value <= 0,
+    // Un seul livre de retard ne dit rien de l'arrivée : pas d'annonce.
+    forecast: expected > 0 && (behind <= 0 || late) ? Math.min(goal.target!, stock + Math.floor(reach + 1e-9)) : null,
+    slow: late && reach < ENOUGH * aim - 1e-6,
+    monthly: {
+      first, started: true, base: now.need, need, left, every: 1,
+      now: now.value,
+      last: last?.need ? last : null,
+      late: short > 0 && need > now.need ? { more: round(need - now.need), short, month: missed[0].month, only: missed.length === 1 && round(missed[0].need - missed[0].value) === short } : null,
+      ahead: Math.max(0, -short),
+      ...(next < 0 ? {} : { next: addDays(from, next) }),
+    },
+  };
 }
 
 /** Chiffres qui s'ajoutent : jugés sur les mois finis seulement, pour que le jour du versement ne compte pas. */
-function sumMonths(goal: Goal, today: DayKey): { empty: boolean; forecast: number | null; slow: boolean; monthly: GoalMonthly | null } {
+function sumMonths(goal: Goal, today: DayKey): Months {
   const total = (list: Goal["amounts"]) => round(list.reduce((n, a) => n + a.amount, 0));
   const noted = goal.amounts.filter((a) => a.date <= today);
   const inMonth = (list: Goal["amounts"], month: DayKey) => total(list.filter((a) => a.date.slice(0, 7) === month.slice(0, 7)));
@@ -212,7 +280,7 @@ export function goalView(data: GoalData, goal: Goal, today: DayKey): GoalView {
   const total = kind === "etapes" ? goal.steps.length : goal.target!;
   const way = direction(goal);
   const done = total > 0 && (total - current) * way <= 0;
-  const sum = isSum(goal) ? sumMonths(goal, today) : null;
+  const sum = isSum(goal) ? (bookMonths(data, goal, today) ?? sumMonths(goal, today)) : null;
   // Suivi depuis un départ : un chiffre qui repart dans l'autre sens n'est pas un progrès, seul un nouveau meilleur l'est.
   // Une somme : un retrait n'en est pas un non plus.
   let best = goal.start ?? 0;
@@ -374,7 +442,8 @@ export function goalFacts(v: GoalView, today: DayKey): GoalFact[] {
     if (m.every > 1) return [...fact("Il te faut", `${said(goal, 1)} tous les ${m.every} mois`), ...(v.trouble === "arret" ? stopped : [])];
     return [
       ...fact("Il te faut", m.started ? "" : `${said(goal, m.need)} ${m.left > 1 ? "par mois, dès" : "en"} ${monthOf(m.first)}`),
-      ...(m.last && !m.late ? fact(capital(monthOf(m.last.month)), `${goalNumber(m.last.value)} sur ${said(goal, m.base)}`, m.last.missed) : []),
+      ...fact(v.current ? "Prochain livre fini" : "Premier livre fini", m.next ? `vers le ${dayOf(m.next)}` : ""),
+      ...(m.last && !m.late ? fact(capital(monthOf(m.last.month)), `${goalNumber(m.last.value)} sur ${said(goal, m.last.need ?? m.base)}`, m.last.missed) : []),
       ...fact("En avance de", m.ahead ? said(goal, m.ahead) : ""),
     ];
   }
@@ -451,7 +520,7 @@ export function goalsTitle(area: GoalArea, today: DayKey): { sub: string; title:
 export function goalMeasureLabel(v: GoalView): string {
   if (v.kind === "etapes") return "Étapes faites";
   if (isReading(v.goal)) return `${v.goal.amounts.length ? "Dernier chiffre" : "Départ"}\u00a0: ${goalAmount(v.current, v.goal.unit)}`;
-  if (v.kind === "chiffre") return isBest(v.goal) ? "Meilleur résultat" : v.goal.unit === "€" ? "Mis de côté" : "Déjà fait";
+  if (v.kind === "chiffre") return isBooks(v.goal) ? "Livres finis" : isBest(v.goal) ? "Meilleur résultat" : v.goal.unit === "€" ? "Mis de côté" : "Déjà fait";
   return { charge: "Meilleure charge", reps: "Meilleure série", distance: "Plus longue sortie" }[goalMetric(v.goal.unit)!];
 }
 
@@ -619,14 +688,17 @@ export interface GoalPlan {
 }
 
 /** Ce qu'Aube sait proposer pour un objectif (lot 62e1) ; null : rien à demander (atteint, sans date, chiffre qu'elle ne sait pas planifier). */
-export type PlanKind = "seances" | "epargne" | "poids" | "etapes";
+export type PlanKind = "seances" | "epargne" | "poids" | "etapes" | "livres" | "habitude";
 export function planKind(v: GoalView, today: DayKey): PlanKind | null {
   const { goal } = v;
   if (v.done) return null;
   if (v.kind === "etapes") return "etapes";
   if (v.kind === "seances") return goal.due && goal.due >= today ? "seances" : null;
   if (isReading(goal)) return goal.unit === "kg" && goal.area === "Santé" ? "poids" : null;
-  return isSum(goal) && goal.unit === "€" && v.monthly && v.monthly.every === 1 ? "epargne" : null;
+  if (!isSum(goal) || !v.monthly) return null;
+  // Une habitude mène à un chiffre qui s'ajoute (lot 62e2) ; de l'argent se met de côté, une fois par mois.
+  if (goal.unit !== "€") return isBooks(goal) ? "livres" : "habitude";
+  return v.monthly.every === 1 ? "epargne" : null;
 }
 
 /** Ce que la fiche a compris de la saisie. `editing` : l'objectif modifié, qui garde sa place dans sa composante. */

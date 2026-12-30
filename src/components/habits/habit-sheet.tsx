@@ -13,8 +13,8 @@ import { draftChanged, HABIT_MAX, habitDraft, habitPlan, NEW_HABIT, placedHabits
 
 import { PathPreview } from './habit-sky';
 
-/** Ce que la fiche ouvre ; `lighter` : « Trop haut ? », paliers déjà proposés. */
-export type HabitTarget = { mode: 'new' } | { mode: 'edit'; habit: Habit; lighter?: boolean };
+/** Ce que la fiche ouvre ; `small` : « Démarrer petit » déjà allumé (lot 62e2) ; `lighter` : « Trop haut ? », paliers déjà proposés. */
+export type HabitTarget = { mode: 'new'; small?: boolean } | { mode: 'edit'; habit: Habit; lighter?: boolean };
 
 /** Bandeau du haut : le ciel ambré de l'écran Habitudes. */
 const AMBER: SkyState = { y: 0, side: 0, moon: false, glow: 1, light: 1, night: 0, stars: 0 };
@@ -37,8 +37,8 @@ export function HabitSheet({ target, onClose, onSaved }: { target: HabitTarget |
   useOnChange(target, () => {
     if (!target) return;
     const opened = target.mode === 'edit' ? habitDraft(target.habit) : NEW_HABIT;
-    const small = target.mode === 'edit' && target.lighter ? toggleSmall(opened, null) : { draft: opened, was: null };
-    setStart(opened);
+    const small = (target.mode === 'edit' ? target.lighter : target.small) ? toggleSmall(opened, null) : { draft: opened, was: null };
+    setStart(target.mode === 'new' ? small.draft : opened);
     setD(small.draft);
     setWas(small.was);
     setStopId(null);
@@ -193,7 +193,7 @@ function Submit({ label, enabled, onPress }: { label: string; enabled: boolean; 
 }
 
 /** À la 6e habitude (lot 56a) : celles qu'on peut arrêter ; les ancrées n'occupent pas de place. */
-function StopList({ data, today, except, onStop, onKeep }: { data: Data; today: string; except?: string; onStop: (id: string) => void; onKeep: () => void }) {
+export function StopList({ data, today, except, onStop, onKeep }: { data: Data; today: string; except?: string; onStop: (id: string) => void; onKeep: () => void }) {
   const c = useTheme();
   const row = (key: string, label: string, spoken: string, color: string, onPress: () => void) => (
     <Pressable key={key} onPress={onPress} accessibilityRole="button" accessibilityLabel={spoken} style={({ pressed }) => [styles.stop, pressed && styles.pressed]}>

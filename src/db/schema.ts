@@ -10,7 +10,7 @@ import { inTransaction } from './serial';
  * Version du schéma. Pour une évolution : incrémenter, puis ajouter un bloc
  * `if (version < N)` dans migrate(). Ne jamais modifier un bloc déjà publié.
  */
-export const DB_VERSION = 34;
+export const DB_VERSION = 35;
 
 /** Lot 62b bis : anciens noms des composantes d'objectifs, à la migration v32 et en restaurant une sauvegarde d'avant. */
 export const RENAMED_AREAS = `
@@ -701,6 +701,15 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
     await inTransaction(db, async () => {
       await joinPlan(db);
       await db.execAsync('PRAGMA user_version = 34;');
+    });
+  }
+
+  if (version < 35) {
+    // Lot 62e2 : habitude qui mène à l'objectif, et premier jour de son plan. NULL = aucune.
+    await inTransaction(db, async () => {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(star_goals)');
+      for (const name of ['habit_id', 'habit_from']) if (!cols.some((c) => c.name === name)) await db.execAsync(`ALTER TABLE star_goals ADD COLUMN ${name} TEXT;`);
+      await db.execAsync('PRAGMA user_version = 35;');
     });
   }
 

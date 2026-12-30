@@ -80,6 +80,7 @@ export function failForTests(kind: string) {
  * `?seed=objectifs-sante` : un poids qui baisse, un poids atteint, un tour de bras qui monte ; `?seed=objectifs-cinq` : les cinq composantes (lot 62b bis) ;
  * `?seed=objectifs-rythme` : chaque phrase du rythme et du mois, à temps, trop lent, absent, tout neuf, en retard, en avance (lot 62d1) ;
  * `?seed=objectifs-plan` : un objectif par question de « Ton plan », et trois séances à venir sans dips (lot 62e1).
+ * `?seed=objectifs-habitude` : cinq habitudes, dont une qui mène à 12 livres, tenue, et une à 20, en retard ; un chiffre sans habitude (lot 62e2).
  * `?seed=programme` : programme de 4 semaines en 3e semaine, échecs avec et sans cause (lot 48a) ; `?seed=programme-long` : 12 semaines.
  * `?seed=programme-sept` : le même, avec sept exercices dans Push A, le premier au nom long (lot 61).
  * `?seed=programme-regle` : le même, avec deux séances un samedi, une Pull A réglée à part et une variante « Pull A · S4 » (lot 57a).
@@ -716,7 +717,7 @@ const GOAL_SEED: GoalSeed = { title: '', area: 'Sport', target: null, start: nul
 
 /**
  * `?seed=objectifs` (lot 62a) : les objectifs de la maquette. Une séance par mois et par exercice, « Push A » prévue aujourd'hui
- * et « Pull A » dans deux jours. `variant` : un nombre d'objectifs de Sport, `atteints`, `dates`, `sante`, `cinq`, `rythme` ou `plan`.
+ * et « Pull A » dans deux jours. `variant` : un nombre d'objectifs de Sport, `atteints`, `dates`, `sante`, `cinq`, `rythme`, `plan` ou `habitude`.
  */
 async function seedObjectifs(db: SQLiteDatabase, variant: string) {
   const today = toKey(new Date());
@@ -789,6 +790,27 @@ async function seedObjectifs(db: SQLiteDatabase, variant: string) {
     const vae = await goal({ title: 'VAE', area: 'Travail', due: june }, today);
     for (const title of ['Remplir le dossier', 'Livret envoyé']) await addGoalStep(db, vae, title);
     return void (await goal({ title: 'Apprendre le piano', area: 'Perso' }, today));
+  }
+  if (variant === 'habitude') {
+    const list: [string, (i: number) => boolean][] = [['Bouquiner', (i) => i % 10 !== 5], ['Cours 20 pages', (i) => i % 2 === 0], ['Marcher', (i) => i % 2 === 0], ['Méditation', (i) => i < 4], ['Boire 2 L d’eau', () => true]];
+    const ids: string[] = [];
+    for (const [name, done] of list) {
+      const id = await addHabit(db, name, 7);
+      ids.push(id);
+      await db.runAsync('UPDATE habits SET created_at = ? WHERE id = ?', `${start} 12:00:00`, id);
+      for (let i = 60; i >= 1; i--) if (done(i)) await setHabitChecked(db, addDays(today, -i), id, true);
+    }
+    const from = addDays(today, -60);
+    await db.runAsync("UPDATE habits SET ramp_from = 5, ramp_to = 20, unit = 'pages', path_from = ? WHERE id = ?", from, ids[0]);
+    await addRule(db, { title: 'Bouquiner', start: '21:00', end: '21:10', habitId: ids[0], kind: 'tache', type: 'daily', days: [], from }, `habitude:${ids[0]}:essai`);
+    const books = async (title: string, target: number, habit: string, noted: [number, number][]) => {
+      const id = await goal({ title, area: 'Perso', target, unit: 'livres', due: `${year}-12-31` }, from);
+      await db.runAsync('UPDATE star_goals SET habit_id = ?, habit_from = ? WHERE id = ?', habit, from, id);
+      for (const [ago, amount] of noted) await addGoalAmount(db, id, addDays(today, -ago), amount);
+    };
+    await books('Lire plus', 12, ids[0], [[14, 1]]);
+    await books('Lire mes cours', 20, ids[1], []);
+    return void (await goal({ title: 'Candidatures', area: 'Travail', target: 60, unit: 'candidatures', due: `${year}-12-31` }, today));
   }
   if (variant === 'rythme') {
     const june = `${year}-06-30`;

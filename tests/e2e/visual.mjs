@@ -11,6 +11,7 @@ import { issueLines, PARTS, selectParts, splitParts } from './parties.mjs';
 import { annulerPass } from './parties/annuler.mjs';
 import { bilanPass } from './parties/bilan.mjs';
 import { blocNotesPass } from './parties/blocnotes.mjs';
+import { lecturePass } from './parties/lecture.mjs';
 import { monPlanPass } from './parties/monplan.mjs';
 import { objectifsPass } from './parties/objectifs.mjs';
 import { changerPass } from './parties/changer.mjs';
@@ -103,6 +104,7 @@ const RUN = {
   semaine: semainePass,
   objectifs: objectifsPass,
   monplan: monPlanPass,
+  lecture: lecturePass,
   etoiles: etoilesPass,
   partage: partagePass,
   liste: listePass,

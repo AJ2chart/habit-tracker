@@ -106,7 +106,7 @@ type SlotRow = {
 };
 type NotepadRow = { id: string; icon: string | null; title: string; body: string; pinned: number; created_at: string; updated_at: string };
 type JournalRow = { date: string; mood: number | null; energy: number | null; text: string };
-type GoalRow = { id: string; title: string; area: string; target: number | null; start: number | null; unit: string; due: string | null; type_id: string | null; created_on: string };
+type GoalRow = { id: string; title: string; area: string; target: number | null; start: number | null; unit: string; due: string | null; type_id: string | null; habit_id: string | null; habit_from: string | null; created_on: string };
 type GoalStepRow = { id: string; goal_id: string; title: string; done_on: string | null };
 type GoalAmountRow = { id: string; goal_id: string; date: string; amount: number };
 type SleepRow = { date: string; bed_time: string; wake_time: string; quality: number | null; awakenings: number | null };
@@ -319,7 +319,7 @@ const PARTS: Part[] = [
     tables: ['star_goals', 'goal_steps', 'goal_amounts'],
     load: async (db) => {
       const [goals, steps, amounts] = await Promise.all([
-        db.getAllAsync<GoalRow>('SELECT id, title, area, target, start, unit, due, type_id, created_on FROM star_goals WHERE archived = 0 ORDER BY created_at, rowid'),
+        db.getAllAsync<GoalRow>('SELECT id, title, area, target, start, unit, due, type_id, habit_id, habit_from, created_on FROM star_goals WHERE archived = 0 ORDER BY created_at, rowid'),
         db.getAllAsync<GoalStepRow>('SELECT id, goal_id, title, done_on FROM goal_steps ORDER BY created_at, rowid'),
         db.getAllAsync<GoalAmountRow>('SELECT id, goal_id, date, amount FROM goal_amounts ORDER BY date, created_at, rowid'),
       ]);
@@ -334,6 +334,8 @@ const PARTS: Part[] = [
             unit: g.unit,
             due: g.due,
             typeId: g.type_id,
+            habitId: g.habit_id,
+            habitFrom: g.habit_from,
             createdOn: g.created_on,
             steps: steps.filter((s) => s.goal_id === g.id).map((s) => ({ id: s.id, title: s.title, doneOn: s.done_on })),
             amounts: amounts.filter((a) => a.goal_id === g.id).map((a) => ({ id: a.id, date: a.date, amount: a.amount })),

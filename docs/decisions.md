@@ -398,3 +398,11 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code. Les
   - Deux séances hors programme n'ont pas le même nom. Changer une séance ne change pas celles déjà faites.
   - Un exercice créé peut aussi se compter en intervalles : seul l'ancien éditeur savait le faire. Le réglage des intervalles prend le style des autres réglages (lignes, sans boîte).
   - Ce qui empêche d'enregistrer une séance s'affiche juste au-dessus du bouton, visible même sur une longue page.
+- 30 déc. 2026 — Lot 66a : contrôle de nuit validé par l'utilisateur. L'alerte de la première nuit venait du seul test qui échouait exprès ; cet essai est retiré.
+- 30 déc. 2026 — Lot 62e2, détails choisis par Claude Code, à confirmer à l'usage :
+  - Habitude arrêtée : l'activité créée par le plan s'arrête avec elle ; une activité que l'utilisateur a planifiée lui-même reste. Objectif retiré : l'habitude et son activité restent.
+  - « N'avance plus » et « Trop lent », pour des livres reliés à une habitude : seulement avec 2 livres de retard ou plus. Un seul livre de retard n'annonce aucune arrivée. Un rattrapage en cours de mois éteint le rouge ; le mois en cours ne l'allume jamais.
+  - Livres déjà lus avant le départ du plan : acquis, le calcul ne porte que sur ceux qui restent. « Lecture » est reconnue comme « Lire ». Au-delà de 100 pages par jour : « plus de 100 ».
+  - Tenue comptée sur 30 jours au plus, depuis que l'habitude mène à l'objectif ; rouge à partir de 7 jours. Aujourd'hui n'y compte qu'une fois noté.
+  - Déjà planifiée à plusieurs heures (semaine, week-end) : heures et jours gardés, seul le titre change. Un titre ou une durée réglés à la main ne sont plus modifiés.
+  - Autre chiffre : les habitudes déjà suivies sont proposées avant « Une nouvelle habitude », avec une heure facultative (18:00, 30 min). L'activité n'est créée que pour une habitude de tous les jours.

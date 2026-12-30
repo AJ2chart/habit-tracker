@@ -6266,7 +6266,7 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
     assert.deepEqual([asks({ title: "Dips", aim: "50 kg", due: "juin 2027" }), asks({ title: "Dips", aim: "50 kg" })], [true, false]);
     assert.deepEqual([asks({ title: "Épargne", aim: "10 000 €", due: "fin 2027" }), asks({ title: "Épargne", aim: "10 000 €" })], [true, false]);
     assert.deepEqual([asks({ title: "Poids", aim: "75 kg", start: "82 kg" }), asks({ title: "Poids", aim: "75 kg" }), asks({ title: "Tour de taille", aim: "80 cm", start: "90 cm" })], [true, false, false]);
-    assert.deepEqual([asks({ title: "VAE" }), asks({ title: "Lire", aim: "20 livres", due: "fin 2027" }), asks({ title: "" })], [true, false, false]);
+    assert.deepEqual([asks({ title: "VAE" }), asks({ title: "Lire", aim: "20 livres", due: "fin 2027" }), asks({ title: "Lire", aim: "20 livres" }), asks({ title: "" })], [true, true, false, false]);
     // But déjà atteint : rien à prévoir. Modifier n'est pas créer.
     const d = sport();
     sets(d, "2026-11-20", "dips", [5, 60]);
@@ -6398,8 +6398,175 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
     assert.ok(text.includes(aim) && !text.includes("questions : objectif"));
     assert.ok(L.askClaude(d, "2027-04-15", null).includes("questions : objectif, nombre de semaines"));
   });
+
+  // ——— Lot 62e2 : l'habitude qui mène à l'objectif ———
+  const books = (p: Partial<L.Goal> = {}) => goal({ id: "b", title: "Lire", area: "Perso", target: 20, unit: "livres", typeId: null, due: "2027-12-31", createdOn: "2027-01-01", ...p });
+  const reader = (p: Partial<L.Habit> = {}): L.Habit => ({ id: "lire", name: "Lire", perWeek: 7, archived: false, createdOn: "2027-01-01", after: "", ramp: { from: 5, to: 20, unit: "pages" }, pathFrom: null, anchored: false, pauses: [], ...p });
+  const reading = (d: Data, pages: number, p: Partial<L.Goal> = {}, day = "2027-01-01", now = "10:00", hour = "21:00") => L.readingPlan(d, L.goalView(d, books(p), day), pages, hour, day, now);
+  const stairs = (p: L.ReadingPlan) => p.steps.map((s) => `${s.pages} ${s.from} ${s.minutes} min`);
+  /** Coche `id` chaque jour de `from` à `to`, sauf un jour sur `skip`. */
+  const tick = (d: Data, from: string, to: string, skip = 0, id = "lire") => { for (let k = from, i = 1; k <= to; k = L.addDays(k, 1), i++) if (!skip || i % skip) (d.checks[k] ??= []).push(id); };
+
+  t("lot 62e2 : la plus petite allure qui suffit, à 5, 10, 20 et 100 livres", () => {
+    const plan20 = reading(empty(), 5);
+    assert.deepEqual(stairs(plan20), ["5 2027-01-01 10 min", "10 2027-01-26 20 min", "20 2027-02-19 40 min"]);
+    assert.deepEqual([nb(plan20.says), plan20.title, plan20.habit.fields.name, plan20.habit.fields.ramp, plan20.tooMuch], ["En lisant 9 jours sur 10, tu finis 20 livres de 300 pages.", "Lire 5 pages", "Lire", { from: 5, to: 20, unit: "pages" }, ""]);
+    // Le départ suffit : pas d'escalier, la quantité reste dans le nom.
+    const plan5 = reading(empty(), 5, { target: 5 });
+    assert.deepEqual([stairs(plan5), plan5.habit.fields.name, plan5.habit.fields.ramp], [["5 2027-01-01 10 min"], "Lire 5 pages", null]);
+    assert.deepEqual(stairs(reading(empty(), 20)), ["20 2027-01-01 40 min"]);
+    assert.equal(reading(empty(), 5, { target: 100 }).tooMuch, "Il faudrait plus de 100 pages par jour. Baisse le but ou repousse la date.");
+    // Deux mois : 5 livres et 4 livres dépassent, 1 livre passe.
+    assert.deepEqual([5, 4].map((target) => reading(empty(), 5, { target, due: "2027-02-28" }).tooMuch.split(" pages")[0]), ["Il faudrait plus de 100", "Il faudrait 80"]);
+    assert.equal(reading(empty(), 5, { target: 1, due: "2027-02-28" }).tooMuch, "");
+    // Refait à part, jour par jour : le but est atteint, et 5 pages de moins ne suffiraient pas.
+    const read = (from: number, to: number, days: number) => {
+      let pages = 0;
+      for (let i = 0; i < days; i++) { const held = Math.floor(i * 0.9 + 1e-9); pages += 0.9 * (to === from || held < 22 ? from : held < 44 ? L.rampSteps({ from, to })[1] : to); }
+      return pages / 300 + 1e-9;
+    };
+    for (const target of [1, 5, 10, 20, 30]) for (const from of [5, 10, 20]) for (const [due, days] of [["2027-02-28", 59], ["2027-12-31", 365]] as [string, number][]) {
+      const p = reading(empty(), from, { target, due });
+      if (p.tooMuch) { assert.ok(read(from, 60, days) < target, `${target} depuis ${from}`); continue; }
+      const to = p.habit.fields.ramp?.to ?? from;
+      assert.ok(read(from, to, days) >= target && (to === from || read(from, to - 5, days) < target), `${target} livres depuis ${from} : ${to}`);
+    }
+    // Des livres déjà lus comptent.
+    assert.equal(nb(reading(empty(), 5, { amounts: pay([["2027-01-01", 15]]) }).says), "En lisant 9 jours sur 10, tu finis 5 livres de 300 pages.");
+  });
+
+  t("lot 62e2 : « Livres » reconnu, et rien d'autre", () => {
+    assert.deepEqual([books(), books({ unit: "", title: "Lire plus" }), books({ unit: "romans" }), books({ title: "Écrire", unit: "livres" }), books({ title: "Courses", unit: "€" }), books({ title: "Livrer", unit: "colis" })].map(L.isBooks), [true, true, true, false, false, false]);
+  });
+
+  t("lot 62e2 : l'habitude déjà là est reprise, son historique reste, le chemin repart à 0", () => {
+    const d = empty();
+    d.habits = [reader({ name: "Lire 20 pages", ramp: null, createdOn: "2026-11-01" })];
+    for (const k of ["2026-12-05", "2026-12-12", "2026-12-20", "2026-12-28"]) tick(d, k, k);
+    assert.equal(L.readingFact(d, "2027-01-01"), "Tu as déjà « Lire 20 pages », faite 1 jour sur 7.");
+    const p = reading(d, 5);
+    assert.deepEqual([p.habit.base?.id, p.habit.fields.name, p.habit.fields.pathFrom, p.needsStop, p.says.endsWith("Le chemin repart à 0, ton historique reste.")], ["lire", "Lire", "2027-01-01", false, true]);
+    // Déjà cochée aujourd'hui : ce jour-là était à l'ancienne allure.
+    tick(d, "2027-01-01", "2027-01-01");
+    assert.equal(reading(d, 5).habit.fields.pathFrom, "2027-01-02");
+    assert.deepEqual([L.readingFact(empty(), today), L.readingHabit({ habits: [reader({ name: "Lecture" })] })?.id, L.readingHabit({ habits: [reader({ name: "Relire mes cours" })] })], ["", "lire", undefined]);
+    // Arrêtée : reprise, pas doublée.
+    d.habits[0].archived = true;
+    assert.equal(L.readingFact(d, "2027-01-01"), "Tu reprends « Lire 20 pages », avec son historique.");
+    // La 6e : il faut en arrêter une ; « Lire » parmi les cinq, non.
+    const five = empty();
+    five.habits = ["a", "b", "c", "d", "e"].map((id) => reader({ id, name: `Habitude ${id}`, ramp: null }));
+    assert.equal(reading(five, 5).needsStop, true);
+    five.habits[0].name = "Lire 10 pages";
+    assert.equal(reading(five, 5).needsStop, false);
+  });
+
+  t("lot 62e2 : créée après 21:00, elle commence demain", () => {
+    assert.deepEqual([reading(empty(), 5, {}, "2027-01-01", "20:59").first, reading(empty(), 5, {}, "2027-01-01", "21:00").first, reading(empty(), 5, {}, "2027-01-01", "21:01").first], ["2027-01-01", "2027-01-01", "2027-01-02"]);
+    assert.equal(reading(empty(), 5, {}, "2027-01-01", "22:30").steps[0].from, "2027-01-02");
+  });
+
+  t("lot 62e2 : le titre et la durée suivent le palier, au 22e et au 23e jour fait", () => {
+    const d = empty();
+    d.habits = [reader()];
+    const rule = { id: "habitude:lire:1", title: "Lire", start: "21:00", end: "21:10", habitId: "lire", kind: "tache", type: "daily", days: [], from: "2027-01-01" } as unknown as L.RecurringRule;
+    d.rules = [rule];
+    const block = (day: string) => L.plannedOccurrences(d, day, () => "x").map((s) => `${s.title} ${s.start}-${s.end}`)[0];
+    tick(d, "2027-01-01", "2027-01-21");
+    assert.equal(block("2027-01-22"), "Lire 5 pages 21:00-21:10"); // le 22e jour se fait encore à 5
+    tick(d, "2027-01-22", "2027-01-22");
+    assert.equal(block("2027-01-23"), "Lire 10 pages 21:00-21:20");
+    // Blocs déjà créés : seuls ceux à venir, pas faits, venus d'une répétition et jamais réécrits changent.
+    const s = (id: string, date: string, p: Partial<Slot> = {}) => slot({ id, date, title: "Lire 5 pages", start: "21:00", end: "21:10", habitId: "lire", ruleId: "habitude:lire:1", kind: "tache", ...p });
+    put(d, s("hier", "2027-01-22"), s("demain", "2027-01-23"), s("fait", "2027-01-23", { done: true }), s("seul", "2027-01-23", { ruleId: null }), s("nom", "2027-01-24", { title: "Lire au lit" }), s("long", "2027-01-25", { end: "22:15" }), s("minuit", "2027-01-26", { start: "23:50", end: "23:59" }));
+    assert.deepEqual(L.stageChanges(d, "2027-01-23").map((x) => `${x.id} ${x.title} ${x.end}`), ["demain Lire 10 pages 21:20", "long Lire 10 pages 22:15", "minuit Lire 10 pages 23:59"]);
+    // Sans paliers, rien ne bouge.
+    d.habits = [reader({ ramp: null })];
+    assert.deepEqual([L.stageChanges(d, "2027-01-23"), block("2027-01-27")], [[], "Lire 21:00-21:10"]);
+  });
+
+  t("lot 62e2 : zéro rouge pendant toute la montée si elle est tenue", () => {
+    // 9 jours sur 10, un livre noté chaque fois que 300 pages sont lues : jamais de rouge, but atteint à la date.
+    for (const [target, from] of [[20, 5], [10, 5], [5, 5], [20, 20], [30, 10]]) {
+      const p = reading(empty(), from, { target });
+      const d = empty();
+      d.habits = [reader({ name: p.habit.fields.name, ramp: p.habit.fields.ramp })];
+      const g = books({ target, habitId: "lire", habitFrom: "2027-01-01", amounts: [] });
+      let pages = 0, held = 0, noted = 0;
+      for (let k = "2027-01-01", i = 1; k <= "2027-12-31"; k = L.addDays(k, 1), i++) {
+        if (i % 10) {
+          pages += p.habit.fields.ramp ? L.rampSteps(p.habit.fields.ramp)[L.stageAt(held)] : from;
+          held++;
+          (d.checks[k] ??= []).push("lire");
+        }
+        if (pages >= 300 * (noted + 1)) g.amounts.push({ id: `${++noted}`, date: k, amount: 1 });
+        const v = L.goalView(d, g, k);
+        assert.ok(!v.trouble && !L.goalFacts(v, k).some((f) => f.bad), `${target} livres, ${k} : ${v.trouble} ${JSON.stringify(L.goalFacts(v, k))}`);
+      }
+      assert.ok(noted >= target, `${noted} livres finis sur ${target}`);
+    }
+  });
+
+  t("lot 62e2 : le mois se lit sur l'escalier, et le premier livre a sa date", () => {
+    const d = empty();
+    d.habits = [reader()];
+    const g = (list: [string, number][] = []) => books({ habitId: "lire", habitFrom: "2027-01-01", amounts: pay(list) });
+    const at = (list: [string, number][], day: string) => L.goalView(d, g(list), day);
+    const jan = at([], "2027-01-10");
+    assert.deepEqual([jan.monthly!.need, facts(jan, "2027-01-10").filter((x) => x.startsWith("Premier"))], [0, ["Premier livre fini : vers le 15 février"]]);
+    // Sans habitude reliée, les parts égales du 62d1 demanderaient déjà 2 livres en janvier.
+    assert.equal(L.goalView(d, books(), "2027-01-10").monthly!.need, 2);
+    // La somme des mois de l'escalier fait le but.
+    const needs = Array.from({ length: 12 }, (_, i) => at([], `2027-${String(i + 1).padStart(2, "0")}-01`).monthly!.base);
+    assert.deepEqual([needs[0], needs.reduce((a, b) => a + b, 0)], [0, 20]);
+    // Rouge : sous 80 % et au moins 2 livres de retard.
+    const plannedBy = (m: number) => needs.slice(0, m).reduce((a, b) => a + b, 0);
+    const p = plannedBy(5);
+    assert.equal(at([["2027-05-20", p]], "2027-06-01").trouble, null);
+    assert.equal(at([["2027-05-20", p - 1]], "2027-06-01").trouble, null);
+    const slow = at([["2027-05-20", p - 3]], "2027-06-01");
+    assert.equal(slow.trouble, "rythme");
+    assert.equal(slow.forecast, Math.floor((20 * (p - 3)) / p));
+    // Un livre de retard sur peu de livres : moins de 80 %, mais pas de rouge.
+    const q = plannedBy(3);
+    assert.ok((q - 1) / q < 0.8);
+    assert.equal(at([["2027-03-20", q - 1]], "2027-04-01").trouble, null);
+  });
+
+  t("lot 62e2 : reliés dans les deux sens, « Voir mon plan » tant que rien n'y mène", () => {
+    const d = empty();
+    const day = "2027-01-31";
+    const alone = L.goalView(d, books(), day);
+    assert.deepEqual([L.planKind(alone, day), L.needsPlan(d, alone, day), L.goalHabitLine(d, books(), day)], ["livres", true, null]);
+    d.habits = [reader({ createdOn: "2026-12-01" })];
+    d.rules = [{ id: "r", title: "Lire", start: "21:00", end: "21:10", habitId: "lire", type: "daily", days: [], from: "2027-01-01" } as unknown as L.RecurringRule];
+    const g = books({ habitId: "lire", habitFrom: "2027-01-01", amounts: pay([["2027-01-20", 2]]) });
+    const line = (of = g, on = day) => L.goalHabitLine(d, of, on)!;
+    assert.equal(line({ ...g, habitFrom: day }).held, "dès aujourd’hui");
+    tick(d, "2027-01-01", "2027-01-30", 10);
+    assert.deepEqual([nb(line().label), line().held, line().bad, line().week.length, line().week.at(-1)!.mark], ["Lire 10 pages, à 21:00", "27 jours sur 30", false, 7, "vide"]);
+    // 70 % pile : pas rouge ; juste dessous, si. Moins d'une semaine : jamais.
+    d.checks = {};
+    tick(d, "2027-01-02", "2027-01-08");
+    assert.deepEqual([line(g, "2027-01-11").held, line(g, "2027-01-11").bad, line(g, "2027-01-12").bad], ["7 jours sur 10", false, true]);
+    assert.equal(line({ ...g, habitFrom: "2027-01-20" }, "2027-01-24").bad, false);
+    const v = L.goalView(d, g, day);
+    assert.deepEqual([L.needsPlan(d, v, day), nb(L.goalLead(v).label), L.goalLead(v).value], [false, "Mène à 20 livres", "2 finis"]);
+    // Habitude arrêtée : l'objectif reste, et redemande un plan.
+    d.habits[0].archived = true;
+    assert.deepEqual([L.goalHabitLine(d, g, day), L.needsPlan(d, L.goalView(d, g, day), day)], [null, true]);
+  });
+
+  t("lot 62e2 : un autre chiffre, c'est l'utilisateur qui dit quelle habitude y mène", () => {
+    const d = empty();
+    const g = goal({ title: "Candidatures", area: "Travail", target: 60, unit: "candidatures", typeId: null, due: "2027-12-31", createdOn: "2027-01-01" });
+    const ask = plan(d, g, "2027-01-01")!;
+    assert.deepEqual([ask.kind, nb(ask.fact), ask.question, ask.choices.map((c) => [c.label, c.answer])], ["habitude", "Il te faut 5 candidatures par mois.", "Quelle habitude t’y mène ?", [["Une nouvelle habitude", { do: "habitude", id: null }]]]);
+    d.habits = [reader()];
+    assert.deepEqual(plan(d, g, "2027-01-01")!.choices.map((c) => c.label), ["Lire 5 pages", "Une nouvelle habitude"]);
+  });
 }
-console.log(`${passed} groupes au total (avec lots 62a à 62e1)`);
+console.log(`${passed} groupes au total (avec lots 62a à 62e2)`);
 
 // ——— Lot 63a : Semaine, sept lignes ———
 {

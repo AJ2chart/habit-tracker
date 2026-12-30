@@ -463,7 +463,7 @@ export async function objectifsPass(browser) {
     }),
     rare(browser, telephone, 'objectifs-dates', '0 sur 12\u00a0livres', ['Date passée\u00a0: Lire douze livres', 'C’était pour le 15 novembre 2026'], async ({ page, button, see, where }) => {
       await button(/^Lire douze livres, /).click();
-      await see('Déjà fait', 'd’un chiffre noté hors de Sport');
+      await see('Livres finis', 'd’un chiffre noté hors de Sport');
       await check(page, `${where.current} · page`);
     }),
   ]);

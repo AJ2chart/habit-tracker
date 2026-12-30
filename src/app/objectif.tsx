@@ -4,6 +4,7 @@ import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { GoalCurve } from '@/components/goals/goal-curve';
 import { GoalForm, Input, type GoalTarget } from '@/components/goals/goal-form';
+import { HabitLine } from '@/components/goals/goal-habit-line';
 import { GoalSky } from '@/components/goals/goal-sky';
 import { LineIcon } from '@/components/line-icon';
 import { Muted, Screen } from '@/components/ui';
@@ -12,7 +13,7 @@ import { Display, Radius } from '@/constants/theme';
 import { addGoalAmount, addGoalStep, deleteGoalParts, setGoalRemoved, setGoalStepDone } from '@/db/actions';
 import { useAppData } from '@/hooks/use-app-data';
 import { useTheme } from '@/hooks/use-theme';
-import { GOAL_TITLE_MAX, goalAmount, goalAreas, goalDue, goalFacts, goalHeading, goalLate, goalMeasureLabel, goalThisMonth, isBest, isReading, needsPlan, nextSessionFor, parseGoalAmount } from '@/logic';
+import { GOAL_TITLE_MAX, goalAmount, goalAreas, goalDue, goalFacts, goalHabitLine, goalHeading, goalLate, goalMeasureLabel, goalThisMonth, isBest, isBooks, isReading, needsPlan, nextSessionFor, parseGoalAmount } from '@/logic';
 
 /** Page d'un objectif (lot 62a) : ses étapes à cocher, ou sa courbe, ce qu'il faut et ce qui est fait (lot 62d1) ; un chiffre se note à la main s'il ne vient pas des séances. */
 export default function GoalScreen() {
@@ -84,6 +85,7 @@ export default function GoalScreen() {
   const best = isBest(goal) || reading;
   const month = goalThisMonth(v);
   const late = goalLate(v);
+  const habit = goalHabitLine(data, goal, today);
   // Atteint : le vrai chiffre reste dit, il peut avoir dépassé l'objectif.
   const sub = `${goalMeasureLabel(v)}${v.done && !steps && !reading ? `\u00a0: ${goalAmount(v.current, goal.unit)}` : ''}`;
 
@@ -120,6 +122,7 @@ export default function GoalScreen() {
           ) : null}
           {goalFacts(v, today).map((f) => fact(f.label, f.value, f.bad))}
           {fact('Prochaine séance', nextSessionFor(data, goal, today))}
+          {habit ? <HabitLine line={habit} onPress={() => router.push({ pathname: '/analyse-habitude', params: { habitude: habit.habit.id } })} /> : null}
           {needsPlan(data, v, today) ? (
             <Pressable onPress={() => router.push({ pathname: '/plan-objectif', params: { id: goal.id } })} accessibilityRole="button" style={({ pressed }) => [styles.fact, pressed && styles.pressed]}>
               <Text style={[styles.text, { color: c.text }]}>Faire mon plan</Text>
@@ -132,7 +135,7 @@ export default function GoalScreen() {
           <View style={styles.add}>
             <View style={styles.flex}>
               <Input
-                label={steps ? 'Ajouter une étape' : reading ? `Où tu en es${goal.unit ? `, en ${goal.unit}` : ''}` : best ? `Ton résultat${goal.unit ? `, en ${goal.unit}` : ''}` : `Ajouter${goal.unit ? `, en ${goal.unit}` : ''}`}
+                label={steps ? 'Ajouter une étape' : reading ? `Où tu en es${goal.unit ? `, en ${goal.unit}` : ''}` : best ? `Ton résultat${goal.unit ? `, en ${goal.unit}` : ''}` : isBooks(goal) ? 'Livres finis en plus' : `Ajouter${goal.unit ? `, en ${goal.unit}` : ''}`}
                 value={text}
                 onChangeText={(t) => {
                   setText(t);
