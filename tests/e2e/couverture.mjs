@@ -29,7 +29,7 @@ export function recordCoverage(browser, seen) {
         }
       });
       // Changer d'adresse efface ce que le navigateur a noté : on le relève juste avant.
-      for (const leave of ['goto', 'reload', 'close']) {
+      for (const leave of ['goto', 'reload', 'goBack', 'close']) {
         const go = page[leave].bind(page);
         page[leave] = async (...to) => {
           await drain(page);
