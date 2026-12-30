@@ -22,7 +22,7 @@ export function ExerciseSettings({ draft: d, origin, last, fresh, flush, onChang
   const step = (field: DraftField, label: string) => <Stepper key={`${field}${d.kind}`} draft={d} field={field} label={label} onChange={onChange} />;
   return (
     <Unfold style={flush ? styles.flush : styles.box}>
-      {fresh ? <TextTabs label="Se compte en" items={KINDS.map((k) => ({ key: k.kind, label: k.label }))} value={d.kind} onPick={(k) => onChange(setDraftKind(d, k))} /> : null}
+      {fresh ? <TextTabs label="Se compte en" spread items={KINDS.map((k) => ({ key: k.kind, label: k.label }))} value={d.kind} onPick={(k) => onChange(setDraftKind(d, k))} /> : null}
       {origin ? <Text style={[styles.last, styles.origin, { color: c.text }]}>{origin}</Text> : null}
       {last ? <Text style={[styles.last, { color: c.textSecondary }]}>{`Dernière fois : ${last}`}</Text> : null}
       {d.week?.light && d.kind !== 'intervalles' ? <Text style={[styles.last, { color: c.textSecondary }]}>{`Semaine normale : ${plural(d.week.normal, 'série')}`}</Text> : null}

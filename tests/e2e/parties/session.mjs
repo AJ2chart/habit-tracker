@@ -451,6 +451,7 @@ export async function sessionPass(browser) {
   await page.keyboard.press('Escape');
   await page.goto(`${BASE}/seance?slot=inconnu`);
   await page.getByText('Bloc introuvable.').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Bloc introuvable. » absent'));
+  await has('Il a peut-être été supprimé.', 'sous « Bloc introuvable. »');
   await page.goto(`${BASE}/meditation?habit=inconnue`);
   await page.getByText('Étape introuvable.').waitFor({ timeout: 30_000 }).catch(() => report(where.current, 'texte absent', '« Étape introuvable. » absent'));
   await check(page, where.current);

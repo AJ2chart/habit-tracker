@@ -126,6 +126,8 @@ export async function reglagePass(browser) {
     await shot('ajouter');
     await btn(page, 'Ajouter 3 exercices').click();
     for (const t of ['Reps', 'Durée', 'Distance', '2 × 10', 'Semaine normale : 3 séries']) await has(t, 'de l’exercice créé, déplié (une série de moins)');
+    const last = await page.getByRole('tab', { name: 'Intervalles' }).filter({ visible: true }).boundingBox();
+    if (!last || last.x + last.width > vp.width - 23) report(where.current, 'hors de la marge', '« Intervalles » dépasse la marge de droite');
     await page.getByRole('tab', { name: 'Durée' }).filter({ visible: true }).click();
     await has('2 × 45 s', 'une fois compté en durée');
     await shot('cree');

@@ -356,7 +356,7 @@ export default function SessionScreen() {
       <FocusScreen title={<Text style={[styles.top, { color: c.textSecondary }]}>Séance</Text>}>
         <View style={styles.center}>
           <Text style={[styles.empty, { color: c.text }]}>{!slot ? 'Bloc introuvable.' : 'Pas d’exercices dans cette séance.'}</Text>
-          <Text style={[styles.hint, { color: c.textSecondary }]}>Touche le bloc dans ta journée pour choisir une séance, ou en créer une.</Text>
+          <Text style={[styles.hint, { color: c.textSecondary }]}>{slot ? 'Touche le bloc dans ta journée pour choisir une séance, ou en créer une.' : 'Il a peut-être été supprimé.'}</Text>
         </View>
         <BigButton label="Retour" variant="ghost" onPress={() => (router.canGoBack() ? router.back() : router.navigate('/'))} />
       </FocusScreen>
