@@ -6164,13 +6164,13 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
     const day = "2027-04-15";
     const { d, g } = dips();
     const v = L.goalView(d, g, day);
-    assert.deepEqual([facts(v, day), v.trouble, L.goalDue(v)], [["Il te faut : +8 kg par mois", "Tu fais : +3 kg par mois", "À ce rythme : 37 kg fin juin !"], "rythme", "Pour juin 2027"]);
+    assert.deepEqual([facts(v, day), v.trouble, L.goalDue(v)], [["Il te faut : +8 kg par mois", "Tu fais : +3 kg par mois"], "rythme", "Pour juin 2027"]);
     d.goals = [g];
     assert.deepEqual(L.goalsTitle(L.goalAreas(d, day)[0], day).note, "À ce rythme\u00a0: 37\u00a0kg fin juin");
     // De 20 à 50, le seuil est à 44 : de chaque côté.
     const at = (due: string) => { const x = L.goalView(d, { ...g, due }, day); return [Math.round(x.forecast! * 10) / 10, x.trouble]; };
     assert.deepEqual([at("2027-09-07"), at("2027-09-08")], [[43.9, "rythme"], [44, null]]);
-    assert.deepEqual(facts(L.goalView(d, { ...g, due: "2028-12-31" }, day), day).at(-1), "À ce rythme : tu y es à temps");
+    assert.ok(L.inTime(L.goalView(d, { ...g, due: "2028-12-31" }, day)));
     // Moins de deux semaines : plus de rythme par mois. Sans date : comme avant.
     assert.deepEqual(facts(L.goalView(d, { ...g, target: 35, due: "2027-04-24" }, day), day).slice(0, 1), ["Il te reste : 5 kg et 9 jours"]);
     assert.deepEqual(facts(L.goalView(d, { ...g, due: day }, day), day)[0], "Il te reste : 20 kg, dernier jour");
@@ -6247,11 +6247,103 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
   t("lot 62d1 : un poids qui baisse, jugé sur son chemin", () => {
     const v = (list: [string, number][]) => L.goalView(empty(), goal({ title: "Poids", area: "Santé", target: 75, start: 82, typeId: null, createdOn: "2027-01-01", due: "2027-04-30", amounts: pay(list) }), "2027-03-02");
     const good = v([["2027-02-01", 80], ["2027-03-01", 78]]);
-    assert.deepEqual([facts(good, "2027-03-02"), good.trouble], [["Il te faut : −1,5 kg par mois", "Tu fais : −2 kg par mois", "À ce rythme : tu y es à temps"], null]);
+    assert.deepEqual([facts(good, "2027-03-02"), good.trouble], [["Il te faut : −1,5 kg par mois", "Tu fais : −2 kg par mois"], null]);
     const slow = v([["2027-03-01", 81]]);
-    assert.deepEqual([facts(slow, "2027-03-02"), slow.trouble], [["Il te faut : −3 kg par mois", "Tu fais : −0,5 kg par mois", "À ce rythme : 80 kg fin avril !"], "rythme"]);
+    assert.deepEqual([facts(slow, "2027-03-02"), slow.trouble], [["Il te faut : −3 kg par mois", "Tu fais : −0,5 kg par mois"], "rythme"]);
     const up = v([["2027-02-20", 81], ["2027-03-01", 83]]);
-    assert.deepEqual(facts(up, "2027-03-02").slice(1), ["Tu fais : +0,5 kg par mois", "À ce rythme : 84 kg fin avril !"]);
+    assert.deepEqual(facts(up, "2027-03-02").slice(1), ["Tu fais : +0,5 kg par mois"]);
+  });
+
+  // ——— Lot 62d2 : la courbe jusqu'au but ———
+  const chart = (d: L.Data, g: L.Goal, day: string, w = 361) => L.goalChart(d, L.goalView(d, g, day), day, w);
+  const flat = (x: string) => x.replace(/\u00a0/g, " ");
+
+  t("lot 62d2 : des dips en retard vont à 37 kg, en avance ils s'arrêtent sur la ligne", () => {
+    const { d, g } = dips();
+    const day = "2027-04-15";
+    const c = chart(d, g, day);
+    assert.equal(flat(c.ahead!.label!.text), "37 kg");
+    assert.deepEqual(c.months.map((m) => m.text), ["janv.", "mars", "avr.", "juin"]);
+    assert.match(flat(c.spoken), /Aujourd’hui : 30 kg\. Objectif : 50 kg\. À ce rythme : 37 kg fin juin$/);
+    // Le chemin : du départ à la ligne d'arrivée, 60 % à mi-temps.
+    assert.deepEqual([c.path[0], c.path.at(-1)], [[16, 128], [345, 32]]);
+    assert.ok(Math.abs(c.path[10][1] - (128 - 0.6 * 96)) < 1);
+    const good = chart(d, { ...g, due: "2028-12-31" }, day);
+    assert.ok(good.ahead && !good.ahead.label && good.ahead.to[1] === good.finish && good.ahead.to[0] < 340);
+    // Sans date : quatre mois, ni chemin ni arrivée.
+    const none = chart(d, { ...g, due: null }, day);
+    assert.deepEqual([none.months.length, none.path, none.ahead], [4, [], null]);
+    // Plus de séance depuis 28 jours : pas d'arrivée annoncée. Date passée : la courbe continue jusqu'à aujourd'hui.
+    assert.equal(chart(d, g, "2027-06-10").ahead, null);
+    const late = chart(d, g, "2027-08-30");
+    assert.deepEqual([late.ahead, late.done.at(-1)![0]], [null, 345]);
+    assert.ok(late.path.at(-1)![0] < 300);
+    // Créé aujourd'hui : un seul point, et déjà tout le chemin.
+    const fresh = chart(d, { ...g, createdOn: day }, day);
+    assert.deepEqual([fresh.done, fresh.path.length > 2], [[[16, 128]], true]);
+  });
+
+  t("lot 62d2 : en retard, deux rythmes voisins ne se lisent pas pareil", () => {
+    const g = goal({ title: "Poids", area: "Santé", target: 75, start: 82, typeId: null, createdOn: "2027-01-01", due: "2028-01-01", amounts: pay([["2027-04-01", 80.8]]) });
+    const v = L.goalView(empty(), g, "2027-04-02");
+    assert.deepEqual([v.trouble, facts(v, "2027-04-02")], ["rythme", ["Il te faut : −0,6 kg par mois", "Tu fais : −0,4 kg par mois"]]);
+  });
+
+  t("lot 62d2 : l'épargne et les livres montent en marches, une par mois, jusqu'au but", () => {
+    const rises = (c: L.GoalChart) => c.path.filter((p, i) => i && p[0] === c.path[i - 1][0] && p[1] < c.path[i - 1][1]).length;
+    const c = chart(empty(), money([]), "2026-12-29");
+    assert.deepEqual([rises(c), c.path.at(-1), c.months.map((m) => m.text)], [12, [345, 32], ["déc. 2026", "avr.", "août", "déc. 2027"]]);
+    assert.deepEqual(chart(empty(), money([], { createdOn: "2026-08-26" }), "2026-12-29").months.map((m) => m.text), ["août 2026", "janv.", "juil.", "déc. 2027"]);
+    assert.deepEqual(chart(empty(), money([], { due: "2029-12-31" }), "2026-12-29").months.map((m) => m.text), ["déc. 2026", "2028", "déc. 2029"]);
+    // Trois livres dans l'année : trois marches, la dernière au bout.
+    const three = chart(empty(), money([], { title: "Lire", target: 3, unit: "livres", area: "Perso" }), "2026-12-29");
+    assert.deepEqual([rises(three), three.path.at(-1)], [3, [345, 32]]);
+    // Une prime notée le jour même est déjà là : le chemin part d'elle.
+    const start = chart(empty(), money([["2026-12-29", 5000]]), "2027-02-10");
+    assert.equal(start.path[0][1], start.done[0][1]);
+    // Reliés à une habitude, les livres suivent ses paliers : rien le premier mois.
+    const d = empty();
+    d.habits = [{ id: "lire", name: "Lire", perWeek: 7, archived: false, createdOn: "2027-01-01", ramp: { from: 5, to: 20, unit: "pages" } } as unknown as L.Habit];
+    const { months: books } = L.plannedMonths(d, money([], { title: "Lire", target: 20, unit: "livres", area: "Perso", createdOn: "2027-01-01", habitId: "lire", habitFrom: "2027-01-01" }), "2027-01-01");
+    assert.deepEqual([books.length, books[0].value, books.at(-1)!.value], [12, 0, 20]);
+  });
+
+  t("lot 62d2 : de 3 semaines à 3 ans, rien ne se colle ni ne se touche", () => {
+    const line = (c: L.GoalChart): L.Spot[] => [[0, c.finish], [400, c.finish]];
+    let drawn = 0;
+    for (const width of [312, 345, 361, 552])
+      for (const span of [21, 45, 90, 181, 365, 730, 1095])
+        for (const part of [0, 0.1, 0.3, 0.5, 0.7, 0.9, 0.97, 1, 1.1])
+          for (const [from, to] of [[20, 50], [82, 75], [0, 10_000], [0, 20]])
+            for (const pace of [-0.1, 0, 0.3, 0.6, 0.85, 1, 1.6]) {
+              const created = "2026-12-31";
+              const past = Math.round(span * part);
+              const day = L.addDays(created, past);
+              const sum = from === 0;
+              const at = (i: number) => Math.round((from + (to - from) * pace * (i / span)) * 10) / 10;
+              const amounts: [string, number][] = [];
+              for (let i = 3, before = from; i <= past; i += 4) {
+                const v = at(i);
+                if (sum ? v !== before : v > 0) amounts.push([L.addDays(created, i), sum ? Math.round((v - before) * 10) / 10 : v]);
+                before = v;
+              }
+              const g = goal({ title: "Essai", area: sum ? "Finances" : "Santé", start: sum ? null : from, target: to, unit: to === 10_000 ? "€" : "kg", typeId: null, createdOn: created, due: L.addDays(created, span), amounts: pay(amounts) });
+              const c = chart(empty(), g, day, width);
+              const what = JSON.stringify({ width, span, part, from, to, pace });
+              drawn++;
+              assert.ok(c.done.length <= 6 && c.months.length <= 4, what);
+              c.done.forEach((p, i) => assert.ok(!i || p[0] - c.done[i - 1][0] >= 16 - 1e-6, `points collés ${what}`));
+              for (const p of [...c.done, ...c.path, ...(c.ahead ? [c.ahead.to] : [])]) assert.ok(p.every(Number.isFinite) && p[0] >= 0 && p[0] <= width && p[1] >= 31 && p[1] <= 129, `hors cadre ${what} ${p}`);
+              const curve = c.ahead ? [...c.done, c.ahead.to] : c.done;
+              assert.ok(!L.touches(c.aim, curve), `but sur la courbe ${what}`);
+              const l = c.ahead?.label;
+              if (c.ahead) assert.equal(!l, L.inTime(L.goalView(empty(), g, day)) || L.forecastValue(L.goalView(empty(), g, day)) === c.aim.text, `chiffre de l'arrivée ${what}`);
+              if (l) assert.ok(!L.touches(l, curve) && !L.touches(l, line(c)) && Math.abs(l.y - c.aim.y) >= 12, `arrivée ${l.text} ${l.x} ${l.y} ${what}`);
+              // Les mois ne se touchent pas non plus.
+              const box = c.months.map((m) => { const n = m.text.length * 8; const a = m.align === "right" ? m.x - n : m.align === "center" ? m.x - n / 2 : m.x; return [a, a + n]; });
+              box.forEach((b, i) => assert.ok(!i || b[0] >= box[i - 1][1], `mois collés ${what} ${JSON.stringify(c.months)}`));
+            }
+    assert.ok(drawn > 5000);
   });
 
   // ——— Lot 62e1 : « Ton plan » ———

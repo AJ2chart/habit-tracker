@@ -7,6 +7,7 @@ export * from "./reading";
 export * from "./evening";
 export * from "./journal";
 export * from "./goals";
+export * from "./goal-curve";
 export * from "./goal-plan";
 export * from "./goal-habit";
 export * from "./search";

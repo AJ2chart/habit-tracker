@@ -28,6 +28,7 @@ export const PARTS = [
   ['objectifs'],
   ['monplan', 'objectifs'],
   ['lecture', 'objectifs'],
+  ['courbe', 'objectifs'],
   ['etoiles', 'lot5'],
   ['partage'],
   ['liste'],

@@ -50,7 +50,7 @@ async function main(browser, viewport) {
   await back('Travail');
   await button(/^Marathon, /).click();
   await button('Modifier l’objectif').waitFor({ timeout: 15_000 });
-  await texts(['Plus longue sortie', 'Pour mars 2027', '+7 km par mois', '+2 km par mois', '20 km fin mars'], 'de la page Marathon');
+  await texts(['Plus longue sortie', 'Pour mars 2027', '+7 km par mois', '+2 km par mois', '20 km'], 'de la page Marathon');
   await check(page, where.current);
   await shot('marathon');
   await back('Travail');
@@ -303,8 +303,8 @@ async function pace(browser, viewport) {
   await shot('rythme');
   const pages = {
     Sport: [
-      [/^Tractions lestées, /, ['Pour mars 2027', '+6 kg par mois', '+3,5 kg par mois', '49 kg fin mars', 'vendredi, Pull A']],
-      [/^Squat, /, ['Pour juin 2027', '+2 kg par mois', '+5 kg par mois', 'tu y es à temps']],
+      [/^Tractions lestées, /, ['Pour mars 2027', '+6 kg par mois', '+3,5 kg par mois', '49 kg', 'vendredi, Pull A']],
+      [/^Squat, /, ['Pour juin 2027', '+2 kg par mois', '+5 kg par mois']],
       [/^Dips lestés, /, ['+1,5 kg par mois', 'Dernier progrès', 'il y a 5 semaines']],
       [/^Soulevé de terre, /, ['Il te reste', '5 kg et 9 jours']],
       [/^Développé couché, /, ['+3 kg par mois', 'pas fait depuis 5 semaines']],

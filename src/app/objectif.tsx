@@ -102,7 +102,7 @@ export default function GoalScreen() {
             ))}
           </View>
         ) : (
-          <GoalCurve view={v} />
+          <GoalCurve data={data} view={v} today={today} />
         )}
         <View>
           {month ? (

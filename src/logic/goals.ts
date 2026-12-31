@@ -64,7 +64,7 @@ export function goalExercise(types: MeasureType[], typeId: string | null): Measu
 }
 
 /** Où en était l'objectif, jour après jour : une entrée à chaque avancée (ou recul noté à la main), la valeur d'alors. */
-function progressDays(data: Pick<Data, "measures" | "measureTypes">, g: Goal): { day: DayKey; value: number }[] {
+export function progressDays(data: Pick<Data, "measures" | "measureTypes">, g: Goal): { day: DayKey; value: number }[] {
   const reading = isReading(g);
   const out: { day: DayKey; value: number }[] = reading ? [{ day: g.createdOn, value: g.start }] : [];
   let now = reading ? g.start : 0;
@@ -161,6 +161,7 @@ export interface GoalMonthly {
 }
 
 type Months = { empty: boolean; forecast: number | null; slow: boolean; monthly: GoalMonthly | null };
+const sumOf = (list: Goal["amounts"]) => round(list.reduce((n, a) => n + a.amount, 0));
 /** « Trop lent » pour des livres : pas pour un seul livre de retard. */
 const BOOKS_LATE = 2;
 
@@ -168,20 +169,27 @@ const BOOKS_LATE = 2;
  * Livres avec une habitude reliée (lot 62e2) : chaque mois demande ce que les paliers permettent, pas une part égale, que
  * les petits paliers du début feraient passer pour du retard. Null sans habitude comptée en pages.
  */
-function bookMonths(data: GoalData, goal: Goal, today: DayKey): Months | null {
+function bookPlan(data: GoalData, goal: Goal, today: DayKey) {
   const { due, habitFrom: from } = goal;
   const habit = data.habits?.find((h) => h.id === goal.habitId);
   const levels = habit && readingLevels(habit);
-  if (!levels || !from || !due || due < today || due < from || !isBooks(goal)) return null;
+  if (!levels || !from || !due || due < from || !isBooks(goal)) return null;
   const books = booksByDay(levels, pathDays({ checks: data.checks ?? {} }, habit, addDays(from, -1)), daysBetween(from, due) + 1);
-  const total = (list: Goal["amounts"]) => round(list.reduce((n, a) => n + a.amount, 0));
   const noted = goal.amounts.filter((a) => a.date <= today);
   // Déjà lus quand le plan a commencé : le chemin part de là.
-  const stock = total(noted.filter((a) => a.date <= from));
+  const stock = sumOf(noted.filter((a) => a.date <= from));
   const paid = noted.filter((a) => a.date > from);
   const aim = Math.max(0, round(goal.target! - stock));
   /** Livres entiers prévus au soir de ce jour */
   const planned = (day: DayKey) => (day < from ? 0 : Math.min(aim, Math.floor(books[Math.min(books.length - 1, daysBetween(from, day))] + 1e-9)));
+  return { due, from, books, stock, paid, aim, planned };
+}
+
+function bookMonths(data: GoalData, goal: Goal, today: DayKey): Months | null {
+  const plan = bookPlan(data, goal, today);
+  if (!plan || plan.due < today) return null;
+  const { due, from, books, stock, paid, aim, planned } = plan;
+  const total = sumOf;
   const month = monthsBack(today, 0);
   const first = monthsBack(from, 0);
   const inMonth = (m: DayKey) => {
@@ -221,33 +229,63 @@ function bookMonths(data: GoalData, goal: Goal, today: DayKey): Months | null {
   };
 }
 
+/** Premier mois qui compte : créé après le 15, le suivant. */
+function firstMonth(goal: Goal): DayKey {
+  const created = monthsBack(goal.createdOn, Number(goal.createdOn.slice(8)) > 15 ? -1 : 0);
+  return goal.due && goal.due < created ? monthsBack(goal.due, 0) : created;
+}
+
+/** Le montant de base, et ce qui était déjà là ; null si aucun mois ne compte. */
+function sumPlan(goal: Goal, today: DayKey) {
+  const first = firstMonth(goal);
+  const count = goal.due ? monthsBetween(first, goal.due) + 1 : 0;
+  if (count < 1) return null;
+  const noted = goal.amounts.filter((a) => a.date <= today);
+  // Noté le jour de la création : plus qu'un mois de versement, c'était déjà là avant et le montant de base en tient compte.
+  const entry = sumOf(noted.filter((a) => a.date === goal.createdOn));
+  const stock = entry > Math.ceil(goal.target! / count) ? entry : 0;
+  const paid = stock ? noted.filter((a) => a.date !== goal.createdOn) : noted;
+  const aim = round(goal.target! - stock);
+  const base = Math.ceil(round(aim / count));
+  const every = aim > 0 && aim < count ? Math.floor(count / aim) : 1;
+  return { first, count, stock, paid, aim, base, every };
+}
+
+/** Ce qui était prévu à la fin de chaque mois, jusqu'au jour visé : les marches de la courbe (lot 62d2). `stock` : ce qui était déjà là au départ. */
+export function plannedMonths(data: GoalData, goal: Goal, today: DayKey): { stock: number; months: { day: DayKey; value: number }[] } {
+  const books = bookPlan(data, goal, today);
+  const plan = books ? null : sumPlan(goal, today);
+  const [from, due] = [books?.from ?? plan?.first, goal.due];
+  const already = (books ?? plan)?.stock ?? 0;
+  if (!from || !due) return { stock: already, months: [] };
+  const months = Array.from({ length: monthsBetween(from, due) + 1 }, (_, i) => {
+    const end = monthEnd(monthsBack(from, -i));
+    const day = end < due ? end : due;
+    if (books) return { day, value: books.stock + books.planned(day) };
+    const { count, stock, aim, base, every } = plan!;
+    return { day, value: stock + (i === count - 1 ? aim : every > 1 ? Math.floor((aim * (i + 1)) / count) : Math.min(aim, base * (i + 1))) };
+  });
+  return { stock: already, months };
+}
+
 /** Chiffres qui s'ajoutent : jugés sur les mois finis seulement, pour que le jour du versement ne compte pas. */
 function sumMonths(goal: Goal, today: DayKey): Months {
-  const total = (list: Goal["amounts"]) => round(list.reduce((n, a) => n + a.amount, 0));
+  const total = sumOf;
   const noted = goal.amounts.filter((a) => a.date <= today);
   const inMonth = (list: Goal["amounts"], month: DayKey) => total(list.filter((a) => a.date.slice(0, 7) === month.slice(0, 7)));
-  const created = monthsBack(goal.createdOn, Number(goal.createdOn.slice(8)) > 15 ? -1 : 0);
-  const first = goal.due && goal.due < created ? monthsBack(goal.due, 0) : created;
+  const first = firstMonth(goal);
   const month = monthsBack(today, 0);
   const started = month >= first;
   const ended = started ? monthsBetween(first, month) : 0;
   const nothing = (n: number) => ended >= n && inMonth(noted, month) <= 0 && Array.from({ length: n }, (_, i) => inMonth(noted, monthsBack(month, i + 1))).every((x) => x <= 0);
-  const count = goal.due ? monthsBetween(first, goal.due) + 1 : 0;
-  if (!goal.due || goal.due < today || count < 1) return { empty: nothing(1), forecast: null, slow: false, monthly: null };
-
-  // Noté le jour de la création : plus qu'un mois de versement, c'était déjà là avant et le montant de base en tient compte.
-  const entry = total(noted.filter((a) => a.date === goal.createdOn));
-  const stock = entry > Math.ceil(goal.target! / count) ? entry : 0;
-  const paid = stock ? noted.filter((a) => a.date !== goal.createdOn) : noted;
-  const aim = round(goal.target! - stock);
-  const up = (n: number) => Math.ceil(round(n));
-  const base = up(aim / count);
-  const every = aim > 0 && aim < count ? Math.floor(count / aim) : 1;
+  const plan = sumPlan(goal, today);
+  if (!plan || goal.due! < today) return { empty: nothing(1), forecast: null, slow: false, monthly: null };
+  const { count, stock, paid, aim, base, every } = plan;
   const before = total(started ? paid.filter((a) => a.date < month) : paid);
   const left = count - ended;
   const short = round(base * ended - before);
   const rest = round(aim - before);
-  const need = Math.min(rest, short > 0 ? Math.max(base, up(rest / left)) : base);
+  const need = Math.min(rest, short > 0 ? Math.max(base, Math.ceil(round(rest / left))) : base);
   const months = Array.from({ length: ended }, (_, i) => {
     const m = monthsBack(first, -i);
     const value = inMonth(paid, m);
@@ -403,13 +441,17 @@ export const said = (g: Goal, n: number) => {
 };
 /** À 0,5 près, à l'unité au-dessus de 10. */
 export const rough = (n: number) => (Math.abs(n) > 10 ? Math.round(n) : Math.round(n * 2) / 2);
-/** « +8 kg », « −3,5 kg », « moins de 0,5 kg » ; `bare` : sans l'unité. */
-export function paceText(g: Goal, n: number, bare = false): string {
-  const x = rough(n);
+/** « +8 kg », « −3,5 kg », « moins de 0,5 kg » ; `bare` : sans l'unité ; `tenths` : au dixième. */
+export function paceText(g: Goal, n: number, bare = false, tenths = false): string {
+  const x = tenths ? Math.round(n * 10) / 10 : rough(n);
   const low = !x && Math.abs(n) > 0.001;
   const size = low ? 0.5 : Math.abs(x);
   return `${low ? "moins de " : x > 0 ? "+" : x < 0 ? "−" : ""}${bare ? goalNumber(size) : said(g, size)}`;
 }
+/** Ce qu'il faut par mois d'ici la date */
+const needPace = (v: GoalView, today: DayKey) => ((v.total - v.current) / daysBetween(today, v.goal.due!)) * MONTH_DAYS;
+/** Trop lent, mais les deux rythmes arrondis se lisent pareil (« −0,5 » et « −0,5 », en rouge) : au dixième, l'écart se voit. */
+const needsTenths = (v: GoalView, today: DayKey) => v.trouble === "rythme" && v.pace != null && paceText(v.goal, v.pace) === paceText(v.goal, needPace(v, today));
 /** « fin juin », « fin 2027 », « le 15 mars » ; avec l'année si elle prête à confusion, ou si `today` n'est pas donné. */
 function atDue(due: DayKey, today?: DayKey): string {
   if (due.endsWith("-12-31")) return `fin ${due.slice(0, 4)}`;
@@ -417,12 +459,14 @@ function atDue(due: DayKey, today?: DayKey): string {
   return today && due < monthsBack(today, -11) ? text.slice(0, -5) : text;
 }
 export const inTime = (v: GoalView) => v.forecast === v.total;
-/** « 37 kg fin juin » */
-function forecastText(v: GoalView, today?: DayKey): string {
+/** « 37 kg » : l'arrivée prévue */
+export function forecastValue(v: GoalView): string {
   // Un petit chemin (82 à 75 kg) se lit au demi près ; des répétitions, une somme ou des kilomètres, à l'unité.
   const fine = goalMetric(v.goal.unit) !== "reps" && !isSum(v.goal) && Math.abs(v.total - (v.goal.start ?? 0)) <= 10;
-  return `${said(v.goal, fine ? Math.round(v.forecast! * 2) / 2 : Math.round(v.forecast!))} ${atDue(v.goal.due!, today)}`;
+  return said(v.goal, fine ? Math.round(v.forecast! * 2) / 2 : Math.round(v.forecast!));
 }
+/** « 37 kg fin juin » */
+export const forecastText = (v: GoalView, today?: DayKey) => `${forecastValue(v)} ${atDue(v.goal.due!, today)}`;
 const capital = (s: string) => s.replace(/^./, (x) => x.toUpperCase());
 
 export interface GoalFact {
@@ -431,7 +475,7 @@ export interface GoalFact {
   bad: boolean;
 }
 
-/** Les lignes de la page d'un objectif chiffré (lot 62d1) : ce qu'il faut, ce qui est fait, où ça mène. */
+/** Les lignes de la page d'un objectif chiffré (lot 62d1) : ce qu'il faut, ce qui est fait. Avec une date, où ça mène se lit sur la courbe (62d2). */
 export function goalFacts(v: GoalView, today: DayKey): GoalFact[] {
   const { goal, monthly: m } = v;
   const fact = (label: string, value: string, bad = false): GoalFact[] => (value ? [{ label, value, bad }] : []);
@@ -451,15 +495,18 @@ export function goalFacts(v: GoalView, today: DayKey): GoalFact[] {
   const short = left < LAST_DAYS;
   const rest = v.total - v.current;
   return [
-    ...(short ? fact("Il te reste", `${said(goal, Math.abs(rest))}${left ? ` et ${plural(left, "jour")}` : ", dernier jour"}`) : fact("Il te faut", `${paceText(goal, (rest / left) * MONTH_DAYS)} par mois`)),
+    ...(short ? fact("Il te reste", `${said(goal, Math.abs(rest))}${left ? ` et ${plural(left, "jour")}` : ", dernier jour"}`) : fact("Il te faut", `${paceText(goal, needPace(v, today), false, needsTenths(v, today))} par mois`)),
     ...(v.absent
       ? fact("Tu fais", v.absent, true)
       : v.trouble === "arret"
         ? stopped
-        : [
-            ...(short ? [] : v.pace != null ? fact("Tu fais", `${paceText(goal, v.pace)} par mois`) : v.paceOn && v.paceOn <= goal.due ? fact("Tu fais", `à voir le ${dayOf(v.paceOn)}`) : []),
-            ...(v.forecast != null ? fact("À ce rythme", inTime(v) ? "tu y es à temps" : forecastText(v, today), v.trouble === "rythme") : []),
-          ]),
+        : short
+          ? []
+          : v.pace != null
+            ? fact("Tu fais", `${paceText(goal, v.pace, false, needsTenths(v, today))} par mois`)
+            : v.paceOn && v.paceOn <= goal.due
+              ? fact("Tu fais", `à voir le ${dayOf(v.paceOn)}`)
+              : []),
   ];
 }
 
@@ -754,13 +801,13 @@ function goalAdvice(data: GoalData, g: Goal, today: DayKey): Pick<GoalPlan, "lin
   const [need, ...rest] = goalFacts(v, today);
   // Sans rythme connu, la fiche n'en dit rien : « à voir le 26 janvier » attend la page de l'objectif.
   const doing = v.pace != null && rest.some((f) => f.label === "Tu fais" && !f.bad);
-  const lines = [line(`${need.label} ${need.value}.${doing ? ` Tu fais ${paceText(g, v.pace!, true)}.` : ""}`)];
+  const lines = [line(`${need.label} ${need.value}.${doing ? ` Tu fais ${paceText(g, v.pace!, true, needsTenths(v, today))}.` : ""}`)];
   // Perdre du poids trop vite : la phrase prend la place du rythme, pour ne pas charger la fiche.
   if (g.area === "Santé" && g.unit === "kg" && v.down) {
     const days = ((v.current - v.total) / (g.start! * FAST_LOSS)) * 7;
     if (daysBetween(today, g.due) < days - 1e-6) return { lines: [...lines, line("Trop rapide\u00a0: tu perdrais aussi du muscle.", true)], wiser: dueText(monthEnd(addDays(today, Math.ceil(days - 1e-6)))) };
   }
-  const stop = rest.find((f) => f.bad && f.label !== "À ce rythme");
+  const stop = rest.find((f) => f.bad);
   if (stop) lines.push(line(`${stop.label}\u00a0: ${stop.value}.`, true));
   else if (v.forecast != null) lines.push(inTime(v) ? line("À ce rythme, tu y es à temps.") : line(`À ce rythme\u00a0: ${forecastText(v)}.`, v.trouble === "rythme"));
   return { lines, wiser: "" };

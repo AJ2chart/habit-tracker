@@ -1,75 +1,76 @@
-import { Fragment } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { MaxContentWidth } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { goalAmount, shortMonth, type GoalView } from '@/logic';
+import { CHART_HEIGHT, goalChart, type ChartLabel, type Data, type DayKey, type GoalView, type Spot } from '@/logic';
 
-const HEIGHT = 164;
-/** Hauteur de la ligne d'arrivée, et du zéro. */
-const TOP = 32;
-const FLOOR = 128;
-/** Ligne d'arrivée en bas : son chiffre se lit dessous, au-dessus des mois. */
-const FLOOR_DOWN = 112;
 const DOT = 8;
-const EDGE = 16;
-const LABEL = 60;
+const LABEL = 48;
+const PLAN = '#7B7E85';
 
-/** Quatre derniers mois : un point par mois, et la ligne d'arrivée en pointillés. */
-export function GoalCurve({ view }: { view: GoalView }) {
+/** Un trait de `a` à `b`, un peu plus long : deux traits qui se suivent se touchent. */
+function Line({ a, b, size, color }: { a: Spot; b: Spot; size: number; color: string }) {
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]) + 1;
+  return <View style={{ position: 'absolute', left: (a[0] + b[0] - length) / 2, top: (a[1] + b[1] - size) / 2, width: length, height: size, backgroundColor: color, transform: [{ rotate: `${Math.atan2(b[1] - a[1], b[0] - a[0])}rad` }] }} />;
+}
+
+/** Tirets de `a` à `b` : 4 px, un vide de 5. */
+function Dashes({ a, b, color }: { a: Spot; b: Spot; color: string }) {
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const at = (d: number): Spot => [a[0] + ((b[0] - a[0]) * d) / length, a[1] + ((b[1] - a[1]) * d) / length];
+  return Array.from({ length: Math.max(0, Math.floor((length - 8) / 9)) }, (_, i) => <Line key={i} a={at(8 + i * 9)} b={at(12 + i * 9)} size={2} color={color} />);
+}
+
+/** Ce qui est fait et la ligne d'arrivée ; avec une date, le chemin prévu et l'arrivée au rythme du moment (lot 62d2). */
+export function GoalCurve({ data, view, today }: { data: Data; view: GoalView; today: DayKey }) {
   const c = useTheme();
   const { width } = useWindowDimensions();
   const w = Math.min(width, MaxContentWidth) - 48;
-  const unit = view.goal.unit;
-  const values = view.months.flatMap((m) => (m.value == null ? [] : [m.value]));
-  const start = view.goal.start ?? 0;
-  const high = Math.max(view.total, view.current, start, ...values);
-  // Depuis un départ, l'échelle va du départ à l'arrivée (82 à 75 kg) ; sinon elle part de zéro.
-  const low = Math.min(view.total, view.current, start, ...values);
-  const floor = view.down ? FLOOR_DOWN : FLOOR;
-  const xOf = (i: number) => EDGE + (i * (w - EDGE * 2)) / (view.months.length - 1);
-  const yOf = (n: number) => floor - (Math.max(0, n - low) / (high - low)) * (floor - TOP);
-  const points = view.months.flatMap((m, i) => (m.value == null ? [] : [{ x: xOf(i), y: yOf(m.value), month: m.month }]));
+  const { done, path, ahead, finish, aim, months, spoken } = goalChart(data, view, today, w);
   const color = view.done ? c.accent : view.trouble === 'arret' ? c.miss : c.text;
-  // Le chiffre visé se lit là où la courbe ne passe pas : atteint ce mois-ci, à gauche ; atteint avant, sous la ligne.
-  const last = view.months.at(-2)?.value;
-  const before = last != null && (view.down ? last <= view.total : last >= view.total);
-  // Au-dessus de la ligne ; un chiffre qui baisse l'atteint par le haut : tout s'inverse.
-  const [clear, other] = view.down ? [6, -22] : [-22, 6];
-  const aim = !view.done ? { right: 0, top: yOf(view.total) + clear } : before ? { right: 0, top: yOf(view.total) + other } : { left: 0, top: yOf(view.total) + clear };
-  const spoken = view.months.map((m) => `${shortMonth(m.month)} : ${m.value == null ? 'rien' : goalAmount(m.value, unit)}`).join(', ');
+  const next = view.trouble === 'rythme' ? c.miss : c.text;
+  const label = (l: ChartLabel, tint: string = c.textSecondary) => {
+    const place = l.align === 'right' ? { right: w - l.x } : l.align === 'left' ? { left: l.x } : { left: l.x - LABEL / 2, width: LABEL, textAlign: 'center' as const };
+    return (
+      <Text key={`${l.text}-${l.x}`} style={[styles.text, { top: l.y, color: tint }, place]}>
+        {l.text}
+      </Text>
+    );
+  };
   return (
-    <View accessible accessibilityRole="image" accessibilityLabel={`${spoken}. Objectif : ${goalAmount(view.total, unit)}`} style={styles.box}>
-      <View style={[styles.finish, { top: yOf(view.total) }]}>
+    <View testID="courbe" accessible accessibilityRole="image" accessibilityLabel={spoken} style={styles.box}>
+      <View style={[styles.finish, { top: finish }]}>
         {Array.from({ length: Math.floor(w / 7) }, (_, i) => (
           <View key={i} style={styles.dash} />
         ))}
       </View>
-      <Text style={[styles.text, styles.aim, aim, { color: c.textSecondary }]}>{goalAmount(view.total, unit)}</Text>
-      {points.map((p, i) => {
-        const next = points[i + 1];
-        const length = next ? Math.hypot(next.x - p.x, next.y - p.y) : 0;
-        return (
-          <Fragment key={p.month}>
-            {next ? <View style={{ position: 'absolute', left: (p.x + next.x - length) / 2, top: (p.y + next.y) / 2 - 1.25, width: length, height: 2.5, backgroundColor: color, transform: [{ rotate: `${Math.atan2(next.y - p.y, next.x - p.x)}rad` }] }} /> : null}
-            <View style={{ position: 'absolute', left: p.x - DOT / 2, top: p.y - DOT / 2, width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: color }} />
-          </Fragment>
-        );
-      })}
-      {view.months.map((m, i) => (
-        <Text key={m.month} style={[styles.text, styles.month, { left: xOf(i) - LABEL / 2, color: c.textSecondary }]}>
-          {shortMonth(m.month)}
-        </Text>
+      {path.slice(1).map((p, i) => (
+        <Line key={i} a={path[i]} b={p} size={1.5} color={PLAN} />
       ))}
+      {label(aim)}
+      {ahead ? (
+        <>
+          <Dashes a={done.at(-1)!} b={ahead.to} color={next} />
+          <View style={[styles.dot, styles.end, { left: ahead.to[0] - DOT / 2, top: ahead.to[1] - DOT / 2, borderColor: next, backgroundColor: c.background }]} />
+          {ahead.label ? label(ahead.label, next) : null}
+        </>
+      ) : null}
+      {done.slice(1).map((p, i) => (
+        <Line key={i} a={done[i]} b={p} size={2.5} color={color} />
+      ))}
+      {done.map(([x, y]) => (
+        <View key={x} style={[styles.dot, { left: x - DOT / 2, top: y - DOT / 2, backgroundColor: color }]} />
+      ))}
+      {months.map((m) => label(m))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  box: { height: HEIGHT, marginTop: 8 },
+  box: { height: CHART_HEIGHT, marginTop: 8 },
   finish: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'space-between' },
   dash: { width: 2, height: 1, backgroundColor: '#8d897f' },
-  text: { fontSize: 13, lineHeight: 18 },
-  aim: { position: 'absolute' },
-  month: { position: 'absolute', bottom: 0, width: LABEL, textAlign: 'center' },
+  dot: { position: 'absolute', width: DOT, height: DOT, borderRadius: DOT / 2 },
+  end: { borderWidth: 2 },
+  text: { position: 'absolute', fontSize: 13, lineHeight: 18 },
 });

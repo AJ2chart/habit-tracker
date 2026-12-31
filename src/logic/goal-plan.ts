@@ -2,12 +2,13 @@
 // ce qu'un plan crée porte son objectif dans son identifiant (« but:<objectif>:mois:2027-01:5 »).
 import { addDays, monthEnd, weekday } from "./dates";
 import { weekdayName } from "./days";
-import { activeDays, dueText, forDue, goalAmount, goalExercise, goalMetric, goalNumber, goalView, inTime, LAST_DAYS, lowerName, MONTH_DAYS, daysBetween, monthOf, monthsBack, monthsBetween, ofExercise, paceText, planKind, rough, said, shortMonth, type GoalView, type PlanKind } from "./goals";
+import { activeDays, dueText, forDue, goalAmount, goalExercise, goalNumber, goalView, inTime, LAST_DAYS, lowerName, MONTH_DAYS, daysBetween, monthOf, monthsBack, monthsBetween, ofExercise, paceText, planKind, rough, said, shortMonth, type GoalView, type PlanKind } from "./goals";
 import { habitAsk, goalHabit, READING_QUESTION } from "./goal-habit";
 import { toMin } from "./program-import";
 import { plannedOccurrences } from "./recurring";
 import { slotNoted } from "./relief";
 import { sessionProgram } from "./seances";
+import { goalPathShare } from "./goal-curve";
 import type { Data, DayKey, Goal, Slot } from "./types";
 
 const PREFIX = "but";
@@ -107,9 +108,6 @@ export function addedMonths(data: Data, goal: Goal, today: DayKey): MonthTask[] 
 }
 
 // ——— Le chemin jusqu'au but, et ses repères ———
-
-/** Part du chemin faite à la part `t` du temps : charges et répétitions ralentissent (60 % à mi-temps), la distance va droit. */
-export const goalPathShare = (goal: Pick<Goal, "unit">, t: number) => (goalMetric(goal.unit) === "distance" ? t : t * (1.4 - 0.4 * t));
 
 export interface GoalMark {
   when: string;

@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { addDays, CHECKIN_STEP, defaultPlanStart, defaultTiles, fromKey, habitStep, mondayOf, morningChecklist, parseProgram, practiceStep, PREPARE_DONE_KEY, range, routineSnapshot, serializeRoutine, sessionStep, toKey, type BlockKind, type DayKey, type Mood, type RoutineStep } from '@/logic';
+import { addDays, CHECKIN_STEP, defaultPlanStart, defaultTiles, fromKey, habitStep, mondayOf, monthEnd, morningChecklist, parseProgram, practiceStep, PREPARE_DONE_KEY, range, routineSnapshot, serializeRoutine, sessionStep, toKey, type BlockKind, type DayKey, type Mood, type RoutineStep } from '@/logic';
 
 import {
   addGoalAmount,
@@ -81,6 +81,7 @@ export function failForTests(kind: string) {
  * `?seed=objectifs-rythme` : chaque phrase du rythme et du mois, à temps, trop lent, absent, tout neuf, en retard, en avance (lot 62d1) ;
  * `?seed=objectifs-plan` : un objectif par question de « Ton plan », et trois séances à venir sans dips (lot 62e1).
  * `?seed=objectifs-habitude` : cinq habitudes, dont une qui mène à 12 livres, tenue, et une à 20, en retard ; un chiffre sans habitude (lot 62e2).
+ * `?seed=objectifs-courbe` : les courbes de la maquette 62d, quatre « Dips » et trois « Épargne », plus trois semaines, trois ans et un but atteint avant la date (lot 62d2).
  * `?seed=programme` : programme de 4 semaines en 3e semaine, échecs avec et sans cause (lot 48a) ; `?seed=programme-long` : 12 semaines.
  * `?seed=programme-sept` : le même, avec sept exercices dans Push A, le premier au nom long (lot 61).
  * `?seed=programme-regle` : le même, avec deux séances un samedi, une Pull A réglée à part et une variante « Pull A · S4 » (lot 57a).
@@ -717,7 +718,7 @@ const GOAL_SEED: GoalSeed = { title: '', area: 'Sport', target: null, start: nul
 
 /**
  * `?seed=objectifs` (lot 62a) : les objectifs de la maquette. Une séance par mois et par exercice, « Push A » prévue aujourd'hui
- * et « Pull A » dans deux jours. `variant` : un nombre d'objectifs de Sport, `atteints`, `dates`, `sante`, `cinq`, `rythme`, `plan` ou `habitude`.
+ * et « Pull A » dans deux jours. `variant` : un nombre d'objectifs de Sport, `atteints`, `dates`, `sante`, `cinq`, `rythme`, `plan`, `habitude` ou `courbe`.
  */
 async function seedObjectifs(db: SQLiteDatabase, variant: string) {
   const today = toKey(new Date());
@@ -811,6 +812,32 @@ async function seedObjectifs(db: SQLiteDatabase, variant: string) {
     await books('Lire plus', 12, ids[0], [[14, 1]]);
     await books('Lire mes cours', 20, ids[1], []);
     return void (await goal({ title: 'Candidatures', area: 'Travail', target: 60, unit: 'candidatures', due: `${year}-12-31` }, today));
+  }
+  if (variant === 'courbe') {
+    // 105 jours passés sur 181, comme la maquette au 15 avril ; « absent » : plus rien depuis 40 jours.
+    const due = addDays(today, 76);
+    const dips: [string, [number, number][]][] = [
+      ['Dips en retard', [[105, 20], [74, 22.5], [40, 27.5], [2, 30]]],
+      ['Dips presque à l’heure', [[105, 20], [74, 25], [40, 30], [2, 35]]],
+      ['Dips tout neufs', [[0, 20]]],
+      ['Fentes', [[105, 20], [74, 22.5], [60, 27.5], [40, 30]]],
+      ['Dips en trois semaines', [[14, 20], [10, 22.5], [6, 25], [1, 27.5]]],
+    ];
+    await saveProgram(db, { name: 'Haut A', exercises: dips.map(([name]) => ex(name, 'reps', 6, 20)) });
+    const types = (await loadData(db)).programs.flatMap((p) => p.exercises);
+    for (const [title, list] of dips) {
+      const typeId = types.find((e) => e.name === title)!.measureTypeId!;
+      await addMeasures(db, list.map(([ago, load]) => ({ date: addDays(today, -ago), typeId, value: 6, load, time: '07:10', slotId: null })));
+      const short = title === 'Dips en trois semaines';
+      await goal({ title, target: short ? 32.5 : 50, unit: 'kg', due: short ? addDays(today, 7) : due, typeId }, addDays(today, -list[0][0]));
+    }
+    for (const [title, target, noted, ago = 80] of [['Épargne avec prime', 10_000, [[31, 1500]], 45], ['Épargne, mois raté', 10_000, [[61, 1500], [31, 200]]], ['Épargne en retard', 10_000, [[61, 300], [31, 300]]], ['Épargne atteinte', 1500, [[61, 900], [31, 600]]]] as const) {
+      const id = await goal({ title, area: 'Finances', target, unit: '€', due: monthEnd(addDays(today, 350 - ago)) }, addDays(today, -ago));
+      for (const [day, amount] of noted) await addGoalAmount(db, id, addDays(today, -day), amount);
+    }
+    const id = await goal({ title: 'Poids en trois ans', area: 'Santé', target: 75, start: 95, unit: 'kg', due: addDays(today, 595) }, addDays(today, -500));
+    for (let ago = 490; ago > 0; ago -= 7) await addGoalAmount(db, id, addDays(today, -ago), Math.round((95 - (500 - ago) * 0.012 + (ago % 3) * 0.3) * 10) / 10);
+    return;
   }
   if (variant === 'rythme') {
     const june = `${year}-06-30`;
