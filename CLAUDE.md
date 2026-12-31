@@ -23,6 +23,7 @@ Carnet d'aube (« Aube ») : appli Android de journal, de suivi d'habitudes et d
 - **Un push sur `main` publie** : il déclenche une mise à jour à distance sur le téléphone de l'utilisateur (`mise-a-jour.yml`), refusée si ce contenu n'a pas réussi son Contrôle béton (AGENTS.md, « Contrôle complet ou partiel »). Il faut son accord avant chaque push sur `main`, documents compris.
 - **Contrôle béton complet obligatoire avant chaque nouvelle version Android** (`version-android.yml`).
 - **Données très sensibles** (journal intime, humeur, sommeil) : elles restent chiffrées sur le téléphone. Ne jamais les envoyer vers un service extérieur, les écrire en clair (journaux, fichiers de debug) ni affaiblir le chiffrement sans en parler d'abord à l'utilisateur.
+- **Textes de l'appli : directs** (31 déc. 2026). Dire ce qu'il faut faire et ce qui a raté, avec le chiffre. Jamais d'excuse, de permission de rater ni de consolation.
 - Base : ne jamais modifier un bloc de migration déjà publié (`src/db/schema.ts`) ; ajouter une nouvelle version.
 - Les données de test (`?seed=extreme`, `?seed=empty`) ne servent que sur la version web, jamais sur le téléphone.
 - Plan de dev : docs/plan.md, à cocher à la fin de chaque lot (case cochée + date). Lots terminés et décisions dépassées : `docs/archives/`, à n'ouvrir que si un lot à faire y renvoie ou pour l'histoire d'un choix.
