@@ -34,7 +34,8 @@ async function start(browser, viewport, name, seed) {
   const changeHour = async (name) => {
     await button(`Gérer ${name}`).click();
     const change = button(`Changer l’heure : ${name}`);
-    await change.waitFor({ timeout: 15_000 });
+    // Version web : la fenêtre est posée transparente, puis glisse ; ouverte pour de bon, elle prend le rôle « dialog ». Lu avant, son texte sort à 1,00 de contraste.
+    await page.getByRole('dialog').filter({ has: change }).waitFor({ timeout: 15_000 });
     if (await button(`Planifier : ${name}`).count()) report(where.current, 'menu', '« Planifier » ajouterait une deuxième activité');
     await check(page, `${where.current} · menu`);
     await shot('heure-menu');
