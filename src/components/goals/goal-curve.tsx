@@ -8,10 +8,11 @@ const DOT = 8;
 const LABEL = 48;
 const PLAN = '#7B7E85';
 
-/** Un trait de `a` à `b`, un peu plus long : deux traits qui se suivent se touchent. */
+/** Un trait de `a` à `b`, un peu plus long : deux traits qui se suivent se touchent.
+ * Placé par `transform` : `left` et `top` sont arrondis au pixel, et une courbe douce montre alors des crans. */
 function Line({ a, b, size, color }: { a: Spot; b: Spot; size: number; color: string }) {
   const length = Math.hypot(b[0] - a[0], b[1] - a[1]) + 1;
-  return <View style={{ position: 'absolute', left: (a[0] + b[0] - length) / 2, top: (a[1] + b[1] - size) / 2, width: length, height: size, backgroundColor: color, transform: [{ rotate: `${Math.atan2(b[1] - a[1], b[0] - a[0])}rad` }] }} />;
+  return <View style={{ position: 'absolute', left: 0, top: 0, width: length, height: size, backgroundColor: color, transform: [{ translateX: (a[0] + b[0] - length) / 2 }, { translateY: (a[1] + b[1] - size) / 2 }, { rotate: `${Math.atan2(b[1] - a[1], b[0] - a[0])}rad` }] }} />;
 }
 
 /** Tirets de `a` à `b` : 4 px, un vide de 5. */
