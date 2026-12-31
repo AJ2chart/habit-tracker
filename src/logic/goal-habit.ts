@@ -7,14 +7,24 @@ import { nameAt, daysBefore, pathDays, rampSteps, stageAt } from "./habit-path";
 import { splitQuantity, type HabitPlan } from "./habit-form";
 import { isChecked } from "./habits";
 import { booksByDay, booksText, pagesText, readingMinutes, stageDays } from "./reading";
+import { plannedOccurrences } from "./recurring";
 import { fold } from "./search";
-import type { Data, DayKey, Goal, Habit, Ramp, RecurringRule } from "./types";
+import type { Data, DayKey, Goal, Habit, Ramp, RecurringRule, Slot } from "./types";
 
 /** L'habitude reliée, tant qu'elle est suivie. */
 export const goalHabit = (data: Pick<Data, "habits">, g: Goal): Habit | undefined => (g.habitId ? data.habits.find((h) => h.id === g.habitId && !h.archived) : undefined);
 
 /** Répétitions en cours d'une habitude : son activité dans le planning. */
 export const habitRules = (data: Pick<Data, "rules">, habitId: string, today: DayKey): RecurringRule[] => data.rules.filter((r) => r.habitId === habitId && (!r.until || r.until >= today));
+
+/** Prochaine activité d'une répétition, pas encore faite : celle à ouvrir pour « Changer l'heure ». Pas forcément déjà créée. */
+export function nextOccurrence(data: Data, r: RecurringRule, today: DayKey): Slot | undefined {
+  for (let i = 0; i < 15; i++) {
+    const day = addDays(today, i);
+    const s = [...(data.slots[day] ?? []), ...plannedOccurrences(data, day, () => r.id)].find((x) => x.ruleId === r.id && !x.done);
+    if (s) return s;
+  }
+}
 
 /** « faite 1 jour sur 7 », sur les 30 derniers jours ; '' avant une semaine de suivi. */
 function often(t: HabitTrack, today: DayKey): string {

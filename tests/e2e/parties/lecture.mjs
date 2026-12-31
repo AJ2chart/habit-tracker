@@ -30,12 +30,30 @@ async function start(browser, viewport, name, seed) {
   };
   const locked = async (why) => { if (!(await button('C’est parti').isDisabled())) report(where.current, 'bouton', `« C’est parti » possible ${why}`); };
   const absent = async (text, what) => { if (await page.getByText(text).filter({ visible: true }).count()) report(where.current, 'en trop', `« ${text} » ${what}`); };
-  return { ...g, where, step, field, pick, shot, onPage, create, locked, absent };
+  /** Page d'une habitude déjà planifiée : « ··· », « Changer l'heure », 20 h pour toutes les suivantes. */
+  const changeHour = async (name) => {
+    await button(`Gérer ${name}`).click();
+    const change = button(`Changer l’heure : ${name}`);
+    await change.waitFor({ timeout: 15_000 });
+    if (await button(`Planifier : ${name}`).count()) report(where.current, 'menu', '« Planifier » ajouterait une deuxième activité');
+    await check(page, `${where.current} · menu`);
+    await shot('heure-menu');
+    await change.click();
+    await page.getByLabel('Titre du bloc').waitFor({ timeout: 15_000 });
+    await button('Début, heure 20').click();
+    await page.waitForTimeout(500);
+    await check(page, `${where.current} · fiche`);
+    await shot('heure-fiche');
+    await button('Enregistrer les modifications').click();
+    await button('Toutes les suivantes').click();
+    await page.getByLabel('Titre du bloc').waitFor({ state: 'detached', timeout: 15_000 });
+  };
+  return { ...g, where, step, field, pick, shot, onPage, create, locked, absent, changeHour };
 }
 
 /** Fin du lot : « Lire, 20 livres, fin 2027 » met « Lire 5 pages » à 21:00 dans le planning du jour ; la cocher avance d'un jour. */
 async function fresh(browser, viewport) {
-  const { context, page, button, see, fits, where, step, field, pick, shot, onPage, create, locked, absent } = await start(browser, viewport, 'première habitude', 'objectifs-plan');
+  const { context, page, button, see, fits, where, step, field, pick, shot, onPage, create, locked, absent, changeHour } = await start(browser, viewport, 'première habitude', 'objectifs-plan');
   const big = viewport.width > 400;
   step('la question');
   await create('Lire', '20 livres', 'fin 2027');
@@ -99,6 +117,12 @@ async function fresh(browser, viewport) {
   await see('1 jour sur 66', 'de la montagne, un jour plus loin');
   await check(page, `${where.current} · habitude`);
   await shot('habitude');
+
+  // Déjà faite aujourd'hui : c'est celle de demain qui s'ouvre, et ses 10 min restent.
+  step('changer l’heure');
+  await changeHour('Lire');
+  await page.goto(`${BASE}/?day=2026-11-26`);
+  await button(/^Lire 5 pages, 20:00 à 20:10/).waitFor({ timeout: 60_000 }).catch(() => report(where.current, 'planning', '« Lire 5 pages » pas à 20:00, 10 min, le lendemain'));
 
   step('trop de livres');
   await page.goto(`${BASE}/objectifs`);
@@ -165,7 +189,7 @@ async function known(browser, viewport) {
 
 /** Cinq habitudes : une à arrêter, ou l'objectif reste sans habitude ; puis les deux sens du lien, à temps et en retard. */
 async function linked(browser, viewport) {
-  const { context, page, button, see, fits, where, step, pick, shot, onPage, create } = await start(browser, viewport, 'reliés', 'objectifs-habitude');
+  const { context, page, button, see, fits, where, step, pick, shot, onPage, create, changeHour } = await start(browser, viewport, 'reliés', 'objectifs-habitude');
   const big = viewport.width > 400;
   const openRow = async (row) => {
     await button('Perso').click();
@@ -185,8 +209,12 @@ async function linked(browser, viewport) {
   await see('1 fini', 'de la page de l’habitude');
   await check(page, `${where.current} · habitude`);
   await shot('relie-habitude');
+
+  step('changer l’heure');
+  await changeHour('Bouquiner');
   await button(/^Mène à 12\s?livres/).click();
   await onPage();
+  await see('Bouquiner 20 pages, à 20:00', 'de la page de l’objectif, une fois l’heure changée');
 
   step('en retard');
   await page.goto(`${BASE}/objectifs`);

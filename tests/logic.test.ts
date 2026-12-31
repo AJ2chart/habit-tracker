@@ -6533,6 +6533,26 @@ console.log(`${passed} groupes au total (avec le contrôle visuel)`);
     assert.equal(at([["2027-03-20", q - 1]], "2027-04-01").trouble, null);
   });
 
+  t("« Changer l'heure » d'une habitude ouvre sa prochaine activité pas faite, créée ou non", () => {
+    const d = empty();
+    const day = "2027-01-04";
+    const r: RecurringRule = { id: "r", title: "Lire", start: "21:00", end: "21:10", habitId: "lire", kind: "tache", type: "daily", days: [], from: day };
+    d.habits = [reader()];
+    d.rules = [r];
+    const next = () => { const s = L.nextOccurrence(d, r, day); return s && [s.id, s.date]; };
+    assert.deepEqual(next(), ["r", day]);
+    const s = { ...L.nextOccurrence(d, r, day)!, id: "s" };
+    d.slots[day] = [s];
+    assert.deepEqual(next(), ["s", day]);
+    d.slots[day] = [{ ...s, done: true }];
+    assert.deepEqual(next(), ["r", "2027-01-05"]);
+    d.slots[day] = [];
+    d.skipped[day] = [{ ...s, skipped: true }];
+    assert.deepEqual(next(), ["r", "2027-01-05"]);
+    d.rules = [];
+    assert.equal(next(), undefined);
+  });
+
   t("lot 62e2 : reliés dans les deux sens, « Voir mon plan » tant que rien n'y mène", () => {
     const d = empty();
     const day = "2027-01-31";

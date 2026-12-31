@@ -400,6 +400,7 @@ Ce fichier est la référence commune au Projet claude.ai et à Claude Code. Les
   - Ce qui empêche d'enregistrer une séance s'affiche juste au-dessus du bouton, visible même sur une longue page.
 - 30 déc. 2026 — Lot 66a : contrôle de nuit validé par l'utilisateur. L'alerte de la première nuit venait du seul test qui échouait exprès ; cet essai est retiré.
 - 30 déc. 2026 — Lot 62e2 : à « Tu lis combien, en ce moment ? », la première réponse devient « 5 ou moins » au lieu de « Presque rien » (validé par l'utilisateur) : « Presque rien » ne disait pas que le plan démarre à 5 pages.
+- 31 déc. 2026 — Une habitude déjà dans le planning propose « Changer l'heure » à la place de « Planifier », qui en ajoutait une deuxième (l'utilisateur ne trouvait pas où régler « à 21:00 »). Publié avec la suite, pas seul (demandé par l'utilisateur).
 - 30 déc. 2026 — Lot 62e2, détails choisis par Claude Code, à confirmer à l'usage :
   - Habitude arrêtée : l'activité créée par le plan s'arrête avec elle ; une activité que l'utilisateur a planifiée lui-même reste. Objectif retiré : l'habitude et son activité restent.
   - « N'avance plus » et « Trop lent », pour des livres reliés à une habitude : seulement avec 2 livres de retard ou plus. Un seul livre de retard n'annonce aucune arrivée. Un rattrapage en cours de mois éteint le rouge ; le mois en cours ne l'allume jamais.

@@ -9,15 +9,16 @@ import { HabitSheet, type HabitTarget } from '@/components/habits/habit-sheet';
 import { HabitPathSky } from '@/components/habits/habit-sky';
 import { Muted, Screen } from '@/components/ui';
 import { addFailCause, archiveHabit, setFailCause, setHabitState, settleCause } from '@/db/actions';
+import { weekSlot } from '@/db/week';
 import { useAppData } from '@/hooks/use-app-data';
 import { useBlockEditor } from '@/hooks/use-block-editor';
 import { useTheme } from '@/hooks/use-theme';
-import { addDays, ANCHOR_DAYS, canFill, countDays, doneDays, eveningCauses, failReasons, fromKey, goalView, habitTracks, heldLately, isApart, lighterStart, markOf, monthCalendar, monthEnd, monthStart, notYet, ROUTINE_ID, routineSkips } from '@/logic';
+import { addDays, ANCHOR_DAYS, canFill, countDays, doneDays, eveningCauses, failReasons, fromKey, goalView, habitRules, habitTracks, heldLately, isApart, lighterStart, markOf, monthCalendar, monthEnd, monthStart, nextOccurrence, notYet, ROUTINE_ID, routineSkips } from '@/logic';
 
 /** Une habitude, ou la routine du matin (lot 56a) : son chemin de 66 jours, son mois à compléter, et ce qui la fait rater ; « ··· » la gère (lot 56b). */
 export default function AnalyseHabitudeScreen() {
   const c = useTheme();
-  const { db, data, today } = useAppData();
+  const { db, data, today, reload } = useAppData();
   const params = useLocalSearchParams<{ habitude?: string; mois?: string }>();
   const [id, setId] = useState(params.habitude);
   const [chosenMonth, setMonth] = useState(params.mois ?? monthStart(today));
@@ -56,6 +57,8 @@ export default function AnalyseHabitudeScreen() {
     else router.replace('/analyse-habitudes');
     void archiveHabit(db, habit.id, today);
   };
+  /** Déjà dans le planning : son heure se change, « Planifier » en ajouterait une deuxième. */
+  const planned = habitRules(data, habit.id, today).flatMap((r) => nextOccurrence(data, r, today) ?? []);
   const openMenu = () =>
     setMenu({
       title: habit.name,
@@ -64,7 +67,17 @@ export default function AnalyseHabitudeScreen() {
           ? [{ icon: 'crayon', label: 'Modifier les étapes', opens: true, onPress: () => router.push('/reglages/matin') }]
           : [
               { icon: 'crayon', label: 'Modifier', opens: true, onPress: () => setForm({ mode: 'edit', habit }) },
-              { icon: 'calendrier', label: 'Planifier', opens: true, onPress: () => setEditor({ mode: 'new', day: today, prefill: { title: habit.name, habitId: habit.id, repeat: 'daily' } }) },
+              ...planned.map((s) => ({
+                icon: 'chrono' as const,
+                label: planned.length > 1 && !s.untimed ? `Changer ${s.start}` : 'Changer l’heure',
+                opens: true,
+                onPress: () => 
+                  void weekSlot(db, data, s).then(async (slot) => {
+                    await reload();
+                    setEditor({ mode: 'edit', slot, timed: true, when: true });
+                  }),
+              })),
+              ...(planned.length ? [] : [{ icon: 'calendrier' as const, label: 'Planifier', opens: true, onPress: () => setEditor({ mode: 'new', day: today, prefill: { title: habit.name, habitId: habit.id, repeat: 'daily' } }) }]),
               {
                 icon: 'arret',
                 label: 'Arrêter',

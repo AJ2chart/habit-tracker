@@ -100,8 +100,8 @@ export type EditScope = 'one' | 'all';
 export type EditorTarget =
   /** `deload` : copie d'une séance en semaine deload (lot 52), qui garde sa série de moins ; `copyOf` : activité passée dont c'est la copie (lot 53) */
   | { mode: 'new'; day: string; prefill?: Partial<BlockDraft>; deload?: boolean; copyOf?: Slot }
-  /** `timed` : « Planifier » une tâche sans heure (l'éditeur s'ouvre avec une heure) */
-  | { mode: 'edit'; slot: Slot; timed?: boolean };
+  /** `timed` : « Planifier » une tâche sans heure (l'éditeur s'ouvre avec une heure) ; `when` : ouverte sur son heure (« Changer l'heure ») */
+  | { mode: 'edit'; slot: Slot; timed?: boolean; when?: boolean };
 
 /** Page de la fiche : la fiche elle-même, ou le choix d'un de ses réglages. */
 type Page = 'main' | 'model' | 'link' | 'practiceTile';
@@ -372,7 +372,7 @@ export function BlockEditor({
     setStart(first);
     setReminderSet(target.mode === 'edit');
     setPage('main');
-    setFold(null);
+    setFold(target.mode === 'edit' && target.when ? 'quand' : null);
     setDeloadView(false);
     setAsk(null);
   });
@@ -703,8 +703,9 @@ export function BlockEditor({
                 start={d.start}
                 end={d.end}
                 onStart={(v) => {
-                  // La fin suit le début en gardant la même durée.
-                  const len = Math.max(15, toMin(d.end) - toMin(d.start));
+                  // La fin suit le début en gardant la même durée, même courte : « Lire 5 pages » dure 10 min, et doit suivre son palier.
+                  const old = toMin(d.end) - toMin(d.start);
+                  const len = old > 0 ? old : 15;
                   set({ start: v, end: shiftTime(v, len) });
                 }}
                 onEnd={(end) => set({ end })}
